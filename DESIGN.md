@@ -876,11 +876,17 @@ original bytes, and caches the result per region until the region is written.
   (plus `SE_1A1_d`/`_e`, Steam-only parts of SE_1A1, unused), one mono 48 kHz material each: 384 HCA as above, 33
   codec 1, 16-bit little-endian PCM (not masked, right after the material's 0x20 bytes and extradata; read through
   FFmpeg's `s16le` demuxer). An effect cannot wait, so the first one asked for has the worker unpack them all
-  (about 30 MB, 0.4 s), one at a time between music requests, kept for the program's life; until an effect is
-  ready the DS's plays. Order: the player's `mods/sounds/SE_xxx.*`, then the DS when a wave archive of the effect's
+  (about 30 MB), one at a time between music requests, kept for the program's life; until an effect is
+  ready the DS's plays. The Steam files' levels differ by effect far more than the DS's (loudest 50 ms: DS effects
+  within about 3 dB of each other, Steam's over 15 dB; Lucca's bomb's small explosions and its last one are as loud
+  on the DS, 10 dB apart in the files), so the worker levels each effect to the DS's before it is ready: it plays the
+  DS's effect through the audio dump's copy of the driver (`sounddump_effect_loudness`, in memory, one effect at a
+  time beside a dump), decodes Steam's as `music_mix` would (`music_track_loudness`), measures both by their loudest
+  50 ms (`sound_loudness`) and keeps the difference as the effect's gain (within 20 dB). All 417 take about 2.5 s;
+  in game the bomb's explosions then come within 0.2 dB of the DS's. The 9 silent on the DS (empty slots) get the
+  levelled ones' median, +6.9 dB. Order: the player's `mods/sounds/SE_xxx.*`, then the DS when a wave archive of the effect's
   bank has sample files (Mods on: the player's mods come before Steam's), then Steam's. It plays as an effect mod
-  (once to its end past the game's effect, or looping until stopped), mono and centred, gain 1.5 (measured on the
-  menu cursor against the DS's).
+  (once to its end past the game's effect, or looping until stopped), mono and centred, at its gain.
 - **Graphics dump** (`runtime/gfx_dump.c`, System Settings > Dump graphics): every tile sheet (`.NCGR`,
   `_ncg.bin`), every `.NCER` cell (a sprite frame) and every `_nsc.bin` screen of the ROM in memory, as indexed
   PNGs (`SDL_SavePNG`, palette indexes kept, colour 0 of each 16-colour row transparent) in

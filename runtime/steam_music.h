@@ -8,6 +8,7 @@ typedef struct SteamTrack {
     size_t len;
     int pcm;                      /* data is PCM: 48000 Hz mono */
     int64_t loop_start, loop_end; /* in samples as FFmpeg decodes the file, end exclusive; loop_end < 0: plays once */
+    float gain;                   /* an effect's: to the DS's loudness for it (0: not measured) */
 } SteamTrack;
 
 /* Any thread: the copy has a version of the sequence named seq ("BGM_30": Sound/BGM/BGM_30.sab). */

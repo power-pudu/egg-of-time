@@ -11,7 +11,8 @@
  *
  * The effects are played by a copy of the sound driver and mixer of its own (snd.c and spu.c, built again here
  * with game memory replaced by a small one holding the sequence, its bank and wave archives), so the game's sound
- * goes on untouched. Sound mods play no part in it. */
+ * goes on untouched. Sound mods play no part in it. The same copy measures the DS's effects for levelling the Steam
+ * release's (sounddump_effect_loudness), one effect at a time beside a dump. */
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@
 #include "sound.h"
 #include "sound_dump.h"
 
-#define EFFECT_MAX_S 10 /* a looping effect's length */
+#define EFFECT_MAX_S SOUND_LOUDNESS_MAX_S /* a looping effect's length */
 #define MEM_BASE 0x02000000u
 
 static uint8_t *dump_mem;
@@ -165,9 +166,22 @@ static uint32_t place(uint32_t *at, const uint8_t *data, uint32_t size) {
     return a;
 }
 
-/* Plays effect q through (to EFFECT_MAX_S if it loops), into a WAV file and its line in effects.txt. */
-static void render_effect(const SdatSeq *q, const SdatFile *banks, int bank_count, const SdatFile *arcs, int arc_count,
-                          FILE *list) {
+/* The driver copy and its buffers: one effect at a time (the dump, the Steam effects' levelling). */
+static SDL_Mutex *render_lock;
+static SDL_InitState render_init;
+
+static void lock_render(void) {
+    if (SDL_ShouldInit(&render_init)) {
+        render_lock = SDL_CreateMutex();
+        SDL_SetInitialized(&render_init, true);
+    }
+    SDL_LockMutex(render_lock);
+}
+
+/* Plays effect q through (to EFFECT_MAX_S if it loops) into dump_pcm (dump_frames); 0 if it cannot be placed.
+ * arcs_used (160 bytes): the names of the wave archives its bank links. With the render lock held. */
+static int play_effect(const SdatSeq *q, const SdatFile *banks, int bank_count, const SdatFile *arcs, int arc_count,
+                       char *arcs_used, int *loops_out) {
     uint32_t need = q->size + 64;
     const SdatFile *bank = q->bank >= 0 && q->bank < bank_count && banks[q->bank].data ? &banks[q->bank] : NULL;
     if (bank) {
@@ -179,12 +193,12 @@ static void render_effect(const SdatSeq *q, const SdatFile *banks, int bank_coun
     }
     if (need > dump_mem_size) {
         uint8_t *grown = SDL_realloc(dump_mem, need);
-        if (!grown) return;
+        if (!grown) return 0;
         dump_mem = grown, dump_mem_size = need;
     }
     memset(dump_mem, 0, dump_mem_size);
     uint32_t at = MEM_BASE, seq = place(&at, q->data, q->size), bank_at = 0;
-    char arcs_used[160] = "";
+    arcs_used[0] = 0;
     if (bank && (bank_at = place(&at, bank->data, bank->size)) != 0) {
         for (int k = 0; k < 4; k++) { /* the bank's wave archive links: where they are loaded */
             int w = bank->wave_arcs[k];
@@ -192,7 +206,7 @@ static void render_effect(const SdatSeq *q, const SdatFile *banks, int bank_coun
             dump_w32(bank_at + 0x18 + 8 * k, arc);
             if (arc) {
                 size_t len = strlen(arcs_used);
-                snprintf(arcs_used + len, sizeof arcs_used - len, "%s%s", len ? " " : "", arcs[w].name);
+                snprintf(arcs_used + len, 160 - len, "%s%s", len ? " " : "", arcs[w].name);
             }
         }
     }
@@ -214,17 +228,37 @@ static void render_effect(const SdatSeq *q, const SdatFile *banks, int bank_coun
             break;
         }
     }
+    *loops_out = loops;
+    return 1;
+}
+
+/* Plays effect q through, into a WAV file and its line in effects.txt. */
+static void render_effect(const SdatSeq *q, const SdatFile *banks, int bank_count, const SdatFile *arcs, int arc_count,
+                          FILE *list) {
+    char arcs_used[160];
+    int loops = 0;
+    const SdatFile *bank = q->bank >= 0 && q->bank < bank_count && banks[q->bank].data ? &banks[q->bank] : NULL;
+    lock_render();
+    if (!play_effect(q, banks, bank_count, arcs, arc_count, arcs_used, &loops)) {
+        SDL_UnlockMutex(render_lock);
+        return;
+    }
     int16_t *pcm = SDL_malloc(((size_t)dump_frames * 2 + 2) * sizeof *pcm);
-    if (!pcm) return;
+    if (!pcm) {
+        SDL_UnlockMutex(render_lock);
+        return;
+    }
     int heard = 0;
     for (uint32_t i = 0; i < dump_frames * 2; i++) {
         pcm[i] = (int16_t)lrintf(SDL_clamp(dump_pcm[i], -1.0f, 1.0f) * 32767.0f);
         heard |= pcm[i];
     }
-    if (heard) write_wav(q->name, pcm, dump_frames, 2, SPU_RATE); /* else one of the archive's empty slots */
+    uint32_t frames = dump_frames;
+    SDL_UnlockMutex(render_lock);
+    if (heard) write_wav(q->name, pcm, frames, 2, SPU_RATE); /* else one of the archive's empty slots */
     SDL_free(pcm);
     if (list && heard) {
-        fprintf(list, "%s\t%.2f s%s\t%s\t%s\n", q->name, (double)dump_frames / SPU_RATE, loops ? " (loops)" : "",
+        fprintf(list, "%s\t%.2f s%s\t%s\t%s\n", q->name, (double)frames / SPU_RATE, loops ? " (loops)" : "",
                 bank ? bank->name : "-", arcs_used[0] ? arcs_used : "-");
     } else if (list) {
         fprintf(list, "%s\tsilent (an empty slot: no file)\t%s\t-\n", q->name, bank ? bank->name : "-");
@@ -310,12 +344,33 @@ static int worker(void *arg) {
         SDL_AddAtomicInt(&done_count, 1);
     }
     if (list) fclose(list);
-    SDL_free(dump_pcm), dump_pcm = NULL, dump_frames = dump_cap = 0;
-    SDL_free(dump_mem), dump_mem = NULL, dump_mem_size = 0;
+    sounddump_effect_loudness(NULL);
     rt_log("sounddump: %d files in %.1f s, in %s", SDL_GetAtomicInt(&file_count), (double)(SDL_GetTicks() - t0) / 1000, out_root);
     SDL_SetAtomicInt(&finished, 1);
     SDL_SetAtomicInt(&running, 0);
     return 0;
+}
+
+float sounddump_effect_loudness(const char *seq) {
+    lock_render();
+    float db = NAN;
+    if (!seq) {
+        SDL_free(dump_pcm), dump_pcm = NULL, dump_frames = dump_cap = 0;
+        SDL_free(dump_mem), dump_mem = NULL, dump_mem_size = 0;
+    } else {
+        int seq_count, bank_count, arc_count, loops;
+        const SdatSeq *seqs = sdat_seqs(&seq_count);
+        const SdatFile *banks = sdat_banks(&bank_count), *arcs = sdat_wave_arcs(&arc_count);
+        char arcs_used[160];
+        for (int i = 0; i < seq_count; i++) {
+            if (strcmp(seqs[i].name, seq)) continue;
+            if (play_effect(&seqs[i], banks, bank_count, arcs, arc_count, arcs_used, &loops))
+                db = sound_loudness(dump_pcm, dump_frames);
+            break;
+        }
+    }
+    SDL_UnlockMutex(render_lock);
+    return db;
 }
 
 void sounddump_start(void) {

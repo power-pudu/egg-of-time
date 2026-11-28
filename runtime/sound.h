@@ -73,6 +73,14 @@ double music_open_cost(const char *seq, struct SteamTrack *t);
  * same archive entry on the DS told apart by the number only, and wrong ones. */
 void music_identify_check(int *by_samples, int *by_number, int *wrong);
 
+/* Effect loudness, for levelling the Steam release's effects to the DS's (any thread). An effect is heard for at most
+ * SOUND_LOUDNESS_MAX_S (one that loops runs that long). */
+#define SOUND_LOUDNESS_MAX_S 10
+/* The loudest 50 ms of float stereo at SPU_RATE: mean square in dB of full scale; NAN if silent. */
+float sound_loudness(const float *stereo, uint32_t frames);
+/* Steam effect seq (t, kept by the effects store) as music_mix plays it at full level, before its gain. */
+float music_track_loudness(const char *seq, struct SteamTrack *t);
+
 /* Sample mods (sound_mod.c): replacement files for single waves of the archive's wave archives. Game thread. */
 /* The mod for wave `index` of the wave archive at `arc` in game memory, of `rate` Hz, looping from loop_start (of
  * `samples`; loops 0: once): its id + 1 (0: none), and its rate over the wave's. */

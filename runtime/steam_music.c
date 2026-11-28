@@ -21,14 +21,21 @@
  * 16-bit little-endian PCM (codec 1, not masked: the stream right after the material's 0x20 bytes and its
  * extradata). An effect cannot wait to be unpacked, so the first one asked for has the worker unpack all of them
  * (about 30 MB), one at a time between music requests; until an effect is ready the DS's plays. They stay in memory
- * for the program's life. */
+ * for the program's life.
+ *
+ * The Steam files' levels differ by effect far more than the DS's (an explosion 10 dB above another the DS plays as
+ * loud), so each effect is levelled to the DS's: the worker plays the DS's effect through the audio dump's copy of
+ * the driver and decodes Steam's, both measured by sound_loudness (the loudest 50 ms), and the effect's gain is the
+ * difference (within LEVEL_MAX_DB). An effect is ready once measured. */
 #include <SDL3/SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "rt.h"
 #include "sound.h"
+#include "sound_dump.h"
 #include "steam_edges.h"
 #include "steam_music.h"
 
@@ -115,6 +122,19 @@ static SDL_Mutex *lock;
 static SDL_Condition *wake;
 static uint64_t asked;
 
+#define LEVEL_MAX_DB 20.0f /* the most an effect is levelled by, either way */
+
+/* The gain bringing Steam effect seq (t) to the DS's loudness for it; 0 if either cannot be measured. */
+static float level(const char *seq, SteamTrack *t) {
+    char name[16];
+    SDL_strlcpy(name, seq, sizeof name);
+    char *dot = strchr(name, '.');
+    if (dot) *dot = 0;
+    float ds = sounddump_effect_loudness(name), steam = music_track_loudness(name, t);
+    if (!isfinite(ds) || !isfinite(steam)) return 0;
+    return powf(10.0f, SDL_clamp(ds - steam, -LEVEL_MAX_DB, LEVEL_MAX_DB) / 20.0f);
+}
+
 static int SDLCALL worker(void *unused) {
     (void)unused;
     SDL_LockMutex(lock);
@@ -134,6 +154,8 @@ static int SDLCALL worker(void *unused) {
             int had = d != NULL;
             if (d && !parse(d, n, &t)) free(d), d = NULL;
             if (had && !d) rt_log("steam sound: %s cannot be read", path);
+            if (d) t.gain = level(path + 9, &t);
+            if (i == EFFECTS - 1) sounddump_effect_loudness(NULL); /* all measured */
             SDL_LockMutex(lock);
             effects[i].data = d;
             effects[i].track = t;
@@ -244,6 +266,7 @@ static int check_one(const char *kind, const char *seq, SteamTrack *t, double ms
     int ok = t->pcm || (header + 2 <= t->len && t->data[header] == 0xFF && t->data[header + 1] == 0xFF);
     printf("steam %s: %s %zu bytes, %s, loop %lld-%lld, %.1f ms%s", kind, seq, t->len, t->pcm ? "pcm" : "hca",
            (long long)t->loop_start, (long long)t->loop_end, ms, ok ? "" : " NO SYNC");
+    if (t->gain > 0) printf(", levelled %+.1f dB", 20.0 * log10(t->gain));
     if (t->loop_end >= 0) { /* the loop: a seek back to its start lands in its block */
         int64_t landed = -1, start = t->loop_start;
         int seek = music_loop_check(seq, t, &landed); /* gives the reference up */

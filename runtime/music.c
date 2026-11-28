@@ -25,6 +25,7 @@
  * of the player's (Mods on), plays the Steam release's effect when it is in memory (steam_sound_get never waits;
  * until then the DS's plays): HCA, or PCM through FFmpeg's s16le demuxer, as an effect mod (once to its end, or
  * looping with its loop points until the game stops it). */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +45,7 @@
 #define PLAYERS 16
 #define MUSIC_GAIN 1.0f /* a replacement at full volume, against the game's mix */
 #define STEAM_MUSIC_GAIN 1.5f /* +3.5 dB: the Steam release's music is mastered quieter than the DS's mix */
-#define STEAM_SOUND_GAIN 1.5f /* the Steam release's sound effects against the DS's */
+#define STEAM_SOUND_GAIN 2.2f /* a Steam effect not levelled (silent on the DS): the levelled ones' median, +6.9 dB */
 
 /* ---- the sound archive's music and effect sequences ---- */
 
@@ -168,7 +169,7 @@ static int64_t tag(const AVFormatContext *fmt, int stream, const char *key) {
 }
 
 /* A file (path; msu: MSU-1 PCM) or a Steam track (track: its reference passes to the source, path names it). */
-static Source *open_source(const char *path, int msu, SteamTrack *track) {
+static Source *open_source(const char *path, int msu, SteamTrack *track, int quiet) {
     Source *s = av_mallocz(sizeof *s);
     if (!s) {
         steam_music_release(track);
@@ -248,7 +249,7 @@ static Source *open_source(const char *path, int msu, SteamTrack *track) {
     }
     static uint8_t logged[512 / 8]; /* Steam effects: logged the first time only (they can play many times a second) */
     int effect = track && !strncmp(path, "SE_", 3), k = effect ? (int)strtol(path + 3, NULL, 16) & 511 : 0;
-    if (!effect || !(logged[k / 8] & 1 << k % 8)) {
+    if (!quiet && (!effect || !(logged[k / 8] & 1 << k % 8))) {
         rt_log("%s: %s (%s, %d Hz, loop %lld-%lld)", track ? effect ? "steam sound" : "steam music" : "sound mod", path,
                codec->name, s->rate, (long long)s->loop_start, (long long)s->loop_end);
         if (effect) logged[k / 8] |= (uint8_t)(1 << k % 8);
@@ -325,7 +326,7 @@ static int fill(Source *s, int need) {
 }
 
 int music_loop_check(const char *seq, SteamTrack *t, int64_t *landed) {
-    Source *s = open_source(seq, 0, t);
+    Source *s = open_source(seq, 0, t, 0);
     if (!s) return 0;
     int ok = fill(s, 1) && restart(s) && av_read_frame(s->fmt, s->pkt) >= 0 && s->pkt->pts != AV_NOPTS_VALUE;
     if (ok) {
@@ -336,7 +337,6 @@ int music_loop_check(const char *seq, SteamTrack *t, int64_t *landed) {
     return ok;
 }
 
-/* Bank files a and b are the same but for their wave archive links (0x18-0x37, filled once loaded). */
 void music_identify_check(int *by_samples, int *by_number, int *wrong) {
     int count, nb;
     const SdatSeq *seqs = sdat_seqs(&count);
@@ -366,10 +366,44 @@ void music_identify_check(int *by_samples, int *by_number, int *wrong) {
 
 double music_open_cost(const char *seq, SteamTrack *t) {
     Uint64 t0 = SDL_GetTicksNS();
-    Source *s = open_source(seq, 0, t);
+    Source *s = open_source(seq, 0, t, 0);
     if (s) fill(s, SPU_RATE / 60); /* a frame's worth, as music_mix asks */
     close_source(s);
     return (double)(SDL_GetTicksNS() - t0) / 1e3;
+}
+
+float sound_loudness(const float *stereo, uint32_t frames) {
+    const uint32_t window = SPU_RATE / 20;
+    double sum = 0, best = 0;
+    for (uint32_t i = 0; i < frames; i++) {
+        sum += ((double)stereo[2 * i] * stereo[2 * i] + (double)stereo[2 * i + 1] * stereo[2 * i + 1]) / 2;
+        if (i >= window) {
+            uint32_t o = i - window;
+            sum -= ((double)stereo[2 * o] * stereo[2 * o] + (double)stereo[2 * o + 1] * stereo[2 * o + 1]) / 2;
+        }
+        if (i + 1 >= SDL_min(window, frames)) best = SDL_max(best, sum / SDL_min(window, frames));
+    }
+    return best > 1e-10 ? (float)(10.0 * SDL_log10(best)) : NAN;
+}
+
+float music_track_loudness(const char *seq, SteamTrack *t) {
+    Source *s = open_source(seq, 0, t, 1);
+    if (!s) return NAN;
+    const uint32_t max = SPU_RATE * SOUND_LOUDNESS_MAX_S, chunk = SPU_RATE / 10;
+    float *pcm = SDL_malloc((size_t)max * 2 * sizeof *pcm);
+    uint32_t got = 0;
+    int more = 1;
+    while (pcm && more && got < max) {
+        more = fill(s, (int)SDL_min(chunk, max - got)); /* at the end: what is left in the FIFO */
+        void *p = pcm + (size_t)got * 2;
+        int n = av_audio_fifo_read(s->fifo, &p, (int)SDL_min(chunk, max - got));
+        if (n <= 0) break;
+        got += (uint32_t)n;
+    }
+    close_source(s);
+    float db = pcm ? sound_loudness(pcm, got) : NAN;
+    SDL_free(pcm);
+    return db;
 }
 
 /* ---- the driver's side (snd.c) ---- */
@@ -385,7 +419,7 @@ static Source *open_replacement(const SdatSeq *q) {
         SDL_PathInfo info;
         if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
         int msu = !strcmp(extensions[i], "pcm");
-        Source *s = open_source(path, msu, NULL);
+        Source *s = open_source(path, msu, NULL, 0);
         if (!s) return NULL;
         s->ref_db = q->volume ? (int)SDL_lround(400.0 * SDL_log10(q->volume / 127.0)) : 0;
         s->effect = is_effect(q);
@@ -440,11 +474,11 @@ void music_prepare(int pno, uint32_t seq_data, uint32_t bank) {
         if (!is_effect(found[i])) continue; /* not ready yet: the DS's effect plays */
         if (has_sample_mods(found[i])) break; /* the player's samples come before Steam's effect */
         SteamTrack *t = NULL;
-        if (steam_sound_get(found[i]->name, &t) != 1 || !(sources[pno] = open_source(found[i]->name, 0, t))) continue;
+        if (steam_sound_get(found[i]->name, &t) != 1 || !(sources[pno] = open_source(found[i]->name, 0, t, 0))) continue;
         Source *s = sources[pno];
         s->ref_db = found[i]->volume ? (int)SDL_lround(400.0 * SDL_log10(found[i]->volume / 127.0)) : 0;
         s->effect = 1;
-        s->gain = STEAM_SOUND_GAIN;
+        s->gain = t->gain > 0 ? t->gain : STEAM_SOUND_GAIN;
     }
     if (!sources[pno] && is_bgm[pno]) rt_log("music: %s (no replacement)", found[0]->name);
 }
@@ -518,7 +552,7 @@ void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int eff
             SteamTrack *t = NULL;
             int r = steam_music_get(s->seq, &t);
             if (r == 0) continue;
-            Source *o = r > 0 ? open_source(s->seq, 0, t) : NULL;
+            Source *o = r > 0 ? open_source(s->seq, 0, t, 0) : NULL;
             if (o) o->ref_db = s->ref_db, o->running = s->running, o->db = s->db;
             close_source(s);
             *slot = s = o;
