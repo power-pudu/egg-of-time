@@ -151,7 +151,9 @@ static int page_rows(int *rows) {
     for (int i = 0; i < ROW_COUNT; i++) {
         if (i == ROW_STEAM || i == ROW_STEAM_PATH || !row_shown(i)) continue;
         rows[n++] = i;
+#ifndef __APPLE__ /* the Steam release is for Windows: no copy to connect on macOS */
         if (!cheats_page && !steam_page && (i == SET_LANGUAGE || i == SET_LANGUAGE_JP)) rows[n++] = ROW_STEAM;
+#endif
     }
     return n;
 }

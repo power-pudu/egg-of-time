@@ -12,7 +12,8 @@
  *   5. game/build.id records what it was built from (kit/kit.id and the ROM's SHA-1); game/build/ is deleted.
  * The Linux release bundles dsd (kit/dsd/dsd) and Zig (kit/zig/zig, run as "zig cc"), a compiler with its own
  * libc headers: SteamOS has no compiler and no /usr/include. Python is the system's (python3, found in PATH); without
- * kit/zig (an older kit, or one trimmed by hand) so is the C compiler (cc, clang or gcc). The library links against
+ * kit/zig (an older kit, or one trimmed by hand) so is the C compiler (cc, clang or gcc). The macOS release bundles
+ * dsd, Zig and Python (kit/python/bin/python3), and links with -undefined dynamic_lookup. The library links against
  * nothing, its runtime symbols resolved from the executable (-rdynamic) when it is loaded.
  * A later start loads the library when game/build.id still matches, else builds it again (a new release whose
  * recompiler or runtime interface changed). The tools' output goes to game/build.log.
@@ -47,6 +48,14 @@ static const char *const ROM_SHA1[] = {
 #else
 #define GAME_LIBRARY "game/eggoftime_game.so"
 #define EXE ""
+#endif
+
+#if defined(__APPLE__) && defined(__aarch64__)
+#define ZIG_TARGET "aarch64-macos"
+#elif defined(__APPLE__)
+#define ZIG_TARGET "x86_64-macos"
+#else
+#define ZIG_TARGET "x86_64-linux-gnu"
 #endif
 
 static char rom_sha[41];   /* the loaded ROM's SHA-1 (releases) */
@@ -230,7 +239,7 @@ static struct {
     SDL_AtomicInt next, compiled, failed, cancel, done;
     char rom[1024];
     char python[1024], cc[1024]; /* the tools that translate and compile the game's code */
-    int zig;                      /* cc is the kit's Zig: "zig cc", for glibc on x86-64 */
+    int zig;                      /* cc is the kit's Zig: "zig cc", for glibc on x86-64 (or macOS) */
 } b;
 
 /* The compiler's command line up to its own arguments, in args; returns how many. */
@@ -238,7 +247,7 @@ static int cc_command(const char **args) {
     int k = 0;
     args[k++] = b.cc;
     if (b.zig) { /* -g0: zig adds debug info otherwise */
-        args[k++] = "cc", args[k++] = "-target", args[k++] = "x86_64-linux-gnu", args[k++] = "-g0";
+        args[k++] = "cc", args[k++] = "-target", args[k++] = ZIG_TARGET, args[k++] = "-g0";
     }
     return k;
 }
@@ -260,11 +269,14 @@ static int find_tools(void) {
         SDL_SetEnvironmentVariable(env, "ZIG_GLOBAL_CACHE_DIR", cache, true);
         SDL_SetEnvironmentVariable(env, "ZIG_LOCAL_CACHE_DIR", cache, true);
     }
+    /* The macOS release bundles Python too (macOS has none of its own). */
+    kit_path(b.python, sizeof b.python, "kit/python/bin/python3");
+    int kit_python = access(b.python, X_OK) == 0;
     static const char *const pythons[] = {"python3", NULL}, *const compilers[] = {"cc", "clang", "gcc", NULL};
     const char *const *want[2] = {pythons, compilers};
     char *found[2] = {b.python, b.cc};
     const char *dirs = getenv("PATH");
-    for (int t = 0; t < 2 - b.zig; t++) {
+    for (int t = kit_python; t < 2 - b.zig; t++) {
         found[t][0] = 0;
         for (int i = 0; want[t][i] && !found[t][0]; i++) {
             for (const char *d = dirs ? dirs : "/usr/bin"; *d && !found[t][0]; d += strcspn(d, ":"), d += *d == ':') {
@@ -425,6 +437,9 @@ static int SDLCALL build_thread(void *unused) {
     int k = cc_command(link);
     link[k++] = "-shared", link[k++] = "-o", link[k++] = lib;
     if (b.zig) link[k++] = "-nostdlib"; /* no glibc stubs to build: the executable has it all */
+#ifdef __APPLE__
+    link[k++] = "-Wl,-undefined,dynamic_lookup"; /* the runtime's symbols, from the executable once loaded */
+#endif
     for (int i = 0; i < b.source_count; i++) {
         snprintf(objs[i], sizeof objs[i], "%s/%.*s.o", obj, (int)strlen(b.sources[i]) - 2, b.sources[i]);
         link[k++] = objs[i];

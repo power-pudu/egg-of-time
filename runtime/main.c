@@ -37,7 +37,8 @@ void rt_log(const char *fmt, ...) {
 
 static char install_dir[1024], data_dir[1024];
 
-/* The AppImage's data folder starts with the mod folders and their readme files, so the player finds where mods go. */
+/* The AppImage's (or macOS app's) data folder starts with the mod folders and their readme files, so the player
+ * finds where mods go. */
 static void make_mod_folders(void) {
     static const char *const mods[] = {"cutscenes", "music", "translation", "shaders", "graphics"};
     for (size_t i = 0; i < SDL_arraysize(mods); i++) {
@@ -58,10 +59,15 @@ static void find_dirs(void) {
     const char *base = SDL_GetBasePath();
     snprintf(install_dir, sizeof install_dir, "%s", base ? base : "");
     snprintf(data_dir, sizeof data_dir, "%s", install_dir);
+#ifdef __APPLE__
+    /* A macOS app bundle (its Resources folder is the install folder) must stay unchanged: its signature covers it. */
+    if (!strstr(install_dir, ".app/Contents/")) return;
+#else
     /* An AppImage runs mounted at $APPDIR (read-only); APPDIR alone could be inherited from another AppImage. */
     const char *appdir = getenv("APPDIR");
     size_t n = appdir ? strlen(appdir) : 0;
     if (!n || strncmp(install_dir, appdir, n) != 0 || (install_dir[n] != '/' && install_dir[n] != 0)) return;
+#endif
     char *pref = SDL_GetPrefPath("", "EggOfTime");
     if (!pref) {
         rt_log("no data folder: %s", SDL_GetError());

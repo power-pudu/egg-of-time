@@ -27,6 +27,12 @@ and gets a .zsync file next to it, which the release publishes so AppImageUpdate
 The AppImage is read-only, so there the runtime keeps its data in
 ~/.local/share/EggOfTime/ (rt_data_dir, runtime/main.c).
 
+The macOS release (made on macOS, Apple Silicon) is the Linux one as an app: "Egg of Time.app", with the executable
+in Contents/MacOS, the FFmpeg dylibs (built from source, LGPL) in Contents/Frameworks, everything else in
+Contents/Resources, plus kit/python (python-build-standalone: macOS has no Python of its own). Every Mach-O file is
+ad-hoc signed, then the app; it is zipped by ditto. The app must stay unchanged, so the runtime keeps its data in
+~/Library/Application Support/EggOfTime/.
+
 Usage: python -I scripts/package.py --build <dir> --llvm <llvm-mingw dir> --python-embed <python-*-embed-amd64.zip>
            --dsd <dsd.exe> --dsd-license <file> --sdl <SDL3 dir> --ffmpeg <FFmpeg dir> --curl <curl dir>
            --rcheevos <rcheevos source dir> --out <dir> [--zip <file>]
@@ -36,6 +42,8 @@ Usage: python -I scripts/package.py --build <dir> --llvm <llvm-mingw dir> --pyth
            [--appimage <file.AppImage> --appimagetool <appimagetool> --appimage-runtime <runtime-x86_64>
             [--appimage-update <update information>]]
            [--librashader <librashader.so> --librashader-license <file>]
+       python3 -I scripts/package.py (macOS) as on Linux, plus --python <python-build-standalone install_only dir>
+           --version <tag>, with --zip <file.zip> and no AppImage options
 """
 
 import argparse
@@ -51,6 +59,7 @@ import tempfile
 import zipfile
 
 WINDOWS = sys.platform == "win32"
+MACOS = sys.platform == "darwin"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FORBIDDEN = re.compile(r"(^|/)(gen|extract|asm|ghidra)/|\.(nds|sav|state)$", re.I)
 
@@ -101,7 +110,9 @@ def llvm_subset(llvm, kit_include, implib):
     return sorted(files)
 
 
-ZIG_FLAGS = ["cc", "-target", "x86_64-linux-gnu", "-g0"]  # runtime/game_build.c, cc_command
+ZIG_TARGET = "aarch64-macos" if MACOS else "x86_64-linux-gnu"  # runtime/game_build.c, ZIG_TARGET
+ZIG_FLAGS = ["cc", "-target", ZIG_TARGET, "-g0"]  # runtime/game_build.c, cc_command
+ZIG_LINK = ["-Wl,-undefined,dynamic_lookup"] if MACOS else []  # runtime/game_build.c, build_thread
 
 
 def zig_probe(zig, kit_include, tmp, deps=False):
@@ -117,8 +128,8 @@ def zig_probe(zig, kit_include, tmp, deps=False):
         headers = subprocess.run([zig, *flags, "-M", probe], check=True, capture_output=True, text=True, env=env).stdout
     obj = os.path.join(tmp, "probe.o")
     subprocess.run([zig, *flags, "-c", probe, "-o", obj], check=True, env=env)
-    subprocess.run([zig, *ZIG_FLAGS, "-shared", "-o", os.path.join(tmp, "probe.so"), "-nostdlib", obj], check=True,
-                   env=env)
+    subprocess.run([zig, *ZIG_FLAGS, "-shared", "-o", os.path.join(tmp, "probe.so"), "-nostdlib", *ZIG_LINK, obj],
+                   check=True, env=env)
     return headers
 
 
@@ -144,6 +155,83 @@ def zig_subset(zig_dir, kit_include):
 def mode(name, isdir):
     """Executable only where it runs (copies from a Windows drive are all 0777)."""
     return 0o755 if isdir or name in ("Egg of Time", "dsd", "xdelta3", "zig", "AppRun") or ".so." in name else 0o644
+
+INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Egg of Time</string>
+  <key>CFBundleIdentifier</key><string>io.github.power-pudu.eggoftime</string>
+  <key>CFBundleName</key><string>Egg of Time</string>
+  <key>CFBundleDisplayName</key><string>Egg of Time</string>
+  <key>CFBundleIconFile</key><string>eggoftime</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.role-playing-games</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"""
+
+
+def mac_icon(target):
+    """res/icon.png as an .icns, by sips and iconutil."""
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = os.path.join(tmp, "eggoftime.iconset")
+        os.makedirs(iconset)
+        for size in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+                subprocess.run(["sips", "-z", str(size * scale), str(size * scale), os.path.join(ROOT, "res", "icon.png"),
+                                "--out", os.path.join(iconset, name)], check=True, capture_output=True)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", target], check=True)
+
+
+def mac_bundle(app, ffmpeg, version):
+    """Turns the release folder into a macOS app: the executable in Contents/MacOS, FFmpeg's dylibs in
+    Contents/Frameworks (found by the executable's @executable_path/../Frameworks rpath), the rest in
+    Contents/Resources (SDL_GetBasePath's folder in an app), then an ad-hoc signature over all of it."""
+    contents = os.path.join(app, "Contents")
+    res = os.path.join(contents, "Resources")
+    flat = app + ".flat"
+    os.rename(app, flat)
+    os.makedirs(os.path.join(contents, "MacOS"))
+    os.rename(flat, res)
+    exe = os.path.join(contents, "MacOS", "Egg of Time")
+    os.rename(os.path.join(res, "Egg of Time"), exe)
+    frameworks = os.path.join(contents, "Frameworks")
+    for f in glob.glob(os.path.join(ffmpeg, "lib", "lib*.dylib")):
+        # Each library under the name the executable asks for (@rpath/libavcodec.62.dylib), not its symlinks.
+        if re.search(r"/lib(avformat|avcodec|avutil|swscale|swresample)\.\d+\.dylib$", f):
+            copy(os.path.realpath(f), os.path.join(frameworks, os.path.basename(f)))
+    if len(glob.glob(os.path.join(frameworks, "*.dylib"))) != 5:
+        sys.exit("FFmpeg's five dylibs not found in " + ffmpeg)
+    rpaths = subprocess.run(["otool", "-l", exe], check=True, capture_output=True, text=True).stdout
+    if "@executable_path/../Frameworks" not in rpaths:
+        subprocess.run(["install_name_tool", "-add_rpath", "@executable_path/../Frameworks", exe], check=True)
+    with open(os.path.join(contents, "Info.plist"), "w", newline="\n") as f:
+        f.write(INFO_PLIST.format(version=version.lstrip("v")))
+    mac_icon(os.path.join(res, "eggoftime.icns"))
+    for d, dirs, files in os.walk(app):
+        for n in dirs + files:
+            path = os.path.join(d, n)
+            if not os.path.islink(path):
+                os.chmod(path, 0o755 if n in dirs or os.access(path, os.X_OK) else 0o644)
+    # Apple Silicon runs no unsigned code: each tool and library in Resources (dsd, Zig, Python, librashader) is
+    # signed on its own first, as the bundle's signature only seals them as resources.
+    macho = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+    for d, dirs, files in os.walk(res):
+        for n in files:
+            path = os.path.join(d, n)
+            if not os.path.islink(path):
+                with open(path, "rb") as fh:
+                    if fh.read(4) in macho:
+                        subprocess.run(["codesign", "--force", "--sign", "-", path], check=True)
+    subprocess.run(["codesign", "--force", "--deep", "--sign", "-", app], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
 
 
 def anonymous(info):
@@ -212,6 +300,8 @@ def main():
     for a in ("llvm", "python-embed", "curl"):
         ap.add_argument("--" + a, required=WINDOWS)
     ap.add_argument("--zig", required=not WINDOWS)
+    ap.add_argument("--python", required=MACOS)  # python-build-standalone's install_only folder ("python")
+    ap.add_argument("--version", default="dev")
     ap.add_argument("--xdelta")
     ap.add_argument("--xdelta-license")
     ap.add_argument("--librashader")
@@ -234,17 +324,18 @@ def main():
                 copy(f, os.path.join(out, os.path.basename(f)))
     else:
         copy(os.path.join(args.build, exe), os.path.join(out, exe))
-        # Each library under its soname (libavcodec.so.62), the name the executable asks for.
+        # Each library under its soname (libavcodec.so.62), the name the executable asks for (macOS: mac_bundle).
         for f in glob.glob(os.path.join(args.ffmpeg, "lib", "lib*.so.*")):
             if re.search(r"/lib(avformat|avcodec|avutil|swscale|swresample)\.so\.\d+$", f.replace("\\", "/")):
                 copy(os.path.realpath(f), os.path.join(out, os.path.basename(f)))
     if not os.path.exists(os.path.join(out, exe)):
         sys.exit(f"no '{exe}' in " + args.build)
     if args.librashader:
-        copy(args.librashader, os.path.join(out, "librashader" + (".dll" if WINDOWS else ".so")))
+        lib = "librashader" + (".dll" if WINDOWS else ".dylib" if MACOS else ".so")
+        copy(args.librashader, os.path.join(out, lib))
     for d in ("cutscenes", "music", "translation", "shaders", "graphics"):
         copy(os.path.join(ROOT, "res", "mods", d, "readme.txt"), os.path.join(out, "mods", d, "readme.txt"))
-    readme = "README.txt" if WINDOWS else "README-linux.txt"
+    readme = "README.txt" if WINDOWS else "README-macos.txt" if MACOS else "README-linux.txt"
     copy(os.path.join(ROOT, "res", "release", readme), os.path.join(out, "README.txt"))
     copy(os.path.join(ROOT, "LICENSE.md"), os.path.join(out, "LICENSE.md"))
     implib = os.path.join(args.build, "libeggoftime.a")
@@ -289,13 +380,20 @@ def main():
             copy(os.path.join(args.zig, rel), os.path.join(kit, "zig", rel))
         os.chmod(os.path.join(kit, "zig", "zig"), 0o755)
         copy(os.path.join(args.zig, "LICENSE"), os.path.join(lic, "zig.txt"))
+        if MACOS:  # macOS has no Python of its own
+            shutil.copytree(args.python, os.path.join(kit, "python"), symlinks=True)
+            for f in glob.glob(os.path.join(kit, "python", "lib", "python3*", "LICENSE.txt")):
+                copy(f, os.path.join(lic, "python.txt"))
         # The subset alone must do what the player's first start does.
         with tempfile.TemporaryDirectory() as tmp:
             zig_probe(os.path.join(kit, "zig", "zig"), os.path.join(kit, "include"), tmp)
     copy(args.dsd_license, os.path.join(lic, "dsd.txt"))
     copy(os.path.join(ROOT, "res", "licenses", "fusion-pixel-font.txt"), os.path.join(lic, "fusion-pixel-font.txt"))
     copy(os.path.join(args.sdl, "LICENSE.txt"), os.path.join(lic, "SDL3.txt"))
-    copy(os.path.join(args.ffmpeg, "LICENSE.txt"), os.path.join(lic, "FFmpeg.txt"))
+    ffmpeg_license = os.path.join(args.ffmpeg, "LICENSE.txt")
+    if not os.path.isfile(ffmpeg_license):  # macOS: FFmpeg built from source, its LICENSE.md copied to its prefix
+        ffmpeg_license = os.path.join(args.ffmpeg, "LICENSE.md")
+    copy(ffmpeg_license, os.path.join(lic, "FFmpeg.txt"))
     copy(os.path.join(args.rcheevos, "LICENSE"), os.path.join(lic, "rcheevos.txt"))
     if args.librashader_license:
         copy(args.librashader_license, os.path.join(lic, "librashader.txt"))
@@ -310,9 +408,14 @@ def main():
     if bad:
         sys.exit("release contains game files: " + ", ".join(bad[:10]))
 
+    if MACOS:
+        mac_bundle(out, args.ffmpeg, args.version)
     size = sum(os.path.getsize(f) for f in glob.glob(os.path.join(out, "**", "*"), recursive=True) if os.path.isfile(f))
     print(f"{out}: {size / 1e6:.0f} MB")
-    if args.zip:
+    if args.zip and MACOS:  # ditto keeps the symlinks, executable bits and signature
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", out, args.zip], check=True)
+        print(f"{args.zip}: {os.path.getsize(args.zip) / 1e6:.0f} MB")
+    elif args.zip:
         with zipfile.ZipFile(args.zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for f in sorted(glob.glob(os.path.join(out, "**", "*"), recursive=True)):
                 if os.path.isfile(f):
