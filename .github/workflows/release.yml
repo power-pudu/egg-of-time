@@ -194,6 +194,16 @@ jobs:
             --librashader-license deps/librashader/LICENSE.md --version "$GITHUB_REF_NAME" \
             --out "dist/Egg of Time.app" --zip "dist/EggOfTime-${GITHUB_REF_NAME}-macos-arm64.zip"
 
+      # The app starts (its libraries load, SDL opens) and writes its log to the data folder; without a ROM it then
+      # waits on the ROM prompt, so it is stopped.
+      - name: Smoke test
+        run: |
+          "dist/Egg of Time.app/Contents/MacOS/Egg of Time" /nonexistent/CT.nds & pid=$!
+          sleep 10; kill $pid 2>/dev/null || true
+          log="$HOME/Library/Application Support/EggOfTime/eggoftime.log"
+          cat "$log"
+          grep -q "data folder" "$log"
+
       - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
