@@ -1,6 +1,7 @@
 /* ARM9 I/O registers: dispatch to the device emulation, plain storage for everything else. */
 #include <stdlib.h>
 
+#include "gx.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "video.h"
@@ -151,11 +152,18 @@ void hw_write32(uint32_t addr, uint32_t value, uint32_t mask) {
         sqrt_update();
         return;
     case 0x600: io_set32(off, (old & ~0xC0000000u) | (v & 0xC0000000u)); return; /* GXSTAT: only IRQ mode writable */
-    default: io_set32(off, v); return;
+    default:
+        if (off >= 0x400 && off < 0x600) { /* the 3D engine's commands (32-bit only) */
+            if (mask == 0xFFFFFFFFu) gx_write(off, value);
+            return;
+        }
+        io_set32(off, v);
+        return;
     }
 }
 
 void hw_reset(void) {
+    gx_reset();
     memset(rt_io, 0, sizeof rt_io);
     io_set16(0x130, KEYINPUT_NONE);
 }

@@ -1,8 +1,10 @@
 /* DS 2D graphics: VRAM bank mapping (VRAMCNT_A..I) and per-scanline rendering of engines A and B.
- * Reference: GBATEK "DS Video". The 3D layer (engine A BG0 in 3D mode) is not rendered yet. */
+ * Reference: GBATEK "DS Video". The 3D layer (engine A BG0 in 3D mode) comes from gx.c: its pixels at BG0's
+ * priority, translucent ones (alpha under 31) blended with a second target under them. */
 #include <SDL3/SDL.h>
 
 #include "gfx_mod.h"
+#include "gx.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_edges.h"
@@ -2411,6 +2413,23 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         memset(&ol, 0, sizeof ol);
         uint32_t mode = dispcnt & 7;
         int enabled[4] = {0};
+        /* The 3D layer (engine A BG0 in 3D mode): its line in the buffer's columns, scrolled by BG0HOFS, and each
+         * pixel's alpha; for the age selector's shifted picture (sel_shift), also drawn with its ring. */
+        static uint16_t line3d[2][VIDEO_LINE_MAX];
+        static uint8_t alpha3d[2][VIDEO_LINE_MAX];
+        int is3d = e->id == 0 && (dispcnt & 0x108) == 0x108 && mode != 6;
+        if (is3d) {
+            const uint32_t *g = gx_line(ly);
+            int hofs = reg16(e, 0x10) & 0x1FF;
+            for (int k = 0; k < 1 + (e->sel_shift != 0); k++) {
+                for (int x = 0; x < width; x++) {
+                    int sx = (x - m + hofs + (k ? e->sel_shift : 0)) & 0x1FF;
+                    uint32_t p = g && sx < SCREEN_W ? g[sx] : 0;
+                    line3d[k][x] = p ? (uint16_t)((p & 0x7FFF) | OPAQUE) : 0;
+                    alpha3d[k][x] = (uint8_t)((p >> 16) & 31);
+                }
+            }
+        }
         /* Widescreen, beyond the room (room_clip): BGs that are not the room's (its rings are 512x256 text maps, a
          * box's 256 wide), such as a battle effect on a 512x512 map (BG0's bubbles in an enemy's Rainbow Storm over
          * the starry one-screen room), or one the HDMA scrolls line by line (hdma_bgs: the rippling BG0 in Magus's
@@ -2589,6 +2608,8 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         uint32_t *dst = pass == 2 ? &ui_frame[y * VIDEO_LINE_MAX] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
         VideoHd *hd = !hd_on ? NULL : pass == 2 ? &hd_ui[y * VIDEO_LINE_MAX] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
         const uint16_t *src[4] = {bgline[0], bgline[1], bgline[2], bgline[3]};
+        const uint8_t *a3d = alpha3d[pass == 1 && e->sel_shift];
+        if (is3d) src[0] = line3d[pass == 1 && e->sel_shift];
         for (int bg = 0; bg < 2; bg++) if (!pass && (box >> bg & 1)) src[bg] = under[bg];
         for (int x = 0; x < width; x++) { /* buffer column; windows extend their edge columns into the margins */
             uint32_t ctl = 0x3F;
@@ -2658,7 +2679,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
                     layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
                 }
                 for (int bg = 0; bg < 4 && found < want; bg++) {
-                    if (enabled[bg] && (bgs >> bg & 1) && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) {
+                    if ((enabled[bg] || (!bg && is3d)) && (bgs >> bg & 1) && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) {
                         layer[found] = bg; col[found] = src[bg][x] & 0x7FFF; found++;
                     }
                 }
@@ -2687,7 +2708,12 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             int weight = 16;    /* the top layer's share, and the colour added (HD sources) */
             uint16_t added = 0;
             int blended = 0;    /* the second layer shows through the top one */
-            if (layer[0] == 4 && o->alpha[x] != 0xFF && second) {
+            if (layer[0] == 0 && is3d && a3d[x] < 31 && second) { /* the 3D layer's own translucency */
+                blended = 1;
+                int ea = (a3d[x] + 1) / 2;
+                c = blend(col[0], col[1], ea, 16 - ea), sprite_shows |= layer[1] == 4;
+                weight = ea, added = blend(col[1], 0, 16 - ea, 0);
+            } else if (layer[0] == 4 && o->alpha[x] != 0xFF && second) {
                 blended = 1;
                 int ea = o->alpha[x] == 0xFE ? eva : o->alpha[x], eb = o->alpha[x] == 0xFE ? evb : 16 - o->alpha[x];
                 c = blend(col[0], col[1], ea, eb);
@@ -2813,7 +2839,7 @@ advance:
 }
 
 void video_render_line(int line) {
-    if (line == 0) hd_on = gfxmod_hd_scale() > 0;
+    if (line == 0) hd_on = gfxmod_hd_scale() > 0, gx_frame_start();
     for (int i = 0; i < 2; i++) {
         Engine *e = &engines[i];
         if (line == 0) engine_frame_start(e);

@@ -576,9 +576,21 @@ original bytes, and caches the result per region until the region is written.
       room hides BG0's glow outside an empty WIN0, which the box's lines turn off; it lit a band over Lavos's top.
   - Not handled: rooms smaller than the wide view show what lies beside them in the map (other rooms of the same
     building, or void); the room's camera bounds were not found yet (the limits 0x02143fb0 the object cull clamps
-    to hold the whole map, 0-255), so the margins are not masked. The game draws no 3D: the SDK sends a few housekeeping GX commands per frame but no geometry,
-  and the 3D BG is off in the title, intro, world map, towns and the first time warp (an affine BG3 tunnel). The
-  3D layer was seen on only briefly, while loading a save into the world map, so no 3D renderer exists yet.
+    to hold the whole map, 0-255), so the margins are not masked.
+- **3D** (`runtime/gx.c`): the game draws little in 3D. Elsewhere the SDK sends a few housekeeping GX commands a
+  frame and the 3D BG is off (title, intro, world map, towns, the first time warp's affine BG3 tunnel). The age
+  selector's needle on the ring of ages is one: a white triangle at alpha 16/31 each frame (polygon attribute
+  0x341000c0, no texture), through an orthographic projection to screen pixels, each vertex placed by MTX_TRANS
+  from an identity matrix. The 32-bit writes to 0x04000400-0x040005FF go to gx.c (packed FIFO commands and the
+  command ports): position and projection matrices and their stacks (vector and texture ones not kept), the
+  vertex formats, colour, polygon attribute, BEGIN/END (triangles, quads, both strips), viewport. SWAP_BUFFERS
+  rasterizes the frame's polygons into a 256x192 layer (CLEAR_COLOR, depth less or equal, front/back culling,
+  Gouraud colour, opaque ones first then translucent ones blended in sent order, alpha 0 as wireframe; polygons
+  with a vertex behind the eye are dropped, textures are logged once and not drawn, no lighting, fog, edge marking,
+  anti-aliasing or toon), shown from the next frame's line 0. `video.c` reads it as engine A's BG0 in 3D mode, at
+  BG0's priority and horizontal scroll; a translucent pixel blends with a second target under it (BLDCNT's bits
+  8-13) by its alpha, as on hardware, whatever BLDCNT's effect. In the single screen age selector the shifted
+  picture shifts the layer with the ring's sprites.
 - **Screens:** layouts (F2, or System Settings > Layout, for gamepads; hidden with the second screen window): top screen only (the default in single screen mode; it shows the main screen
   below), stacked (the default with single screen mode off), side by side; F3 swaps the screens
   (with top-only: bottom screen alone); F11 toggles between windowed and the last full-screen mode

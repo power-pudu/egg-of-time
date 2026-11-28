@@ -76,6 +76,7 @@ set(RUNTIME_SOURCES
     runtime/card.c
     runtime/cheats.c
     runtime/cheevos.c
+    runtime/gx.c
     runtime/hw.c
     runtime/inflate.c
     runtime/memory.c

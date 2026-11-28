@@ -267,7 +267,8 @@ The defaults below can be changed in System Settings > Controls.
 - Fully playable: a complete run from the opening to the ending has been played. Battles, sound, music and
   cutscenes work. Some minor issues may remain.
 - Windows (clang) and Linux (gcc) are tested. macOS compiles but is untested.
-- Not implemented: Wi-Fi, the microphone, and the DS 3D engine (no 3D has been seen in the tested parts).
+- Not implemented: Wi-Fi, the microphone, and the 3D engine's textures, lighting and effects (the game's only 3D
+  seen so far, the needle of the Epoch's ring of ages, uses none).
 
 > [!TIP]
 > Found a bug? Open an issue. A save state (`rom\CT.state`) taken just before the bug helps a lot.
