@@ -9,14 +9,17 @@ Nintendo DS, one of:
   Europe  YQUP  SHA-1 a6c69d789a6f2e31b27fba950423bea3c2f30a37
   Japan   YQUJ  SHA-1 afc91a3f1f6c1bd02845b76416239e4dabfae19f
 
-Getting started (macOS, Apple Silicon) - experimental
------------------------------------------------------
-This build is new and has not been tested on a Mac yet: please report what works and what does not.
+Getting started (macOS, Apple Silicon)
+--------------------------------------
+Tested on a real Mac: the first-start build and the game work.
 1. Extract the zip and move "Egg of Time.app" to Applications (or anywhere).
 2. The app is not notarized by Apple, so macOS blocks it at first. In Terminal, run once:
      xattr -cr "/Applications/Egg of Time.app"
    (or open it, then allow it in System Settings > Privacy & Security > Open Anyway).
 3. Open "Egg of Time" and choose your ROM file (.nds). It is copied to rom/CT.nds.
+   The very first time, macOS may say that Egg of Time is not responding and could not be started.
+   Wait: macOS is checking every file of the app (it is not notarized), and the app starts once that
+   is done. Later starts are quick.
 4. The first start builds the game from your ROM: a few minutes, with a progress bar. Later starts
    begin at once. A new version of Egg of Time builds it again when it needs to.
 

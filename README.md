@@ -82,9 +82,9 @@ To edit your in-game saves (`rom\CT.sav`), use **[EoT Save Editor](https://githu
 > The file dialog needs xdg-desktop-portal or zenity. On other systems, build from source (see
 > [Building from source](#building-from-source)).
 
-## Playing on macOS (experimental)
+## Playing on macOS
 
-Apple Silicon Macs, macOS 13 or newer. This build is new and not yet tested on a real Mac: reports are welcome.
+Apple Silicon Macs, macOS 13 or newer. Tested on a real Mac: the first-start build and the game work.
 
 1. Download the latest `EggOfTime-<version>-macos-arm64.zip` from the
    [Releases page](https://github.com/power-pudu/egg-of-time/releases), extract it and move `Egg of Time.app`
@@ -92,6 +92,11 @@ Apple Silicon Macs, macOS 13 or newer. This build is new and not yet tested on a
 2. The app is not notarized by Apple, so clear the download's quarantine once:
    `xattr -cr "/Applications/Egg of Time.app"` (or allow it under System Settings > Privacy & Security).
 3. Open it and choose your ROM, then wait for the first-start build, as on Windows.
+
+> [!NOTE]
+> The very first time you open the app, macOS may say that Egg of Time is not responding and could not be
+> started. Wait: macOS is checking every file of the app (it is not notarized), and the app starts once that
+> is done. Later starts are quick.
 
 Your ROM, game build, saves, settings and mods go in `~/Library/Application Support/EggOfTime/`. The Steam
 release is for Windows only, so the Connect Steam version page is not shown on macOS.
