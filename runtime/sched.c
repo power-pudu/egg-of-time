@@ -12,6 +12,7 @@
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_presence.h"
+#include "steam_text.h"
 #include "video.h"
 
 uint64_t rt_frame_count;
@@ -108,6 +109,7 @@ static void video_line_start(uint64_t abs_line) {
         video_end_frame();
         cheevos_frame();
         sp_frame();
+        st_frame();
         la_frame();
         cheats_frame();
         uint32_t keys = ss_game_keys(rt_keys);

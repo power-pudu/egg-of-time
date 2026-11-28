@@ -445,8 +445,8 @@ static void load_fonts(const char *lang) {
 
 /* ---- serving files ---- */
 
-/* Files rebuilt, waiting to be served. */
-typedef struct Built { uint32_t id; uint8_t *data; size_t size; } Built;
+/* Files rebuilt, waiting to be served: size bytes of data, served as cap bytes (zeros after them). */
+typedef struct Built { uint32_t id; uint8_t *data; size_t size, cap; } Built;
 
 /* The files serve these bytes from now on: copied to a buffer of their own that card reads find past the ROM's end
  * (rt_rom.more: rt_rom.data never moves, sdat.c keeps pointers into it), their FAT entries pointed there. Returns 0
@@ -455,7 +455,7 @@ static uint8_t *overlay;
 static int serve(const Built *b, int n) {
     uint32_t base = (uint32_t)((rt_rom.size + 0x1FF) & ~(size_t)0x1FF);
     size_t end = 0;
-    for (int i = 0; i < n; i++) end = ((end + 3) & ~(size_t)3) + b[i].size;
+    for (int i = 0; i < n; i++) end = ((end + 3) & ~(size_t)3) + b[i].cap;
     if (!n || (uint64_t)base + end > 0xFFFFFFFFu) return 0;
     uint8_t *o = malloc(end);
     if (!o) return 0;
@@ -465,10 +465,12 @@ static int serve(const Built *b, int n) {
     for (int i = 0; i < n; i++) {
         at = (at + 3) & ~(size_t)3;
         memcpy(o + at, b[i].data, b[i].size);
+        memset(o + at + b[i].size, 0, b[i].cap - b[i].size);
         put32(rt_rom.data + fat + b[i].id * 8, (uint32_t)(base + at));
-        put32(rt_rom.data + fat + b[i].id * 8 + 4, (uint32_t)(base + at + b[i].size));
-        at += b[i].size;
+        put32(rt_rom.data + fat + b[i].id * 8 + 4, (uint32_t)(base + at + b[i].cap));
+        at += b[i].cap;
     }
+    free(overlay);
     overlay = o, rt_rom.more = o, rt_rom.more_at = base, rt_rom.more_size = (uint32_t)end;
     return 1;
 }
@@ -481,6 +483,15 @@ typedef struct File { char path[128]; uint32_t id, start, end; int modded; } Fil
 static File *files;
 static int file_count, listed, learned = -1; /* learned: -1 not tried yet */
 static char applied[16]; /* the language served, "" none */
+static int padded;        /* the files are served with room for any language (a Steam copy connected) */
+
+/* The room a text file is served with while a Steam copy is connected, so that any of the copy's languages can be
+ * written over the game's copy of it in RAM later (st_frame): the most a language makes a file grow is 24% (Korean;
+ * German 18%). */
+static size_t cap_of(const File *f) {
+    size_t n = f->end - f->start;
+    return (n + n * 3 / 10 + 64 + 3) & ~(size_t)3;
+}
 
 /* The dump's bytes of file id (rt_rom.path: never patched); NULL if unreadable. */
 static uint8_t *dump_file(SDL_IOStream *io, uint32_t id, uint32_t *size) {
@@ -574,8 +585,6 @@ static uint8_t *rebuild(const Msg *m, const char *path, const char *lang, size_t
     return out;
 }
 
-/* Serves the game's text in the language the settings ask for, before the game starts: the game reads its text
- * files once, at boot, and keeps them. */
 /* The ROM's own text files served again (their FAT entries), and the extra letters forgotten. */
 static void restore(void) {
     uint32_t fat = le32(rt_rom.data + 0x48);
@@ -586,24 +595,26 @@ static void restore(void) {
     rt_rom.more = NULL, rt_rom.more_at = rt_rom.more_size = 0;
     free(overlay), overlay = NULL;
     gfxfont_extra_reset();
-    applied[0] = 0;
+    applied[0] = 0, padded = 0;
 }
 
-static void apply(void) {
+/* Serves the text the settings ask for: the chosen Steam language's, else the game's own; with a Steam copy
+ * connected, every file with room for any language (cap_of). 0 when nothing changed. */
+static int apply(void) {
     const char *lang = display_steam_text_language();
-    if (!strcmp(lang, applied)) return;
-    if (*applied) restore();
-    if (!*lang) return;
+    int pad = se_available();
+    if (!strcmp(lang, applied) && pad == padded) return 0;
+    if (!pad) {
+        if (*applied || padded) restore();
+        if (!*lang) return 1;
+    }
     Uint64 t0 = SDL_GetTicks();
     list_files();
-    if (learned < 0) learned = learn(); /* from the game's own files, once */
-    if (!learned) {
-        rt_log("steam text: nothing to learn the codes from");
-        return;
-    }
-    load_fonts(lang);
-    extras = 1;
-    int served = 0, kept = 0;
+    if (*lang && learned < 0) learned = learn(); /* from the game's own files, once */
+    if (*lang && !learned) rt_log("steam text: nothing to learn the codes from");
+    int use = *lang && learned > 0;
+    if (use) load_fonts(lang), extras = 1;
+    int served = 0, rebuilt = 0, kept = 0;
     long grown = 0; /* bytes the text files grew by */
     Built *built = calloc((size_t)file_count + 1, sizeof *built);
     for (int i = 0; built && i < file_count; i++) {
@@ -611,23 +622,91 @@ static void apply(void) {
         Msg m;
         if (f->modded || !msg_parse(rt_rom.data + f->start, f->end - f->start, &m)) continue;
         font = font_of(f->path), end_code = m.end;
-        size_t len;
-        uint8_t *out = rebuild(&m, f->path, lang, &len, &kept);
-        if (out) built[served++] = (Built){f->id, out, len}, grown += (long)len - (long)(f->end - f->start);
+        size_t len = 0;
+        uint8_t *out = use ? rebuild(&m, f->path, lang, &len, &kept) : NULL;
+        if (out) rebuilt++, grown += (long)len - (long)(f->end - f->start);
+        else if (pad && (out = malloc(f->end - f->start)) != NULL) memcpy(out, rt_rom.data + f->start, len = f->end - f->start);
+        if (out) built[served++] = (Built){f->id, out, len, pad ? SDL_max(cap_of(f), len) : len};
     }
-    if (!built || !serve(built, served)) served = 0;
-    if (served) snprintf(applied, sizeof applied, "%s", lang);
-    if (!served) gfxfont_extra_reset(); /* no text uses them: the game's glyph routines as they were */
+    if (*applied || padded) { /* the files not served again: the ROM's */
+        uint32_t fat = le32(rt_rom.data + 0x48);
+        for (int i = 0; i < file_count; i++) {
+            put32(rt_rom.data + fat + files[i].id * 8, files[i].start);
+            put32(rt_rom.data + fat + files[i].id * 8 + 4, files[i].end);
+        }
+        rt_rom.more = NULL, rt_rom.more_at = rt_rom.more_size = 0;
+        free(overlay), overlay = NULL;
+    }
+    int ok = built && served && serve(built, served);
+    snprintf(applied, sizeof applied, "%s", ok && rebuilt ? lang : "");
+    padded = ok && pad;
+    if (!*applied) gfxfont_extra_reset(); /* no text uses them: the game's glyph routines as they were */
     for (int i = 0; built && i < file_count; i++) free(built[i].data);
     free(built);
     extras = 0;
-    rt_log("steam text: %s, %d files (%+ld KB) in %u ms; %d strings keep the game's text", lang, served, grown / 1024,
-           (unsigned)(SDL_GetTicks() - t0), kept);
+    if (*lang) rt_log("steam text: %s, %d files (%+ld KB) in %u ms; %d strings keep the game's text", lang, rebuilt,
+                      grown / 1024, (unsigned)(SDL_GetTicks() - t0), kept);
+    return 1;
 }
 
-void st_init(void) { apply(); }
+void st_init(void) { (void)apply(); }
 
-void st_power_on(void) { apply(); }
+void st_power_on(void) { (void)apply(); }
+
+/* The files as served before a change (FAT range, and the buffer past the ROM's end then), for st_frame. */
+typedef struct Old { uint32_t start, end; } Old;
+
+static const uint8_t *old_bytes(const Old *o, const uint8_t *more, uint32_t more_at, uint32_t more_size) {
+    if (more && o->start >= more_at && o->end <= more_at + more_size) return more + (o->start - more_at);
+    return o->end <= rt_rom.size ? rt_rom.data + o->start : NULL;
+}
+
+/* The game's copies of the text files in RAM, as they were served (byte for byte, room included: a copy changed
+ * since, or a freed block reused, no longer matches and is left alone), written over with the files now served
+ * where they fit. Returns the copies written. */
+static int patch_ram(const Old *old, const uint8_t *more, uint32_t more_at, uint32_t more_size) {
+    uint32_t fat = le32(rt_rom.data + 0x48);
+    int written = 0;
+    for (size_t at = 0; at + 16 <= RT_MAIN_RAM_SIZE; at += 4) { /* the game's blocks are 4-aligned */
+        uint8_t *p = &rt_main_ram[at];
+        if (memcmp(p, "\0\0\0\0TEXT", 8)) continue;
+        for (int i = 0; i < file_count; i++) {
+            uint32_t ol = old[i].end - old[i].start;
+            const uint8_t *ob = old_bytes(&old[i], more, more_at, more_size);
+            if (!ob || ol < 16 || at + ol > RT_MAIN_RAM_SIZE || memcmp(p, ob, ol)) continue;
+            Old now = {le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
+            const uint8_t *nb = old_bytes(&now, rt_rom.more, rt_rom.more_at, rt_rom.more_size);
+            uint32_t nl = now.end - now.start;
+            if (nb && nl <= ol && (nb != ob || nl != ol)) {
+                memcpy(p, nb, nl);
+                memset(p + nl, 0, ol - nl);
+                written++;
+            }
+            break;
+        }
+    }
+    return written;
+}
+
+void st_frame(void) {
+    const char *lang = display_steam_text_language();
+    if (!padded || (!strcmp(lang, applied))) return; /* without room kept, a change waits for the game's boot */
+    uint32_t fat = le32(rt_rom.data + 0x48);
+    Old *old = malloc((size_t)(file_count + 1) * sizeof *old);
+    if (!old) return;
+    for (int i = 0; i < file_count; i++) old[i] = (Old){le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
+    uint8_t *more = overlay;
+    uint32_t more_at = rt_rom.more_at, more_size = rt_rom.more_size;
+    overlay = NULL; /* kept until the RAM copies are matched against it */
+    Uint64 t0 = SDL_GetTicks();
+    if (apply()) {
+        int n = patch_ram(old, more, more_at, more_size);
+        rt_log("steam text: now %s, %d copies in RAM rewritten (%u ms)", *applied ? applied : "the game's own text", n,
+               (unsigned)(SDL_GetTicks() - t0));
+    }
+    if (overlay != more) free(more);
+    free(old);
+}
 
 const char *st_served(void) { return applied; }
 

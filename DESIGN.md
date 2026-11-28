@@ -163,14 +163,23 @@ original bytes, and caches the result per region until the region is written.
     and `SteamAPI_ISteamUserStats_*`) through GetProcAddress.
   - Use Steam translation (`steamtext`, No by default) in Translation language (`steamlang`: a code of the copy's
     `Localize/<code>/msg/` folders, every one listed), `runtime/steam_text.c`: the game's text in that language. The
-    game reads its 75 text files (`msg/big/*.msg`, `msg/small/*.msg`) once, at boot, and keeps them (a switch made
-    after boot left the title menu and the load screen in English), so it is applied before the game starts
-    (`st_init`, after the graphics mods) or when System Settings powers it on again (`st_power_on`, from
-    `threads_power_on` with every game thread dropped: the language served before is put back first, then the new one
-    built), else at the next start; changing the extra letters below under text already in RAM would also break it.
+    game reads its 75 text files (`msg/big/*.msg`, `msg/small/*.msg`) from the card as a scene needs them and drops
+    them after, except 3 it keeps from boot (the title menu, the load screen; 107, 107 and 347 strings at
+    0x02235cdc, 0x022369b8, 0x02237664). The language is served before the game starts (`st_init`, after the graphics
+    mods), and changed at once in game (`st_frame`, at VBlank on the game thread, about 80 ms): the files are rebuilt
+    and served, then every copy of a text file in main RAM that is still byte for byte the file as served before
+    (a 4-aligned `"\0\0\0\0TEXT"` and its whole served length: a changed copy, or a freed block reused, no longer
+    matches and is left alone) is written over with the new one and zeros after it. For the new file to fit, while a
+    Steam copy is connected every text file is served with room for any language, the game's own text included:
+    its size + 30% + 64 bytes (the most a language grows a file is 24%, Korean; German 18%), zeros after it, which
+    the game's blocks then hold. Text already drawn keeps its language until drawn again; a copy that does not match
+    (a save state's RAM from another language or build) takes the new language when the game reads the file again.
+    The extra letters below are a fixed function of the character, so text in RAM keeps meaning the same letters.
+    Without a Steam copy (nothing padded) a change waits for System Settings' restart (`st_power_on`) or the next
+    start.
     System Settings > Language lists the copy's languages after the game's own (`display_setting_count/get/set`):
-    choosing one sets `steamtext` and `steamlang`, and the restart prompt asks while the language chosen differs from
-    the one served (`st_served`). The menu's text follows the Steam language chosen (`display_ui_language`), the
+    choosing one sets `steamtext` and `steamlang`, served at once; the restart prompt asks only for a change of
+    the game's own language. The menu's text follows the Steam language chosen (`display_ui_language`), the
     game's screens' runtime texts the one served (`ui_game_language`); the firmware language stays the game's own.
     A `.msg` file: `"\0\0\0\0TEXT"`, u8 slots, u24 strings, u32 file size, then a u32 offset per slot, string by
     string (the last slot ends at the file's end). USA and Europe have 4 slots (1 English, 3 French, 0 and 2 empty:

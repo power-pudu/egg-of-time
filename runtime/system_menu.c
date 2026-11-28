@@ -391,7 +391,7 @@ static uint32_t input(uint32_t keys) {
         display_setting_set(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
         rt_menu_cursor_sound(); /* as the cursor moving: the option's value moves along */
         if ((cursor == SET_LANGUAGE || cursor == SET_LANGUAGE_JP) &&
-            (display_language() != rt_language() || SDL_strcmp(display_steam_text_language(), st_served()))) {
+            display_language() != rt_language()) { /* a Steam language is served at once (st_frame) */
             confirm = CONFIRM_LANGUAGE;
             yes = 0;
         }

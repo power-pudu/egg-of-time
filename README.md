@@ -146,8 +146,9 @@ The DS shows the game on two screens. Egg of Time shows it on one by default:
 - **Steam translations** (with your Steam copy connected): System Settings > Connect Steam version > Use Steam
   translation shows the game's text in a language of the Steam release (Translation language), Chinese, Japanese and
   Korean included. System Settings > Language lists them too, after the game's own languages, as "<language>
-  (Steam)", and System Settings itself is in that language. It is read from your copy when the game boots, so the
-  menu asks whether to restart now or keep the change for the next start; nothing is copied or saved. Letters the game's font lacks are drawn from a font mod's font file when it has them, else from
+  (Steam)", and System Settings itself is in that language. It changes at once, in game: text already on
+  screen keeps its language until the game draws it again (a menu reopened, the next scene). Only the game's own
+  languages (English, French, Japanese) still need a restart. Nothing is copied or saved. Letters the game's font lacks are drawn from a font mod's font file when it has them, else from
   your system's fonts (on Linux, install Noto Sans CJK for Chinese, Japanese and Korean). A few lines the Steam
   release writes with its own button prompts keep the game's text, and so does a file a translation patch changed.
 - **Zoom out** (System Settings; Off by default, 85% or 77%, which is 80% above 60 fps): shows more of the world while exploring, in battle and
