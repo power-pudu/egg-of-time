@@ -15,7 +15,13 @@
  *
  * Unpacking a large track takes tens of milliseconds, too long for the game thread: a worker thread unpacks what
  * the game asks for, and the last 4 tracks stay in memory, so going back and forth (field and battle music) is
- * immediate. */
+ * immediate.
+ *
+ * Sound effects (Override sounds) are Sound/SE/SE_xxx.sab, the same banks with one mono material: HCA (codec 7) or
+ * 16-bit little-endian PCM (codec 1, not masked: the stream right after the material's 0x20 bytes and its
+ * extradata). An effect cannot wait to be unpacked, so the first one asked for has the worker unpack all of them
+ * (about 30 MB), one at a time between music requests; until an effect is ready the DS's plays. They stay in memory
+ * for the program's life. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +56,7 @@ static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | 
 
 static void path_of(const char *seq, char *out, size_t n) { snprintf(out, n, "Sound/BGM/%s.sab", seq); }
 
-/* The first material of bank d (n bytes) into t, unmasked in place; 0 when it is not an HCA track. */
+/* The first material of bank d (n bytes) into t, unmasked in place; 0 when it is neither HCA nor PCM. */
 static int parse(uint8_t *d, size_t n, SteamTrack *t) {
     if (n < 0x60 || memcmp(d, "sabf", 4)) return 0;
     size_t mtrl = 0;
@@ -59,8 +65,19 @@ static int parse(uint8_t *d, size_t n, SteamTrack *t) {
     }
     if (!mtrl || mtrl + 0x14 > n || rd16(d + mtrl + 4) < 1) return 0;
     size_t m = mtrl + rd32(d + mtrl + 0x10);
-    if (m < mtrl || m + 0x30 > n || d[m + 5] != 7) return 0;
+    if (m < mtrl || m + 0x30 > n || (d[m + 5] != 7 && d[m + 5] != 1)) return 0;
     size_t extra = rd32(d + m + 0x14), stream = rd32(d + m + 0x18);
+    int64_t start = rd32(d + m + 0x0c), end = rd32(d + m + 0x10);
+    if (d[m + 5] == 1) { /* PCM */
+        size_t at = m + 0x20, room = n - at;
+        if (extra > room || (stream & ~(size_t)1) > room - extra || stream < 2) return 0;
+        t->data = d + at + extra;
+        t->len = stream & ~(size_t)1;
+        t->pcm = 1;
+        t->loop_start = start || end ? start : 0;
+        t->loop_end = start || end ? end + 1 : -1;
+        return 1;
+    }
     size_t room = n - (m + 0x30);
     if (extra < 0x10 || stream > room || extra - 0x10 > room - stream) return 0;
     uint8_t *h = d + m + 0x30;
@@ -72,8 +89,7 @@ static int parse(uint8_t *d, size_t n, SteamTrack *t) {
         for (size_t i = header; i < len; i++) h[i] ^= key[(k + i - header) & 255];
     }
     int64_t delay = (int64_t)h[0x14] << 8 | h[0x15];
-    int64_t start = rd32(d + m + 0x0c), end = rd32(d + m + 0x10);
-    t->hca = h;
+    t->data = h;
     t->len = len;
     t->loop_start = start || end ? start + delay : 0;
     t->loop_end = start || end ? end + 1 + delay : -1;
@@ -92,6 +108,9 @@ typedef struct Slot {
 } Slot;
 
 static Slot slots[4];
+enum { EFFECTS = 512 };
+static struct Effect { int state; uint8_t *data; SteamTrack track; } effects[EFFECTS]; /* EMPTY until unpacked */
+static int effects_next = -1; /* the next effect the worker unpacks (-1: not asked for yet; EFFECTS: all done) */
 static SDL_Mutex *lock;
 static SDL_Condition *wake;
 static uint64_t asked;
@@ -103,6 +122,23 @@ static int SDLCALL worker(void *unused) {
         Slot *s = NULL;
         for (int i = 0; i < 4 && !s; i++) {
             if (slots[i].state == QUEUED) s = &slots[i];
+        }
+        if (!s && effects_next >= 0 && effects_next < EFFECTS) { /* an effect, between music requests */
+            int i = effects_next++;
+            char path[64];
+            snprintf(path, sizeof path, "Sound/SE/SE_%03X.sab", i);
+            SDL_UnlockMutex(lock);
+            size_t n = 0;
+            uint8_t *d = se_has(path) ? se_read(path, &n) : NULL;
+            SteamTrack t = {0};
+            int had = d != NULL;
+            if (d && !parse(d, n, &t)) free(d), d = NULL;
+            if (had && !d) rt_log("steam sound: %s cannot be read", path);
+            SDL_LockMutex(lock);
+            effects[i].data = d;
+            effects[i].track = t;
+            effects[i].state = d ? READY : FAILED;
+            continue;
         }
         if (!s) {
             SDL_WaitCondition(wake, lock);
@@ -176,6 +212,23 @@ int steam_music_get(const char *seq, SteamTrack **out) {
     return r;
 }
 
+int steam_sound_get(const char *seq, SteamTrack **out) {
+    char path[64], *end;
+    long i = strncmp(seq, "SE_", 3) ? -1 : strtol(seq + 3, &end, 16);
+    if (i < 0 || i >= EFFECTS || *end) return -1;
+    snprintf(path, sizeof path, "Sound/SE/%s.sab", seq);
+    if (!se_has(path) || !start()) return -1;
+    SDL_LockMutex(lock);
+    if (effects_next < 0) { /* the first effect asked for: unpack them all */
+        effects_next = 0;
+        SDL_SignalCondition(wake);
+    }
+    int state = effects[i].state;
+    if (state == READY) *out = &effects[i].track;
+    SDL_UnlockMutex(lock);
+    return state == READY ? 1 : state == FAILED ? -1 : 0;
+}
+
 void steam_music_release(SteamTrack *t) {
     if (!t || !lock) return;
     SDL_LockMutex(lock);
@@ -185,9 +238,29 @@ void steam_music_release(SteamTrack *t) {
     SDL_UnlockMutex(lock);
 }
 
+/* One track or effect of the check: logged with its loop seek; 1 if it is sound. */
+static int check_one(const char *kind, const char *seq, SteamTrack *t, double ms) {
+    size_t header = t->pcm ? 0 : (size_t)t->data[6] << 8 | t->data[7];
+    int ok = t->pcm || (header + 2 <= t->len && t->data[header] == 0xFF && t->data[header + 1] == 0xFF);
+    printf("steam %s: %s %zu bytes, %s, loop %lld-%lld, %.1f ms%s", kind, seq, t->len, t->pcm ? "pcm" : "hca",
+           (long long)t->loop_start, (long long)t->loop_end, ms, ok ? "" : " NO SYNC");
+    if (t->loop_end >= 0) { /* the loop: a seek back to its start lands in its block */
+        int64_t landed = -1, start = t->loop_start;
+        int seek = music_loop_check(seq, t, &landed); /* gives the reference up */
+        printf(", seek to %lld%s%s", (long long)landed, seek ? "" : " SEEK FAILED",
+               t->pcm || start % 1024 >= 128 ? "" : " (seam: within a block's overlap)");
+        ok &= seek;
+    } else {
+        steam_music_release(t);
+    }
+    printf("\n");
+    return ok;
+}
+
 void steam_music_check(void) {
     if (!getenv("EGG_STEAMMUSIC_CHECK")) return;
-    int tracks = 0, bad = 0;
+    int tracks = 0, effects_n = 0, pcm = 0, bad = 0;
+    double open_us = 0, open_max = 0;
     for (int i = 0; i <= 0x62; i++) {
         char seq[16];
         snprintf(seq, sizeof seq, "BGM_%02X", i);
@@ -202,22 +275,36 @@ void steam_music_check(void) {
             bad++;
             continue;
         }
-        size_t header = (size_t)t->hca[6] << 8 | t->hca[7];
-        int sync = header + 2 <= t->len && t->hca[header] == 0xFF && t->hca[header + 1] == 0xFF;
-        printf("steam music: %s %zu bytes, loop %lld-%lld, %.1f ms%s", seq, t->len, (long long)t->loop_start,
-               (long long)t->loop_end, (double)(SDL_GetTicksNS() - t0) / 1e6, sync ? "" : " NO SYNC");
-        bad += !sync;
-        if (t->loop_end >= 0) { /* the loop: a seek back to its start lands in its block */
-            int64_t landed = -1, start = t->loop_start;
-            int ok = music_loop_check(seq, t, &landed); /* gives the reference up */
-            printf(", seek to %lld%s%s", (long long)landed, ok ? "" : " SEEK FAILED",
-                   start % 1024 >= 128 ? "" : " (seam: within a block's overlap)");
-            bad += !ok;
-        } else {
-            steam_music_release(t);
-        }
-        printf("\n");
+        bad += !check_one("music", seq, t, (double)(SDL_GetTicksNS() - t0) / 1e6);
     }
-    printf("steam music: %d tracks, %d bad\n", tracks, bad);
+    Uint64 t0 = SDL_GetTicksNS();
+    for (int i = 0; i < EFFECTS; i++) {
+        char seq[16], path[64];
+        snprintf(seq, sizeof seq, "SE_%03X", i);
+        snprintf(path, sizeof path, "Sound/SE/%s.sab", seq);
+        if (!se_has(path)) continue;
+        SteamTrack *t = NULL;
+        int r;
+        while ((r = steam_sound_get(seq, &t)) == 0) SDL_Delay(1);
+        effects_n++;
+        if (r < 0) {
+            printf("steam sound: %s FAILED\n", seq);
+            bad++;
+            continue;
+        }
+        pcm += t->pcm;
+        double us = music_open_cost(seq, t);
+        open_us += us;
+        open_max = SDL_max(open_max, us);
+        bad += !check_one("sound", seq, t, us / 1e3); /* for an effect: opening it */
+    }
+    printf("steam music: %d tracks, %d effects (%d pcm) unpacked in %.0f ms, %d bad\n", tracks, effects_n, pcm,
+           (double)(SDL_GetTicksNS() - t0) / 1e6, bad);
+    int by_samples = 0, by_number = 0, wrong = 0;
+    music_identify_check(&by_samples, &by_number, &wrong);
+    printf("steam sound: identification: %d effects that share data told apart by their samples, %d by the number "
+           "the game asks for, %d wrong\n", by_samples, by_number, wrong);
+    bad += wrong;
+    if (effects_n) printf("steam sound: opening an effect costs %.0f us on average, %.0f at most\n", open_us / effects_n, open_max);
     exit(0);
 }

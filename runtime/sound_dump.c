@@ -70,7 +70,7 @@ static void dump_capture(const float *buf, uint32_t frames) {
 #define snd_command_list dump_snd_command_list
 #define snd_update dump_snd_update
 #define snd_state dump_snd_state
-static inline void dump_music_prepare(int pno, uint32_t data) { (void)pno, (void)data; }
+static inline void dump_music_prepare(int pno, uint32_t data, uint32_t bank) { (void)pno, (void)data, (void)bank; }
 static inline void dump_music_pno(int pno) { (void)pno; }
 static inline void dump_music_reset(void) {}
 static inline int dump_music_query(int pno) { (void)pno; return 0; }

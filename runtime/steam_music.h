@@ -1,11 +1,12 @@
-/* The Steam release's music, read from the player's own copy (steam_music.c). */
+/* The Steam release's music and sound effects, read from the player's own copy (steam_music.c). */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 typedef struct SteamTrack {
-    const uint8_t *hca;           /* an HCA file, unmasked, in memory */
+    const uint8_t *data;          /* in memory: an HCA file, unmasked, or (pcm) 16-bit little-endian samples */
     size_t len;
+    int pcm;                      /* data is PCM: 48000 Hz mono */
     int64_t loop_start, loop_end; /* in samples as FFmpeg decodes the file, end exclusive; loop_end < 0: plays once */
 } SteamTrack;
 
@@ -16,5 +17,10 @@ int steam_music_has(const char *seq);
 int steam_music_get(const char *seq, SteamTrack **out);
 void steam_music_release(SteamTrack *t);
 
-/* EGG_STEAMMUSIC_CHECK=1: unpacks every track the copy has, logs each and exits (main thread, at start). */
+/* Game thread, never waits: 1 and *out when the copy's sound effect seq ("SE_0A3": Sound/SE/SE_0A3.sab) is in
+ * memory (kept for the program's life: releasing it does nothing); 0 while the effects are being unpacked (the first
+ * call starts unpacking all of them); -1 when the copy has none or it is damaged. */
+int steam_sound_get(const char *seq, SteamTrack **out);
+
+/* EGG_STEAMMUSIC_CHECK=1: unpacks every track and effect the copy has, logs each and exits (main thread, at start). */
 void steam_music_check(void);

@@ -21,6 +21,8 @@ and which sample folders each one plays from.
   With LOOPSTART / LOOPEND tags it loops instead, until the game stops the effect.
 - The game's volume changes for the effect apply to it.
 - An effect without a file here plays as usual.
+- With a Steam copy connected and Override sounds on, effect files and sample files
+  here still come first: an effect with sample files keeps the game's own sound.
 
 Samples
 -------

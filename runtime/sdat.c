@@ -92,6 +92,7 @@ static void read_archive(void) {
             if (!d || size < 0x1C || memcmp(d, "SSEQ", 4) || le32(d + 0x18) >= size) continue;
             SdatSeq *q = &seqs[seq_count++];
             snprintf(q->name, sizeof q->name, "%s", name);
+            q->number = (int)i;
             q->data = d + le32(d + 0x18);
             q->size = size - le32(d + 0x18);
             q->bank = le16(s + e + 4);

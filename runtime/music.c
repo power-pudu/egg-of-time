@@ -19,8 +19,14 @@
  * Override music (steammusic): without a mod file (or with Mods off), a BGM the player's Steam copy has plays the
  * Steam release's version (steam_music.c), from memory through an AVIOContext (FFmpeg's HCA demuxer), with the
  * track's own loop points; a track without them plays once. Its data is unpacked on a worker thread: until it is
- * ready the player's source waits (pending), silent, with the sequence muted. */
+ * ready the player's source waits (pending), silent, with the sequence muted.
+ *
+ * Override sounds (steamsounds): an effect with no mod file, whose instruments' wave archives have no sample files
+ * of the player's (Mods on), plays the Steam release's effect when it is in memory (steam_sound_get never waits;
+ * until then the DS's plays): HCA, or PCM through FFmpeg's s16le demuxer, as an effect mod (once to its end, or
+ * looping with its loop points until the game stops it). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <libavcodec/avcodec.h>
@@ -38,6 +44,7 @@
 #define PLAYERS 16
 #define MUSIC_GAIN 1.0f /* a replacement at full volume, against the game's mix */
 #define STEAM_MUSIC_GAIN 1.5f /* +3.5 dB: the Steam release's music is mastered quieter than the DS's mix */
+#define STEAM_SOUND_GAIN 1.5f /* the Steam release's sound effects against the DS's */
 
 /* ---- the sound archive's music and effect sequences ---- */
 
@@ -47,24 +54,45 @@ static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | 
 
 static int is_effect(const SdatSeq *q) { return !strncmp(q->name, "SE_", 3); }
 
-/* The music or effect sequences (by name: BGM_*, SE_*) whose data is at `addr` in game memory, longest first (one
- * sequence's data can begin another's): up to `max`, their number returned. */
-static int identify(uint32_t addr, const SdatSeq **found, int max) {
+/* Sequence q's bank plays from wave archive `arc` (its first; -1: unknown, any does). */
+static int uses_arc(const SdatSeq *q, int arc) {
+    int count;
+    const SdatFile *banks = sdat_banks(&count);
+    return arc < 0 || (q->bank >= 0 && q->bank < count && banks[q->bank].wave_arcs[0] == arc);
+}
+
+/* The music or effect sequences (by name: BGM_*, SE_*) whose data is at `addr` in game memory, up to `max`, their
+ * number returned. Many effects have the same sequence and the same bank, and differ only in the wave archive the
+ * bank plays (its samples): those whose bank plays `arc` (the one the loaded bank links to) come first; then the one
+ * the game asked for (archive number `asked`, -1 unknown: some effects are the very same archive entry on the DS, and
+ * only the number tells them apart); then the longest (one sequence's data can begin another's). */
+static uint8_t at_addr(uint32_t addr, const uint8_t *bytes, uint32_t k) { return bytes ? bytes[k] : rt_r8(addr + k); }
+
+/* bytes (len long), if not NULL, stands for game memory at addr (beyond it nothing matches): music_identify_check. */
+static int identify(uint32_t addr, const uint8_t *bytes, uint32_t len, int arc, int asked, const SdatSeq **found,
+                    int max) {
     int count, n = 0;
     const SdatSeq *seqs = sdat_seqs(&count);
+#define ASKED(q) ((q)->number == asked)
+#define BEFORE(a, b) (uses_arc(a, arc) != uses_arc(b, arc) ? uses_arc(a, arc)                                         \
+                      : ASKED(a) != ASKED(b)                ? ASKED(a)                                                 \
+                                                            : (a)->size > (b)->size)
     for (int i = 0; i < count; i++) {
         const SdatSeq *q = &seqs[i];
         if (strncmp(q->name, "BGM_", 4) && !is_effect(q)) continue;
+        if (bytes && q->size > len) continue;
         uint32_t k = 0;
-        while (k < q->size && rt_r8(addr + k) == q->data[k]) k++;
+        while (k < q->size && at_addr(addr, bytes, k) == q->data[k]) k++;
         if (k < q->size) continue;
         int at;
         if (n < max) at = n++;
-        else if (found[max - 1]->size < q->size) at = max - 1;
+        else if (BEFORE(q, found[max - 1])) at = max - 1;
         else continue;
-        while (at > 0 && found[at - 1]->size < q->size) found[at] = found[at - 1], at--;
+        while (at > 0 && BEFORE(q, found[at - 1])) found[at] = found[at - 1], at--;
         found[at] = q;
     }
+#undef BEFORE
+#undef ASKED
     return n;
 }
 
@@ -114,7 +142,7 @@ static int read_mem(void *opaque, uint8_t *buf, int n) {
     int64_t left = (int64_t)s->track->len - s->mem_pos;
     if (left <= 0) return AVERROR_EOF;
     if (n > left) n = (int)left;
-    memcpy(buf, s->track->hca + s->mem_pos, (size_t)n);
+    memcpy(buf, s->track->data + s->mem_pos, (size_t)n);
     s->mem_pos += n;
     return n;
 }
@@ -163,7 +191,11 @@ static Source *open_source(const char *path, int msu, SteamTrack *track) {
         }
         s->fmt->pb = s->avio;
         s->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-        in = av_find_input_format("hca");
+        in = av_find_input_format(track->pcm ? "s16le" : "hca");
+        if (track->pcm) {
+            av_dict_set(&opts, "sample_rate", "48000", 0);
+            av_dict_set(&opts, "ch_layout", "mono", 0);
+        }
     } else if (msu) {
         uint8_t h[8] = {0};
         SDL_IOStream *f = SDL_IOFromFile(path, "rb");
@@ -182,7 +214,8 @@ static Source *open_source(const char *path, int msu, SteamTrack *track) {
     }
     int ok = avformat_open_input(&s->fmt, track ? "" : path, in, &opts) == 0;
     av_dict_free(&opts);
-    ok = ok && avformat_find_stream_info(s->fmt, NULL) >= 0;
+    /* a Steam track's demuxer sets its stream whole (and an effect opens on the game thread, often) */
+    ok = ok && (track || avformat_find_stream_info(s->fmt, NULL) >= 0);
     if (ok) s->stream = av_find_best_stream(s->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     ok = ok && s->stream >= 0;
     const AVCodec *codec = ok ? avcodec_find_decoder(s->fmt->streams[s->stream]->codecpar->codec_id) : NULL;
@@ -213,8 +246,13 @@ static Source *open_source(const char *path, int msu, SteamTrack *track) {
             s->loop_end = end > start ? end : len > 0 ? start + len : -1;
         }
     }
-    rt_log("sound mod: %s (%s, %d Hz, loop %lld-%lld)", path, codec->name, s->rate, (long long)s->loop_start,
-           (long long)s->loop_end);
+    static uint8_t logged[512 / 8]; /* Steam effects: logged the first time only (they can play many times a second) */
+    int effect = track && !strncmp(path, "SE_", 3), k = effect ? (int)strtol(path + 3, NULL, 16) & 511 : 0;
+    if (!effect || !(logged[k / 8] & 1 << k % 8)) {
+        rt_log("%s: %s (%s, %d Hz, loop %lld-%lld)", track ? effect ? "steam sound" : "steam music" : "sound mod", path,
+               codec->name, s->rate, (long long)s->loop_start, (long long)s->loop_end);
+        if (effect) logged[k / 8] |= (uint8_t)(1 << k % 8);
+    }
     return s;
 }
 
@@ -298,6 +336,42 @@ int music_loop_check(const char *seq, SteamTrack *t, int64_t *landed) {
     return ok;
 }
 
+/* Bank files a and b are the same but for their wave archive links (0x18-0x37, filled once loaded). */
+void music_identify_check(int *by_samples, int *by_number, int *wrong) {
+    int count, nb;
+    const SdatSeq *seqs = sdat_seqs(&count);
+    const SdatFile *banks = sdat_banks(&nb);
+    *by_samples = *by_number = *wrong = 0;
+    for (int i = 0; i < count; i++) {
+        const SdatSeq *q = &seqs[i];
+        if (!is_effect(q) || !q->size || q->bank < 0 || q->bank >= nb) continue;
+        const SdatSeq *asked[1], *unasked[1];
+        int arc = banks[q->bank].wave_arcs[0], others = 0;
+        identify(0, q->data, q->size, arc, q->number, asked, 1);
+        identify(0, q->data, q->size, arc, -1, unasked, 1);
+        for (int j = 0; j < count; j++) { /* other effects its data also matches */
+            const SdatSeq *p = &seqs[j];
+            others += p != q && is_effect(p) && p->size <= q->size && !memcmp(p->data, q->data, p->size);
+        }
+        if (asked[0] != q) {
+            printf("steam sound: %s is MISIDENTIFIED as %s\n", q->name, asked[0]->name);
+            (*wrong)++;
+        } else if (unasked[0] != q) {
+            (*by_number)++;
+        } else {
+            *by_samples += others > 0;
+        }
+    }
+}
+
+double music_open_cost(const char *seq, SteamTrack *t) {
+    Uint64 t0 = SDL_GetTicksNS();
+    Source *s = open_source(seq, 0, t);
+    if (s) fill(s, SPU_RATE / 60); /* a frame's worth, as music_mix asks */
+    close_source(s);
+    return (double)(SDL_GetTicksNS() - t0) / 1e3;
+}
+
 /* ---- the driver's side (snd.c) ---- */
 
 static const char *const extensions[] = {"ogg", "opus", "flac", "mp3", "wav", "m4a", "aac", "pcm"};
@@ -321,13 +395,37 @@ static Source *open_replacement(const SdatSeq *q) {
     return NULL;
 }
 
-void music_prepare(int pno, uint32_t seq_data) {
+/* With Mods on, the player has sample files for one of the wave archives effect q's instruments play from. */
+static int has_sample_mods(const SdatSeq *q) {
+    int count;
+    const SdatFile *banks = sdat_banks(&count);
+    if (q->bank < 0 || q->bank >= count) return 0;
+    for (int k = 0; k < 4; k++) {
+        if (banks[q->bank].wave_arcs[k] >= 0 && sound_mod_arc_has_files(banks[q->bank].wave_arcs[k])) return 1;
+    }
+    return 0;
+}
+
+/* The game's sequence players (the sound library's, 16 of 0x44 bytes, set up by main 0x020127a8): at +0x38 the
+ * archive number of the sequence a player plays, written before the driver prepares it; at +0x3c its player number. */
+#define SEQ_PLAYERS GAME_ADDR(0x0206b2a4u, 0x0206b2c4u)
+
+/* The archive number of the sequence the game asked player pno to play, -1 if the table does not hold it. */
+static int asked_number(int pno) {
+    uint32_t p = SEQ_PLAYERS + 0x44u * (uint32_t)pno;
+    return rt_r8(p + 0x3c) == (uint32_t)pno ? (int)rt_r16(p + 0x38) : -1;
+}
+
+void music_prepare(int pno, uint32_t seq_data, uint32_t bank) {
     music_stop(pno);
     if (pno < 0 || pno >= PLAYERS) return;
     const SdatSeq *found[4];
-    int n = identify(seq_data, found, 4);
+    /* SNDBankData: its first wave archive link at 0x18 (the archive's address in memory once loaded) */
+    int arc = bank >= 0x02000000u && bank < 0x02400000u ? sound_mod_identify_arc(rt_r32(bank + 0x18)) : -1;
+    int n = identify(seq_data, NULL, 0, arc, asked_number(pno), found, 4);
     is_bgm[pno] = n && !is_effect(found[0]);
     if (!n) return;
+    if (!is_bgm[pno]) n = 1; /* an effect is the first found: the others are other effects (other samples) */
     if (display_setting_get(SET_MODS)) {
         for (int i = 0; i < n && !sources[pno]; i++) sources[pno] = open_replacement(found[i]);
     }
@@ -337,6 +435,16 @@ void music_prepare(int pno, uint32_t seq_data) {
         s->pending = 1;
         SDL_strlcpy(s->seq, found[i]->name, sizeof s->seq);
         s->ref_db = found[i]->volume ? (int)SDL_lround(400.0 * SDL_log10(found[i]->volume / 127.0)) : 0;
+    }
+    for (int i = 0; i < n && !sources[pno] && !is_bgm[pno] && display_setting_get(SET_STEAM_SOUNDS); i++) {
+        if (!is_effect(found[i])) continue; /* not ready yet: the DS's effect plays */
+        if (has_sample_mods(found[i])) break; /* the player's samples come before Steam's effect */
+        SteamTrack *t = NULL;
+        if (steam_sound_get(found[i]->name, &t) != 1 || !(sources[pno] = open_source(found[i]->name, 0, t))) continue;
+        Source *s = sources[pno];
+        s->ref_db = found[i]->volume ? (int)SDL_lround(400.0 * SDL_log10(found[i]->volume / 127.0)) : 0;
+        s->effect = 1;
+        s->gain = STEAM_SOUND_GAIN;
     }
     if (!sources[pno] && is_bgm[pno]) rt_log("music: %s (no replacement)", found[0]->name);
 }
@@ -355,10 +463,14 @@ void music_reset(void) {
     }
 }
 
-/* The player's sequence ended by itself: an effect's replacement plays on to its own end (in a free tail; with
- * none, it stops with the sequence). */
+/* The player's sequence ended by itself: an effect's replacement that plays once plays on to its own end (in a free
+ * tail; with none, it stops with the sequence); a looping one stops. */
 void music_end(int pno) {
     if (pno < 0 || pno >= PLAYERS || !sources[pno] || !sources[pno]->effect || sources[pno]->ended) return;
+    if (!sources[pno]->once) { /* a looping one stops with its effect: nothing else would stop it */
+        music_stop(pno);
+        return;
+    }
     for (int i = 0; i < PLAYERS; i++) {
         if (tails[i]) continue;
         tails[i] = sources[pno];

@@ -143,7 +143,7 @@ original bytes, and caches the result per region until the region is written.
     and the folder chosen is tried and kept as `steampath` in eggoftime.ini. Once connected the page lists what the
     copy is used for, each Yes by default: Import extended maps (`steamedges`, below), Trigger Steam achievements,
     Override cutscenes (Movie mods, below), music (Music mods, below) and sounds, Use Steam translation and, with
-    it, Translation language (the copy's `Localize/<code>/msg/` folders); sounds are still to come.
+    it, Translation language (the copy's `Localize/<code>/msg/` folders).
   - Steam presence (`runtime/steam_presence.c`, Windows): with a Steam copy connected, Steam shows the player in
     the game while Egg of Time runs. The copy's `steam_api.dll` is 32-bit, so `egg-steam.exe`
     (`tools/steam_helper/egg_steam.c`, built 32-bit by the same llvm-mingw with `--target=i686-w64-mingw32`, shipped
@@ -839,7 +839,16 @@ original bytes, and caches the result per region until the region is written.
 - **Music mods** (`runtime/music.c`, FFmpeg): `mods/music/BGM_xx.<ext>` replaces the sound archive's sequence
   `BGM_xx` (symbols from `/sound/sound_data.sdat`; 97, BGM_00-BGM_60) while Mods is on. The driver (`snd.c`) only
   gets a sequence's data address, so `player_prepare` identifies it by comparing that RAM with each BGM
-  sequence's data in the ROM's SDAT (found by its header; INFO for the file and volume, FAT for the data). A
+  sequence's data in the ROM's SDAT (found by its header; INFO for the file and volume, FAT for the data). Many
+  effects share the same sequence and the same bank file and differ only in the wave archive their bank plays:
+  the loaded bank's first wave archive link (bank + 0x18, an address once loaded) is identified as sample mods
+  identify archives, and the sequences whose bank plays it come first. Then the one the game asked for: 121 effects
+  are the very same archive entry as another (one file, one bank: SE_010-SE_03F, SE_110-SE_13F and others share a
+  placeholder) and the Steam release has different sounds for some of them, so only the number tells them apart.
+  The sound library's 16 sequence players (0x44 bytes each at 0x0206b2a4, Japan 0x0206b2c4, set up by main
+  0x020127a8) hold the archive number at +0x38, written before the driver prepares the sequence, and the player
+  number at +0x3c (checked). An effect is the first found only (the others are other effects).
+  `EGG_STEAMMUSIC_CHECK` checks every effect is found as itself from its data, samples and number. A
   replaced player keeps running its sequence with its channels at VOL_MIN (status, variables and tick counts stay
   the game's); the replacement plays while the player is active, started and not paused, at the player's volume
   (player volume + extFader, which NNS fades use) relative to the archive's volume for the sequence, and stops
@@ -861,7 +870,17 @@ original bytes, and caches the result per region until the region is written.
   HCA `loop` chunk's). 66 tracks loop; the 19 without loop points play once. Unpacking takes up to 52 ms
   (BGM_62, 15 MB), so a worker thread does it: the player's source waits, silent with its sequence muted, until
   the track is ready (`music_mix` asks each mix), and the last 4 tracks stay in memory. A gain of 1.5 (+3.5 dB)
-  brings them to the DS's level. `EGG_STEAMMUSIC_CHECK=1` unpacks every track, logs it and exits.
+  brings them to the DS's level. `EGG_STEAMMUSIC_CHECK=1` unpacks every track and effect, checks each loop's seek,
+  logs them and exits.
+  Override sounds (`steamsounds`) does the same for effects: `Sound/SE/SE_xxx.sab`, 417 of the DS's 512 effects
+  (plus `SE_1A1_d`/`_e`, Steam-only parts of SE_1A1, unused), one mono 48 kHz material each: 384 HCA as above, 33
+  codec 1, 16-bit little-endian PCM (not masked, right after the material's 0x20 bytes and extradata; read through
+  FFmpeg's `s16le` demuxer). An effect cannot wait, so the first one asked for has the worker unpack them all
+  (about 30 MB, 0.4 s), one at a time between music requests, kept for the program's life; until an effect is
+  ready the DS's plays. Order: the player's `mods/sounds/SE_xxx.*`, then the DS when a wave archive of the effect's
+  bank has sample files (Mods on: the player's mods come before Steam's), then Steam's. It plays as an effect mod
+  (once to its end past the game's effect, or looping until stopped), mono and centred, gain 1.5 (measured on the
+  menu cursor against the DS's).
 - **Graphics dump** (`runtime/gfx_dump.c`, System Settings > Dump graphics): every tile sheet (`.NCGR`,
   `_ncg.bin`), every `.NCER` cell (a sprite frame) and every `_nsc.bin` screen of the ROM in memory, as indexed
   PNGs (`SDL_SavePNG`, palette indexes kept, colour 0 of each 16-colour row transparent) in

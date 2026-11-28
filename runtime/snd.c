@@ -655,7 +655,7 @@ static void player_prepare(int pno, uint32_t base, uint32_t offset, uint32_t ban
         }
     }
     p->active = 1;
-    music_prepare(pno, base);
+    music_prepare(pno, base, bank);
 }
 
 /* One tick of every track; 0 when all have ended. */
@@ -1107,7 +1107,7 @@ void snd_state(RtStateIO *s) {
         memset(ex_mod, 0, sizeof ex_mod);
         music_reset();
         for (int i = 0; i < PLAYERS; i++) {
-            if (players[i].active && players[i].tracks[0] >= 0) music_prepare(i, tracks[players[i].tracks[0]].base);
+            if (players[i].active && players[i].tracks[0] >= 0) music_prepare(i, tracks[players[i].tracks[0]].base, players[i].bank);
         }
     }
 }

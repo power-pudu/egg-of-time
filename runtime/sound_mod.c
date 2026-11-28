@@ -243,6 +243,18 @@ static int identify_arc(uint32_t addr) {
     return found;
 }
 
+/* For music.c: which effect a player loaded (effects share sequences and banks, not wave archives). */
+int sound_mod_identify_arc(uint32_t addr) { return addr >= 0x02000000u && addr < 0x02400000u ? identify_arc(addr) : -1; }
+
+int sound_mod_arc_has_files(int arc) {
+    if (!display_setting_get(SET_MODS)) return 0;
+    if (!scanned) scan();
+    for (int i = 0; i < mod_count; i++) {
+        if (mods[i].arc == arc) return 1;
+    }
+    return 0;
+}
+
 int sound_mod_sample(uint32_t arc, int index, double rate, uint32_t samples, uint32_t loop_start, int loops, double *mod_rate) {
     if (!display_setting_get(SET_MODS)) return 0;
     if (!scanned) scan();

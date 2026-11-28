@@ -51,7 +51,7 @@ void snd_update(uint64_t now);        /* driver frames, alarms and audio output 
 
 /* Music and sound effect mods (music.c): replacement files for the game's music and effect sequences. Game
  * thread. */
-void music_prepare(int pno, uint32_t seq_data); /* a player loaded the sequence whose data is at seq_data */
+void music_prepare(int pno, uint32_t seq_data, uint32_t bank); /* a player loaded the sequence whose data is at seq_data, with the bank at `bank` */
 void music_stop(int pno);                       /* the player stopped */
 void music_end(int pno);                        /* its sequence ended by itself (an effect's file plays on) */
 void music_reset(void);                         /* the driver reset or a state loaded: effects playing on stop */
@@ -66,10 +66,20 @@ void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int eff
  * *landed its first sample; 0 when the seek failed or landed elsewhere. */
 struct SteamTrack;
 int music_loop_check(const char *seq, struct SteamTrack *t, int64_t *landed);
+/* EGG_STEAMMUSIC_CHECK: what opening and closing a Steam effect's source costs the game thread (microseconds). */
+double music_open_cost(const char *seq, struct SteamTrack *t);
+/* EGG_STEAMMUSIC_CHECK: which effect each DS effect is taken for when the game asks for it (its data, samples and
+ * number); logs those taken for another, and counts: effects that share data told apart by their samples, those the
+ * same archive entry on the DS told apart by the number only, and wrong ones. */
+void music_identify_check(int *by_samples, int *by_number, int *wrong);
 
 /* Sample mods (sound_mod.c): replacement files for single waves of the archive's wave archives. Game thread. */
 /* The mod for wave `index` of the wave archive at `arc` in game memory, of `rate` Hz, looping from loop_start (of
  * `samples`; loops 0: once): its id + 1 (0: none), and its rate over the wave's. */
 int sound_mod_sample(uint32_t arc, int index, double rate, uint32_t samples, uint32_t loop_start, int loops, double *mod_rate);
+/* With Mods on: the player has sample files for the archive's wave archive `arc` (its index in sdat_wave_arcs). */
+int sound_mod_arc_has_files(int arc);
+/* The wave archive at addr in game memory (its index in sdat_wave_arcs), or -1. */
+int sound_mod_identify_arc(uint32_t addr);
 /* A sample mod's 16-bit mono data, its length and loop start (samples; loop < 0: once), or NULL. */
 const int16_t *sound_mod_data(int mod, uint32_t *len, int32_t *loop);

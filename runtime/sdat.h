@@ -6,6 +6,7 @@
 
 typedef struct SdatSeq {
     char name[16];        /* BGM_18, SE_0A3... */
+    int number;           /* its number in the archive (what the game asks for) */
     const uint8_t *data;  /* the sequence's data (what the driver gets the address of), in the ROM image */
     uint32_t size;
     int bank;             /* its instrument bank, or -1 */
