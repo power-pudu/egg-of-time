@@ -138,6 +138,10 @@ def zig_subset(zig_dir, kit_include):
     probe reads, and lib/std/std.zig, by which zig finds its lib folder."""
     zig_dir = os.path.realpath(zig_dir)
     files = {"zig", "LICENSE", os.path.join("lib", "std", "std.zig")}
+    if MACOS:  # what zig links macOS code with: its SDKSettings.json and libSystem stubs, not reported by -M
+        darwin = os.path.join(zig_dir, "lib", "libc", "darwin")
+        files.update(os.path.relpath(f, zig_dir) for f in glob.glob(os.path.join(darwin, "**", "*"), recursive=True)
+                     if os.path.isfile(f))
     with tempfile.TemporaryDirectory() as tmp:
         deps = zig_probe(os.path.join(zig_dir, "zig"), kit_include, tmp, deps=True)
     for p in re.split(r"(?<!\\)\s+", deps.replace("\\\n", " ")):
