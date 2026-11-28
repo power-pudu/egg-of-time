@@ -160,7 +160,7 @@ static Setting settings[SET_COUNT] = {
     /* The Steam version, read from the player's own copy (steam_edges.c), listed once one is connected. Import extended
      * maps: in widescreen, beside the rooms, the tiles the Steam release draws there. The others are still to come. */
     [SET_STEAM] = {"steamedges", "Import extended maps", 2, 1, yesno_names, yesno_labels},
-    [SET_STEAM_CHEEVOS] = {"steamcheevos", "Trigger Steam achievements", 2, 1, yesno_names, yesno_labels},
+    [SET_STEAM_ACHIEVEMENTS] = {"steamachievements", "Trigger Steam achievements", 2, 1, yesno_names, yesno_labels},
     [SET_STEAM_MOVIES] = {"steammovies", "Override cutscenes", 2, 1, yesno_names, yesno_labels},
     [SET_STEAM_MUSIC] = {"steammusic", "Override music", 2, 1, yesno_names, yesno_labels},
     [SET_STEAM_SOUNDS] = {"steamsounds", "Override sounds", 2, 1, yesno_names, yesno_labels},
@@ -1369,7 +1369,7 @@ int display_setting_shown(int id) {
     case SET_ZOOM_UI: return SETTING(SET_ZOOM) != 0;
     case SET_FILL: return SETTING(SET_ASPECT) != ASPECT_ORIGINAL || SETTING(SET_ZOOM);
     case SET_STEAM:
-    case SET_STEAM_CHEEVOS:
+    case SET_STEAM_ACHIEVEMENTS:
     case SET_STEAM_MOVIES:
     case SET_STEAM_MUSIC:
     case SET_STEAM_SOUNDS:

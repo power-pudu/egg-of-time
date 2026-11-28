@@ -98,7 +98,7 @@ void sp_start(void) {
 }
 
 void sp_frame(void) {
-    if (!helper_in || !display_setting_get(SET_STEAM_CHEEVOS)) return;
+    if (!helper_in || !display_setting_get(SET_STEAM_ACHIEVEMENTS)) return;
     uint16_t seen = rt_r16(ENDINGS_SEEN) & ((1u << ENDINGS) - 1) & ~sent;
     for (int i = 0; seen; i++, seen >>= 1) {
         if (!(seen & 1)) continue;

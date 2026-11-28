@@ -151,7 +151,7 @@ original bytes, and caches the result per region until the region is written.
     `SteamAPI_Init`, then runs callbacks until its standard input closes; a job object (kill on close) ends it with
     Egg of Time. Its answer line (`ok <app id>`, or why not: Steam not running, game not owned) goes to the log.
     Nothing of Valve's is shipped: the DLL is the player's.
-  - Trigger Steam achievements (`steamcheevos`): the Steam release's 13 achievements are the 13 endings, in the
+  - Trigger Steam achievements (`steamachievements`): the Steam release's 13 achievements are the 13 endings, in the
     order of the Extras' Ending list (`ChronoTrigger_achievement001` = ending 1, Beyond Time, ... 013 = the
     epilogue; the Steam copy's ending titles list them so). The game keeps the endings seen in its system data, a
     bit each: u16 at 0x02074558 (JP 0x02074578; object 0x02072088 + 0x24d0, read by main 0x0202dfc0 for the Ending
