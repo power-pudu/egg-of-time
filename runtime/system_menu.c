@@ -186,13 +186,14 @@ static void controls_input(uint32_t act) {
     }
 }
 
-/* The RetroAchievements page's rows: name, password and Log in, then Egg of Time's own achievements' heading and
- * Reset; or, logged in, the name and Log out. */
-enum { CH_NAME = 1, CH_PASSWORD, CH_LOGIN, CH_LOGOUT, CH_LOCAL, CH_RESET };
-#define CH_ROWS 5
+/* The Achievements page's rows: the RetroAchievements heading, name, password and Log in, then Egg of Time's own achievements' heading and
+ * Reset; or, logged in, the heading, the name and Log out. */
+enum { CH_NAME = 1, CH_PASSWORD, CH_LOGIN, CH_LOGOUT, CH_LOCAL, CH_RESET, CH_RA };
+#define CH_ROWS 6
 static int reset_asked; /* A on Reset asked to confirm: A again resets, anything else does not */
 static int ch_rows(int *rows) {
     int n = 0;
+    rows[n++] = CH_RA;
     rows[n++] = CH_NAME;
     if (cheevos_state() == CHEEVOS_LOGGED_IN) {
         rows[n++] = CH_LOGOUT;
@@ -215,7 +216,7 @@ static int ch_total(int *rows, int *fixed, const CheevosItem **items, const LaIt
 
 static void typing_end(void) {
     if (!typing) return;
-    if (typing == CH_NAME) ch_cursor = 1; /* on to the password */
+    if (typing == CH_NAME) ch_cursor = 2; /* on to the password */
     typing = 0;
     display_text_input(0);
     released_wait = 1;
@@ -279,7 +280,7 @@ static void cheevos_input(uint32_t act) {
         break;
     case CH_LOGOUT:
         cheevos_logout();
-        ch_cursor = 0;
+        ch_cursor = 1; /* the name */
         break;
     case CH_RESET: reset_asked = 1; break;
     }
@@ -381,7 +382,7 @@ static uint32_t input(uint32_t keys) {
     } else if (cursor == ROW_CHEATS) {
         if (act & KEY_A) settings_cursor = cursor, settings_top = top, cheats_page = 1, cursor = SET_CHEATS, top = 0;
     } else if (cursor == ROW_CHEEVOS) {
-        if (act & KEY_A) cheevos_page = 1, ch_cursor = ch_top = reset_asked = 0;
+        if (act & KEY_A) cheevos_page = 1, ch_cursor = 1, ch_top = reset_asked = 0; /* on the name, below the heading */
     } else if (cursor == ROW_DUMP) {
         if (act & KEY_A) confirm = CONFIRM_DUMP, yes = 0;
     } else if (cursor == ROW_DUMP_AUDIO) {
@@ -765,6 +766,10 @@ static void draw_cheevos(uint32_t *s) {
             draw_achievement(s, &a, y, sel);
             continue;
         }
+        if (rows[r] == CH_RA) { /* the heading of the login */
+            ui_draw_text(s, "RetroAchievements", (SCREEN_W - ui_text_width("RetroAchievements")) / 2, y + 4, sel ? YELLOW : WHITE);
+            continue;
+        }
         if (rows[r] == CH_LOCAL) { /* the heading of Egg of Time's own */
             char head[96];
             SDL_snprintf(head, sizeof head, ui_text("Egg of Time achievements: %d of %d"), la_unlocked_count(), LA_COUNT);
@@ -810,6 +815,7 @@ static const char *cheevos_footer(void) {
         return buf;
     }
     switch (rows[ch_cursor]) {
+    case CH_RA: return ui_text("Achievements of retroachievements.org.");
     case CH_LOCAL: return ui_text("Kept on this computer, while logged out.");
     case CH_RESET: return ui_text(reset_asked ? "A: forget them all. B: keep them." : "Forget every Egg of Time achievement.");
     case CH_NAME:
