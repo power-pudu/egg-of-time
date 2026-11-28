@@ -203,7 +203,7 @@ Reset to defaults, restores the table below and empties the slots. The mapping i
 ### RetroAchievements
 
 Egg of Time supports [RetroAchievements](https://retroachievements.org): unlocks pop up in the window as
-you play, and your profile shows what you are doing. Log in under System Settings > **RetroAchievements**: A on Name
+you play, and your profile shows what you are doing. Log in under System Settings > **Achievements**: A on Name
 or Password types it with the keyboard (Enter when done), then Log in. Without a keyboard, write
 
 ```ini
@@ -220,7 +220,7 @@ must be a dump the set knows; Egg of Time identifies it the way RetroAchievement
 While you are not logged in to RetroAchievements, Egg of Time keeps 31 achievements of its own, on this computer
 only: story milestones, the main side quests, the Black Omen and the 13 endings. They pop up like
 RetroAchievements' unlocks, with badges drawn from the game's own art. Loading a save that is already further
-along unlocks what it has done at once, in one summary popup. System Settings > **RetroAchievements** lists them
+along unlocks what it has done at once, in one summary popup. System Settings > **Achievements** lists them
 while logged out; its Reset row forgets them all (A asks again first). They are kept in `local_achievements.ini`,
 beside `eggoftime.ini`. Logged in, only RetroAchievements counts, so a scene never shows two popups.
 

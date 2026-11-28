@@ -113,7 +113,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_CHEAT_GOLD] = "Keeps the gold at 9,999,999.",
     [ROW_CONTROLS] = "Keyboard keys and gamepad buttons.",
     [ROW_CHEATS] = "EXP and TP multipliers, infinite HP, MP, money.",
-    [ROW_CHEEVOS] = "Achievements of retroachievements.org.",
+    [ROW_CHEEVOS] = "Achievements, here or on retroachievements.org.",
     [ROW_DUMP] = "Saves the graphics for mods, as PNG.",
     [ROW_DUMP_AUDIO] = "Saves the sounds for mods, as WAV.",
 };
@@ -542,13 +542,13 @@ static void centered(uint32_t *s, const char *text, Rect r, uint32_t color) {
     ui_draw_text(s, text, r.x + (r.w - ui_text_width(text)) / 2, r.y + 4, color);
 }
 
-/* A row's label and value: a display setting's, or an action's (Controls, Cheats, RetroAchievements, the dumps). */
+/* A row's label and value: a display setting's, or an action's (Controls, Cheats, Achievements, the dumps). */
 static const char *row_title(int i) {
     if (i == ROW_STEAM) return ui_text("Connect Steam version");
     if (i == ROW_STEAM_PATH) return ui_text("Steam version path");
     if (i == ROW_CONTROLS) return ui_text("Controls");
     if (i == ROW_CHEATS) return ui_text("Cheats");
-    if (i == ROW_CHEEVOS) return "RetroAchievements";
+    if (i == ROW_CHEEVOS) return ui_text("Achievements");
     if (i == ROW_DUMP_AUDIO) return ui_text("Dump audio");
     return ui_text(i == ROW_DUMP ? "Dump graphics" : display_setting_title(i));
 }
@@ -751,7 +751,8 @@ static void draw_cheevos(uint32_t *s) {
     const CheevosItem *items;
     const LaItem *local;
     int n = ch_total(rows, &fixed, &items, &local), unlocked = 0;
-    char title[64] = "RetroAchievements";
+    char title[64];
+    SDL_snprintf(title, sizeof title, "%s", ui_text("Achievements"));
     for (int i = 0; i < n - fixed && items; i++) unlocked += items[i].unlocked;
     if (items && n > fixed) SDL_snprintf(title, sizeof title, ui_text("Achievements: %d of %d"), unlocked, n - fixed);
     ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, WHITE);
