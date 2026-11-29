@@ -92,7 +92,7 @@ static inline uint32_t rt_sbc_s(CPU *cpu, uint32_t a, uint32_t b) {
 }
 
 static inline uint32_t rt_ror(uint32_t v, uint32_t n) { n &= 31; return n ? (v >> n) | (v << (32 - n)) : v; }
-#if defined(__TINYC__) && defined(__arm__) /* TCC has no __builtin_clz for ARM (the phone's game build) */
+#ifdef __TINYC__ /* TCC has no __builtin_clz on ARM or AArch64 (the phone's game build) */
 static inline uint32_t rt_clz(uint32_t v) {
     uint32_t n = 0;
     if (!v) return 32;
