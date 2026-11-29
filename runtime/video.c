@@ -2629,16 +2629,34 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         const uint8_t *a3d = alpha3d[pass == 1 && e->sel_shift];
         if (is3d) src[0] = line3d[pass == 1 && e->sel_shift];
         for (int bg = 0; bg < 2; bg++) if (!pass && (box >> bg & 1)) src[bg] = under[bg];
+        /* What depends only on the side (the screen's columns or the margins) and on whether the column is beyond the
+         * room: the blending, and the BGs that can show there in the order the layers are searched (by priority, then
+         * BG number; a sprite goes before the BGs of its priority). */
+        int evas[2], evbs[2], effects[2];
+        uint8_t order[2][2][4], order_prio[2][2][4], orders[2][2];
+        int beyond_bgs = e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept;
+        for (int sd = 0; sd < 2; sd++) {
+            evas[sd] = SDL_min(bld[sd][1] & 31, 16), evbs[sd] = SDL_min((bld[sd][1] >> 8) & 31, 16), effects[sd] = (bld[sd][0] >> 6) & 3;
+            for (int bd = 0; bd < 2; bd++) {
+                int shown = bd ? beyond_bgs : 0xF, n = 0;
+                for (int p = 0; p < 4; p++)
+                    for (int bg = 0; bg < 4; bg++)
+                        if ((enabled[bg] || (!bg && is3d)) && (shown >> bg & 1) && prio[sd][bg] == p)
+                            order[sd][bd][n] = (uint8_t)bg, order_prio[sd][bd][n] = (uint8_t)p, n++;
+                orders[sd][bd] = (uint8_t)n;
+            }
+        }
+        int line_side = (!pass && box) || !on_screen;
+        int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         for (int x = 0; x < width; x++) { /* buffer column; windows extend their edge columns into the margins */
             uint32_t ctl = 0x3F;
-            int wx = SDL_clamp(x - m, 0, SCREEN_W - 1), side = x - m != wx || (!pass && box) || !on_screen;
-            int still = 0; /* a text box pixel (the party layer keeps it) */
+            int wx = SDL_clamp(x - m, 0, SCREEN_W - 1), side = x - m != wx || line_side;
+            /* a text box pixel (the party layer keeps it) */
+            int still = still_box && x - m == wx && (((still_box & 1) && (bgline[0][x] & OPAQUE)) || ((still_box & 2) && (bgline[1][x] & OPAQUE)));
             int beyond = pass != 2 && e->room_clip && (x - m < e->room_x0 || x - m >= e->room_x1 || (e->rows && (y < e->room_y0 || y >= e->room_y1)));
-            int bgs = beyond ? e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept : 0xF; /* the BGs shown in this column */
-            for (int bg = 0; bg < 2; bg++) still |= (pass == 2 || !e->rows) && (box >> bg & 1) && x - m == wx && (bgline[bg][x] & OPAQUE);
             const int *pr = prio[side];
-            uint16_t bldcnt = bld[side][0], bldalpha = bld[side][1];
-            int eva = SDL_min(bldalpha & 31, 16), evb = SDL_min((bldalpha >> 8) & 31, 16), effect = (bldcnt >> 6) & 3;
+            uint16_t bldcnt = bld[side][0];
+            int eva = evas[side], evb = evbs[side], effect = effects[side];
             /* The game's screen column the windows are tested at: the view's shift at a room's end moves the picture,
              * and the windows the game placed on it with it (Frog's Water falls in WIN0, on the enemy). */
             int vx = x - m + e->view_x, vwx = SDL_clamp(vx, 0, SCREEN_W - 1);
@@ -2692,15 +2710,21 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             int layer[3] = {5, 5, 5};
             uint16_t col[3] = {backdrop, backdrop, backdrop};
             int found = 0, want = hd ? 3 : 2;
-            for (int p = 0; p < 4 && found < want; p++) {
-                if (objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] == p) {
+            const uint8_t *ord = order[side][beyond], *ord_p = order_prio[side][beyond];
+            int n_ord = orders[side][beyond], obj_p = objs && (ctl & 0x10) && (o->color[x] & OPAQUE) ? o->prio[x] : 4;
+            for (int k = 0; k < n_ord && found < want; k++) {
+                if (obj_p <= ord_p[k]) {
                     layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
+                    obj_p = 4;
+                    if (found == want) break;
                 }
-                for (int bg = 0; bg < 4 && found < want; bg++) {
-                    if ((enabled[bg] || (!bg && is3d)) && (bgs >> bg & 1) && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) {
-                        layer[found] = bg; col[found] = src[bg][x] & 0x7FFF; found++;
-                    }
+                int bg = ord[k];
+                if ((ctl >> bg & 1) && (src[bg][x] & OPAQUE)) {
+                    layer[found] = bg; col[found] = src[bg][x] & 0x7FFF; found++;
                 }
+            }
+            if (obj_p < 4 && found < want) {
+                layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
             }
             uint16_t c = col[0];
             if (e->track_top && !pass && x - m == wx) {
@@ -3520,6 +3544,7 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
 
 void sampler_start(void); /* sampler.c: EGG_SAMPLE (renderer speed-up work, removed with the check) */
 static int check_lines, check_bad, check_logged;
+static uint64_t check_ref_t, check_new_t; /* time in each renderer, same lines */
 
 /* Draws one engine line, checked against the reference when EGG_RENDER_CHECK is set. */
 static void draw_engine_line(Engine *e, int y, uint32_t *out) {
@@ -3529,14 +3554,18 @@ static void draw_engine_line(Engine *e, int y, uint32_t *out) {
     }
     static RenderSnap before, ref_after;
     snap_save(&before, e, y);
+    uint64_t t0 = SDL_GetPerformanceCounter();
     render_engine_line_ref(e, y, out);
+    check_ref_t += SDL_GetPerformanceCounter() - t0;
     snap_save(&ref_after, e, y);
     if (before.whole_party && !ref_after.whole_party) { /* the reference started the party layer on this line */
         ref_after.whole_party = 1;
         memcpy(ref_after.party_all, party_frame, sizeof party_frame), memcpy(ref_after.hd_party_all, hd_party, sizeof hd_party);
     }
     snap_restore(&before, e, y);
+    t0 = SDL_GetPerformanceCounter();
     render_engine_line(e, y, out);
+    check_new_t += SDL_GetPerformanceCounter() - t0;
     char what[160];
     check_lines++;
     if (snap_diff(&ref_after, e, y, what, sizeof what)) {
@@ -3625,7 +3654,11 @@ void video_end_frame(void) {
     static int log_frames;
     if ((render_check || render_profile) && ++log_frames == 60) {
         log_frames = 0;
-        if (render_check) rt_log("render check: %d lines, %d mismatching", check_lines, check_bad), check_lines = check_bad = 0;
+        if (render_check) {
+            rt_log("render check: %d lines, %d mismatching, new/ref time %.3f", check_lines, check_bad,
+                   check_ref_t ? (double)check_new_t / (double)check_ref_t : 0.0);
+            check_lines = check_bad = 0, check_ref_t = check_new_t = 0;
+        }
         if (render_profile) {
             double us = 1e6 / (double)SDL_GetPerformanceFrequency();
             rt_log("render profile: us/s bg %d objs %d mix %d lineA %d lineB %d framestart %d", (int)(prof[PROF_BG] * us),

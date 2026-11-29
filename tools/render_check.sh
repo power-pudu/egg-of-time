@@ -30,9 +30,10 @@ for set in light yours wide; do
         log="$OUT/${set}_${st%.state}.log"
         EGG_WINDOWED=1 EGG_MUTE=1 EGG_RENDER_CHECK=1 EGG_LOAD_STATE="rom/$st" EGG_AUTOKEYS="$KEYS" \
             timeout 40 "./Egg of Time.exe" > "$log" 2>&1
+        ratio=$(grep -o "new/ref time [0-9.]*" "$log" | awk '{s += $3; n++} END {if (n) printf "%.3f", s / n}')
         lines=$(grep -o 'render check: [0-9]* lines' "$log" | awk '{s += $3} END {print s + 0}')
         bad=$(grep -o '[0-9]* mismatching' "$log" | awk '{s += $1} END {print s + 0}')
-        echo "CASE $st $set: lines $lines mismatching $bad"
+        echo "CASE $st $set: lines $lines mismatching $bad new/ref $ratio"
         grep 'render check: engine' "$log" | head -3
         if [ "$lines" -eq 0 ] || [ "$bad" -ne 0 ]; then fail=1; fi
     done
