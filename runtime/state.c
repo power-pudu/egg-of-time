@@ -237,7 +237,9 @@ void rt_state_poll(CPU *cpu) {
         if (cpu != rt_cur_cpu || !cpu->poll_pc || cpu->irq_depth || !rt_threads_can_save()) return;
         if (rt_state_writing()) return; /* the last one is still being written: this one waits, play does not */
         rt_state_request = 0;
-        const char *path = rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path;
+        char path[1024]; /* rt_state_save_path is for this save alone */
+        snprintf(path, sizeof path, "%s", rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path);
+        rt_state_save_path[0] = 0;
         if (save(path)) rt_log("state: saving %s (frame %llu)", path, (unsigned long long)rt_frame_count);
         else rt_log("state: saving %s failed", path);
     } else if (rt_state_request == RT_STATE_LOAD) {

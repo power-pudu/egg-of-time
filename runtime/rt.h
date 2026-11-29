@@ -145,7 +145,7 @@ void rt_selftest(CPU *cpu); /* selftest.c */
 enum { RT_STATE_SAVE = 1, RT_STATE_LOAD = 2, RT_STATE_REBOOT = 3 }; /* REBOOT: power the game on again */
 extern volatile int rt_state_request; /* set by the host thread; handled at the game's next poll */
 extern char rt_state_load_path[1024];  /* file for RT_STATE_LOAD (default: rt_rom.state_path) */
-extern char rt_state_save_path[1024];  /* file for RT_STATE_SAVE (default: rt_rom.state_path) */
+extern char rt_state_save_path[1024];  /* file for the next RT_STATE_SAVE, cleared once used (default: rt_rom.state_path) */
 int rt_state_writing(void);                    /* a saved state's file is still being written (state.c) */
 int rt_state_wait_written(uint32_t timeout_ms); /* waits for it, up to timeout_ms; 1 once nothing is left to write */
 void rt_state_poll(CPU *cpu);

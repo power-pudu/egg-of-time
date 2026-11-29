@@ -105,6 +105,8 @@ set(RUNTIME_SOURCES
     runtime/snd.c
     runtime/spu.c
     runtime/state.c
+    runtime/resume.c
+    runtime/resume_files.c
     runtime/steam_edges.c
     runtime/steam_music.c
     runtime/steam_presence.c
@@ -218,6 +220,9 @@ if(NOT ANDROID)
     add_executable(gen_test EXCLUDE_FROM_ALL tools/gen_test.c runtime/rom_extract.c runtime/recomp_project.c
         runtime/recomp_gen.c runtime/recomp_translate.c)
     target_link_libraries(gen_test PRIVATE SDL3::SDL3)
+    # The resume state's start-up decision (tools/resume_test.c), built on request.
+    add_executable(resume_test EXCLUDE_FROM_ALL tools/resume_test.c runtime/resume_files.c)
+    target_link_libraries(resume_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)
     target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
