@@ -72,9 +72,8 @@ static int writer_main(void *arg) {
         SDL_UnlockMutex(write_lock);
         if (write_file(path, buf, len)) rt_log("state: saved %s", path);
         else rt_log("state: saving %s failed", path);
-        SDL_free(buf);
         SDL_LockMutex(write_lock);
-        writing = 0, write_buf = NULL;
+        writing = 0; /* its buffer is the next snapshot's (save) */
         SDL_BroadcastCondition(write_cond);
     }
     return 0;
@@ -207,15 +206,17 @@ static void all_state(RtStateIO *s) {
     ws_state(s); /* optional */
 }
 
-/* Saving: the snapshot, handed to the writer thread. */
+/* Saving: the snapshot, handed to the writer thread. Its buffer is kept for the next one (one is written at a time),
+ * so a snapshot copies into memory already in use instead of new pages. */
 static int save(const char *path) {
-    RtStateIO s = {MODE_SAVE, NULL, 1, NULL, 0, 0};
+    static uint8_t *kept;
+    static size_t kept_cap;
+    RtStateIO s = {MODE_SAVE, NULL, 1, kept, 0, kept_cap};
     Uint64 t0 = SDL_GetPerformanceCounter();
     all_state(&s);
+    kept = s.buf, kept_cap = s.cap;
     rt_log("state: snapshot %u us", (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency()));
-    if (s.ok && write_async(path, s.buf, s.len)) return 1;
-    SDL_free(s.buf);
-    return 0;
+    return s.ok && write_async(path, s.buf, s.len);
 }
 
 static int run(const char *path, int mode) {
