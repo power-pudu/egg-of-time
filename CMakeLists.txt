@@ -108,6 +108,7 @@ set(RUNTIME_SOURCES
     runtime/ui_font.c
     runtime/ui_text.c
     runtime/video.c
+    runtime/sampler.c
     runtime/widescreen.c)
 
 # Single screen mode: the boot and title screens laid out on the top screen, the top screen alone shown by
