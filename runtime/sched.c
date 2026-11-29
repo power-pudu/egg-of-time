@@ -13,6 +13,7 @@
 #include "single_screen.h"
 #include "steam_presence.h"
 #include "steam_text.h"
+#include "strips.h"
 #include "video.h"
 
 uint64_t rt_frame_count;
@@ -31,7 +32,7 @@ static int line_phase = LINE_HBLANK;
 #define VIDEO_MAX_LAG 192u /* lines */
 
 uint64_t sched_now(void) {
-    Uint64 t = SDL_GetTicksNS();
+    Uint64 t = strips_ticks_ns(); /* the clock is a system call on some phones (strips.h) */
     uint64_t now = base_cycles + (uint64_t)((double)(t - base_ns) * (RT_CLOCK_HZ / 1e9) * speed);
     /* Host stall: time more than VIDEO_MAX_LAG lines ahead of video is dropped, the game held up with it. Lines
      * stepped past pending interrupts to catch it up merged the game's HBlank handlers: the one at line 262 writes
@@ -287,7 +288,7 @@ static int ff_hold(uint64_t *now) {
         ff_hold_since = 0;
         return 0;
     }
-    Uint64 t = SDL_GetTicksNS();
+    Uint64 t = strips_ticks_ns();
     if (!ff_hold_since) ff_hold_since = t;
     if (t - ff_hold_since >= FF_HOLD_MAX_NS) return 0; /* the game never waited: go on (until the next frame) */
     base_ns = t, base_cycles = at - 1; /* time stays here */
@@ -375,7 +376,7 @@ static int SDLCALL poll_ticker(void *arg) {
 }
 
 void sched_init(void) {
-    base_ns = SDL_GetTicksNS();
+    base_ns = strips_ticks_ns();
     base_cycles = 0;
     rt_frame_count = 0;
     irq_flags = 0;
@@ -452,7 +453,7 @@ void sched_state(RtStateIO *s) {
     RT_STATE(s, dmas);
     if (rt_state_loading(s)) {
         /* Emulated time continues from the saved moment. */
-        base_ns = SDL_GetTicksNS();
+        base_ns = strips_ticks_ns();
         base_cycles = now;
         rt_poll_pending = 1;
     }

@@ -76,6 +76,21 @@ original bytes, and caches the result per region until the region is written.
 - **ARM7:** phase 1 uses HLE of the ARM7 side of the IPC FIFO protocol (PXI): sound (SND), touch
   screen/RTC/firmware (SPI), power management. Recompiling `arm7.bin` with the same pipeline is
   phase 2 if the HLE grows too large. Its function bounds would have to come from Ghidra, since dsd only covers ARM9.
+- **Video, threads:** a line is still drawn when the scheduler reaches it, from the live registers, VRAM and OAM,
+  but on several threads (`runtime/strips.c`). The bottom screen's engine draws its line on a side thread while the
+  game thread draws the top one's, on frames where the two write nothing in common: each has its own line buffers,
+  and the outputs only one engine writes (margins, party, still, UI and shifted layers, the tracked top layer) belong
+  to it while the other has none. Lines with rows drawn as another line (`ws_hdma_line` writes registers) are drawn
+  one engine after the other. Within a line, the pixel mixing and the text BGs' column fetches (all of a line's in
+  one batch, `bg_batch_run`) are split into chunks of 16 or more columns that the helpers, and each caller while it
+  waits, take as they are free. What a chunk adds up across columns (BGs seen at the sides, the side colour, the map
+  marker) is kept per chunk and merged in column order, so the pixels do not depend on the thread count. Sprites stay
+  in one go: in chunks, each walking all 128, they cost more than they saved. `EGG_RENDER_THREADS` sets the threads
+  (1: none but the game's); by default 2 on a PC (more were no faster on a laptop with low-power cores, where Windows
+  then moved the game thread to one now and then) and the cores less one on Android (the J7, 8 cores: 7 best). On a
+  phone where reading the clock is a system call (the J7: 1.3 us, a thousand times a frame), the side thread
+  publishes the time as it waits and the scheduler reads that (`strips_ticks_ns`), falling back to the clock when it
+  stops moving.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
   the layout's native size (Auto: the next integer multiple of the size on screen; up to 11x = 2112 rows, the

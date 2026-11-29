@@ -8,6 +8,7 @@
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_edges.h"
+#include "strips.h"
 #include "video.h"
 #include "widescreen.h"
 
@@ -248,7 +249,7 @@ typedef struct HdLine { uint32_t src[VIDEO_LINE_MAX]; uint8_t pal[VIDEO_LINE_MAX
 typedef struct HdCache { uint32_t *stamp, *val; } HdCache;
 static int hd_on;                 /* this frame records sources */
 static uint32_t hd_stamp = 1;     /* the frame, for hd_cache */
-static HdCache hd_cache[2][2][2]; /* by engine, sprite, 8 bits per pixel: VRAM address / 32 -> gfxmod tile */
+static HdCache hd_cache[STRIPS_THREADS_MAX][2][2][2]; /* by worker (strips.h), engine, sprite, 8 bits per pixel: VRAM address / 32 -> gfxmod tile */
 static VideoHd hd_frame[2][VIDEO_LINE_MAX * VIDEO_ROWS_MAX], hd_party[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], hd_still[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static VideoHd hd_ui[VIDEO_LINE_MAX * SCREEN_H]; /* the UI layer's (ui_frame) */
 static VideoHd present_hd[2][SCREEN_W * SCREEN_H], present_hd_wide[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
@@ -262,8 +263,11 @@ static int present_hd_on;
 /* EGG_RENDER_CHECK=1: every line drawn twice and compared (draw_engine_line); EGG_RENDER_PROFILE=1: the time spent in
  * the renderer's parts, logged every 60 frames. Read at video_reset. */
 static int render_check, render_profile;
+static int engines_apart; /* the engines draw this frame's lines at once (video_render_line) */
 enum { PROF_BG, PROF_OBJS, PROF_MIX, PROF_LINE_A, PROF_LINE_B, PROF_FRAME_START, PROF_COUNT };
-static uint64_t prof[PROF_COUNT];
+static uint64_t prof_by[2][PROF_COUNT]; /* by thread: the game's, the side thread's (strips_side) */
+static _Thread_local int prof_lane;
+#define prof prof_by[prof_lane]
 #define PROF(i, stmt)                                                                                             \
     do {                                                                                                          \
         if (render_profile) {                                                                                     \
@@ -300,12 +304,13 @@ static inline uint32_t reg32(const Engine *e, uint32_t off) { return io_get32(e-
 
 void video_affine_ref_written(int engine, int bg) { engines[engine].ref_reload[bg] = 1; }
 
-/* The gfxmod tile for the tile at `addr` in the engine's BG or sprite VRAM (0: none). */
-static uint32_t hd_tile(const Engine *e, int obj, uint32_t addr, int bpp8) {
+/* The gfxmod tile for the tile at `addr` in the engine's BG or sprite VRAM (0: none). Each worker (strips.h) has its
+ * own memo, so threads never write one slot. */
+static uint32_t hd_tile(const Engine *e, int obj, uint32_t addr, int bpp8, int worker) {
     uint8_t **t = obj ? e->obj : e->bg;
     uint32_t mask = obj ? e->obj_mask : e->bg_mask;
     addr &= mask & ~31u;
-    HdCache *c = &hd_cache[e->id][obj][bpp8 != 0];
+    HdCache *c = &hd_cache[worker][e->id][obj][bpp8 != 0];
     if (!c->stamp) {
         c->stamp = SDL_calloc((mask + 1) >> 5, sizeof *c->stamp);
         c->val = SDL_calloc((mask + 1) >> 5, sizeof *c->val);
@@ -334,6 +339,7 @@ static void reload_ref(Engine *e, int i) {
 }
 
 void video_reset(void) {
+    strips_init();
     for (int i = 0; i < 2; i++) {
         Engine *e = &engines[i];
         memset(e, 0, sizeof *e);
@@ -409,14 +415,14 @@ static void bg_text_cols_ref(const Engine *e, int bg, int y, uint32_t dispcnt, u
             if (idx) out[x + m] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
         }
         if (hd && idx) {
-            hd->src[x + m] = ext ? 0 : hd_src(hd_tile(e, 0, chr + tile * (bpp8 ? 64 : 32), bpp8), px, py, ent & 0x400, ent & 0x800);
+            hd->src[x + m] = ext ? 0 : hd_src(hd_tile(e, 0, chr + tile * (bpp8 ? 64 : 32), bpp8, strips_worker()), px, py, ent & 0x400, ent & 0x800);
             hd->pal[x + m] = (uint8_t)((bpp8 ? 0 : pal) | e->id << 4);
         }
     }
 }
 
-static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
-                         int x0, int x1, uint16_t *out, HdLine *hd) {
+static void bg_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
+                    int x0, int x1, uint16_t *out, HdLine *hd, int worker) {
     int m = e->margin;
     if ((cnt & 0x4000) && (e->view_bgs >> bg & 1)) hofs += (uint32_t)e->bg_dx[bg], vofs += (uint32_t)e->bg_dy[bg]; /* not a box's map */
     if (cnt & 0x4000) vofs += (uint32_t)e->drift_dy[bg];
@@ -456,12 +462,67 @@ static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint1
                 if (idx) out[x + m] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
             }
             if (hd && idx) {
-                if (!ext && !hd_known) hd_t = hd_tile(e, 0, chr + tile * unit, bpp8), hd_known = 1;
+                if (!ext && !hd_known) hd_t = hd_tile(e, 0, chr + tile * unit, bpp8, worker), hd_known = 1;
                 hd->src[x + m] = ext ? 0 : hd_src(hd_t, px, py, ent & 0x400, ent & 0x800);
                 hd->pal[x + m] = (uint8_t)((bpp8 ? 0 : pal) | e->id << 4);
             }
         }
     }
+}
+
+/* One bg_text_cols call, for its columns in chunks. */
+typedef struct BgColsJob {
+    const Engine *e;
+    int bg, y;
+    uint32_t dispcnt, hofs, vofs;
+    uint16_t cnt;
+    uint16_t *out;
+    HdLine *hd;
+} BgColsJob;
+
+static void bg_cols_strip(void *ctx, int worker, int chunk, int x0, int x1) {
+    (void)chunk;
+    const BgColsJob *j = ctx;
+    bg_cols(j->e, j->bg, j->y, j->dispcnt, j->cnt, j->hofs, j->vofs, x0, x1, j->out, j->hd, worker);
+}
+
+/* A line's text BG columns, fetched together: while bg_batch_on, bg_text_cols queues its call here, and
+ * bg_batch_run fetches them all in one strips_run (one hand-off a line, not one a call). Calls write different
+ * buffers or different columns of one, so the order they run in does not matter. */
+#define BG_BATCH_MAX 16
+typedef struct BgBatch { /* by engine: the two draw their lines at once (video_render_line) */
+    BgColsJob job[BG_BATCH_MAX];
+    int x0[BG_BATCH_MAX], x1[BG_BATCH_MAX], n, on;
+} BgBatch;
+static BgBatch bg_batches[2];
+
+static void bg_batch_strip(void *ctx, int worker, int chunk, int x0, int x1) {
+    const BgBatch *q = ctx;
+    (void)chunk;
+    for (int i = 0; i < q->n; i++) { /* the chunk's buffer columns x0..x1-1 of each call */
+        const BgColsJob *j = &q->job[i];
+        int m = j->e->margin, a = SDL_max(q->x0[i], x0 - m), b = SDL_min(q->x1[i], x1 - m);
+        if (a < b) bg_cols(j->e, j->bg, j->y, j->dispcnt, j->cnt, j->hofs, j->vofs, a, b, j->out, j->hd, worker);
+    }
+}
+
+static void bg_batch_run(const Engine *e) {
+    BgBatch *q = &bg_batches[e->id];
+    q->on = 0;
+    if (q->n) strips_run(e->id, bg_batch_strip, q, 0, SCREEN_W + 2 * e->margin);
+    q->n = 0;
+}
+
+/* Text BG bg's line y in columns x0..x1-1 (screen columns; out and hd by buffer column), in chunks (strips.h). */
+static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
+                         int x0, int x1, uint16_t *out, HdLine *hd) {
+    BgColsJob j = {e, bg, y, dispcnt, hofs, vofs, cnt, out, hd};
+    BgBatch *q = &bg_batches[e->id];
+    if (q->on && q->n < BG_BATCH_MAX) {
+        q->x0[q->n] = x0, q->x1[q->n] = x1, q->job[q->n++] = j;
+        return;
+    }
+    strips_run(e->id, bg_cols_strip, &j, x0, x1);
 }
 
 /* Widescreen: a 512-wide map holding a picture in its left 256 columns only, the rest one entry throughout, shown
@@ -745,15 +806,20 @@ static void bg_radial_kept_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint1
     if (x0 < x1) bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
 }
 
-static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
-    int m = e->margin;
+/* Text BG bg's line y, in two steps: BG_COLS fetches its columns (bg_text_cols: queued while bg_batch_on), BG_REST
+ * does what reads them (copies into the margins) and the radial pictures, whole. Run as BG_COLS for each BG, then
+ * bg_batch_run, then BG_REST, the line's columns are fetched in one hand-off; the choices made are the same in both
+ * steps (registers and Engine fields the steps do not write). */
+enum { BG_COLS = 1, BG_REST = 2 };
+static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd, int steps) {
+    int m = e->margin, cols = steps & BG_COLS, rest = steps & BG_REST;
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg), vofs = reg16(e, 0x12 + 4 * bg);
     if (m && (e->radial_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000) { /* the room's 512 x 256 maps */
-        bg_radial(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        if (rest) bg_radial(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
     if (m && (e->radial_kept >> bg & 1) && (cnt & 0xC000) == 0x4000) {
-        bg_radial_kept(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        if (rest) bg_radial_kept(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
     /* A picture reflected at the screen's sides is at its top and bottom too. */
@@ -767,7 +833,8 @@ static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, H
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
-        bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, -m, SCREEN_W + m, out, hd);
+        if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, -m, SCREEN_W + m, out, hd);
+        if (!rest) return;
         if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
             /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
             int h = hofs & 7;
@@ -779,18 +846,23 @@ static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, H
         }
         return;
     }
-    bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
+    if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
     if (e->edge_bgs >> bg & 1) {
+        if (!rest) return;
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
          * the game zeroes the perspective of the lava (pa 0: one colour a line), which the margins showed beside it. */
         for (int k = 0; k < m; k++) copy_col(out, hd, k, m), copy_col(out, hd, m + SCREEN_W + k, m + SCREEN_W - 1);
         return;
     }
-    if (margin_bg(e, bg)) {
+    if (cols && margin_bg(e, bg)) {
         const uint16_t *f = e->frame_bg[bg];
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
     }
+}
+
+static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
+    bg_text_steps(e, bg, y, dispcnt, out, hd, BG_COLS | BG_REST);
 }
 
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
@@ -964,7 +1036,9 @@ static int panel_has_ui(const Engine *e) {
 
 /* skip_party: leave out the sprites that move with the camera (the scenery picture of camera smoothing).
  * shift: draw the sprites starting above row e->sel_rows that many columns left (Engine.sel_shift). */
-static void render_objs(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, int skip_party, int shift, int skip_ui) {
+/* The sprites' pixels in buffer columns cx0..cx1-1 (each column's own: a range gives what the whole line does). */
+static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, int skip_party, int shift, int skip_ui,
+                             int cx0, int cx1, int worker) {
     int m = e->margin;
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* nor sprites (Engine.held_bgs): the character sank on below the cab */
     for (int i = 0; i < 128; i++) {
@@ -1013,9 +1087,8 @@ static void render_objs(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, i
             pa = (int16_t)oam16(e, g + 6); pb = (int16_t)oam16(e, g + 14);
             pc = (int16_t)oam16(e, g + 22); pd = (int16_t)oam16(e, g + 30);
         }
-        for (int lx = 0; lx < bw; lx++) {
+        for (int lx = SDL_max(0, cx0 - ox), lx1 = SDL_min(bw, cx1 - ox); lx < lx1; lx++) {
             int sx = ox + lx;
-            if (sx < 0 || sx >= SCREEN_W + 2 * m) continue;
             int tx, ty;
             if (affine) {
                 int dx = lx - bw / 2, dy = ly - bh / 2;
@@ -1057,7 +1130,7 @@ static void render_objs(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, i
                 if (bpp8) color = (dispcnt & (1u << 31)) ? ext16(*e->obj_ext, pal * 256 + idx) : pal16(e->pal + 0x200 + idx * 2);
                 else color = pal16(e->pal + 0x200 + pal * 32 + idx * 2);
                 if (hd_on && !affine && !(bpp8 && (dispcnt & (1u << 31)))) {
-                    src = hd_src(hd_tile(e, 1, addr, bpp8), tx & 7, ty & 7, a1 & 0x1000, a1 & 0x2000);
+                    src = hd_src(hd_tile(e, 1, addr, bpp8, worker), tx & 7, ty & 7, a1 & 0x1000, a1 & 0x2000);
                     spal |= (uint8_t)(bpp8 ? 0 : pal);
                 }
             }
@@ -1078,6 +1151,12 @@ static void render_objs(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, i
             }
         }
     }
+}
+
+/* The line's sprites, in one go: in chunks, each walking all 128, they cost more than they saved (the J7: 47.6 to
+ * 40.8 fps). */
+static void render_objs(const Engine *e, int y, uint32_t dispcnt, ObjLine *ol, int skip_party, int shift, int skip_ui) {
+    render_objs_cols(e, y, dispcnt, ol, skip_party, shift, skip_ui, 0, SCREEN_W + 2 * e->margin, strips_worker());
 }
 
 /* Widescreen in the warp: its star is 16 sprites covering the DS screen exactly, so the screen's sprite columns
@@ -2493,7 +2572,7 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
             if (!idx) continue;
             bgline[bg][x] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
             if (hd_on) {
-                bghd[bg].src[x] = hd_src(hd_tile(e, 0, chr + tile * 32, 0), (uint32_t)px, (uint32_t)py, ent & 0x400, ent & 0x800);
+                bghd[bg].src[x] = hd_src(hd_tile(e, 0, chr + tile * 32, 0, strips_worker()), (uint32_t)px, (uint32_t)py, ent & 0x400, ent & 0x800);
                 bghd[bg].pal[x] = (uint8_t)(pal | e->id << 4);
             }
         }
@@ -2559,7 +2638,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             if (!idx) continue;
             bgline[bg][x] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
             if (hd_on) {
-                bghd[bg].src[x] = hd_src(hd_tile(e, 0, chr + tile * 32, 0), (uint32_t)px, (uint32_t)py, ent & 0x400, ent & 0x800);
+                bghd[bg].src[x] = hd_src(hd_tile(e, 0, chr + tile * 32, 0, strips_worker()), (uint32_t)px, (uint32_t)py, ent & 0x400, ent & 0x800);
                 bghd[bg].pal[x] = (uint8_t)(pal | e->id << 4);
             }
         }
@@ -2586,6 +2665,295 @@ static void objline_clear(ObjLine *ol, int width) {
     memset(ol->party, 0, w), memset(ol->ui, 0, w), memset(ol->placed, 0, w * sizeof *ol->placed);
     memset(ol->under, 0, w * sizeof *ol->under), memset(ol->under_prio, 0, w);
     memset(ol->hd.src, 0, w * sizeof *ol->hd.src), memset(ol->hd.pal, 0, w);
+}
+
+/* A line's pass, for mixing its columns in strips (mix_strip): what the pixel loop reads that is the line's, and
+ * where each chunk keeps what it adds up across columns, merged after in column order (render_engine_line). */
+typedef struct MixAcc {
+    uint8_t shown;      /* Engine.shown_now's bits */
+    uint8_t void_now;   /* Engine.void_now's bits, as from the strip's first side pixel */
+    uint32_t void_col;  /* that pixel's colour */
+    int marker_seen;
+} MixAcc;
+
+typedef struct MixCtx {
+    Engine *e;
+    int m;
+    int y;
+    int pass;
+    int line_side;
+    int still_box;
+    int box;
+    int ui_own;
+    int win0;
+    int win1;
+    int winobj;
+    int ring_row;
+    int ring_n;
+    int ray_row;
+    int vy;
+    int in_w0y;
+    int in_w1y;
+    int objs;
+    int is3d;
+    int evy;
+    int margin_kept;
+    int own_bgs;
+    uint16_t w0v;
+    uint16_t w1v;
+    uint16_t winin;
+    uint16_t winout;
+    uint16_t w0h;
+    uint16_t w1h;
+    uint32_t ui_h;
+    uint16_t backdrop;
+    const ObjLine *o;
+    const int16_t *ext0;
+    const int16_t *ext1;
+    VideoHd *hd;
+    const uint8_t *a3d;
+    uint32_t *dst;
+    const int *enabled;
+    const int *evas;
+    const int *evbs;
+    const int *effects;
+    const int (*prio)[4];
+    const uint16_t (*bld)[2];
+    const uint8_t (*order)[2][4];
+    const uint8_t (*order_prio)[2][4];
+    const uint8_t (*orders)[2];
+    const int (*ring_sp)[2];
+    const float (*ray_sp)[2];
+    const uint16_t *const *src;
+    uint16_t (*bgline)[VIDEO_LINE_MAX];
+    uint16_t (*under)[VIDEO_LINE_MAX];
+    HdLine *bghd;
+    MixAcc *acc; /* by chunk */
+} MixCtx;
+
+static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
+    (void)worker;
+    const MixCtx *c = ctx;
+    MixAcc *acc = &c->acc[chunk];
+    Engine *e = c->e;
+    int m = c->m;
+    int y = c->y;
+    int pass = c->pass;
+    int line_side = c->line_side;
+    int still_box = c->still_box;
+    int box = c->box;
+    int ui_own = c->ui_own;
+    int win0 = c->win0;
+    int win1 = c->win1;
+    int winobj = c->winobj;
+    int ring_row = c->ring_row;
+    int ring_n = c->ring_n;
+    int ray_row = c->ray_row;
+    int vy = c->vy;
+    int in_w0y = c->in_w0y;
+    int in_w1y = c->in_w1y;
+    int objs = c->objs;
+    int is3d = c->is3d;
+    int evy = c->evy;
+    int margin_kept = c->margin_kept;
+    int own_bgs = c->own_bgs;
+    uint16_t w0v = c->w0v;
+    uint16_t w1v = c->w1v;
+    uint16_t winin = c->winin;
+    uint16_t winout = c->winout;
+    uint16_t w0h = c->w0h;
+    uint16_t w1h = c->w1h;
+    uint32_t ui_h = c->ui_h;
+    uint16_t backdrop = c->backdrop;
+    const ObjLine *o = c->o;
+    const int16_t *ext0 = c->ext0;
+    const int16_t *ext1 = c->ext1;
+    VideoHd *hd = c->hd;
+    const uint8_t *a3d = c->a3d;
+    uint32_t *dst = c->dst;
+    const int *enabled = c->enabled;
+    const int *evas = c->evas;
+    const int *evbs = c->evbs;
+    const int *effects = c->effects;
+    const int (*prio)[4] = c->prio;
+    const uint16_t (*bld)[2] = c->bld;
+    const uint8_t (*order)[2][4] = c->order;
+    const uint8_t (*order_prio)[2][4] = c->order_prio;
+    const uint8_t (*orders)[2] = c->orders;
+    const int (*ring_sp)[2] = c->ring_sp;
+    const float (*ray_sp)[2] = c->ray_sp;
+    const uint16_t *const *src = c->src;
+    uint16_t (*bgline)[VIDEO_LINE_MAX] = c->bgline;
+    uint16_t (*under)[VIDEO_LINE_MAX] = c->under;
+    HdLine *bghd = c->bghd;
+    for (int x = x0; x < x1; x++) { /* buffer column; windows extend their edge columns into the margins */
+        uint32_t ctl = 0x3F;
+        int wx = SDL_clamp(x - m, 0, SCREEN_W - 1), side = x - m != wx || line_side;
+        /* a text box pixel (the party layer keeps it) */
+        int still = still_box && x - m == wx && (((still_box & 1) && (bgline[0][x] & OPAQUE)) || ((still_box & 2) && (bgline[1][x] & OPAQUE)));
+        int beyond = pass != 2 && e->room_clip && (x - m < e->room_x0 || x - m >= e->room_x1 || (e->rows && (y < e->room_y0 || y >= e->room_y1)));
+        const int *pr = prio[side];
+        uint16_t bldcnt = bld[side][0];
+        int eva = evas[side], evb = evbs[side], effect = effects[side];
+        /* The game's screen column the windows are tested at: the view's shift at a room's end moves the picture,
+         * and the windows the game placed on it with it (Frog's Water falls in WIN0, on the enemy). */
+        int vx = x - m + e->view_x, vwx = SDL_clamp(vx, 0, SCREEN_W - 1);
+        /* The UI layer (a menu, the text box) is not moved by the view's shift at a room's end, nor drawn as
+         * another line: its windows are its own line's and column's, as the game's HDMA table has them
+         * (ui_own). With the windows of the line the shift puts there, Lavos's lasers cut the battle panel's
+         * top rows (his room's view 16 rows down, its line 146 took line 130's rays). */
+        if (ui_own) {
+            int uy0 = win0 && in_range(y, w0v >> 8, w0v & 0xFF), uy1 = win1 && in_range(y, w1v >> 8, w1v & 0xFF);
+            if (uy0 && in_range(wx, (uint16_t)ui_h >> 8, ui_h & 0xFF)) ctl = winin & 0x3F;
+            else if (uy1 && in_range(wx, ui_h >> 24, (ui_h >> 16) & 0xFF)) ctl = (winin >> 8) & 0x3F;
+            else if (winobj && o->win[x]) ctl = (winout >> 8) & 0x3F;
+            else if (win0 || win1 || winobj) ctl = winout & 0x3F;
+        } else if (e->ring && (ring_row || vx != vwx)) {
+            int in = 0;
+            for (int k = 0; k < ring_n; k++) in |= vx >= ring_sp[k][0] && vx < ring_sp[k][1];
+            ctl = in ? winin & 0x3F
+                     : e->ring_wins == 1 && in_w1y && in_window(vx, vwx, w1h, ext1) ? (winin >> 8) & 0x3F
+                     : winobj && o->win[x] ? (winout >> 8) & 0x3F
+                                           : winout & 0x3F;
+        } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up : e->rays_down)) {
+            ctl = winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F; /* the effect ended above, below */
+        } else if (ray_row && (win0 || win1 || winobj)) {
+            int end = vy >= e->band_top;
+            int in0 = win0 && (e->rays & 1 ? vx >= ray_sp[0][0] && vx < ray_sp[0][1] : in_w0y && in_tail(0, end, vy, vx));
+            int in1 = win1 && (e->rays & 2 ? vx >= ray_sp[1][0] && vx < ray_sp[1][1] : in_w1y && in_tail(1, end, vy, vx));
+            ctl = in0 ? winin & 0x3F : in1 ? (winin >> 8) & 0x3F : winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F;
+        } else if (win0 || win1 || winobj) {
+            if (in_w0y && in_window(vx, vwx, w0h, ext0)) ctl = winin & 0x3F;
+            else if (in_w1y && in_window(vx, vwx, w1h, ext1)) ctl = (winin >> 8) & 0x3F;
+            else if (winobj && o->win[x]) ctl = (winout >> 8) & 0x3F;
+            else ctl = winout & 0x3F;
+        }
+        /* A radial picture stretched to the view (bg_radial) shows the windows the game set on it stretched with
+         * it: tested at the room's pixel it shows there, on that line. Lavos's core opens and closes its rays by
+         * WIN0 (BG2 left out inside it): an octagon from the middle out to the whole screen, a diamond in to it.
+         * Tested where they are drawn, the window carried on beyond the screen as its own shape, a ring cutting
+         * across the stretched rays. */
+        if (!ui_own && !box && e->radial_bgs && win_ext_on && (win0 || win1)) {
+            int rx, ry;
+            radial_point(e, -1, x - m, y, &rx, &ry);
+            int wl = SDL_clamp(ry, 0, SCREEN_H - 1), rwx = SDL_clamp(rx, 0, SCREEN_W - 1);
+            uint16_t rh0 = (uint16_t)win_lines[wl], rh1 = (uint16_t)(win_lines[wl] >> 16);
+            uint32_t rc = win0 && in_range(wl, w0v >> 8, w0v & 0xFF) && in_window(rwx, rwx, rh0, win_ext[wl][0]) ? winin & 0x3F
+                          : win1 && in_range(wl, w1v >> 8, w1v & 0xFF) && in_window(rwx, rwx, rh1, win_ext[wl][1]) ? (winin >> 8) & 0x3F
+                          : winobj && o->win[x] ? (winout >> 8) & 0x3F
+                                                : winout & 0x3F;
+            ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
+        }
+        /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
+        int layer[3] = {5, 5, 5};
+        uint16_t col[3] = {backdrop, backdrop, backdrop};
+        int found = 0, want = hd ? 3 : 2;
+        const uint8_t *ord = order[side][beyond], *ord_p = order_prio[side][beyond];
+        int n_ord = orders[side][beyond], obj_p = objs && (ctl & 0x10) && (o->color[x] & OPAQUE) ? o->prio[x] : 4;
+        for (int k = 0; k < n_ord && found < want; k++) {
+            if (obj_p <= ord_p[k]) {
+                layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
+                obj_p = 4;
+                if (found == want) break;
+            }
+            int bg = ord[k];
+            if ((ctl >> bg & 1) && (src[bg][x] & OPAQUE)) {
+                layer[found] = bg; col[found] = src[bg][x] & 0x7FFF; found++;
+            }
+        }
+        if (obj_p < 4 && found < want) {
+            layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
+        }
+        uint16_t c = col[0];
+        if (e->track_top && !pass && x - m == wx) {
+            int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
+            uint16_t top_col = col[0];
+            if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
+                top = 5, top_col = backdrop;
+                for (int p = 0; p < 4 && top == 5; p++) {
+                    for (int bg = 1; bg < 4 && top == 5; bg += 2) {
+                        if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
+                    }
+                }
+                if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
+            } else if (on_panel) {
+                marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
+                acc->marker_seen |= top == 4;
+            }
+            bottom_top.color[y][wx] = top_col & 0x7FFF;
+            bottom_top.layer[y][wx] = (uint8_t)top;
+        }
+        int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
+        int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
+        int weight = 16;    /* the top layer's share, and the colour added (HD sources) */
+        uint16_t added = 0;
+        int blended = 0;    /* the second layer shows through the top one */
+        if (layer[0] == 0 && is3d && a3d[x] < 31 && second) { /* the 3D layer's own translucency */
+            blended = 1;
+            int ea = (a3d[x] + 1) / 2;
+            c = blend(col[0], col[1], ea, 16 - ea), sprite_shows |= layer[1] == 4;
+            weight = ea, added = blend(col[1], 0, 16 - ea, 0);
+        } else if (layer[0] == 4 && o->alpha[x] != 0xFF && second) {
+            blended = 1;
+            int ea = o->alpha[x] == 0xFE ? eva : o->alpha[x], eb = o->alpha[x] == 0xFE ? evb : 16 - o->alpha[x];
+            c = blend(col[0], col[1], ea, eb);
+            weight = ea, added = blend(col[1], 0, eb, 0);
+        } else if ((ctl & 0x20) && first) {
+            if (effect == 1 && second) {
+                blended = 1;
+                c = blend(col[0], col[1], eva, evb), sprite_shows |= layer[1] == 4;
+                weight = eva, added = blend(col[1], 0, evb, 0);
+            } else if (effect == 2) {
+                c = brighten(c, evy, 1);
+                weight = 16 - evy, added = blend(0x7FFF, 0, evy, 0);
+            } else if (effect == 3) {
+                c = brighten(c, evy, 0);
+                weight = 16 - evy;
+            }
+        }
+        dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] : o->party[x])) && !still ? 0 : to_rgba(c);
+        if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && o->ui[x] == 2;
+        if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
+            ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
+        if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
+            if (layer[0] < 4) acc->shown |= (uint8_t)(1 << layer[0]);
+            if (layer[1] < 4 && blended) acc->shown |= (uint8_t)(1 << layer[1]);
+            if (!beyond && layer[0] != 4) {
+                if (!acc->void_now) acc->void_col = dst[x];
+                acc->void_now |= (uint8_t)(1 | (dst[x] != acc->void_col) << 1);
+            }
+        }
+        if (pass && e->sel_shift) shifted_sprite[y * VIDEO_LINE_MAX + x] = (uint8_t)sprite_shows;
+        /* Beyond the room with no layer repeating, the void (void_col) but where a BG of its own is on top. A
+         * one-tile overlay blended over the room (the Mammon Machine's glow over its hall) tints the room alone,
+         * the margins black; on a text box's lines the margins show it as the frame started (under). */
+        int solid = layer[0] < 4 && ((layer[0] < 2 && src[layer[0]] == under[layer[0]] ? e->frame_solid : e->solid_bgs) >> layer[0] & 1);
+        int tint = solid && (ctl & 0x20) && first && effect == 1;
+        int cut = beyond && !e->repeat_bgs && !(layer[0] < 4 && ((own_bgs | e->radial_bgs) >> layer[0] & 1) && !tint);
+        if (cut) dst[x] = pass ? 0 : e->void_col;
+        /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
+        int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
+                       (!blended || still_layer(e, layer[1]));
+        if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
+        if (hd) {
+            const HdLine *h = layer[0] == 4 ? &o->hd : layer[0] < 4 && src[layer[0]] == bgline[layer[0]] ? &bghd[layer[0]] : NULL;
+            uint32_t s = h && (dst[x] || to_still) && !cut ? h->src[x] : 0;
+            uint16_t below = found > 1 ? col[1] : backdrop;
+            /* What shows there without the top layer: the second blended with the third as the screen blends
+             * them (a translucent cloud over the world map, under a place name: its letters' clear texels showed
+             * the cloud's own colour, a box round each letter as the cloud went by). */
+            if (found > 1 && layer[1] < 4 && (ctl & 0x20) && effect == 1 && (bldcnt >> layer[1] & 1) &&
+                (bldcnt >> (8 + layer[2]) & 1))
+                below = blend(col[1], col[2], eva, evb);
+            /* Under a sprite: the sprite it covers, when that one is in front of the layer below (a text sprite
+             * on a panel sprite). */
+            if (layer[0] == 4 && (o->under[x] & OPAQUE) && (layer[1] > 3 || o->under_prio[x] <= pr[layer[1]]))
+                below = o->under[x] & 0x7FFF;
+            VideoHd r = s ? (VideoHd){s, h->pal[x], (uint8_t)weight, added, below} : (VideoHd){0};
+            if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
+            else hd[x] = r;
+        }
+    }
 }
 
 static void render_engine_line(Engine *e, int y, uint32_t *out) {
@@ -2638,21 +3006,27 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
     }
 
     {
-        static uint16_t bgline[4][VIDEO_LINE_MAX];
-        static HdLine bghd[4];
-        static ObjLine ol, ol_all; /* ol_all: with the party, for the party layer (or the shifted picture) */
-        static ObjLine ol_ui;      /* with the sprites in screen coordinates (zoom out) */
+        /* By engine: the two draw their lines at once (video_render_line). */
+        static uint16_t bgline_by[2][4][VIDEO_LINE_MAX];
+        static HdLine bghd_by[2][4];
+        static ObjLine ol_by[2][3];
+        uint16_t (*bgline)[VIDEO_LINE_MAX] = bgline_by[e->id];
+        HdLine *bghd = bghd_by[e->id];
+        ObjLine *ol = &ol_by[e->id][0], *ol_all = &ol_by[e->id][1]; /* ol_all: with the party, for the party layer (or the shifted picture) */
+        ObjLine *ol_ui = &ol_by[e->id][2];                          /* with the sprites in screen coordinates (zoom out) */
         for (int bg = 0; bg < 4; bg++) {
             memset(bgline[bg], 0, (size_t)width * sizeof *bgline[bg]);
             if (hd_on) memset(bghd[bg].src, 0, (size_t)width * sizeof *bghd[bg].src), memset(bghd[bg].pal, 0, (size_t)width);
         }
-        objline_clear(&ol, width);
+        objline_clear(ol, width);
         uint32_t mode = dispcnt & 7;
         int enabled[4] = {0};
         /* The 3D layer (engine A BG0 in 3D mode): its line in the buffer's columns, scrolled by BG0HOFS, and each
          * pixel's alpha; for the age selector's shifted picture (sel_shift), also drawn with its ring. */
-        static uint16_t line3d[2][VIDEO_LINE_MAX];
-        static uint8_t alpha3d[2][VIDEO_LINE_MAX];
+        static uint16_t line3d_by[2][2][VIDEO_LINE_MAX];
+        static uint8_t alpha3d_by[2][2][VIDEO_LINE_MAX];
+        uint16_t (*line3d)[VIDEO_LINE_MAX] = line3d_by[e->id];
+        uint8_t (*alpha3d)[VIDEO_LINE_MAX] = alpha3d_by[e->id];
         int is3d = e->id == 0 && (dispcnt & 0x108) == 0x108 && mode != 6;
         if (is3d) {
             const uint32_t *g = gx_line(ly);
@@ -2671,6 +3045,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
          * the starry one-screen room), or one the HDMA scrolls line by line (hdma_bgs: the rippling BG0 in Magus's
          * portal), go on as drawn. */
         int own_bgs = 0, row[4] = {y, y, y, y}; /* by BG, the row it is drawn from */
+        int texted = 0; /* the text BGs drawn by bg_text_steps (columns now, the rest after bg_batch_run) */
         for (int bg = 0; bg < 4; bg++) {
             if (!(dispcnt & (0x100u << bg))) continue;
             if (bg == 0 && e->id == 0 && (dispcnt & 8)) continue; /* 3D layer: not rendered yet */
@@ -2698,14 +3073,23 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
                 continue;
             }
             if (affine) PROF(PROF_BG, bg_affine(e, bg, dispcnt, 0, bgline[bg]));
-            else PROF(PROF_BG, bg_text(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL));
+            else {
+                bg_batches[e->id].on = 1;
+                PROF(PROF_BG, bg_text_steps(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL, BG_COLS));
+                bg_batches[e->id].on = 0;
+                texted |= 1 << bg;
+            }
         }
+        PROF(PROF_BG, bg_batch_run(e)); /* the text BGs' columns, in one hand-off; then what reads them */
+        for (int bg = 0; bg < 4; bg++)
+            if (texted >> bg & 1) PROF(PROF_BG, bg_text_steps(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL, BG_REST));
         for (int bg = 0; bg < 4; bg++) if (enabled[bg] && m) fill_bg(e, bg, y, row[bg], dispcnt, bgline[bg]);
         if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
         /* Camera smoothing: the text box stays still while the field slides. On its lines (BG0/BG1 switched to
          * one-screen maps, margin_bg) the box's pixels go to the party layer, and the slid picture shows the room
          * under the box (the layers as the frame started, as in the margins). */
-        static uint16_t under[2][VIDEO_LINE_MAX];
+        static uint16_t under_by[2][2][VIDEO_LINE_MAX];
+        uint16_t (*under)[VIDEO_LINE_MAX] = under_by[e->id];
         int box = 0;
         if (on_screen && y < e->box_top && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) e->box_top = y;
         if (on_screen && e->margin && !e->sel_shift && y == top_box_now && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) top_box_now = y + 1;
@@ -2726,22 +3110,22 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             e->party = 1;
         }
         int objs = (dispcnt & 0x1000) != 0;
-        if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol, e->party, 0, 1));
-        if (e->obj_stretch) stretch_objs(e, &ol);
+        if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, ol, e->party, 0, 1));
+        if (e->obj_stretch) stretch_objs(e, ol);
         if (e->party) {
-            objline_clear(&ol_all, width);
-            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_all, 0, 0, 1));
+            objline_clear(ol_all, width);
+            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, ol_all, 0, 0, 1));
         }
         if (e->sel_shift) {
-            objline_clear(&ol_all, width);
-            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_all, 0, e->sel_shift, 1));
+            objline_clear(ol_all, width);
+            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, ol_all, 0, e->sel_shift, 1));
         }
         /* Zoom out: this line has the text box or a sprite in screen coordinates, for the UI layer. */
         int ui_line = 0;
         if (e->rows && on_screen) {
-            objline_clear(&ol_ui, width);
-            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_ui, 0, 0, 0));
-            ui_line = box || memchr(ol_ui.ui, 1, (size_t)width) || memchr(ol_ui.ui, 2, (size_t)width);
+            objline_clear(ol_ui, width);
+            if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, ol_ui, 0, 0, 0));
+            ui_line = box || memchr(ol_ui->ui, 1, (size_t)width) || memchr(ol_ui->ui, 2, (size_t)width);
         }
 
         /* [0]: the screen's columns, [1]: the margins (as the frame started for layers margin_bg keeps). */
@@ -2841,7 +3225,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         if (!pass && !box && on_screen && m) room_bld[e->id][0] = bld[0][0], room_bld[e->id][1] = bld[0][1], room_bld_seen[e->id] = 1;
         int ui_own = pass == 2 && on_screen; /* the UI layer: its own line's windows (see ctl below) */
         uint32_t ui_h = win_ext_on ? win_lines[y] : (uint32_t)w1h << 16 | w0h;
-        const ObjLine *o = pass == 2 ? &ol_ui : pass ? &ol_all : &ol;
+        const ObjLine *o = pass == 2 ? ol_ui : pass ? ol_all : ol;
         uint32_t *dst = pass == 2 ? &ui_frame[y * VIDEO_LINE_MAX] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
         VideoHd *hd = !hd_on ? NULL : pass == 2 ? &hd_ui[y * VIDEO_LINE_MAX] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
         const uint16_t *src[4] = {bgline[0], bgline[1], bgline[2], bgline[3]};
@@ -2867,173 +3251,15 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         }
         int line_side = (!pass && box) || !on_screen;
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
-        for (int x = 0; x < width; x++) { /* buffer column; windows extend their edge columns into the margins */
-            uint32_t ctl = 0x3F;
-            int wx = SDL_clamp(x - m, 0, SCREEN_W - 1), side = x - m != wx || line_side;
-            /* a text box pixel (the party layer keeps it) */
-            int still = still_box && x - m == wx && (((still_box & 1) && (bgline[0][x] & OPAQUE)) || ((still_box & 2) && (bgline[1][x] & OPAQUE)));
-            int beyond = pass != 2 && e->room_clip && (x - m < e->room_x0 || x - m >= e->room_x1 || (e->rows && (y < e->room_y0 || y >= e->room_y1)));
-            const int *pr = prio[side];
-            uint16_t bldcnt = bld[side][0];
-            int eva = evas[side], evb = evbs[side], effect = effects[side];
-            /* The game's screen column the windows are tested at: the view's shift at a room's end moves the picture,
-             * and the windows the game placed on it with it (Frog's Water falls in WIN0, on the enemy). */
-            int vx = x - m + e->view_x, vwx = SDL_clamp(vx, 0, SCREEN_W - 1);
-            /* The UI layer (a menu, the text box) is not moved by the view's shift at a room's end, nor drawn as
-             * another line: its windows are its own line's and column's, as the game's HDMA table has them
-             * (ui_own). With the windows of the line the shift puts there, Lavos's lasers cut the battle panel's
-             * top rows (his room's view 16 rows down, its line 146 took line 130's rays). */
-            if (ui_own) {
-                int uy0 = win0 && in_range(y, w0v >> 8, w0v & 0xFF), uy1 = win1 && in_range(y, w1v >> 8, w1v & 0xFF);
-                if (uy0 && in_range(wx, (uint16_t)ui_h >> 8, ui_h & 0xFF)) ctl = winin & 0x3F;
-                else if (uy1 && in_range(wx, ui_h >> 24, (ui_h >> 16) & 0xFF)) ctl = (winin >> 8) & 0x3F;
-                else if (winobj && o->win[x]) ctl = (winout >> 8) & 0x3F;
-                else if (win0 || win1 || winobj) ctl = winout & 0x3F;
-            } else if (e->ring && (ring_row || vx != vwx)) {
-                int in = 0;
-                for (int k = 0; k < ring_n; k++) in |= vx >= ring_sp[k][0] && vx < ring_sp[k][1];
-                ctl = in ? winin & 0x3F
-                         : e->ring_wins == 1 && in_w1y && in_window(vx, vwx, w1h, ext1) ? (winin >> 8) & 0x3F
-                         : winobj && o->win[x] ? (winout >> 8) & 0x3F
-                                               : winout & 0x3F;
-            } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up : e->rays_down)) {
-                ctl = winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F; /* the effect ended above, below */
-            } else if (ray_row && (win0 || win1 || winobj)) {
-                int end = vy >= e->band_top;
-                int in0 = win0 && (e->rays & 1 ? vx >= ray_sp[0][0] && vx < ray_sp[0][1] : in_w0y && in_tail(0, end, vy, vx));
-                int in1 = win1 && (e->rays & 2 ? vx >= ray_sp[1][0] && vx < ray_sp[1][1] : in_w1y && in_tail(1, end, vy, vx));
-                ctl = in0 ? winin & 0x3F : in1 ? (winin >> 8) & 0x3F : winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F;
-            } else if (win0 || win1 || winobj) {
-                if (in_w0y && in_window(vx, vwx, w0h, ext0)) ctl = winin & 0x3F;
-                else if (in_w1y && in_window(vx, vwx, w1h, ext1)) ctl = (winin >> 8) & 0x3F;
-                else if (winobj && o->win[x]) ctl = (winout >> 8) & 0x3F;
-                else ctl = winout & 0x3F;
-            }
-            /* A radial picture stretched to the view (bg_radial) shows the windows the game set on it stretched with
-             * it: tested at the room's pixel it shows there, on that line. Lavos's core opens and closes its rays by
-             * WIN0 (BG2 left out inside it): an octagon from the middle out to the whole screen, a diamond in to it.
-             * Tested where they are drawn, the window carried on beyond the screen as its own shape, a ring cutting
-             * across the stretched rays. */
-            if (!ui_own && !box && e->radial_bgs && win_ext_on && (win0 || win1)) {
-                int rx, ry;
-                radial_point(e, -1, x - m, y, &rx, &ry);
-                int wl = SDL_clamp(ry, 0, SCREEN_H - 1), rwx = SDL_clamp(rx, 0, SCREEN_W - 1);
-                uint16_t rh0 = (uint16_t)win_lines[wl], rh1 = (uint16_t)(win_lines[wl] >> 16);
-                uint32_t rc = win0 && in_range(wl, w0v >> 8, w0v & 0xFF) && in_window(rwx, rwx, rh0, win_ext[wl][0]) ? winin & 0x3F
-                              : win1 && in_range(wl, w1v >> 8, w1v & 0xFF) && in_window(rwx, rwx, rh1, win_ext[wl][1]) ? (winin >> 8) & 0x3F
-                              : winobj && o->win[x] ? (winout >> 8) & 0x3F
-                                                    : winout & 0x3F;
-                ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
-            }
-            /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
-            int layer[3] = {5, 5, 5};
-            uint16_t col[3] = {backdrop, backdrop, backdrop};
-            int found = 0, want = hd ? 3 : 2;
-            const uint8_t *ord = order[side][beyond], *ord_p = order_prio[side][beyond];
-            int n_ord = orders[side][beyond], obj_p = objs && (ctl & 0x10) && (o->color[x] & OPAQUE) ? o->prio[x] : 4;
-            for (int k = 0; k < n_ord && found < want; k++) {
-                if (obj_p <= ord_p[k]) {
-                    layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
-                    obj_p = 4;
-                    if (found == want) break;
-                }
-                int bg = ord[k];
-                if ((ctl >> bg & 1) && (src[bg][x] & OPAQUE)) {
-                    layer[found] = bg; col[found] = src[bg][x] & 0x7FFF; found++;
-                }
-            }
-            if (obj_p < 4 && found < want) {
-                layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
-            }
-            uint16_t c = col[0];
-            if (e->track_top && !pass && x - m == wx) {
-                int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
-                uint16_t top_col = col[0];
-                if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
-                    top = 5, top_col = backdrop;
-                    for (int p = 0; p < 4 && top == 5; p++) {
-                        for (int bg = 1; bg < 4 && top == 5; bg += 2) {
-                            if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
-                        }
-                    }
-                    if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
-                } else if (on_panel) {
-                    marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
-                    marker_seen |= top == 4;
-                }
-                bottom_top.color[y][wx] = top_col & 0x7FFF;
-                bottom_top.layer[y][wx] = (uint8_t)top;
-            }
-            int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
-            int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
-            int weight = 16;    /* the top layer's share, and the colour added (HD sources) */
-            uint16_t added = 0;
-            int blended = 0;    /* the second layer shows through the top one */
-            if (layer[0] == 0 && is3d && a3d[x] < 31 && second) { /* the 3D layer's own translucency */
-                blended = 1;
-                int ea = (a3d[x] + 1) / 2;
-                c = blend(col[0], col[1], ea, 16 - ea), sprite_shows |= layer[1] == 4;
-                weight = ea, added = blend(col[1], 0, 16 - ea, 0);
-            } else if (layer[0] == 4 && o->alpha[x] != 0xFF && second) {
-                blended = 1;
-                int ea = o->alpha[x] == 0xFE ? eva : o->alpha[x], eb = o->alpha[x] == 0xFE ? evb : 16 - o->alpha[x];
-                c = blend(col[0], col[1], ea, eb);
-                weight = ea, added = blend(col[1], 0, eb, 0);
-            } else if ((ctl & 0x20) && first) {
-                if (effect == 1 && second) {
-                    blended = 1;
-                    c = blend(col[0], col[1], eva, evb), sprite_shows |= layer[1] == 4;
-                    weight = eva, added = blend(col[1], 0, evb, 0);
-                } else if (effect == 2) {
-                    c = brighten(c, evy, 1);
-                    weight = 16 - evy, added = blend(0x7FFF, 0, evy, 0);
-                } else if (effect == 3) {
-                    c = brighten(c, evy, 0);
-                    weight = 16 - evy;
-                }
-            }
-            dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] : o->party[x])) && !still ? 0 : to_rgba(c);
-            if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && o->ui[x] == 2;
-            if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
-                ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
-            if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
-                if (layer[0] < 4) e->shown_now |= (uint8_t)(1 << layer[0]);
-                if (layer[1] < 4 && blended) e->shown_now |= (uint8_t)(1 << layer[1]);
-                if (!beyond && layer[0] != 4) {
-                    if (!e->void_now) e->void_now_col = dst[x];
-                    e->void_now |= (uint8_t)(1 | (dst[x] != e->void_now_col) << 1);
-                }
-            }
-            if (pass && e->sel_shift) shifted_sprite[y * VIDEO_LINE_MAX + x] = (uint8_t)sprite_shows;
-            /* Beyond the room with no layer repeating, the void (void_col) but where a BG of its own is on top. A
-             * one-tile overlay blended over the room (the Mammon Machine's glow over its hall) tints the room alone,
-             * the margins black; on a text box's lines the margins show it as the frame started (under). */
-            int solid = layer[0] < 4 && ((layer[0] < 2 && src[layer[0]] == under[layer[0]] ? e->frame_solid : e->solid_bgs) >> layer[0] & 1);
-            int tint = solid && (ctl & 0x20) && first && effect == 1;
-            int cut = beyond && !e->repeat_bgs && !(layer[0] < 4 && ((own_bgs | e->radial_bgs) >> layer[0] & 1) && !tint);
-            if (cut) dst[x] = pass ? 0 : e->void_col;
-            /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
-            int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
-                           (!blended || still_layer(e, layer[1]));
-            if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
-            if (hd) {
-                const HdLine *h = layer[0] == 4 ? &o->hd : layer[0] < 4 && src[layer[0]] == bgline[layer[0]] ? &bghd[layer[0]] : NULL;
-                uint32_t s = h && (dst[x] || to_still) && !cut ? h->src[x] : 0;
-                uint16_t below = found > 1 ? col[1] : backdrop;
-                /* What shows there without the top layer: the second blended with the third as the screen blends
-                 * them (a translucent cloud over the world map, under a place name: its letters' clear texels showed
-                 * the cloud's own colour, a box round each letter as the cloud went by). */
-                if (found > 1 && layer[1] < 4 && (ctl & 0x20) && effect == 1 && (bldcnt >> layer[1] & 1) &&
-                    (bldcnt >> (8 + layer[2]) & 1))
-                    below = blend(col[1], col[2], eva, evb);
-                /* Under a sprite: the sprite it covers, when that one is in front of the layer below (a text sprite
-                 * on a panel sprite). */
-                if (layer[0] == 4 && (o->under[x] & OPAQUE) && (layer[1] > 3 || o->under_prio[x] <= pr[layer[1]]))
-                    below = o->under[x] & 0x7FFF;
-                VideoHd r = s ? (VideoHd){s, h->pal[x], (uint8_t)weight, added, below} : (VideoHd){0};
-                if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
-                else hd[x] = r;
-            }
+        MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
+        MixCtx mc = {.e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
+        strips_run(e->id, mix_strip, &mc, 0, width);
+        for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
+            e->shown_now |= acc[k].shown;
+            if (acc[k].marker_seen) marker_seen = 1; /* written only so: the other engine may be drawing (video_render_line) */
+            if (!acc[k].void_now) continue;
+            if (!e->void_now) e->void_now_col = acc[k].void_col;
+            e->void_now |= (uint8_t)(1 | (acc[k].void_col != e->void_now_col) << 1 | (acc[k].void_now & 2));
         }
         }
         if (render_profile) prof[PROF_MIX] += SDL_GetPerformanceCounter() - mix_t;
@@ -3151,19 +3377,23 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
     }
 
     {
-        static uint16_t bgline[4][VIDEO_LINE_MAX];
-        static HdLine bghd[4];
-        static ObjLine ol, ol_all; /* ol_all: with the party, for the party layer (or the shifted picture) */
-        static ObjLine ol_ui;      /* with the sprites in screen coordinates (zoom out) */
-        memset(bgline, 0, sizeof bgline);
-        if (hd_on) memset(bghd, 0, sizeof bghd);
-        memset(&ol, 0, sizeof ol);
+        static uint16_t bgline_by[2][4][VIDEO_LINE_MAX]; /* by engine (see render_engine_line) */
+        static HdLine bghd_by[2][4];
+        static ObjLine ol_by[2][3];
+        uint16_t (*bgline)[VIDEO_LINE_MAX] = bgline_by[e->id];
+        HdLine *bghd = bghd_by[e->id];
+        ObjLine *ol = &ol_by[e->id][0], *ol_all = &ol_by[e->id][1], *ol_ui = &ol_by[e->id][2];
+        memset(bgline, 0, sizeof bgline_by[0]);
+        if (hd_on) memset(bghd, 0, sizeof bghd_by[0]);
+        memset(ol, 0, sizeof *ol);
         uint32_t mode = dispcnt & 7;
         int enabled[4] = {0};
         /* The 3D layer (engine A BG0 in 3D mode): its line in the buffer's columns, scrolled by BG0HOFS, and each
          * pixel's alpha; for the age selector's shifted picture (sel_shift), also drawn with its ring. */
-        static uint16_t line3d[2][VIDEO_LINE_MAX];
-        static uint8_t alpha3d[2][VIDEO_LINE_MAX];
+        static uint16_t line3d_by[2][2][VIDEO_LINE_MAX];
+        static uint8_t alpha3d_by[2][2][VIDEO_LINE_MAX];
+        uint16_t (*line3d)[VIDEO_LINE_MAX] = line3d_by[e->id];
+        uint8_t (*alpha3d)[VIDEO_LINE_MAX] = alpha3d_by[e->id];
         int is3d = e->id == 0 && (dispcnt & 0x108) == 0x108 && mode != 6;
         if (is3d) {
             const uint32_t *g = gx_line(ly);
@@ -3216,7 +3446,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* Camera smoothing: the text box stays still while the field slides. On its lines (BG0/BG1 switched to
          * one-screen maps, margin_bg) the box's pixels go to the party layer, and the slid picture shows the room
          * under the box (the layers as the frame started, as in the margins). */
-        static uint16_t under[2][VIDEO_LINE_MAX];
+        static uint16_t under_by[2][2][VIDEO_LINE_MAX];
+        uint16_t (*under)[VIDEO_LINE_MAX] = under_by[e->id];
         int box = 0;
         if (on_screen && y < e->box_top && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) e->box_top = y;
         if (on_screen && e->margin && !e->sel_shift && y == top_box_now && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) top_box_now = y + 1;
@@ -3237,22 +3468,22 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             e->party = 1;
         }
         int objs = (dispcnt & 0x1000) != 0;
-        if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, &ol, e->party, 0, 1);
-        if (e->obj_stretch) stretch_objs(e, &ol);
+        if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, ol, e->party, 0, 1);
+        if (e->obj_stretch) stretch_objs(e, ol);
         if (e->party) {
-            memset(&ol_all, 0, sizeof ol_all);
-            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, &ol_all, 0, 0, 1);
+            memset(ol_all, 0, sizeof *ol_all);
+            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, ol_all, 0, 0, 1);
         }
         if (e->sel_shift) {
-            memset(&ol_all, 0, sizeof ol_all);
-            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, &ol_all, 0, e->sel_shift, 1);
+            memset(ol_all, 0, sizeof *ol_all);
+            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, ol_all, 0, e->sel_shift, 1);
         }
         /* Zoom out: this line has the text box or a sprite in screen coordinates, for the UI layer. */
         int ui_line = 0;
         if (e->rows && on_screen) {
-            memset(&ol_ui, 0, sizeof ol_ui);
-            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, &ol_ui, 0, 0, 0);
-            ui_line = box || memchr(ol_ui.ui, 1, (size_t)width) || memchr(ol_ui.ui, 2, (size_t)width);
+            memset(ol_ui, 0, sizeof *ol_ui);
+            if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, ol_ui, 0, 0, 0);
+            ui_line = box || memchr(ol_ui->ui, 1, (size_t)width) || memchr(ol_ui->ui, 2, (size_t)width);
         }
 
         /* [0]: the screen's columns, [1]: the margins (as the frame started for layers margin_bg keeps). */
@@ -3351,7 +3582,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         if (!pass && !box && on_screen && m) room_bld[e->id][0] = bld[0][0], room_bld[e->id][1] = bld[0][1], room_bld_seen[e->id] = 1;
         int ui_own = pass == 2 && on_screen; /* the UI layer: its own line's windows (see ctl below) */
         uint32_t ui_h = win_ext_on ? win_lines[y] : (uint32_t)w1h << 16 | w0h;
-        const ObjLine *o = pass == 2 ? &ol_ui : pass ? &ol_all : &ol;
+        const ObjLine *o = pass == 2 ? ol_ui : pass ? ol_all : ol;
         uint32_t *dst = pass == 2 ? &ui_frame[y * VIDEO_LINE_MAX] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
         VideoHd *hd = !hd_on ? NULL : pass == 2 ? &hd_ui[y * VIDEO_LINE_MAX] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
         const uint16_t *src[4] = {bgline[0], bgline[1], bgline[2], bgline[3]};
@@ -3611,6 +3842,9 @@ typedef struct RenderSnap {
     uint16_t marker_row[SCREEN_W]; /* marker_now's row y (e->track_top) */
     int markers; /* the panel's first line (e->track_top): marker_all holds marker_now, marker_held, marker_left */
     uint16_t (*marker_all)[SCREEN_H][SCREEN_W];
+    /* The engines draw at once (engines_apart): only what this engine owns is saved, put back and compared; the
+     * other engine is writing the rest. */
+    int own, has_party, has_still, has_ui, has_shifted, has_top;
 } RenderSnap;
 
 static void snap_alloc(RenderSnap *s) {
@@ -3624,27 +3858,32 @@ static void snap_save(RenderSnap *s, const Engine *e, int y) {
     int w = SCREEN_W + 2 * e->margin, r = FROW(e, y), on = y >= 0 && y < SCREEN_H, l = y * VIDEO_LINE_MAX;
     snap_alloc(s);
     s->eng = *e;
+    s->own = engines_apart;
+    s->has_party = !s->own || e->party || (e->sliding && !e->rows), s->has_still = !s->own || e->still_bgs;
+    s->has_ui = !s->own || e->rows, s->has_shifted = !s->own || e->sel_shift, s->has_top = !s->own || e->margin;
     memcpy(s->frame, &frame[e->id][r], w * sizeof *frame[0]);
-    memcpy(s->party, &party_frame[r], w * sizeof *party_frame);
-    memcpy(s->still, &still_frame[r], w * sizeof *still_frame);
     memcpy(s->hd_frame, &hd_frame[e->id][r], w * sizeof *hd_frame[0]);
-    memcpy(s->hd_party, &hd_party[r], w * sizeof *hd_party);
-    memcpy(s->hd_still, &hd_still[r], w * sizeof *hd_still);
+    if (s->has_party) memcpy(s->party, &party_frame[r], w * sizeof *party_frame), memcpy(s->hd_party, &hd_party[r], w * sizeof *hd_party);
+    if (s->has_still) memcpy(s->still, &still_frame[r], w * sizeof *still_frame), memcpy(s->hd_still, &hd_still[r], w * sizeof *hd_still);
     if (on) {
-        memcpy(s->shifted, &shifted_frame[l], w * sizeof *shifted_frame);
-        memcpy(s->ui, &ui_frame[l], w * sizeof *ui_frame);
-        memcpy(s->ui_placed, &ui_placed[l], w * sizeof *ui_placed);
-        memcpy(s->shifted_sprite, &shifted_sprite[l], w);
-        memcpy(s->ui_stays, &ui_stays[l], w);
-        memcpy(s->hd_ui, &hd_ui[l], w * sizeof *hd_ui);
-        memcpy(s->bt_color, bottom_top.color[y], sizeof s->bt_color);
-        memcpy(s->bt_layer, bottom_top.layer[y], sizeof s->bt_layer);
-        memcpy(s->bt_rgba, bottom_top.rgba[y], sizeof s->bt_rgba);
+        if (s->has_shifted) memcpy(s->shifted, &shifted_frame[l], w * sizeof *shifted_frame), memcpy(s->shifted_sprite, &shifted_sprite[l], w);
+        if (s->has_ui) {
+            memcpy(s->ui, &ui_frame[l], w * sizeof *ui_frame);
+            memcpy(s->ui_placed, &ui_placed[l], w * sizeof *ui_placed);
+            memcpy(s->ui_stays, &ui_stays[l], w);
+            memcpy(s->hd_ui, &hd_ui[l], w * sizeof *hd_ui);
+        }
+        if (!s->own || e->track_top) {
+            memcpy(s->bt_color, bottom_top.color[y], sizeof s->bt_color);
+            memcpy(s->bt_layer, bottom_top.layer[y], sizeof s->bt_layer);
+            memcpy(s->bt_rgba, bottom_top.rgba[y], sizeof s->bt_rgba);
+        }
     }
-    s->top_box_now = top_box_now, s->marker_seen = marker_seen, s->marker_map = marker_map;
+    if (s->has_top) s->top_box_now = top_box_now;
+    if (!s->own || e->track_top) s->marker_seen = marker_seen, s->marker_map = marker_map;
     memcpy(s->room_bld, room_bld, sizeof room_bld);
     memcpy(s->room_bld_seen, room_bld_seen, sizeof room_bld_seen);
-    s->whole_party = !e->party && e->sliding && !e->rows; /* the condition under which the line may start it */
+    s->whole_party = s->has_party && !e->party && e->sliding && !e->rows; /* the condition under which the line may start it */
     if (s->whole_party) memcpy(s->party_all, party_frame, sizeof party_frame), memcpy(s->hd_party_all, hd_party, sizeof hd_party);
     s->markers = e->track_top && y == SS_MAP_Y;
     if (on && e->track_top) memcpy(s->marker_row, marker_now[y], sizeof s->marker_row);
@@ -3666,25 +3905,31 @@ static void snap_restore(const RenderSnap *s, Engine *e, int y) {
     }
     if (on && s->eng.track_top) memcpy(marker_now[y], s->marker_row, sizeof s->marker_row);
     memcpy(&frame[e->id][r], s->frame, w * sizeof *frame[0]);
-    memcpy(&party_frame[r], s->party, w * sizeof *party_frame);
-    memcpy(&still_frame[r], s->still, w * sizeof *still_frame);
     memcpy(&hd_frame[e->id][r], s->hd_frame, w * sizeof *hd_frame[0]);
-    memcpy(&hd_party[r], s->hd_party, w * sizeof *hd_party);
-    memcpy(&hd_still[r], s->hd_still, w * sizeof *hd_still);
+    if (s->has_party) memcpy(&party_frame[r], s->party, w * sizeof *party_frame), memcpy(&hd_party[r], s->hd_party, w * sizeof *hd_party);
+    if (s->has_still) memcpy(&still_frame[r], s->still, w * sizeof *still_frame), memcpy(&hd_still[r], s->hd_still, w * sizeof *hd_still);
+    int track = !s->own || s->eng.track_top;
     if (on) {
-        memcpy(&shifted_frame[l], s->shifted, w * sizeof *shifted_frame);
-        memcpy(&ui_frame[l], s->ui, w * sizeof *ui_frame);
-        memcpy(&ui_placed[l], s->ui_placed, w * sizeof *ui_placed);
-        memcpy(&shifted_sprite[l], s->shifted_sprite, w);
-        memcpy(&ui_stays[l], s->ui_stays, w);
-        memcpy(&hd_ui[l], s->hd_ui, w * sizeof *hd_ui);
-        memcpy(bottom_top.color[y], s->bt_color, sizeof s->bt_color);
-        memcpy(bottom_top.layer[y], s->bt_layer, sizeof s->bt_layer);
-        memcpy(bottom_top.rgba[y], s->bt_rgba, sizeof s->bt_rgba);
+        if (s->has_shifted) memcpy(&shifted_frame[l], s->shifted, w * sizeof *shifted_frame), memcpy(&shifted_sprite[l], s->shifted_sprite, w);
+        if (s->has_ui) {
+            memcpy(&ui_frame[l], s->ui, w * sizeof *ui_frame);
+            memcpy(&ui_placed[l], s->ui_placed, w * sizeof *ui_placed);
+            memcpy(&ui_stays[l], s->ui_stays, w);
+            memcpy(&hd_ui[l], s->hd_ui, w * sizeof *hd_ui);
+        }
+        if (track) {
+            memcpy(bottom_top.color[y], s->bt_color, sizeof s->bt_color);
+            memcpy(bottom_top.layer[y], s->bt_layer, sizeof s->bt_layer);
+            memcpy(bottom_top.rgba[y], s->bt_rgba, sizeof s->bt_rgba);
+        }
     }
-    top_box_now = s->top_box_now, marker_seen = s->marker_seen, marker_map = s->marker_map;
-    memcpy(room_bld, s->room_bld, sizeof room_bld);
-    memcpy(room_bld_seen, s->room_bld_seen, sizeof room_bld_seen);
+    if (s->has_top) top_box_now = s->top_box_now;
+    if (track) marker_seen = s->marker_seen, marker_map = s->marker_map;
+    /* the engine's own (indexed by engine): the other's, being drawn, is left alone */
+    for (int k = 0; k < 2; k++) {
+        if (s->own && k != e->id) continue;
+        room_bld[k][0] = s->room_bld[k][0], room_bld[k][1] = s->room_bld[k][1], room_bld_seen[k] = s->room_bld_seen[k];
+    }
 }
 
 static int hd_differs(const VideoHd *a, const VideoHd *b) {
@@ -3693,7 +3938,9 @@ static int hd_differs(const VideoHd *a, const VideoHd *b) {
 
 /* 1 when what the line wrote differs from ref (taken after the reference drew it); what: the first difference. */
 static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, size_t n) {
-    static RenderSnap now;
+    static RenderSnap now_by[2]; /* by engine: the two may be checked at once */
+    RenderSnap *nowp = &now_by[e->id];
+#define now (*nowp)
     snap_save(&now, e, y);
     int w = SCREEN_W + 2 * e->margin, on = y >= 0 && y < SCREEN_H;
 #define DIFF_ROW(name, arr, fmt)                                                                                  \
@@ -3703,31 +3950,32 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
             return 1;                                                                                             \
         }
     DIFF_ROW("frame", frame, "%08x")
-    DIFF_ROW("party", party, "%08x")
-    DIFF_ROW("still", still, "%08x")
+    if (ref->has_party) DIFF_ROW("party", party, "%08x")
+    if (ref->has_still) DIFF_ROW("still", still, "%08x")
     for (int x = 0; x < w; x++) {
-        const char *b = hd_differs(&now.hd_frame[x], &ref->hd_frame[x])   ? "hd_frame"
-                        : hd_differs(&now.hd_party[x], &ref->hd_party[x]) ? "hd_party"
-                        : hd_differs(&now.hd_still[x], &ref->hd_still[x]) ? "hd_still"
-                        : on && hd_differs(&now.hd_ui[x], &ref->hd_ui[x]) ? "hd_ui"
-                                                                          : NULL;
+        const char *b = hd_differs(&now.hd_frame[x], &ref->hd_frame[x])                ? "hd_frame"
+                        : ref->has_party && hd_differs(&now.hd_party[x], &ref->hd_party[x]) ? "hd_party"
+                        : ref->has_still && hd_differs(&now.hd_still[x], &ref->hd_still[x]) ? "hd_still"
+                        : on && ref->has_ui && hd_differs(&now.hd_ui[x], &ref->hd_ui[x])    ? "hd_ui"
+                                                                                       : NULL;
         if (b) {
             SDL_snprintf(what, n, "%s col %d", b, x);
             return 1;
         }
     }
     if (on) {
-        DIFF_ROW("shifted", shifted, "%08x")
-        DIFF_ROW("ui", ui, "%08x")
-        DIFF_ROW("ui_placed", ui_placed, "%08x")
-        DIFF_ROW("shifted_sprite", shifted_sprite, "%02x")
-        DIFF_ROW("ui_stays", ui_stays, "%02x")
+        if (ref->has_shifted) DIFF_ROW("shifted", shifted, "%08x")
+        if (ref->has_ui) DIFF_ROW("ui", ui, "%08x")
+        if (ref->has_ui) DIFF_ROW("ui_placed", ui_placed, "%08x")
+        if (ref->has_shifted) DIFF_ROW("shifted_sprite", shifted_sprite, "%02x")
+        if (ref->has_ui) DIFF_ROW("ui_stays", ui_stays, "%02x")
         if (e->track_top && memcmp(now.marker_row, ref->marker_row, sizeof now.marker_row)) {
             SDL_snprintf(what, n, "marker_now row");
             return 1;
         }
-        if (memcmp(now.bt_color, ref->bt_color, sizeof now.bt_color) || memcmp(now.bt_layer, ref->bt_layer, sizeof now.bt_layer) ||
-            memcmp(now.bt_rgba, ref->bt_rgba, sizeof now.bt_rgba)) {
+        if ((!ref->own || e->track_top) &&
+            (memcmp(now.bt_color, ref->bt_color, sizeof now.bt_color) || memcmp(now.bt_layer, ref->bt_layer, sizeof now.bt_layer) ||
+             memcmp(now.bt_rgba, ref->bt_rgba, sizeof now.bt_rgba))) {
             SDL_snprintf(what, n, "bottom_top row");
             return 1;
         }
@@ -3740,8 +3988,10 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
         SDL_snprintf(what, n, "Engine byte %u: ref %02x new %02x", (unsigned)k, a[k], b[k]);
         return 1;
     }
-    if (now.top_box_now != ref->top_box_now || now.marker_seen != ref->marker_seen || now.marker_map != ref->marker_map ||
-        memcmp(now.room_bld, ref->room_bld, sizeof now.room_bld) || memcmp(now.room_bld_seen, ref->room_bld_seen, sizeof now.room_bld_seen)) {
+    int track = !ref->own || e->track_top, k = e->id;
+    if ((ref->has_top && now.top_box_now != ref->top_box_now) || (track && (now.marker_seen != ref->marker_seen || now.marker_map != ref->marker_map)) ||
+        (!ref->own ? memcmp(now.room_bld, ref->room_bld, sizeof now.room_bld) || memcmp(now.room_bld_seen, ref->room_bld_seen, sizeof now.room_bld_seen)
+                   : memcmp(now.room_bld[k], ref->room_bld[k], sizeof now.room_bld[k]) || now.room_bld_seen[k] != ref->room_bld_seen[k])) {
         SDL_snprintf(what, n, "line statics (top_box_now, marker_seen, marker_map, room_bld)");
         return 1;
     }
@@ -3759,11 +4009,13 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
         return 1;
     }
     return 0;
+#undef now
 }
 
 void sampler_start(void); /* sampler.c: EGG_SAMPLE (renderer speed-up work, removed with the check) */
-static int check_lines, check_bad, check_logged;
-static uint64_t check_ref_t, check_new_t; /* time in each renderer, same lines */
+static int check_lines_by[2], check_bad_by[2]; /* by engine: the two may be checked at once */
+static SDL_AtomicInt check_logged;
+static uint64_t check_ref_by[2], check_new_by[2]; /* time in each renderer, same lines */
 
 /* Draws one engine line, checked against the reference when EGG_RENDER_CHECK is set. */
 static void draw_engine_line(Engine *e, int y, uint32_t *out) {
@@ -3771,11 +4023,14 @@ static void draw_engine_line(Engine *e, int y, uint32_t *out) {
         render_engine_line(e, y, out);
         return;
     }
-    static RenderSnap before, ref_after;
+    static RenderSnap before_by[2], ref_after_by[2]; /* by engine: the two may be checked at once */
+    RenderSnap *bp = &before_by[e->id], *ap = &ref_after_by[e->id];
+#define before (*bp)
+#define ref_after (*ap)
     snap_save(&before, e, y);
     uint64_t t0 = SDL_GetPerformanceCounter();
     render_engine_line_ref(e, y, out);
-    check_ref_t += SDL_GetPerformanceCounter() - t0;
+    check_ref_by[e->id] += SDL_GetPerformanceCounter() - t0;
     snap_save(&ref_after, e, y);
     if (before.whole_party && !ref_after.whole_party) { /* the reference started the party layer on this line */
         ref_after.whole_party = 1;
@@ -3784,32 +4039,70 @@ static void draw_engine_line(Engine *e, int y, uint32_t *out) {
     snap_restore(&before, e, y);
     t0 = SDL_GetPerformanceCounter();
     render_engine_line(e, y, out);
-    check_new_t += SDL_GetPerformanceCounter() - t0;
+    check_new_by[e->id] += SDL_GetPerformanceCounter() - t0;
     char what[160];
-    check_lines++;
+    check_lines_by[e->id]++;
     if (snap_diff(&ref_after, e, y, what, sizeof what)) {
-        check_bad++;
-        if (check_logged < 20) check_logged++, rt_log("render check: engine %d line %d: %s", e->id, y, what);
+        check_bad_by[e->id]++;
+        if (SDL_AddAtomicInt(&check_logged, 1) < 20) rt_log("render check: engine %d line %d: %s", e->id, y, what);
+    }
+#undef before
+#undef ref_after
+}
+
+
+/* Draws engine e's rows of line (the rows above and below the screen at its first and last lines). */
+static void draw_engine_rows(Engine *e, int line) {
+    int y0 = line ? line : -e->rows, y1 = line + (line == SCREEN_H - 1 ? e->rows : 0);
+    for (int y = y0; y <= y1; y++) {
+        /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. */
+        int as = row_line(e, y);
+        static WsHdmaSaved saved;
+        if (as != line) ws_hdma_line(as, &saved);
+        PROF(e->id ? PROF_LINE_B : PROF_LINE_A, draw_engine_line(e, y, &frame[e->id][FROW(e, y)]));
+        if (as != line) ws_hdma_restore(&saved);
     }
 }
 
+/* The two engines draw a line at once, the bottom screen's on the side thread (strips_side), when they write
+ * nothing in common: each owns its Engine, its frame rows, its line buffers and strip pool; the outputs one engine
+ * alone writes on a frame (the margins' and the party, still, UI and shifted layers, the tracked top layer) are
+ * that engine's while the other has none of them (EGG_RENDER_CHECK then saves and compares each engine's alone).
+ * Not on a line with rows drawn as another line (ws_hdma_line writes the registers both read). */
+
+static int frame_apart(void) {
+    const Engine *a = &engines[0], *b = &engines[1];
+#define BOTH(f) (a->f && b->f)
+    return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(sel_shift) &&
+           !BOTH(track_top) && !BOTH(band_rows);
+#undef BOTH
+}
+
+/* The line has engine e's own row alone, drawn with its own registers. */
+static int own_rows(const Engine *e, int line) {
+    if (line == SCREEN_H - 1 && e->rows) return 0;
+    return row_line(e, line) == line;
+}
+
+static void side_line(void *ctx) {
+    prof_lane = 1;
+    draw_engine_rows(&engines[1], *(const int *)ctx);
+}
 
 void video_render_line(int line) {
     if (line == 0) sampler_start();
     if (line == 0) hd_on = gfxmod_hd_scale() > 0, gx_frame_start();
+    if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {
+        draw_engine_rows(&engines[0], line);
+        strips_side_wait();
+        return;
+    }
     for (int i = 0; i < 2; i++) {
         Engine *e = &engines[i];
         if (line == 0) PROF(PROF_FRAME_START, engine_frame_start(e));
-        int y0 = line ? line : -e->rows, y1 = line + (line == SCREEN_H - 1 ? e->rows : 0);
-        for (int y = y0; y <= y1; y++) {
-            /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. */
-            int as = row_line(e, y);
-            static WsHdmaSaved saved;
-            if (as != line) ws_hdma_line(as, &saved);
-            PROF(i ? PROF_LINE_B : PROF_LINE_A, draw_engine_line(e, y, &frame[i][FROW(e, y)]));
-            if (as != line) ws_hdma_restore(&saved);
-        }
+        draw_engine_rows(e, line);
     }
+    if (line == 0) engines_apart = frame_apart();
 }
 
 void video_set_fill_sides(int on) { SDL_SetAtomicInt(&fill_sides, on); }
@@ -3874,16 +4167,19 @@ void video_end_frame(void) {
     if ((render_check || render_profile) && ++log_frames == 60) {
         log_frames = 0;
         if (render_check) {
-            rt_log("render check: %d lines, %d mismatching, new/ref time %.3f", check_lines, check_bad,
-                   check_ref_t ? (double)check_new_t / (double)check_ref_t : 0.0);
-            check_lines = check_bad = 0, check_ref_t = check_new_t = 0;
+            uint64_t ref_t = check_ref_by[0] + check_ref_by[1], new_t = check_new_by[0] + check_new_by[1];
+            rt_log("render check: %d lines, %d mismatching, new/ref time %.3f (engines at once: %s)", check_lines_by[0] + check_lines_by[1],
+                   check_bad_by[0] + check_bad_by[1], ref_t ? (double)new_t / (double)ref_t : 0.0, engines_apart ? "yes" : "no");
+            check_lines_by[0] = check_lines_by[1] = check_bad_by[0] = check_bad_by[1] = 0;
+            check_ref_by[0] = check_ref_by[1] = check_new_by[0] = check_new_by[1] = 0;
         }
         if (render_profile) {
             double us = 1e6 / (double)SDL_GetPerformanceFrequency();
+            for (int k = 0; k < PROF_COUNT; k++) prof_by[0][k] += prof_by[1][k]; /* both threads' time */
             rt_log("render profile: us/s bg %d objs %d mix %d lineA %d lineB %d framestart %d", (int)(prof[PROF_BG] * us),
                    (int)(prof[PROF_OBJS] * us), (int)(prof[PROF_MIX] * us), (int)(prof[PROF_LINE_A] * us),
                    (int)(prof[PROF_LINE_B] * us), (int)(prof[PROF_FRAME_START] * us));
-            SDL_memset(prof, 0, sizeof prof);
+            SDL_memset(prof_by, 0, sizeof prof_by);
         }
     }
     /* POWCNT1 bit 15: engine A on the top screen. */
