@@ -1,13 +1,21 @@
 """Builds the Egg of Time APK from native libraries already built with CMake (one build folder per ABI), with the
 Android SDK's own tools (javac, d8, aapt2, zipalign, apksigner): no Gradle.
 
-  python android/build_apk.py --sdl <SDL3 source> --out EggOfTime.apk <build folder>...
+  python android/build_apk.py --out EggOfTime.apk <build folder>...
 
-A build folder holds libmain.so (the runtime), SDL's libSDL3.so and, unless built with EGG_RUNTIME_ONLY,
-game/eggoftime_game.so (packed as libeggoftime_game.so). Its ABI is read from CMakeCache.txt (ANDROID_ABI).
+A build folder holds libmain.so (the runtime), SDL's libSDL3.so, and TinyCC: libtcc.so (the compiler, a program)
+and libtcc1.a (its runtime library). Its ABI is read from CMakeCache.txt (ANDROID_ABI), and so are SDL's and
+TinyCC's source folders (SDL's Java sources, TinyCC's headers and licence).
+
+The APK never holds the game's code: the phone builds it on the first start (runtime/game_build.c) with the kit
+in assets/kit/: the recompiler's config (config/: dsd's symbols and relocations, by version of the game), its
+overrides.txt and extra_code.txt, the headers the generated code includes (TinyCC's own, android/tcc_include/,
+runtime/recomp.h and dispatch.h), libtcc1.a by ABI, TinyCC's licence, and kit.id, a hash of all of it (a new kit
+makes the phone build the game again).
 Signed with the debug keystore (~/.android/debug.keystore, made if missing)."""
 import argparse
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -44,17 +52,41 @@ def run(*args):
     subprocess.run(list(args), check=True)
 
 
-def abi_of(build):
+def cache_value(build, name):
     with open(os.path.join(build, "CMakeCache.txt"), encoding="utf-8") as f:
         for line in f:
-            if line.startswith("ANDROID_ABI:"):
+            if line.startswith(name + ":"):
                 return line.split("=", 1)[1].strip()
-    sys.exit(build + ": not an Android build (no ANDROID_ABI)")
+    sys.exit(build + ": no " + name + " in CMakeCache.txt")
+
+
+def abi_of(build):
+    return cache_value(build, "ANDROID_ABI")
+
+
+def kit_files(builds):
+    """The kit: {path in assets/kit/: file on disk}."""
+    root = os.path.dirname(HERE)
+    kit = {}
+    for path in glob.glob(os.path.join(root, "config", "**", "*.txt"), recursive=True):
+        if os.path.basename(path) in ("symbols.txt", "relocs.txt"):
+            kit["config/" + os.path.relpath(path, os.path.join(root, "config")).replace(os.sep, "/")] = path
+    for name in ("overrides.txt", "extra_code.txt"):
+        kit["recomp/" + name] = os.path.join(root, "tools", "recomp", name)
+    tcc = cache_value(builds[0], "TINYCC_SOURCE_DIR")
+    for path in glob.glob(os.path.join(tcc, "include", "*.h")) + glob.glob(os.path.join(HERE, "tcc_include", "*.h")):
+        kit["include/" + os.path.basename(path)] = path
+    for name in ("recomp.h", "dispatch.h"):
+        kit["include/" + name] = os.path.join(root, "runtime", name)
+    kit["licenses/tinycc.txt"] = os.path.join(tcc, "COPYING")
+    for build in builds:
+        kit["lib/%s/libtcc1.a" % abi_of(build)] = os.path.join(build, "libtcc1.a")
+    return kit
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sdl", required=True, help="SDL3 source folder (its android-project Java sources)")
+    ap.add_argument("--sdl", help="SDL3 source folder (default: the first build's)")
     ap.add_argument("--out", default="EggOfTime.apk")
     ap.add_argument("builds", nargs="+")
     a = ap.parse_args()
@@ -65,7 +97,8 @@ def main():
     work = tempfile.mkdtemp(prefix="eggapk")
     try:
         classes = os.path.join(work, "classes")
-        java = glob.glob(os.path.join(a.sdl, "android-project", "app", "src", "main", "java", "org", "libsdl", "app", "*.java"))
+        sdl = a.sdl or cache_value(a.builds[0], "SDL3_SOURCE_DIR")
+        java = glob.glob(os.path.join(sdl, "android-project", "app", "src", "main", "java", "org", "libsdl", "app", "*.java"))
         java += glob.glob(os.path.join(HERE, "java", "**", "*.java"), recursive=True)
         run("javac", "--release", "11", "-nowarn", "-encoding", "UTF-8", "-cp", android_jar, "-d", classes, *java)
         dex = os.path.join(work, "dex")
@@ -80,12 +113,18 @@ def main():
             for build in a.builds:
                 abi = abi_of(build)
                 libs = {"libmain.so": os.path.join(build, "libmain.so"),
-                        "libSDL3.so": newest(os.path.join(build, "_deps", "sdl3-build", "libSDL3.so"))}
-                game = os.path.join(build, "game", "eggoftime_game.so")
-                if os.path.exists(game):
-                    libs["libeggoftime_game.so"] = game
+                        "libSDL3.so": newest(os.path.join(build, "_deps", "sdl3-build", "libSDL3.so")),
+                        "libtcc.so": os.path.join(build, "libtcc.so")}
                 for name, path in libs.items():
                     z.write(path, "lib/%s/%s" % (abi, name))
+            kit = kit_files(a.builds)
+            digest = hashlib.sha1()
+            for name in sorted(kit):
+                with open(kit[name], "rb") as f:
+                    data = f.read()
+                digest.update(name.encode() + b"\0" + len(data).to_bytes(8, "little") + data)
+                z.writestr("assets/kit/" + name, data)
+            z.writestr("assets/kit/kit.id", digest.hexdigest() + "\n")
         aligned = os.path.join(work, "aligned.apk")
         run(tool(build_tools, "zipalign"), "-p", "-f", "4", base, aligned)
 

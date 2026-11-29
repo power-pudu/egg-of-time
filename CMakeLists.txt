@@ -152,6 +152,40 @@ if(ANDROID)
     add_library(eggoftime SHARED ${RUNTIME_SOURCES})
     set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "main")
     target_link_libraries(eggoftime PRIVATE log android)
+    # The phone builds the game library itself (runtime/game_build.c) with TinyCC, run as a program: libtcc.so,
+    # an executable named like a library so that the APK installs it in the one folder Android lets an app run
+    # programs from. libtcc1.a is TCC's runtime library for the code it compiles. TinyCC is LGPL: it stays a
+    # separate program, and android/build_apk.py packs its licence.
+    include(FetchContent)
+    FetchContent_Declare(tinycc
+        GIT_REPOSITORY https://repo.or.cz/tinycc.git
+        GIT_TAG 79ba990875c3c316f8cd06672896063e38f40887)
+    FetchContent_MakeAvailable(tinycc)
+    set(TINYCC_SOURCE_DIR ${tinycc_SOURCE_DIR} CACHE INTERNAL "TinyCC's source, for android/build_apk.py")
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(TCC_TARGET TCC_TARGET_ARM64)
+        set(TCC_INTERP /system/bin/linker64)
+        set(TCC_RUNTIME ${tinycc_SOURCE_DIR}/lib/lib-arm64.c)
+    else()
+        set(TCC_TARGET TCC_TARGET_ARM TCC_ARM_EABI TCC_ARM_VFP)
+        set(TCC_INTERP /system/bin/linker)
+        set(TCC_RUNTIME ${tinycc_SOURCE_DIR}/lib/armeabi.c)
+        set(TCC_RUNTIME_FLAGS -marm) # its assembly is ARM code, not Thumb (the NDK's default)
+    endif()
+    file(WRITE ${CMAKE_BINARY_DIR}/tcc/config.h
+        "#define TCC_VERSION \"0.9.28rc\"\n#define CONFIG_TCCDIR \".\"\n#define TARGETOS_ANDROID 1\n"
+        "#define CONFIG_TCC_ELFINTERP \"${TCC_INTERP}\"\n#define CONFIG_TCC_SYSINCLUDEPATHS \"{B}/include\"\n"
+        "#define CONFIG_TCC_LIBPATHS \"{B}\"\n#define CONFIG_TCC_CRTPREFIX \"{B}\"\n#define CONFIG_TCC_PIE 1\n")
+    add_executable(egg_tcc ${tinycc_SOURCE_DIR}/tcc.c)
+    target_compile_definitions(egg_tcc PRIVATE ONE_SOURCE=1 ${TCC_TARGET})
+    target_include_directories(egg_tcc PRIVATE ${CMAKE_BINARY_DIR}/tcc ${tinycc_SOURCE_DIR})
+    target_compile_options(egg_tcc PRIVATE -w)
+    target_link_libraries(egg_tcc PRIVATE dl m)
+    set_target_properties(egg_tcc PROPERTIES OUTPUT_NAME "libtcc.so" SUFFIX "")
+    add_library(tcc1 STATIC ${tinycc_SOURCE_DIR}/lib/libtcc1.c ${TCC_RUNTIME})
+    target_include_directories(tcc1 PRIVATE ${CMAKE_BINARY_DIR}/tcc ${tinycc_SOURCE_DIR}/include)
+    target_compile_options(tcc1 PRIVATE -w ${TCC_RUNTIME_FLAGS})
+    add_dependencies(eggoftime egg_tcc tcc1)
 else()
     add_executable(eggoftime ${RUNTIME_SOURCES})
 endif()
