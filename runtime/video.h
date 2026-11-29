@@ -63,6 +63,9 @@ typedef struct VideoBottomTop {
     int bg3_hofs, bg3_vofs;
 } VideoBottomTop;
 void video_set_track_bottom(int on);
+/* Whether a window shows the bottom screen as it is (on until told): while not, the renderer draws only the rows of
+ * it that the main screen and the minimap read (any thread). */
+void video_set_bottom_shown(int on);
 const VideoBottomTop *video_bottom_top(void);
 /* Latest finished frame (ABGR8888): top screen, bottom screen (256x192 each), and the main screen of single
  * screen mode (single_screen.c; the top screen when that is off), *main_h rows (192, more when zoomed out) of the

@@ -90,7 +90,10 @@ original bytes, and caches the result per region until the region is written.
   then moved the game thread to one now and then) and the cores less one on Android (the J7, 8 cores: 7 best). On a
   phone where reading the clock is a system call (the J7: 1.3 us, a thousand times a frame), the side thread
   publishes the time as it waits and the scheduler reads that (`strips_ticks_ns`), falling back to the clock when it
-  stops moving.
+  stops moving. While no window shows the bottom screen and the main screen is the top one's (the field, the world
+  map, a battle), the bottom engine draws only the rows something reads (`bottom_rows`): the map panel's, for the
+  minimap and `map_panel_shown`, or none in a battle; the others keep the last pixels drawn, their affine BGs moved
+  on. The J7 draws the field 9% faster and a battle 28%.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
   the layout's native size (Auto: the next integer multiple of the size on screen; up to 11x = 2112 rows, the

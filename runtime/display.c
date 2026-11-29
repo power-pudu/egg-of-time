@@ -1253,6 +1253,9 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     video_set_fill_sides(SETTING(SET_FILL));
     video_set_steam_edges(SETTING(SET_STEAM));
     video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary));
+    int bottom_seen = 0, sx, sy;
+    for (int i = 0; i < 2; i++) bottom_seen |= screen_slot(i ? &secondary : &primary, 1, &sx, &sy);
+    video_set_bottom_shown(bottom_seen);
     video_set_camera_smoothing(asked_guard != 0);
     video_set_ui_edges(ui_tall());
     main_w = width;

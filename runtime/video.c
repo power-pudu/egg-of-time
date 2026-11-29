@@ -3,6 +3,7 @@
  * priority, translucent ones (alpha under 31) blended with a second target under them. */
 #include <SDL3/SDL.h>
 
+#include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
 #include "rt.h"
@@ -165,6 +166,8 @@ typedef struct Engine {
     int sliding;    /* camera smoothing: the display may slide this frame (the camera moved within VIDEO_GLIDE_FRAMES) */
     int box_top;    /* the first line of the field's text box this frame (see box_bg; SCREEN_H: no box) */
     int track_top;  /* this frame's top layers go to bottom_top (the bottom screen, video_set_track_bottom) */
+    int draw_y0, draw_y1; /* the screen rows drawn this frame: all, but on the bottom screen while no one sees all of
+                           * it (bottom_rows); the others keep the last frame's pixels */
     int panel_ui;   /* this frame's bottom_top leaves out what covers the map panel (panel_has_ui) */
     int still_bgs;  /* camera smoothing: BGs that hold still on screen while the room slides (ws_picture_bgs, the
                      * prison bridge's sky): their pixels, and the backdrop's, go to the still layer when on top */
@@ -195,6 +198,7 @@ typedef struct Engine {
 
 static Engine engines[2];
 static SDL_AtomicInt track_bottom; /* video_set_track_bottom */
+static SDL_AtomicInt bottom_hidden; /* video_set_bottom_shown(0) */
 static VideoBottomTop bottom_top, present_bottom_top, shown_bottom_top; /* being drawn, finished, copied by the host */
 static int present_bottom_top_on;
 static uint16_t marker_now[SCREEN_H][SCREEN_W], marker_held[SCREEN_H][SCREEN_W]; /* the map panel's sprites (OPAQUE set where there is one) */
@@ -2308,6 +2312,20 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
     return 0xFF000000u | b << 16 | g << 8 | r;
 }
 
+/* The bottom screen's rows read this frame, where no window shows it (video_set_bottom_shown) and the main screen
+ * is the top one's (the scenes ss_compose copies the wide top screen for): the map panel's, which ss_compose looks
+ * at and the minimap shows (one screen, on the field and the world map, out of battle), else none. Drawn whole:
+ * the age selector's second picture of it (sel_shift). Skipping the rest, a phone draws the field 9% faster, a
+ * battle 28% (the J7). A scene changing within a frame shows the rows it starts reading a frame late. */
+static void bottom_rows(const Engine *e, int *y0, int *y1) {
+    if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
+    if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride()) return;
+    if (ss_enabled() && (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */)
+        *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H; /* map_panel_shown's rows above and below it */
+    else
+        *y0 = SCREEN_H, *y1 = -1;
+}
+
 /* What holds for a whole frame, before its first row. */
 static void engine_frame_start(Engine *e) {
     uint32_t dispcnt = reg32(e, 0);
@@ -2339,6 +2357,8 @@ static void engine_frame_start(Engine *e) {
         e->box_top = SCREEN_H;
         e->track_top = e->id == a_top && SDL_GetAtomicInt(&track_bottom);
         e->panel_ui = e->track_top && panel_has_ui(e);
+        e->draw_y0 = 0, e->draw_y1 = SCREEN_H - 1;
+        if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1);
         if (e->track_top) marker_seen = 0;
         for (int bg = 0; bg < 4; bg++) {
             e->frame_bg[bg][0] = reg16(e, 0x08 + 2 * bg);
@@ -4055,6 +4075,11 @@ static void draw_engine_line(Engine *e, int y, uint32_t *out) {
 static void draw_engine_rows(Engine *e, int line) {
     int y0 = line ? line : -e->rows, y1 = line + (line == SCREEN_H - 1 ? e->rows : 0);
     for (int y = y0; y <= y1; y++) {
+        if (y < e->draw_y0 || y > e->draw_y1) { /* not read (bottom_rows): its affine BGs move on as drawn */
+            for (int i = 0; i < 2; i++)
+                e->ref_x[i] += (int16_t)reg16(e, 0x22 + 0x10 * i), e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
+            continue;
+        }
         /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. */
         int as = row_line(e, y);
         static WsHdmaSaved saved;
@@ -4109,6 +4134,7 @@ void video_set_fill_sides(int on) { SDL_SetAtomicInt(&fill_sides, on); }
 void video_set_steam_edges(int on) { SDL_SetAtomicInt(&steam_edges, on); }
 
 void video_set_track_bottom(int on) { SDL_SetAtomicInt(&track_bottom, on); }
+void video_set_bottom_shown(int on) { SDL_SetAtomicInt(&bottom_hidden, !on); }
 
 const VideoBottomTop *video_bottom_top(void) { return &shown_bottom_top; }
 
