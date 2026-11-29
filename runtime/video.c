@@ -168,6 +168,8 @@ typedef struct Engine {
     int track_top;  /* this frame's top layers go to bottom_top (the bottom screen, video_set_track_bottom) */
     int draw_y0, draw_y1; /* the screen rows drawn this frame: all, but on the bottom screen while no one sees all of
                            * it (bottom_rows); the others keep the last frame's pixels */
+    int draw_x0, draw_x1; /* the screen columns its text BGs are fetched and its layers mixed in on those rows, x1 past
+                           * the last: all, margins included, but the map panel's (bottom_rows) */
     int panel_ui;   /* this frame's bottom_top leaves out what covers the map panel (panel_has_ui) */
     int still_bgs;  /* camera smoothing: BGs that hold still on screen while the room slides (ws_picture_bgs, the
                      * prison bridge's sky): their pixels, and the backdrop's, go to the still layer when on top */
@@ -520,6 +522,8 @@ static void bg_batch_run(const Engine *e) {
 /* Text BG bg's line y in columns x0..x1-1 (screen columns; out and hd by buffer column), in chunks (strips.h). */
 static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                          int x0, int x1, uint16_t *out, HdLine *hd) {
+    x0 = SDL_max(x0, e->draw_x0), x1 = SDL_min(x1, e->draw_x1);
+    if (x0 >= x1) return;
     BgColsJob j = {e, bg, y, dispcnt, hofs, vofs, cnt, out, hd};
     BgBatch *q = &bg_batches[e->id];
     if (q->on && q->n < BG_BATCH_MAX) {
@@ -2314,14 +2318,17 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
 
 /* The bottom screen's rows read this frame, where no window shows it (video_set_bottom_shown) and the main screen
  * is the top one's (the scenes ss_compose copies the wide top screen for): the map panel's, which ss_compose looks
- * at and the minimap shows (one screen, on the field and the world map, out of battle), else none. Drawn whole:
- * the age selector's second picture of it (sel_shift). Skipping the rest, a phone draws the field 9% faster, a
- * battle 28% (the J7). A scene changing within a frame shows the rows it starts reading a frame late. */
-static void bottom_rows(const Engine *e, int *y0, int *y1) {
+ * at and the minimap shows (one screen, on the field and the world map, out of battle), else none; of those rows,
+ * the panel's columns (map_panel_shown's points above and below it are within them). Drawn whole: the age
+ * selector's second picture of it (sel_shift). Skipping the rest, a phone draws the field 9% faster, a battle 28%
+ * (the J7); the panel's columns alone, the field 6% more. A scene changing within a frame shows the rows it starts
+ * reading a frame late. */
+static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
     if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
     if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride()) return;
     if (ss_enabled() && (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */)
-        *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H; /* map_panel_shown's rows above and below it */
+        *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H, /* map_panel_shown's rows above and below it */
+        *x0 = SS_MAP_X, *x1 = SS_MAP_X + SS_MAP_W;
     else
         *y0 = SCREEN_H, *y1 = -1;
 }
@@ -2358,7 +2365,8 @@ static void engine_frame_start(Engine *e) {
         e->track_top = e->id == a_top && SDL_GetAtomicInt(&track_bottom);
         e->panel_ui = e->track_top && panel_has_ui(e);
         e->draw_y0 = 0, e->draw_y1 = SCREEN_H - 1;
-        if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1);
+        e->draw_x0 = -e->margin, e->draw_x1 = SCREEN_W + e->margin;
+        if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1, &e->draw_x0, &e->draw_x1);
         if (e->track_top) marker_seen = 0;
         for (int bg = 0; bg < 4; bg++) {
             e->frame_bg[bg][0] = reg16(e, 0x08 + 2 * bg);
@@ -3273,7 +3281,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
         MixCtx mc = {.e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
-        strips_run(e->id, mix_strip, &mc, 0, width);
+        strips_run(e->id, mix_strip, &mc, e->draw_x0 + m, e->draw_x1 + m);
         for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
             e->shown_now |= acc[k].shown;
             if (acc[k].marker_seen) marker_seen = 1; /* written only so: the other engine may be drawing (video_render_line) */

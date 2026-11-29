@@ -92,7 +92,7 @@ original bytes, and caches the result per region until the region is written.
   publishes the time as it waits and the scheduler reads that (`strips_ticks_ns`), falling back to the clock when it
   stops moving. While no window shows the bottom screen and the main screen is the top one's (the field, the world
   map, a battle), the bottom engine draws only the rows something reads (`bottom_rows`): the map panel's, for the
-  minimap and `map_panel_shown`, or none in a battle; the others keep the last pixels drawn, their affine BGs moved
+  minimap and `map_panel_shown`, and of those only the panel's columns, or none in a battle; the others keep the last pixels drawn, their affine BGs moved
   on. The J7 draws the field 9% faster and a battle 28%.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
