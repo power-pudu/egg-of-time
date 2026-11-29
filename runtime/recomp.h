@@ -92,7 +92,19 @@ static inline uint32_t rt_sbc_s(CPU *cpu, uint32_t a, uint32_t b) {
 }
 
 static inline uint32_t rt_ror(uint32_t v, uint32_t n) { n &= 31; return n ? (v >> n) | (v << (32 - n)) : v; }
+#if defined(__TINYC__) && defined(__arm__) /* TCC has no __builtin_clz for ARM (the phone's game build) */
+static inline uint32_t rt_clz(uint32_t v) {
+    uint32_t n = 0;
+    if (!v) return 32;
+    if (!(v >> 16)) n += 16, v <<= 16;
+    if (!(v >> 24)) n += 8, v <<= 8;
+    if (!(v >> 28)) n += 4, v <<= 4;
+    if (!(v >> 30)) n += 2, v <<= 2;
+    return n + !(v >> 31);
+}
+#else
 static inline uint32_t rt_clz(uint32_t v) { return v ? (uint32_t)__builtin_clz(v) : 32; }
+#endif
 
 /* Register-specified shifts (amount 0..255), without and with carry-out. */
 static inline uint32_t rt_lsl_r(uint32_t v, uint32_t a) { return a >= 32 ? 0 : v << a; }

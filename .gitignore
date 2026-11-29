@@ -18,3 +18,4 @@ __pycache__/
 *.pyc
 eggoftime.ini
 eggoftime.log
+/build-android-*/

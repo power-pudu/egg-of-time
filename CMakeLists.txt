@@ -11,12 +11,19 @@ endif()
 # SDL3: an installed package (Windows SDK zip, Homebrew, distro), else built from the pinned source release
 # (Ubuntu 24.04 and other distros without SDL3 packages; needs the X11/Wayland/ALSA/PulseAudio development
 # packages for a usable window and sound).
-find_package(SDL3 CONFIG QUIET)
+if(NOT ANDROID)
+    find_package(SDL3 CONFIG QUIET)
+endif()
 if(NOT SDL3_FOUND)
     message(STATUS "SDL3 not installed: building SDL 3.4.18 from source")
     include(FetchContent)
-    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    if(ANDROID) # SDLActivity loads libSDL3.so before libmain.so
+        set(SDL_SHARED ON CACHE BOOL "" FORCE)
+        set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    else()
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    endif()
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(SDL3
         URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz
@@ -27,16 +34,23 @@ endif()
 # FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample) plays the replacement cutscenes of movie
 # mods (runtime/movie.c): Windows, a shared build's folder in CMAKE_PREFIX_PATH (its DLLs are copied next to the
 # executable); macOS, Homebrew; Linux, the distro's development packages.
-find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h REQUIRED)
+# EGG_MEDIA=OFF builds without them (runtime/media_stubs.c: no movie, music or sound mods).
+option(EGG_MEDIA "Movie, music and sound mods (FFmpeg)" ON)
 set(FFMPEG_LIBRARIES)
-foreach(lib avformat avcodec avutil swscale swresample)
-    find_library(FFMPEG_${lib}_LIBRARY ${lib} REQUIRED)
-    list(APPEND FFMPEG_LIBRARIES ${FFMPEG_${lib}_LIBRARY})
-endforeach()
+if(EGG_MEDIA)
+    find_path(FFMPEG_INCLUDE_DIR libavcodec/avcodec.h REQUIRED)
+    foreach(lib avformat avcodec avutil swscale swresample)
+        find_library(FFMPEG_${lib}_LIBRARY ${lib} REQUIRED)
+        list(APPEND FFMPEG_LIBRARIES ${FFMPEG_${lib}_LIBRARY})
+    endforeach()
+endif()
 
 # RetroAchievements (runtime/cheevos.c): rcheevos, built from its pinned source release, talks to the server through
 # libcurl: Windows, curl's official mingw build in CMAKE_PREFIX_PATH (its DLL is copied next to the executable);
 # macOS, the system's; Linux, the distro's development package.
+# EGG_RETROACHIEVEMENTS=OFF builds without them (runtime/cheevos_stubs.c: logged out).
+option(EGG_RETROACHIEVEMENTS "RetroAchievements (rcheevos, libcurl)" ON)
+if(EGG_RETROACHIEVEMENTS)
 find_package(CURL REQUIRED)
 include(FetchContent)
 FetchContent_Declare(rcheevos
@@ -57,6 +71,7 @@ if(WIN32)
     # rc_client's clock, mingw's clock_gettime, is in winpthreads: linked in statically, so no DLL beside the executable.
     target_link_libraries(rcheevos PUBLIC -l:libwinpthread.a)
 endif()
+endif()
 
 # The version the runtime gives RetroAchievements (its user agent); releases set it to their tag.
 set(EGG_VERSION "dev" CACHE STRING "Version of this build")
@@ -76,16 +91,12 @@ set(RUNTIME_SOURCES
     runtime/gfx_rom.c
     runtime/card.c
     runtime/cheats.c
-    runtime/cheevos.c
     runtime/gx.c
     runtime/hw.c
     runtime/inflate.c
     runtime/memory.c
-    runtime/movie.c
-    runtime/music.c
     runtime/sdat.c
     runtime/sound_dump.c
-    runtime/sound_mod.c
     runtime/patches.c
     runtime/pxi.c
     runtime/rompatch.c
@@ -111,6 +122,16 @@ set(RUNTIME_SOURCES
     runtime/video.c
     runtime/sampler.c
     runtime/widescreen.c)
+if(EGG_MEDIA)
+    list(APPEND RUNTIME_SOURCES runtime/movie.c runtime/music.c runtime/sound_mod.c)
+else()
+    list(APPEND RUNTIME_SOURCES runtime/media_stubs.c)
+endif()
+if(EGG_RETROACHIEVEMENTS)
+    list(APPEND RUNTIME_SOURCES runtime/cheevos.c)
+else()
+    list(APPEND RUNTIME_SOURCES runtime/cheevos_stubs.c)
+endif()
 
 # Single screen mode: the boot and title screens laid out on the top screen, the top screen alone shown by
 # default, Classic (one-screen) battles by default. OFF keeps the DS's two-screen presentation and defaults,
@@ -127,11 +148,19 @@ endif()
 # (runtime/game_build.c, scripts/package.py).
 option(EGG_RUNTIME_ONLY "Build only the runtime executable (CI, releases)" OFF)
 
-add_executable(eggoftime ${RUNTIME_SOURCES})
+if(ANDROID)
+    add_library(eggoftime SHARED ${RUNTIME_SOURCES})
+    set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "main")
+    target_link_libraries(eggoftime PRIVATE log android)
+else()
+    add_executable(eggoftime ${RUNTIME_SOURCES})
+endif()
 # The executable exports the runtime (RT_API in runtime/recomp.h) to the game library; on Windows that also
 # writes its import library, libeggoftime.a, which the game library links against.
+if(NOT ANDROID)
 set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "Egg of Time" ENABLE_EXPORTS ON
     IMPORT_PREFIX "" IMPORT_SUFFIX ".a" ARCHIVE_OUTPUT_NAME "libeggoftime")
+endif()
 if(WIN32)
     target_link_options(eggoftime PRIVATE -Wl,--export-all-symbols)
     # Executable icon (also used by SDL for the window and taskbar).
@@ -139,16 +168,23 @@ if(WIN32)
     target_sources(eggoftime PRIVATE res/icon.rc)
 endif()
 target_compile_options(eggoftime PRIVATE -Wall -Wextra -fwrapv $<$<BOOL:${EGG_RUNTIME_ONLY}>:-Werror>)
-target_include_directories(eggoftime PRIVATE ${FFMPEG_INCLUDE_DIR})
+if(EGG_MEDIA)
+    target_include_directories(eggoftime PRIVATE ${FFMPEG_INCLUDE_DIR})
+endif()
 target_compile_definitions(eggoftime PRIVATE EGG_VERSION="${EGG_VERSION}")
-target_link_libraries(eggoftime PRIVATE SDL3::SDL3 ${FFMPEG_LIBRARIES} rcheevos CURL::libcurl)
+target_link_libraries(eggoftime PRIVATE SDL3::SDL3 ${FFMPEG_LIBRARIES})
 # The renderer's strip pool test (tools/strips_test.c), built on request.
-add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c)
-target_link_libraries(strips_test PRIVATE SDL3::SDL3)
+if(NOT ANDROID)
+    add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c)
+    target_link_libraries(strips_test PRIVATE SDL3::SDL3)
+endif()
+if(EGG_RETROACHIEVEMENTS)
+    target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
+endif()
 if(UNIX)
     target_link_libraries(eggoftime PRIVATE m)
 endif()
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
     # Only $ORIGIN, not the build machine's library folders: the Linux release keeps FFmpeg next to the executable.
     set_target_properties(eggoftime PROPERTIES
         BUILD_WITH_INSTALL_RPATH ON

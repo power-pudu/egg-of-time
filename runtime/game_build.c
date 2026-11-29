@@ -520,7 +520,11 @@ static int build(const char *log_path, const char *rom_path) {
 int game_build_prepare(const char *rom_arg) {
     char kit_id_path[1024], lib[1024], id_path[1024], log_path[1024];
     kit_path(kit_id_path, sizeof kit_id_path, "kit/kit.id");
+#ifdef __ANDROID__
+    snprintf(lib, sizeof lib, "libeggoftime_game.so"); /* packed in the app's native libraries */
+#else
     data_path(lib, sizeof lib, GAME_LIBRARY);
+#endif
     data_path(id_path, sizeof id_path, "game/build.id");
     data_path(log_path, sizeof log_path, "game/build.log");
     size_t kit_len = 0;

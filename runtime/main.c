@@ -37,6 +37,7 @@ void rt_log(const char *fmt, ...) {
 
 static char install_dir[1024], data_dir[1024];
 
+#ifndef __ANDROID__
 /* The AppImage's (or macOS app's) data folder starts with the mod folders and their readme files, so the player
  * finds where mods go. */
 static void make_mod_folders(void) {
@@ -54,7 +55,33 @@ static void make_mod_folders(void) {
         SDL_free(text);
     }
 }
+#endif
 
+#ifdef __ANDROID__
+/* Android: the data folder is the app's external files folder (Android/data/<package>/files), which adb and the
+ * system's file manager reach. Its egg_env.txt, if any, sets environment variables (NAME=value lines): the
+ * EGG_* test switches, which an app has no other way to receive. */
+static void find_dirs(void) {
+    const char *ext = SDL_GetAndroidExternalStoragePath();
+    snprintf(data_dir, sizeof data_dir, "%s/", ext ? ext : ".");
+    snprintf(install_dir, sizeof install_dir, "%s", data_dir);
+    char path[1100];
+    snprintf(path, sizeof path, "%segg_env.txt", data_dir);
+    char *text = SDL_LoadFile(path, NULL);
+    for (char *line = text, *next; line && *line; line = next) {
+        next = line + strcspn(line, "\r\n");
+        if (*next) *next++ = 0;
+        while (*next == '\r' || *next == '\n') next++;
+        char *eq = strchr(line, '=');
+        if (eq && line[0] != '#') { /* getenv and SDL_getenv both see it */
+            *eq = 0;
+            SDL_setenv_unsafe(line, eq + 1, 1);
+            SDL_SetEnvironmentVariable(SDL_GetEnvironment(), line, eq + 1, true);
+        }
+    }
+    SDL_free(text);
+}
+#else
 static void find_dirs(void) {
     const char *base = SDL_GetBasePath();
     snprintf(install_dir, sizeof install_dir, "%s", base ? base : "");
@@ -77,6 +104,7 @@ static void find_dirs(void) {
     SDL_free(pref);
     make_mod_folders();
 }
+#endif
 
 const char *rt_install_dir(void) {
     if (!install_dir[0]) find_dirs();
