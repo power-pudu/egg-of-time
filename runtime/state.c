@@ -8,8 +8,13 @@
  *
  * File: header, then blocks of {tag[32], u32 size, data}. Loading checks every block before applying any.
  * Optional blocks come last: a state saved before they existed ends before them and loads without them.
- * Saving waits for a poll where every thread can be described this way (normally within a frame). */
+ * Saving waits for a poll where every thread can be described this way (normally within a frame). There the game
+ * thread only copies the blocks to memory (the snapshot); the writer thread writes them to <path>.tmp and renames it
+ * over the file, so play does not wait for the disk, and a process ended while writing leaves the last whole file.
+ * One file is written at a time: a save asked for meanwhile waits for it, the game playing on. */
 #include <stdio.h>
+
+#include <SDL3/SDL.h>
 
 #include "cheevos.h"
 #include <stdlib.h>
@@ -26,12 +31,106 @@ enum { MODE_SAVE, MODE_VERIFY, MODE_APPLY };
 
 struct RtStateIO {
     int mode;
-    FILE *f;
+    FILE *f;       /* checking and applying: the file */
     int ok;
+    uint8_t *buf;  /* saving: the snapshot */
+    size_t len, cap;
 };
 
 volatile int rt_state_request;
 char rt_state_load_path[1024];
+char rt_state_save_path[1024];
+
+/* The writer thread's one file: the snapshot and where it goes (set: pending or being written). */
+static SDL_Mutex *write_lock;
+static SDL_Condition *write_cond;
+static uint8_t *write_buf;
+static size_t write_len;
+static char write_path[1024];
+static int writing;
+
+static int write_file(const char *path, const uint8_t *buf, size_t len) {
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    int ok = f && fwrite(buf, 1, len, f) == len;
+    if (f && fclose(f) != 0) ok = 0;
+    if (ok) ok = SDL_RenamePath(tmp, path);
+    if (!ok) SDL_RemovePath(tmp);
+    return ok;
+}
+
+static int writer_main(void *arg) {
+    (void)arg;
+    SDL_LockMutex(write_lock);
+    for (;;) {
+        while (!writing) SDL_WaitCondition(write_cond, write_lock);
+        char path[1024];
+        snprintf(path, sizeof path, "%s", write_path);
+        uint8_t *buf = write_buf;
+        size_t len = write_len;
+        SDL_UnlockMutex(write_lock);
+        if (write_file(path, buf, len)) rt_log("state: saved %s", path);
+        else rt_log("state: saving %s failed", path);
+        SDL_free(buf);
+        SDL_LockMutex(write_lock);
+        writing = 0, write_buf = NULL;
+        SDL_BroadcastCondition(write_cond);
+    }
+    return 0;
+}
+
+int rt_state_writing(void) {
+    if (!write_lock) return 0;
+    SDL_LockMutex(write_lock);
+    int w = writing;
+    SDL_UnlockMutex(write_lock);
+    return w;
+}
+
+int rt_state_wait_written(uint32_t timeout_ms) {
+    if (!write_lock) return 1;
+    Uint64 end = SDL_GetTicks() + timeout_ms;
+    SDL_LockMutex(write_lock);
+    while (writing && SDL_GetTicks() < end) SDL_WaitConditionTimeout(write_cond, write_lock, 10);
+    int done = !writing;
+    SDL_UnlockMutex(write_lock);
+    return done;
+}
+
+/* Hands a snapshot to the writer thread (started the first time); 0 if it cannot start. */
+static int write_async(const char *path, uint8_t *buf, size_t len) {
+    if (!write_lock) {
+        write_lock = SDL_CreateMutex(), write_cond = SDL_CreateCondition();
+        SDL_Thread *t = write_lock && write_cond ? SDL_CreateThread(writer_main, "state writer", NULL) : NULL;
+        if (!t) {
+            rt_log("state: no writer thread: %s", SDL_GetError());
+            return 0;
+        }
+        SDL_DetachThread(t);
+    }
+    SDL_LockMutex(write_lock);
+    snprintf(write_path, sizeof write_path, "%s", path);
+    write_buf = buf, write_len = len, writing = 1;
+    SDL_BroadcastCondition(write_cond);
+    SDL_UnlockMutex(write_lock);
+    return 1;
+}
+
+static void put(RtStateIO *s, const void *p, size_t n) {
+    if (s->len + n > s->cap) {
+        size_t cap = s->cap ? s->cap : 8u << 20;
+        while (cap < s->len + n) cap *= 2;
+        uint8_t *b = SDL_realloc(s->buf, cap);
+        if (!b) {
+            s->ok = 0;
+            return;
+        }
+        s->buf = b, s->cap = cap;
+    }
+    memcpy(s->buf + s->len, p, n);
+    s->len += n;
+}
 
 int rt_state_loading(const RtStateIO *s) { return s->mode == MODE_APPLY && s->ok; }
 int rt_state_saving(const RtStateIO *s) { return s->mode == MODE_SAVE; }
@@ -42,7 +141,7 @@ void rt_state_bytes(RtStateIO *s, const char *tag, void *p, size_t n) {
     strncpy(t, tag, TAG_LEN - 1);
     uint32_t n32 = (uint32_t)n;
     if (s->mode == MODE_SAVE) {
-        if (fwrite(t, 1, TAG_LEN, s->f) != TAG_LEN || fwrite(&n32, 4, 1, s->f) != 1 || fwrite(p, 1, n, s->f) != n) s->ok = 0;
+        put(s, t, TAG_LEN), put(s, &n32, 4), put(s, p, n);
         return;
     }
     char ft[TAG_LEN];
@@ -108,8 +207,19 @@ static void all_state(RtStateIO *s) {
     ws_state(s); /* optional */
 }
 
+/* Saving: the snapshot, handed to the writer thread. */
+static int save(const char *path) {
+    RtStateIO s = {MODE_SAVE, NULL, 1, NULL, 0, 0};
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    all_state(&s);
+    rt_log("state: snapshot %u us", (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency()));
+    if (s.ok && write_async(path, s.buf, s.len)) return 1;
+    SDL_free(s.buf);
+    return 0;
+}
+
 static int run(const char *path, int mode) {
-    RtStateIO s = {mode, fopen(path, mode == MODE_SAVE ? "wb" : "rb"), 1};
+    RtStateIO s = {mode, fopen(path, "rb"), 1, NULL, 0, 0};
     if (!s.f) {
         rt_log("state: cannot open %s", path);
         return 0;
@@ -124,10 +234,11 @@ void rt_state_poll(CPU *cpu) {
     if (rt_state_request == RT_STATE_SAVE) {
         /* The running thread must be at a poll with a known address, outside interrupt handlers. */
         if (cpu != rt_cur_cpu || !cpu->poll_pc || cpu->irq_depth || !rt_threads_can_save()) return;
+        if (rt_state_writing()) return; /* the last one is still being written: this one waits, play does not */
         rt_state_request = 0;
-        if (run(rt_rom.state_path, MODE_SAVE)) rt_log("state: saved %s (frame %llu)", rt_rom.state_path,
-                                                   (unsigned long long)rt_frame_count);
-        else rt_log("state: saving %s failed", rt_rom.state_path);
+        const char *path = rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path;
+        if (save(path)) rt_log("state: saving %s (frame %llu)", path, (unsigned long long)rt_frame_count);
+        else rt_log("state: saving %s failed", path);
     } else if (rt_state_request == RT_STATE_LOAD) {
         rt_state_request = 0;
         if (!rt_state_load_path[0]) snprintf(rt_state_load_path, sizeof rt_state_load_path, "%s", rt_rom.state_path);

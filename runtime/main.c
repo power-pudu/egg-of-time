@@ -394,6 +394,8 @@ int main(int argc, char **argv) {
     int shot_n = 0;
 
     parse_autokeys(getenv("EGG_AUTOKEYS"));
+    /* EGG_STATE_SAVE_TO=<file>: save states go there instead of beside the ROM (tests). */
+    if (getenv("EGG_STATE_SAVE_TO")) snprintf(rt_state_save_path, sizeof rt_state_save_path, "%s", getenv("EGG_STATE_SAVE_TO"));
     /* EGG_LOAD_STATE=<file>: start from a save state. */
     if (getenv("EGG_LOAD_STATE")) {
         snprintf(rt_state_load_path, sizeof rt_state_load_path, "%s", getenv("EGG_LOAD_STATE"));
@@ -627,6 +629,7 @@ int main(int argc, char **argv) {
     }
     /* SDL_Quit frees what the game thread uses (the audio stream, ...): stop it first. If it does not stop
      * (code that never polls), the end of the process cleans up instead. */
+    rt_state_wait_written(3000); /* a save state being written is finished first */
     if (SDL_GetAtomicInt(&game_finished) || rt_stop_game(1000)) SDL_Quit();
     return 0;
 }
