@@ -63,6 +63,7 @@ set(EGG_VERSION "dev" CACHE STRING "Version of this build")
 
 set(RUNTIME_SOURCES
     runtime/main.c
+    runtime/strips.c
     runtime/boot.c
     runtime/controls.c
     runtime/cpu.c
@@ -141,6 +142,9 @@ target_compile_options(eggoftime PRIVATE -Wall -Wextra -fwrapv $<$<BOOL:${EGG_RU
 target_include_directories(eggoftime PRIVATE ${FFMPEG_INCLUDE_DIR})
 target_compile_definitions(eggoftime PRIVATE EGG_VERSION="${EGG_VERSION}")
 target_link_libraries(eggoftime PRIVATE SDL3::SDL3 ${FFMPEG_LIBRARIES} rcheevos CURL::libcurl)
+# The renderer's strip pool test (tools/strips_test.c), built on request.
+add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c)
+target_link_libraries(strips_test PRIVATE SDL3::SDL3)
 if(UNIX)
     target_link_libraries(eggoftime PRIVATE m)
 endif()
