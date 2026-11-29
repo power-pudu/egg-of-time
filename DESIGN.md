@@ -1150,6 +1150,21 @@ original bytes, and caches the result per region until the region is written.
   of DLLs, the kit 171 MB unpacked), first start about 3 minutes on this machine, later starts 2 s. Zig as the
   bundled compiler was dropped: `zig cc` compiles at -O2 with debug info for the host CPU, and took 21 minutes
   (0.14.1) / 8 minutes (0.17.0) for the largest file, against 106 s with llvm-mingw's clang 23.
+- **Android** builds the game library on the phone too, as the APK must not hold it either. A phone has no Python
+  and no dsd, so their two steps are C copies in the runtime: `runtime/rom_extract.c` (dsd's `rom extract`, from the
+  ROM in memory, translation patch applied: ARM9, overlays, BLZ and DSProtect decoding) and `recomp_project.c`,
+  `recomp_translate.c`, `recomp_gen.c` (recomp.py), byte-identical to them on the three ROMs (`tools/gen_test.c`,
+  the `gen_test` target, compares their output to the Python tools'). The compiler is TinyCC (fetched by CMake at a
+  pinned commit), built as an executable named `libtcc.so` so the APK installs it in its native library folder, the
+  one place an app may run a program from; Android runs it with fork/exec (SDL has no processes there). The kit
+  (config, overrides, headers: TinyCC's and `android/tcc_include/`, `libtcc1.a` per ABI) rides in the APK's assets
+  and is copied to internal storage when its `kit.id` changes; the build works there (`files/game/`), the log stays
+  in the data folder. TinyCC's library is loaded by `runtime/elf_load.c`, not `dlopen`: its 32-bit ARM code keeps
+  absolute addresses in literal pools (text relocations, refused from API 23 on), and from Android 10 an app may not
+  map a file of its own as code. The loader copies the segments into anonymous memory, applies the four relocation
+  kinds TinyCC emits (ARM and AArch64), then sets each page's protection. Measured on the J7: translation 14 s,
+  compile and link 4 s, first start 18 s; the game runs at 45-49 fps at the Millennial Fair (55 with clang's `-O2`
+  library: TinyCC does not optimise).
 - CMake runs `tools/recomp/recomp.py` at configure time (and again when the dsd config or recompiler
   changes). Output goes to `<build>/gen/`, split into ~250-function chunks that compile in parallel.
 - Windows (this machine):

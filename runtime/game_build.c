@@ -17,6 +17,10 @@
  * nothing, its runtime symbols resolved from the executable (-rdynamic) when it is loaded.
  * A later start loads the library when game/build.id still matches, else builds it again (a new release whose
  * recompiler or runtime interface changed). The tools' output goes to game/build.log.
+ * Android does the same with no tools of its own: steps 2 and 3 run in this process (rom_extract.c and
+ * recomp_gen.c, C copies of dsd and recomp.py), step 4 runs TinyCC (libtcc.so in the APK's native library folder)
+ * over the kit copied from the APK's assets (android_kit), and the library, in internal storage, is loaded by
+ * elf_load.c (Android's loader refuses it).
  * Developer builds have no kit/: CMake builds the library, and this only loads it. */
 #include <errno.h>
 #include <stdio.h>
