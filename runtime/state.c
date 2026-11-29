@@ -40,6 +40,7 @@ struct RtStateIO {
 volatile int rt_state_request;
 char rt_state_load_path[1024];
 char rt_state_save_path[1024];
+char rt_state_refused[1024];
 
 /* The writer thread's one file: the snapshot and where it goes (set: pending or being written). */
 static SDL_Mutex *write_lock;
@@ -247,6 +248,7 @@ void rt_state_poll(CPU *cpu) {
         if (!rt_state_load_path[0]) snprintf(rt_state_load_path, sizeof rt_state_load_path, "%s", rt_rom.state_path);
         if (!run(rt_state_load_path, MODE_VERIFY)) {
             rt_log("state: not loading %s", rt_state_load_path);
+            snprintf(rt_state_refused, sizeof rt_state_refused, "%s", rt_state_load_path);
             return;
         }
         rt_threads_restart(0); /* continues in rt_state_apply_requested, on the scheduler */

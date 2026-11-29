@@ -6,6 +6,8 @@
 
 #include <stddef.h>
 
+#include <SDL3/SDL.h>
+
 #include "resume_files.h"
 
 void resume_paths(char *resume, char *sav_id, size_t n); /* from rt_rom.path */
@@ -14,5 +16,13 @@ void resume_write(void);         /* asks the game thread for the resume state, t
 void resume_discard(void);       /* deletes both files */
 void resume_set_aside(void);     /* renames both to *.old (one kept, not loaded again) */
 void resume_load(void);          /* asks the game thread to load it (RT_STATE_LOAD checks it first) */
+
+/* Before the game thread starts: with a resume state for this .sav, asks the player (resume, or the title screen after
+ * a warning, which deletes it) and asks for its load; with one for another .sav, sets it aside. extra_keys: as
+ * game_build_choose's. 0 if the player closed the window. */
+int resume_offer(uint32_t (*extra_keys)(Uint64 now));
+void resume_tick(void);          /* main loop: a refused load set aside; the PC's minute; after a .sav write */
+void resume_on_quit(void);       /* the game is closing: write the resume state and wait for the file (bounded) */
+void resume_sav_written(void);   /* any thread: the game wrote its .sav (card.c) */
 
 #endif

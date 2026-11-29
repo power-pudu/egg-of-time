@@ -17,6 +17,7 @@
 #include "game_build.h"
 #include "local_achievements.h"
 #include "gfx_mod.h"
+#include "resume.h"
 #include "rt.h"
 #include "sound.h"
 #include "steam_music.h"
@@ -365,6 +366,9 @@ int main(int argc, char **argv) {
     if (display_setting_get(SET_MODS)) gfxmod_load(); /* graphics mods: into the ROM in memory, and HD art */
     st_init(); /* the Steam translation, when chosen: the game's text files rebuilt in the ROM in memory */
     spu_open_output();
+    parse_autokeys(getenv("EGG_AUTOKEYS"));
+    /* A resume state: ask the player first (not when a test loads its own state) */
+    if (!getenv("EGG_LOAD_STATE") && !resume_offer(auto_keys)) return 1;
 
     /* Deep C call chains (recompiled calls + tail calls) need a large host stack. */
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -393,7 +397,6 @@ int main(int argc, char **argv) {
     Uint64 shot_at = SDL_GetTicks() + (getenv("EGG_SHOT_FROM") ? (Uint64)atoi(getenv("EGG_SHOT_FROM")) : shot_every);
     int shot_n = 0;
 
-    parse_autokeys(getenv("EGG_AUTOKEYS"));
     /* EGG_STATE_SAVE_TO=<file>: save states go there instead of beside the ROM (tests). */
     if (getenv("EGG_STATE_SAVE_TO")) snprintf(rt_state_save_path, sizeof rt_state_save_path, "%s", getenv("EGG_STATE_SAVE_TO"));
     /* EGG_LOAD_STATE=<file>: start from a save state. */
@@ -473,6 +476,7 @@ int main(int argc, char **argv) {
         }
         cheevos_poll();
         la_poll();
+        resume_tick();
         /* Pressed, not held, and not in the menu, where a key can be typed or being assigned. F5 and F7 stay above. */
         int save_now = controls_held(pad, CTL_SAVE_STATE), load_now = controls_held(pad, CTL_LOAD_STATE);
         if (!sysmenu_is_open()) {
@@ -629,6 +633,7 @@ int main(int argc, char **argv) {
     }
     /* SDL_Quit frees what the game thread uses (the audio stream, ...): stop it first. If it does not stop
      * (code that never polls), the end of the process cleans up instead. */
+    if (!SDL_GetAtomicInt(&game_finished)) resume_on_quit(); /* where the player was, for the next start */
     rt_state_wait_written(3000); /* a save state being written is finished first */
     if (SDL_GetAtomicInt(&game_finished) || rt_stop_game(1000)) SDL_Quit();
     return 0;

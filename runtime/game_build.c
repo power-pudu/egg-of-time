@@ -38,6 +38,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "controls.h"
 #include "dispatch.h"
 #include "display.h"
 #include "game_build.h"
@@ -172,6 +173,67 @@ static int wait_key(const char *const *lines, int count) {
         show(lines, count, -1);
         SDL_Delay(16);
     }
+}
+
+/* Text wrapped to the screen's width at its spaces (Japanese marks its breaks so), into lines[] (up to max), each
+ * at most n bytes; returns how many. */
+static int wrap(const char *text, char lines[][160], int max, int width) {
+    int count = 0;
+    while (*text && count < max) {
+        char *line = lines[count++];
+        line[0] = 0;
+        for (;;) {
+            const char *space = strchr(text, ' ');
+            size_t word = space ? (size_t)(space - text) : strlen(text), have = strlen(line);
+            char trial[320];
+            snprintf(trial, sizeof trial, "%s%s%.*s", line, have ? " " : "", (int)word, text);
+            if (have && (ui_text_width(trial) > width || strlen(trial) >= 160)) break;
+            snprintf(line, 160, "%s", trial);
+            text += word;
+            if (*text == ' ') text++;
+            if (!*text) break;
+        }
+    }
+    return count;
+}
+
+int game_build_choose(const char *const *text, int count, const char *const *choices, int n, int cancel,
+                      uint32_t (*extra_keys)(Uint64 now)) {
+    char lines[16][160];
+    const char *shown[24];
+    int k = 0;
+    for (int i = 0; i < count && k < 14; i++) {
+        int got = wrap(text[i], &lines[k], 14 - k, SCREEN_W - 24);
+        for (int j = 0; j < got; j++) shown[k + j] = lines[k + j];
+        k += got;
+    }
+    int first_choice = k + 1;
+    shown[k++] = "";
+    char marked[4][160];
+    SDL_Gamepad *pad = NULL;
+    int pads = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&pads);
+    if (ids && pads > 0) pad = SDL_OpenGamepad(ids[0]);
+    SDL_free(ids);
+    uint32_t held = ~0u; /* keys held when the screen opens act only once released */
+    int at = 0, chosen = -2;
+    while (chosen == -2) {
+        if (!pump(NULL)) break;
+        uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;
+        held = keys;
+        if (pressed & KEY_UP) at = (at + n - 1) % n;
+        if (pressed & KEY_DOWN) at = (at + 1) % n;
+        if (pressed & KEY_A) chosen = at;
+        else if ((pressed & KEY_B) && cancel >= 0) chosen = cancel;
+        for (int i = 0; i < n && i < 4; i++) {
+            snprintf(marked[i], sizeof marked[i], "%s%s%s", i == at ? "> " : "", choices[i], i == at ? " <" : "");
+            shown[first_choice + i] = marked[i];
+        }
+        show(shown, first_choice + SDL_min(n, 4), -1);
+        SDL_Delay(16);
+    }
+    if (pad) SDL_CloseGamepad(pad);
+    return chosen;
 }
 
 /* ---- the ROM ---- */

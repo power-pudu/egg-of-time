@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "resume.h"
 #include "rt.h"
 
 #define ROMCTRL 0x1A4u
@@ -90,6 +91,7 @@ static void backup_flush(void) {
     FILE *f = fopen(rt_rom.save_path, "wb");
     if (!f || fwrite(backup, 1, backup_size, f) != backup_size) rt_log("card: cannot write %s", rt_rom.save_path);
     if (f) fclose(f);
+    resume_sav_written(); /* the resume state goes with the .sav as it is now */
 }
 
 uint32_t card_backup_request(uint32_t req, uint32_t cmd) {

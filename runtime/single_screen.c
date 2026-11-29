@@ -1606,6 +1606,13 @@ static int field_paused(void) {
 }
 
 int ss_in_field(void) { return current().kind == SCENE_FIELD; }
+int ss_play_started(void) {
+    static int started; /* kept through scenes that say neither (between scenes, battles' own) */
+    int kind = current().kind;
+    if (kind == SCENE_LOGOS || kind == SCENE_TITLE || kind == SCENE_SETTINGS || kind == SCENE_NAMING) started = 0;
+    else if (kind != SCENE_OTHER) started = 1;
+    return started;
+}
 int ss_in_warp(void) { return current().kind == SCENE_WARP; }
 int ss_in_overworld(void) { return current().kind == SCENE_OVERWORLD; }
 int ss_in_race(void) { return current().kind == SCENE_RACE; }
