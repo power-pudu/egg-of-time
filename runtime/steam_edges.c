@@ -683,6 +683,11 @@ int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr)
 
 void se_span(int *x0, int *x1) { *x0 = room.x0, *x1 = room.x1; }
 
+void se_room_columns(int *x0, int *x1) {
+    *x0 = *x1 = 0;
+    if (room.ready && room.right >= room.left) *x0 = room.left * 16, *x1 = (room.right + 1) * 16;
+}
+
 int32_t se_at(int bg, int x, int y) {
     if (!room.ready || bg < 1 || bg > 3) return SE_OUT;
     int mc = x >> 4, r = y >> 4;

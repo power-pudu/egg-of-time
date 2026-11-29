@@ -2451,7 +2451,8 @@ static int room_bld_seen[2];
  * theirs not even that. The Telepod's room (0x8) has its warp swirl drifting on BG0 under the room; its ring beside
  * the screen, never written by the game, showed through the holes of the Steam release's trees, single pixels
  * moving every 16 rows. A layer repeating in front of them (a fog drifting over a room) goes on. */
-static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept) {
+/* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
+static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept) {
     int m = e->margin, width = SCREEN_W + 2 * m;
     static uint8_t edge[VIDEO_LINE_MAX]; /* the column is the edges' */
     int drawn = 0;                       /* the BGs they are drawn on */
@@ -2512,6 +2513,81 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
     }
 }
 
+static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept) {
+    int m = e->margin, width = SCREEN_W + 2 * m;
+    static uint8_t edge[VIDEO_LINE_MAX]; /* the column is the edges' */
+    int drawn = 0;                       /* the BGs they are drawn on */
+    memset(edge, 0, (size_t)width);
+    for (int bg = 1; bg < 4; bg++) {
+        int ox, oy, box = margin_bg(e, bg); /* a text box's lines: the margins keep the layer as the frame started */
+        uint16_t cnt = box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg);
+        if (!enabled[bg] || (cnt & 0xC080) != 0x4000 || !ws_steam_bg(bg, &ox, &oy)) continue; /* 512x256, 4 bits */
+        uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u + (e->id ? 0 : ((dispcnt >> 24) & 7) * 0x10000u);
+        int wy = oy + y, room0, room1; /* world columns of the room itself, which has no edges (se_at: SE_OUT) */
+        se_room_columns(&room0, &room1);
+        for (int x = 0; x < width; x++) {
+            if (box && x == m) x = m + SCREEN_W;
+            if (x >= width) break;
+            int wx = ox + x - m;
+            if (wx >= room0 && wx < room1) {
+                x += room1 - wx - 1;
+                continue;
+            }
+            int32_t code = se_at(bg, wx, wy);
+            if (code == SE_OUT) continue;
+            edge[x] = 1, drawn |= 1 << bg;
+            bgline[bg][x] = 0;
+            if (hd_on) bghd[bg].src[x] = 0;
+            if (!code) continue;
+            int px = wx & 7, py = wy & 7;
+            if (code & SE_PICTURE) {
+                uint8_t idx = se_picture(code)[py * 8 + px];
+                if (idx) bgline[bg][x] = pal16(e->pal + idx * 2u) | OPAQUE;
+                const SeSource *hs = idx && hd_on ? se_picture_hd(code) : NULL; /* the HD art of the tile it came from */
+                if (hs && hs[py * 8 + px].tile) {
+                    hs += py * 8 + px;
+                    bghd[bg].src[x] = hd_src(hs->tile, hs->x, hs->y, hs->flips & 1, hs->flips & 2);
+                    bghd[bg].pal[x] = (uint8_t)(hs->pal | e->id << 4);
+                }
+                continue;
+            }
+            uint32_t ent = (uint32_t)code & 0xFFFF, tile = ent & 0x3FF, pal = ent >> 12;
+            if (ent & 0x400) px ^= 7;
+            if (ent & 0x800) py ^= 7;
+            uint32_t b = vr8(e->bg, e->bg_mask, chr + tile * 32 + (uint32_t)(py * 4 + px / 2));
+            uint32_t idx = (px & 1) ? b >> 4 : b & 0xF;
+            if (!idx) continue;
+            bgline[bg][x] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
+            if (hd_on) {
+                bghd[bg].src[x] = hd_src(hd_tile(e, 0, chr + tile * 32, 0), (uint32_t)px, (uint32_t)py, ent & 0x400, ent & 0x800);
+                bghd[bg].pal[x] = (uint8_t)(pal | e->id << 4);
+            }
+        }
+    }
+    for (int bg = 0; bg < 4 && drawn; bg++) {
+        if (drawn >> bg & 1) continue;
+        int p = reg16(e, 0x08 + 2 * bg) & 3, hide = !(kept >> bg & 1);
+        if (!hide && (e->repeat_bgs >> bg & 1)) {
+            hide = 1;
+            for (int s = 1; s < 4; s++) { /* in front of s: a lower priority, or the same and a lower number */
+                int q = reg16(e, 0x08 + 2 * s) & 3;
+                if ((drawn >> s & 1) && (p < q || (p == q && bg < s))) hide = 0;
+            }
+        }
+        for (int x = 0; x < width && hide; x++)
+            if (edge[x]) bgline[bg][x] = 0;
+    }
+}
+
+/* Clears the line's columns of a sprite line (the rest is never read). */
+static void objline_clear(ObjLine *ol, int width) {
+    size_t w = (size_t)width;
+    memset(ol->color, 0, w * sizeof *ol->color), memset(ol->prio, 0, w), memset(ol->alpha, 0, w), memset(ol->win, 0, w);
+    memset(ol->party, 0, w), memset(ol->ui, 0, w), memset(ol->placed, 0, w * sizeof *ol->placed);
+    memset(ol->under, 0, w * sizeof *ol->under), memset(ol->under_prio, 0, w);
+    memset(ol->hd.src, 0, w * sizeof *ol->hd.src), memset(ol->hd.pal, 0, w);
+}
+
 static void render_engine_line(Engine *e, int y, uint32_t *out) {
     uint32_t dispcnt = reg32(e, 0);
     int m = e->margin, width = SCREEN_W + 2 * m;
@@ -2566,9 +2642,11 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         static HdLine bghd[4];
         static ObjLine ol, ol_all; /* ol_all: with the party, for the party layer (or the shifted picture) */
         static ObjLine ol_ui;      /* with the sprites in screen coordinates (zoom out) */
-        memset(bgline, 0, sizeof bgline);
-        if (hd_on) memset(bghd, 0, sizeof bghd);
-        memset(&ol, 0, sizeof ol);
+        for (int bg = 0; bg < 4; bg++) {
+            memset(bgline[bg], 0, (size_t)width * sizeof *bgline[bg]);
+            if (hd_on) memset(bghd[bg].src, 0, (size_t)width * sizeof *bghd[bg].src), memset(bghd[bg].pal, 0, (size_t)width);
+        }
+        objline_clear(&ol, width);
         uint32_t mode = dispcnt & 7;
         int enabled[4] = {0};
         /* The 3D layer (engine A BG0 in 3D mode): its line in the buffer's columns, scrolled by BG0HOFS, and each
@@ -2634,7 +2712,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         for (int bg = 0; bg < 2; bg++) {
             if (!(e->sliding || e->rows) || !enabled[bg] || !margin_bg(e, bg)) continue;
             const uint16_t *f = e->frame_bg[bg];
-            memset(under[bg], 0, sizeof under[bg]);
+            memset(under[bg], 0, (size_t)width * sizeof *under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
             bg_text_cols(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
             /* The margins: the layer's own line there, already the frame's layer with the room's edges on it. */
@@ -2651,17 +2729,17 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol, e->party, 0, 1));
         if (e->obj_stretch) stretch_objs(e, &ol);
         if (e->party) {
-            memset(&ol_all, 0, sizeof ol_all);
+            objline_clear(&ol_all, width);
             if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_all, 0, 0, 1));
         }
         if (e->sel_shift) {
-            memset(&ol_all, 0, sizeof ol_all);
+            objline_clear(&ol_all, width);
             if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_all, 0, e->sel_shift, 1));
         }
         /* Zoom out: this line has the text box or a sprite in screen coordinates, for the UI layer. */
         int ui_line = 0;
         if (e->rows && on_screen) {
-            memset(&ol_ui, 0, sizeof ol_ui);
+            objline_clear(&ol_ui, width);
             if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, &ol_ui, 0, 0, 0));
             ui_line = box || memchr(ol_ui.ui, 1, (size_t)width) || memchr(ol_ui.ui, 2, (size_t)width);
         }
@@ -3134,7 +3212,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             else bg_text_ref(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL);
         }
         for (int bg = 0; bg < 4; bg++) if (enabled[bg] && m) fill_bg(e, bg, y, row[bg], dispcnt, bgline[bg]);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
         /* Camera smoothing: the text box stays still while the field slides. On its lines (BG0/BG1 switched to
          * one-screen maps, margin_bg) the box's pixels go to the party layer, and the slid picture shows the room
          * under the box (the layers as the frame started, as in the margins). */
