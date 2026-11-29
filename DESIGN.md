@@ -1079,7 +1079,24 @@ original bytes, and caches the result per region until the region is written.
   thread starts a fresh coroutine at its address; returns beyond it reach its emulated callers through
   `rt_dispatch`, which re-enters each at the return address. Saving waits for a poll where the running thread is
   outside interrupt handlers (usually within a frame). Known limit: a state saved during a Mobiclip movie loses the
-  movie decoder's setjmp unwind points.
+  movie decoder's setjmp unwind points. There the game thread only copies the blocks to a memory buffer kept between
+  saves (the snapshot: 0.4 ms on the PC after the first, which takes about 3 ms while the buffer's pages are first
+  touched); a writer thread writes `<path>.tmp` and renames it over the file, so play never waits for the disk and a
+  process ended mid-write keeps the last whole file. One file is written at a time; a save asked for meanwhile waits
+  at the poll, the game playing on. The request is cleared once the writer has the file, so whoever waits on it then
+  waits for the writer (`rt_state_wait_written`).
+- **Resuming** (`runtime/resume.c`, the decision in `resume_files.c`): a second save state, `<rom>.resume`, separate
+  from the player's own slot, with `<rom>.resume.sav-id` beside it (the `.sav`'s size and FNV-1a 64 hash when the
+  state was written, or `none`). Written when the game writes its `.sav`, every minute of play on the PC (not while
+  System Settings is open), on quit (Esc held, the window closed) and, on Android, when the app goes to the
+  background, where the game thread is then held at its next poll (`rt_hold_game`) until the app is back; emulated
+  time lost meanwhile is dropped as after any host stall. Nothing is written before play starts (logos, title,
+  Game Settings, naming: `ss_play_started`), and a jump in the frame count (a load, a reboot) restarts the minute.
+  At start, a resume state whose `.sav` is unchanged asks "Resume where you left off" or "Go to the title screen"
+  (which warns, then deletes it); one whose `.sav` changed (a save imported from the PC or a DS: loading the state
+  would bring the old card image back over it) or that the load refuses is renamed `*.old` with a note. System
+  Settings' last row, Quit to title (A, then A again), deletes it and powers the game on again. Tests:
+  `tools/resume_test.c` (the decision) and the scratch-ROM runs in the plan's workspace.
 - **Anti-piracy (DS Protect):** the game's checks pass because the runtime behaves like a retail DS, not through
   code patches. DS Protect (encrypted at rest, decrypted around each call; dsd decrypts it for analysis, so the
   generated code is correct) has two detectors behind four entry points:
@@ -1165,6 +1182,16 @@ original bytes, and caches the result per region until the region is written.
   kinds TinyCC emits (ARM and AArch64), then sets each page's protection. Measured on the J7: translation 14 s,
   compile and link 4 s, first start 18 s; the game runs at 45-49 fps at the Millennial Fair (55 with clang's `-O2`
   library: TinyCC does not optimise).
+- **Android's data folder** (`runtime/android_files.c`, with `EggActivity`'s static methods through JNI): an
+  `EggOfTime/` folder at the top of the shared storage, which file managers and a PC over USB reach (Android 11 and
+  later hide the app's own `Android/data/org.eggoftime/files`). It needs the storage permissions up to Android 10
+  (reading and writing: with writing alone the storage is not mounted for the app) or "All files access" from 11.
+  With access, the data folder is `EggOfTime/` from the first moment, and the first time the hidden folder's files
+  are copied across, nothing overwritten (files both hold, differing, are named in the log and on a note). Without
+  it, a screen before the ROM offers Allow, Not now and Don't ask again (`ask_storage.no`), and the game runs from
+  the hidden folder; access given there switches the data folder at once (the log reopened, settings and controls
+  read again). Access taken away later falls back to the hidden folder with a note. The mod folders' readme files
+  ride in the APK's assets (`modreadme/`). The game library and the build kit stay in internal storage.
 - CMake runs `tools/recomp/recomp.py` at configure time (and again when the dsd config or recompiler
   changes). Output goes to `<build>/gen/`, split into ~250-function chunks that compile in parallel.
 - Windows (this machine):

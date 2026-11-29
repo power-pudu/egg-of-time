@@ -1,7 +1,15 @@
-/* The resume state (resume.h). Writing: the .sav-id first, for the .sav as it is now, then a save state request to
- * <rom>.resume (state.c: snapshot at the game's next poll, written by the writer thread to a temporary file and
- * renamed). A process ended in between keeps the last resume state; its .sav-id then names the .sav as it is now,
- * which is the one that state was written with unless the game saved meanwhile. */
+/* The resume state (resume.h): where the player was, for the next start, apart from their own save state.
+ *
+ * Writing: the .sav-id first, for the .sav as it is now, then a save state request to <rom>.resume (state.c:
+ * snapshot at the game's next poll, written by the writer thread to a temporary file and renamed). A process ended
+ * in between keeps the last resume state; its .sav-id then names the .sav as it is now, which is the one that state
+ * was written with unless the game saved meanwhile. Written when the game writes its .sav, every minute of play on
+ * the PC (not in System Settings), on quit, and on Android when the app goes to the background (main.c); never
+ * before play has started (the logos and title: ss_play_started).
+ *
+ * Starting: one whose .sav is unchanged asks the player (resume, or the title screen after a warning, which deletes
+ * it); one for another .sav (imported) or that the load refuses is set aside as *.old with a note. System Settings'
+ * Quit to title deletes it and powers the game on again. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string.h>
