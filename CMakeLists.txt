@@ -178,7 +178,7 @@ if(NOT ANDROID)
     add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c)
     target_link_libraries(strips_test PRIVATE SDL3::SDL3)
     # The phone's game build steps against dsd and recomp.py (tools/gen_test.c), built on request.
-    add_executable(gen_test EXCLUDE_FROM_ALL tools/gen_test.c runtime/rom_extract.c)
+    add_executable(gen_test EXCLUDE_FROM_ALL tools/gen_test.c runtime/rom_extract.c runtime/recomp_project.c)
     target_link_libraries(gen_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)

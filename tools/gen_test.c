@@ -3,10 +3,16 @@
  *   gen_test extract <rom.nds> <dsd extraction>  runtime/rom_extract.c against dsd's extraction: every module's
  *                                                address and bytes, and the entry address.
  *
+ *   gen_test project <rom.nds> <root> <region> <dump>  runtime/recomp_project.c against the Python model, as
+ *                                                tools/recomp/dump_project.py prints it to <dump>.
+ *
  *   cmake --build build --target gen_test && build/gen_test.exe extract rom/CT.nds extract */
 #include <SDL3/SDL.h>
+#include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
+#include "../runtime/recomp_project.h"
 #include "../runtime/rom_extract.h"
 
 /* The value after "key:" on the first line holding it at or after *from (moved past it); -1 if none. */
@@ -101,8 +107,111 @@ static int test_extract(const char *rom_path, const char *dir) {
     return bad != 0;
 }
 
+typedef struct Text { char *s; size_t len, cap; } Text;
+
+static void put(Text *t, const char *fmt, ...) {
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = SDL_vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (t->len + (size_t)n + 1 > t->cap) {
+        t->cap = (t->len + (size_t)n + 1) * 2;
+        t->s = SDL_realloc(t->s, t->cap);
+    }
+    memcpy(t->s + t->len, line, (size_t)n + 1);
+    t->len += (size_t)n;
+}
+
+static int cmp_u32(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* Compares two texts line by line; prints the first difference. */
+static int same_text(const char *what, const char *got, const char *want) {
+    for (int line = 1;; line++) {
+        size_t a = strcspn(got, "\n"), b = strcspn(want, "\n");
+        if (a != b || SDL_strncmp(got, want, a)) {
+            printf("%s FAIL: line %d\n  C:      %.*s\n  Python: %.*s\n", what, line, (int)a, got, (int)b, want);
+            return 0;
+        }
+        if (!got[a] || !want[b]) {
+            if (got[a] != want[b]) return printf("%s FAIL: line %d: one text ends\n", what, line), 0;
+            return 1;
+        }
+        got += a + 1, want += b + 1;
+    }
+}
+
+static int load_rom(const char *path, RomImage *img) {
+    size_t size = 0;
+    uint8_t *rom = SDL_LoadFile(path, &size);
+    char err[256];
+    if (!rom) return printf("cannot read %s\n", path), 0;
+    int ok = rom_extract(rom, size, img, err, sizeof err);
+    SDL_free(rom);
+    if (!ok) printf("rom_extract: %s\n", err);
+    return ok;
+}
+
+static int test_project(const char *rom_path, const char *root, const char *region, const char *dump_path) {
+    RomImage img;
+    if (!load_rom(rom_path, &img)) return 1;
+    char err[512], recomp_dir[1024];
+    SDL_snprintf(recomp_dir, sizeof recomp_dir, "%s/tools/recomp", root);
+    RcProject p;
+    RcOverrides o;
+    Uint64 t0 = SDL_GetTicksNS();
+    if (!rc_project_load(&p, &img, root, recomp_dir, region, err, sizeof err)) return printf("project FAIL: %s\n", err), 1;
+    char path[1100];
+    SDL_snprintf(path, sizeof path, "%s/overrides.txt", recomp_dir);
+    if (!rc_overrides_load(&o, &p, path, err, sizeof err)) return printf("project FAIL: %s\n", err), 1;
+    Uint64 t1 = SDL_GetTicksNS();
+    Text t = {0};
+    put(&t, "entry %08x region %s\n", p.entry, p.region);
+    for (int i = 0; i < p.count; i++) {
+        const RcModule *m = &p.modules[i];
+        char ov[16] = "-";
+        if (m->overlay_id >= 0) SDL_snprintf(ov, sizeof ov, "%d", m->overlay_id);
+        put(&t, "module %s %08x %u %s %d\n", m->name, m->base, m->size, ov, m->whole);
+        for (int k = 0; k < m->function_count; k++) {
+            const RcFunction *f = &m->functions[k];
+            put(&t, "  f %08x %u %d %d %s\n", f->addr, f->size, f->thumb, f->unknown, f->cname);
+        }
+        uint32_t *keys = SDL_malloc(sizeof *keys * (size_t)(m->labels.count + m->reloc_count + 1));
+        int nk = 0;
+        for (uint32_t s = 0; s < m->labels.cap; s++)
+            if (m->labels.vals[s] >= 0) keys[nk++] = m->labels.keys[s];
+        SDL_qsort(keys, (size_t)nk, sizeof *keys, cmp_u32);
+        for (int k = 0; k < nk; k++) put(&t, "  l %08x %d\n", keys[k], rc_label_thumb(m, keys[k]));
+        for (int k = 0; k < m->reloc_count; k++) keys[k] = m->relocs[k].from;
+        SDL_qsort(keys, (size_t)m->reloc_count, sizeof *keys, cmp_u32);
+        for (int k = 0; k < m->reloc_count; k++) {
+            const RcReloc *r = rc_reloc_at(m, keys[k]);
+            char mods[RC_RELOC_MODULES_MAX * 8 + 1] = "";
+            for (int j = 0; j < r->module_count; j++) {
+                if (j) SDL_strlcat(mods, ",", sizeof mods);
+                SDL_strlcat(mods, r->modules[j], sizeof mods);
+            }
+            put(&t, "  r %08x %s %08x %s\n", r->from, r->kind, r->to, mods);
+        }
+        SDL_free(keys);
+    }
+    for (int i = 0; i < o.count; i++) put(&t, "o %s %08x %s %d\n", o.items[i].module, o.items[i].addr, o.items[i].name, o.items[i].wrap);
+    char *want = SDL_LoadFile(dump_path, NULL);
+    if (!want) return printf("project FAIL: cannot read %s\n", dump_path), 1;
+    int ok = same_text("project", t.s, want);
+    if (ok) printf("project PASS (%d modules, %.1f ms)\n", p.count, (double)(t1 - t0) / 1e6);
+    SDL_free(want), SDL_free(t.s);
+    rc_overrides_free(&o), rc_project_free(&p), rom_image_free(&img);
+    return !ok;
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !SDL_strcmp(argv[1], "extract")) return test_extract(argv[2], argv[3]);
-    printf("usage: gen_test extract <rom.nds> <dsd extraction>\n");
+    if (argc == 6 && !SDL_strcmp(argv[1], "project")) return test_project(argv[2], argv[3], argv[4], argv[5]);
+    printf("usage: gen_test extract <rom.nds> <dsd extraction>\n"
+           "       gen_test project <rom.nds> <root> <region> <dump>\n");
     return 2;
 }
