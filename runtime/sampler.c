@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL3/SDL.h>
 #ifdef _WIN32
 /* EGG_SAMPLE=<file>: samples the game thread's instruction pointer about every millisecond and writes the addresses
@@ -30,7 +31,18 @@ static void sampler_write(void) {
     FILE *f = fopen(path, "w");
     if (!f) return;
     uint64_t base = (uint64_t)(uintptr_t)GetModuleHandleW(NULL);
-    for (LONG i = 0; i < sample_count; i++) fprintf(f, "0x%llx\n", (unsigned long long)(samples[i] - base + 0x140000000ull));
+    for (LONG i = 0; i < sample_count; i++) {
+        HMODULE mod = NULL;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)(uintptr_t)samples[i], &mod)) {
+            GetModuleFileNameA(mod, name, sizeof name);
+            char *slash = strrchr(name, '\\');
+            if (slash) memmove(name, slash + 1, strlen(slash));
+        }
+        if (mod == (HMODULE)(uintptr_t)base) fprintf(f, "0x%llx exe\n", (unsigned long long)(samples[i] - base + 0x140000000ull));
+        else fprintf(f, "0x%llx %s\n", (unsigned long long)(samples[i] - (uint64_t)(uintptr_t)mod), name);
+    }
     fclose(f);
 }
 void sampler_start(void) {

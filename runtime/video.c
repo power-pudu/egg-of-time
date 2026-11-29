@@ -375,7 +375,8 @@ static int margin_bg(const Engine *e, int bg) { return e->margin && box_bg(e, bg
 #define FROW(e, y) (((y) + (e)->rows) * VIDEO_LINE_MAX)
 
 /* Columns x0..x1-1 of a text BG line, with these register values. */
-static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
+/* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
+static void bg_text_cols_ref(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                          int x0, int x1, uint16_t *out, HdLine *hd) {
     int m = e->margin;
     if ((cnt & 0x4000) && (e->view_bgs >> bg & 1)) hofs += (uint32_t)e->bg_dx[bg], vofs += (uint32_t)e->bg_dy[bg]; /* not a box's map */
@@ -410,6 +411,55 @@ static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint1
         if (hd && idx) {
             hd->src[x + m] = ext ? 0 : hd_src(hd_tile(e, 0, chr + tile * (bpp8 ? 64 : 32), bpp8), px, py, ent & 0x400, ent & 0x800);
             hd->pal[x + m] = (uint8_t)((bpp8 ? 0 : pal) | e->id << 4);
+        }
+    }
+}
+
+static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
+                         int x0, int x1, uint16_t *out, HdLine *hd) {
+    int m = e->margin;
+    if ((cnt & 0x4000) && (e->view_bgs >> bg & 1)) hofs += (uint32_t)e->bg_dx[bg], vofs += (uint32_t)e->bg_dy[bg]; /* not a box's map */
+    if (cnt & 0x4000) vofs += (uint32_t)e->drift_dy[bg];
+    hofs &= 0x1FF, vofs &= 0x1FF;
+    uint32_t w = (cnt & 0x4000) ? 512 : 256, h = (cnt & 0x8000) ? 512 : 256;
+    uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u, scr = ((cnt >> 8) & 0x1F) * 0x800u;
+    if (e->id == 0) {
+        chr += ((dispcnt >> 24) & 7) * 0x10000u;
+        scr += ((dispcnt >> 27) & 7) * 0x10000u;
+    }
+    int bpp8 = cnt & 0x80;
+    int ext = bpp8 && (dispcnt & (1u << 30));
+    uint8_t *slot = e->bg_ext[(bg < 2 && (cnt & 0x2000)) ? bg + 2 : bg];
+    uint32_t yy = (uint32_t)(y + (int)vofs) & (h - 1);
+    uint32_t wrap = e->half_rows[bg] >> (yy >> 8) & 1 ? 255 : w - 1; /* see half_256 */
+    /* A tile at a time: its map entry, and its row's 4 (8 bits per pixel: 8) bytes, are read once for its columns. A
+     * tile row never crosses a VRAM page (pages are 16 KB, tile rows 4 or 8 aligned bytes). */
+    uint32_t unit = bpp8 ? 64 : 32, map_row = scr + (yy >> 8) * (w >> 8) * 0x800 + ((yy & 255) >> 3) * 64;
+    static const uint8_t zero_row[8];
+    for (int x = x0; x < x1;) {
+        uint32_t xx = (uint32_t)(x + (int)hofs) & wrap;
+        int run = SDL_min(8 - (int)(xx & 7), x1 - x);
+        uint16_t ent = vr16(e->bg, e->bg_mask, map_row + (xx >> 8) * 0x800 + ((xx & 255) >> 3) * 2);
+        uint32_t tile = ent & 0x3FF, hflip = (ent & 0x400) ? 7 : 0, py = (yy & 7) ^ ((ent & 0x800) ? 7 : 0);
+        uint32_t pal = ent >> 12, addr = (chr + tile * unit + py * (bpp8 ? 8 : 4)) & e->bg_mask;
+        const uint8_t *page = e->bg[addr >> PAGE_SHIFT], *bytes = page ? page + (addr & (PAGE - 1)) : zero_row;
+        uint32_t hd_t = 0;
+        int hd_known = 0;
+        for (int i = 0; i < run; i++, x++) {
+            uint32_t px = ((xx + (uint32_t)i) & 7) ^ hflip, idx;
+            if (bpp8) {
+                idx = bytes[px];
+                if (idx) out[x + m] = (ext ? ext16(slot, pal * 256 + idx) : pal16(e->pal + idx * 2)) | OPAQUE;
+            } else {
+                uint32_t b = bytes[px / 2];
+                idx = (px & 1) ? b >> 4 : b & 0xF;
+                if (idx) out[x + m] = pal16(e->pal + pal * 32 + idx * 2) | OPAQUE;
+            }
+            if (hd && idx) {
+                if (!ext && !hd_known) hd_t = hd_tile(e, 0, chr + tile * unit, bpp8), hd_known = 1;
+                hd->src[x + m] = ext ? 0 : hd_src(hd_t, px, py, ent & 0x400, ent & 0x800);
+                hd->pal[x + m] = (uint8_t)((bpp8 ? 0 : pal) | e->id << 4);
+            }
         }
     }
 }
@@ -636,6 +686,37 @@ static void bg_radial(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
     }
 }
 
+/* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
+static void bg_radial_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out,
+                      HdLine *hd) {
+    int m = e->margin, k = bg - 1; /* BG1-3 */
+    const WsRadial *rd = &e->radial;
+    int x0 = SDL_max(rd->x0, -m), x1 = SDL_min(rd->x1, SCREEN_W + m), y0, y1;
+    radial_rows(e, bg, &y0, &y1);
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!(e->radial_built >> bg & 1)) {
+        static HdLine row_hd;
+        e->radial_built |= (uint8_t)(1u << bg);
+        for (int r = y0; r < y1; r++) {
+            uint16_t *row = &radial_pic[k][FROW(e, r)];
+            memset(row, 0, VIDEO_LINE_MAX * sizeof *row);
+            bg_text_cols_ref(e, bg, r, dispcnt, cnt, hofs, vofs, x0, x1, row, hd ? &row_hd : NULL);
+            if (hd) {
+                memcpy(&radial_src[k][FROW(e, r)], row_hd.src, sizeof row_hd.src);
+                memcpy(&radial_pal[k][FROW(e, r)], row_hd.pal, sizeof row_hd.pal);
+            }
+        }
+    }
+    for (int x = -m; x < SCREEN_W + m; x++) {
+        int sx, sy;
+        radial_point(e, bg, x, y, &sx, &sy);
+        int at = FROW(e, sy) + sx + m;
+        if (!(radial_pic[k][at] & OPAQUE)) continue;
+        out[x + m] = radial_pic[k][at];
+        if (hd) hd->src[x + m] = radial_src[k][at], hd->pal[x + m] = radial_pal[k][at];
+    }
+}
+
 /* Widescreen: the other layers of a radial picture's room (radial_kept: the background under Lavos's core's rays, a
  * forest in its last form), drawn line for line as the DS screen shows them, each line with its own scroll: the game
  * waves the forest by HDMA, its lines' HOFS a few pixels either way of the room's (BG2's). Only the room's columns of
@@ -651,6 +732,17 @@ static void bg_radial_kept(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t 
     int wave = (int)(((hofs - reg16(e, 0x18) + 256) & 511) - 256); /* the line's scroll against the room's */
     int x0 = SDL_max(rd->x0 - wave, -m), x1 = SDL_min(rd->x1 - wave, SCREEN_W + m); /* the room's columns on this line */
     if (x0 < x1) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
+}
+
+/* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
+static void bg_radial_kept_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out,
+                           HdLine *hd) {
+    int m = e->margin;
+    const WsRadial *rd = &e->radial;
+    if (y < rd->y0 || y >= rd->y1) return;
+    int wave = (int)(((hofs - reg16(e, 0x18) + 256) & 511) - 256); /* the line's scroll against the room's */
+    int x0 = SDL_max(rd->x0 - wave, -m), x1 = SDL_min(rd->x1 - wave, SCREEN_W + m); /* the room's columns on this line */
+    if (x0 < x1) bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
 }
 
 static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
@@ -698,6 +790,55 @@ static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, H
         const uint16_t *f = e->frame_bg[bg];
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
+    }
+}
+
+/* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
+static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
+    int m = e->margin;
+    uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg), vofs = reg16(e, 0x12 + 4 * bg);
+    if (m && (e->radial_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000) { /* the room's 512 x 256 maps */
+        bg_radial_ref(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
+    if (m && (e->radial_kept >> bg & 1) && (cnt & 0xC000) == 0x4000) {
+        bg_radial_kept_ref(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
+    /* A picture reflected at the screen's sides is at its top and bottom too. */
+    if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
+     * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
+     * ended on the screen's lines in black). */
+    if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* see Engine.held_bgs */
+    int period = m ? e->row_period[bg] : 0;
+    if (period && (y < 0 || y >= SCREEN_H)) y = y < 0 ? y + (-y + period - 1) / period * period : y - (y - SCREEN_H + period) / period * period;
+    int solid = m && (e->solid_bgs >> bg & 1);
+    if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
+    if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
+        bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, -m, SCREEN_W + m, out, hd);
+        if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
+            /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
+            int h = hofs & 7;
+            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
+            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
+        }
+        if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
+            for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
+        }
+        return;
+    }
+    bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
+    if (e->edge_bgs >> bg & 1) {
+        /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
+         * the game zeroes the perspective of the lava (pa 0: one colour a line), which the margins showed beside it. */
+        for (int k = 0; k < m; k++) copy_col(out, hd, k, m), copy_col(out, hd, m + SCREEN_W + k, m + SCREEN_W - 1);
+        return;
+    }
+    if (margin_bg(e, bg)) {
+        const uint16_t *f = e->frame_bg[bg];
+        bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
+        bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
     }
 }
 
@@ -2990,7 +3131,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                 continue;
             }
             if (affine) bg_affine(e, bg, dispcnt, 0, bgline[bg]);
-            else bg_text(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL);
+            else bg_text_ref(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL);
         }
         for (int bg = 0; bg < 4; bg++) if (enabled[bg] && m) fill_bg(e, bg, y, row[bg], dispcnt, bgline[bg]);
         if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
@@ -3006,7 +3147,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             const uint16_t *f = e->frame_bg[bg];
             memset(under[bg], 0, sizeof under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            bg_text_cols(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
+            bg_text_cols_ref(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
             /* The margins: the layer's own line there, already the frame's layer with the room's edges on it. */
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
             memcpy(under[bg] + m + SCREEN_W, bgline[bg] + m + SCREEN_W, (size_t)m * sizeof *under[bg]);
