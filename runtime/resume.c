@@ -51,6 +51,13 @@ void resume_discard(void) {
     rt_log("resume: deleted %s", resume);
 }
 
+void resume_quit_to_title(void) {
+    rt_state_save_path[0] = 0; /* a resume write asked for and not taken: dropped, so a later F5 saves as usual */
+    rt_state_request = RT_STATE_REBOOT;
+    rt_state_wait_written(1000); /* one being written would bring the file back */
+    resume_discard();
+}
+
 void resume_set_aside(void) {
     char resume[1100], id[1100], old[1200];
     resume_paths(resume, id, sizeof resume);
@@ -112,6 +119,9 @@ void resume_tick(void) {
             display_message(ui_text("The resume point could not be loaded."), 5000);
         }
     }
+    static uint64_t seen; /* rt_frame_count at the last tick: a jump (a state loaded, powered on again) restarts the minute */
+    if (rt_frame_count < seen || rt_frame_count > seen + 600) written_at_frame = rt_frame_count;
+    seen = rt_frame_count;
     if (rt_state_request) return; /* a save or load already asked for */
     if (!ss_play_started()) { /* the logos and title: nothing to come back to */
         SDL_SetAtomicInt(&sav_written, 0);

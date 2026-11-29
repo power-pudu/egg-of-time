@@ -731,7 +731,19 @@ static const Text texts[] = {
      "저장 데이터가 바뀌어 중단 데이터를 쓰지 않았습니다.", "存档已变更，未使用中断数据。", "存檔已變更，未使用中斷資料。"},
     {"The resume point could not be loaded.", "Le point de reprise n'a pas pu \xC3\xAAtre charg\xC3\xA9.", "中断データを 読み込めませんでした。",
      "Der Fortsetzungspunkt konnte nicht geladen werden.", "Impossibile caricare il punto di ripresa.", "No se pudo cargar el punto de reanudaci\xC3\xB3n.",
-     "중단 데이터를 불러오지 못했습니다.", "无法读取中断数据。", "無法讀取中斷資料。"},
+     "중단 데이터를 불러오지 못했습니다.", "无法读取中断数据。", "無法讀取中斷資料。"},    /* System Settings: Quit to title (system_menu.c) */
+    {"Quit to title", "Retour au titre", "タイトルへ 戻る",
+     "Zum Titel", "Torna al titolo", "Volver al t\xC3\xADtulo",
+     "타이틀로", "返回标题", "返回標題"},
+    {"A: quit", "A : quitter", "A: 戻る",
+     "A: beenden", "A: esci", "A: salir",
+     "A: 나가기", "A: 退出", "A: 退出"},
+    {"Sure? A: Yes  B: No", "S\xC3\xBBr ? A : Oui  B : Non", "戻る? A: はい  B: いいえ",
+     "Sicher? A: Ja  B: Nein", "Sicuro? A: S\xC3\xAC  B: No", "\xC2\xBFSeguro? A: S\xC3\xAD  B: No",
+     "확인? A: 예  B: 아니요", "确定? A: 是  B: 否", "確定? A: 是  B: 否"},
+    {"Back to the title screen. Deletes the resume point.", "Retour \xC3\xA0 l'\xC3\xA9" "cran titre. Supprime le point de reprise.", "タイトル画面へ 戻ります。中断データは 消えます。",
+     "Zur\xC3\xBC" "ck zum Titelbildschirm. L\xC3\xB6scht den Fortsetzungspunkt.", "Torna alla schermata del titolo. Elimina il punto di ripresa.", "Vuelve a la pantalla de t\xC3\xADtulo. Borra el punto de reanudaci\xC3\xB3n.",
+     "타이틀 화면으로 돌아갑니다. 중단 데이터가 삭제됩니다.", "返回标题画面。中断数据将被删除。", "返回標題畫面。中斷資料將被刪除。"},
 };
 
 const char *ui_text_in(int language, const char *en) {

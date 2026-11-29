@@ -23,6 +23,7 @@ void resume_load(void);          /* asks the game thread to load it (RT_STATE_LO
 int resume_offer(uint32_t (*extra_keys)(Uint64 now));
 void resume_tick(void);          /* main loop: a refused load set aside; the PC's minute; after a .sav write */
 void resume_on_quit(void);       /* the game is closing: write the resume state and wait for the file (bounded) */
-void resume_sav_written(void);   /* any thread: the game wrote its .sav (card.c) */
+void resume_sav_written(void);
+void resume_quit_to_title(void); /* System Settings' Quit to title: the resume state deleted, the game powered on again */   /* any thread: the game wrote its .sav (card.c) */
 
 #endif

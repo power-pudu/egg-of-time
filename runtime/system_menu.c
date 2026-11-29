@@ -44,6 +44,7 @@
 #include "display.h"
 #include "gfx_dump.h"
 #include "local_achievements.h"
+#include "resume.h"
 #include "rt.h"
 #include "sound_dump.h"
 #include "single_screen.h"
@@ -65,7 +66,8 @@
 #define ROW_DUMP (SET_COUNT + 4)
 #define ROW_DUMP_AUDIO (SET_COUNT + 5)
 #define ROW_STEAM_PATH (SET_COUNT + 6) /* the Connect Steam version page's first row */
-#define ROW_COUNT (SET_COUNT + 7)
+#define ROW_QUIT (SET_COUNT + 7)   /* Quit to title: the last row */
+#define ROW_COUNT (SET_COUNT + 8)
 #define ROW_RESET CTL_COUNT /* the Controls page's last row */
 #define ROWS_SHOWN 8        /* between the header and the footer */
 #define CH_SLOT 2           /* rows an achievement takes on the RetroAchievements page */
@@ -116,6 +118,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [ROW_CHEEVOS] = "Achievements, here or on retroachievements.org.",
     [ROW_DUMP] = "Saves the graphics for mods, as PNG.",
     [ROW_DUMP_AUDIO] = "Saves the sounds for mods, as WAV.",
+    [ROW_QUIT] = "Back to the title screen. Deletes the resume point.",
 };
 
 enum { CONFIRM_NONE, CONFIRM_LANGUAGE, CONFIRM_DUMP, CONFIRM_DUMP_AUDIO };
@@ -127,6 +130,7 @@ static int f1_pressed; /* F1 since the last input */
 static int top;           /* the first row shown (rows: the shown settings, in order) */
 static int cheats_page, steam_page, settings_cursor, settings_top; /* the Cheats and Connect Steam version pages, and the settings' row and top to go back to */
 static int confirm, yes;  /* the question open (CONFIRM_*); Yes is chosen */
+static int quit_asked;    /* A on Quit to title asked to confirm: A again quits, anything else keeps playing */
 static Uint64 dump_since; /* when the graphics or audio dump started */
 static int controls_page, ctl_cursor, ctl_pad, ctl_top; /* ctl_pad: the gamepad column is chosen */
 static int cheevos_page, ch_cursor, ch_top; /* the RetroAchievements page, its row and the first row shown */
@@ -297,7 +301,7 @@ static uint32_t input(uint32_t keys) {
     if (place == SS_MENU_NONE) {
         if (f1 && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
         if (f1 || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
-            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = 0;
+            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = quit_asked = 0;
             int rows[ROW_COUNT];
             page_rows(rows), cursor = rows[0];
             return 0;
@@ -316,7 +320,7 @@ static uint32_t input(uint32_t keys) {
     if (f1) { /* closes it wherever it is, as from its first page */
         if (typing) typing_end();
         if (controls_capturing()) controls_capture_cancel();
-        confirm = CONFIRM_NONE, released_wait = 0;
+        confirm = CONFIRM_NONE, released_wait = quit_asked = 0;
         act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = 0;
     }
     if (typing) {
@@ -372,6 +376,15 @@ static uint32_t input(uint32_t keys) {
         blocked = keys;
         return 0;
     }
+    if (quit_asked && act && !left) { /* the answer to "Quit to title?": A quits, any other key keeps playing */
+        quit_asked = 0;
+        if ((act & KEY_A) && cursor == ROW_QUIT) {
+            resume_quit_to_title();
+            place = SS_MENU_NONE;
+            blocked = keys;
+        }
+        return 0;
+    }
     if (dumping()) return 0; /* the progress covers the rows */
     if (act & KEY_UP) cursor_step(-1);
     if (act & KEY_DOWN) cursor_step(1);
@@ -389,6 +402,8 @@ static uint32_t input(uint32_t keys) {
         if (act & KEY_A) confirm = CONFIRM_DUMP, yes = 0;
     } else if (cursor == ROW_DUMP_AUDIO) {
         if (act & KEY_A) confirm = CONFIRM_DUMP_AUDIO, yes = 0;
+    } else if (cursor == ROW_QUIT) {
+        if (act & KEY_A) quit_asked = 1;
     } else if (act & (KEY_LEFT | KEY_RIGHT)) {
         int n = display_setting_count(cursor);
         display_setting_set(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
@@ -553,6 +568,7 @@ static const char *row_title(int i) {
     if (i == ROW_CHEATS) return ui_text("Cheats");
     if (i == ROW_CHEEVOS) return ui_text("Achievements");
     if (i == ROW_DUMP_AUDIO) return ui_text("Dump audio");
+    if (i == ROW_QUIT) return ui_text("Quit to title");
     return ui_text(i == ROW_DUMP ? "Dump graphics" : display_setting_title(i));
 }
 
@@ -568,6 +584,7 @@ static const char *row_value(int i, int w) {
         for (int c = SET_CHEATS; c < SET_COUNT; c++) on |= display_setting_get(c);
         return ui_text(on ? "On" : "Off");
     }
+    if (i == ROW_QUIT) return fit(ui_text(quit_asked && cursor == ROW_QUIT ? "Sure? A: Yes  B: No" : "A: quit"), w);
     if (i == ROW_CHEEVOS) {
         int st = cheevos_state();
         return st == CHEEVOS_LOGGED_IN ? fit(cheevos_user(), w) : ui_text(st == CHEEVOS_LOGGING_IN ? "Logging in..." : "A: log in");
