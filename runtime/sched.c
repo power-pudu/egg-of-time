@@ -346,14 +346,27 @@ void sched_update(void) {
     pxi_update(now);
 }
 
-static SDL_AtomicInt quit; /* 1: the host asks the game thread to stop, 2: it has stopped */
+static SDL_AtomicInt quit; /* 1: the host asks the game thread to stop, 2: it has stopped, 3: hold (rt_hold_game) */
 
 /* The game thread waits here for the process to end once the host quits, so SDL_Quit does not free the audio
- * stream and the rest under it. Polls run between the game's instructions, never inside a save or state write. */
+ * stream and the rest under it; and while the host holds the game (the app in the background), until released or
+ * stopped. Polls run between the game's instructions, never inside a save or state write. Emulated time lost while
+ * held is dropped (sched_now), not caught up. */
 static void park_on_quit(void) {
-    if (SDL_GetAtomicInt(&quit) != 1) return;
+    int q = SDL_GetAtomicInt(&quit);
+    if (!q) return;
+    while (q == 3) {
+        SDL_Delay(10);
+        q = SDL_GetAtomicInt(&quit);
+    }
+    if (q != 1) return;
     SDL_SetAtomicInt(&quit, 2);
     for (;;) SDL_Delay(1000);
+}
+
+void rt_hold_game(int on) {
+    if (on) SDL_CompareAndSwapAtomicInt(&quit, 0, 3), rt_poll_pending = 1;
+    else SDL_CompareAndSwapAtomicInt(&quit, 3, 0);
 }
 
 int rt_stop_game(uint32_t timeout_ms) {

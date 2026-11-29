@@ -142,8 +142,8 @@ void resume_tick(void) {
 #endif
 }
 
-void resume_on_quit(void) {
-    if (!ss_play_started()) return; /* quitting from the title: the resume state, if any, stays as it is */
+void resume_on_leave(void) {
+    if (!ss_play_started()) return; /* leaving from the title: the resume state, if any, stays as it is */
     Uint64 end = SDL_GetTicks() + 3000;
     while (rt_state_request && SDL_GetTicks() < end) SDL_Delay(5); /* one asked for already */
     resume_write();

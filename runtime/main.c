@@ -349,6 +349,21 @@ static void save_shot(const char *dir, int n) {
     display_capture(path);
 }
 
+/* The app going to the background (phones; SDL calls this as the event is sent): the resume state written, as the
+ * system may end the process there without warning, and the game held until the app is back. */
+static bool SDLCALL app_events(void *data, SDL_Event *e) {
+    (void)data;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !SDL_GetAtomicInt(&game_finished)) {
+        resume_on_leave();
+        rt_hold_game(1);
+        rt_log("background: game held");
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        rt_hold_game(0);
+        rt_log("foreground: game goes on");
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     open_log();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
@@ -382,6 +397,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_DetachThread(t);
+    SDL_AddEventWatch(app_events, NULL);
 
     /* EGG_DUMP_RAM=<file>: write main RAM to <file>.<n> at the times (ms) listed in EGG_DUMP_AT
      * (default 3000) (bring-up aid). */
@@ -633,7 +649,7 @@ int main(int argc, char **argv) {
     }
     /* SDL_Quit frees what the game thread uses (the audio stream, ...): stop it first. If it does not stop
      * (code that never polls), the end of the process cleans up instead. */
-    if (!SDL_GetAtomicInt(&game_finished)) resume_on_quit(); /* where the player was, for the next start */
+    if (!SDL_GetAtomicInt(&game_finished)) resume_on_leave(); /* where the player was, for the next start */
     rt_state_wait_written(3000); /* a save state being written is finished first */
     if (SDL_GetAtomicInt(&game_finished) || rt_stop_game(1000)) SDL_Quit();
     return 0;
