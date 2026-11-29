@@ -18,6 +18,7 @@
  * A later start loads the library when game/build.id still matches, else builds it again (a new release whose
  * recompiler or runtime interface changed). The tools' output goes to game/build.log.
  * Developer builds have no kit/: CMake builds the library, and this only loads it. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,10 +27,18 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+#endif
 
 #include "dispatch.h"
 #include "display.h"
 #include "game_build.h"
+#include "recomp_gen.h"
+#include "rom_extract.h"
 #include "rt.h"
 #include "translation.h"
 #include "ui_font.h"
@@ -65,8 +74,18 @@ static void join(char *out, size_t n, const char *dir, const char *rel) {
 }
 
 /* kit/ is part of the install; rom/ and game/ are written, so they are in the data folder (rt.h). */
-static void kit_path(char *out, size_t n, const char *rel) { join(out, n, rt_install_dir(), rel); }
 static void data_path(char *out, size_t n, const char *rel) { join(out, n, rt_data_dir(), rel); }
+#ifdef __ANDROID__
+/* Android: the kit (copied from the APK's assets, android_kit) and the game library live in the app's internal
+ * storage, where TCC and the loader can use them; the log stays in the data folder, where the player sees it. */
+static void kit_path(char *out, size_t n, const char *rel) {
+    snprintf(out, n, "%s/%s", SDL_GetAndroidInternalStoragePath(), rel);
+}
+static void game_path(char *out, size_t n, const char *rel) { kit_path(out, n, rel); }
+#else
+static void kit_path(char *out, size_t n, const char *rel) { join(out, n, rt_install_dir(), rel); }
+static void game_path(char *out, size_t n, const char *rel) { data_path(out, n, rel); }
+#endif
 
 /* ---- SHA-1 ---- */
 
@@ -233,6 +252,9 @@ static struct {
     SDL_Mutex *lock;
     SDL_IOStream *log;
     SDL_Process *running[MAX_JOBS]; /* to stop them when the player quits */
+#ifdef __ANDROID__
+    pid_t pids[MAX_JOBS];           /* Android's: SDL has no processes there (run) */
+#endif
     const char *step;               /* shown on screen (under lock) */
     char **sources;                 /* game/build/gen/<name>.c */
     int source_count;
@@ -254,7 +276,16 @@ static int cc_command(const char **args) {
 
 /* Finds the tools: the kit's on Windows, the system's on Linux; 0 (and tells the player) if one is missing. */
 static int find_tools(void) {
-#ifdef _WIN32
+#ifdef __ANDROID__
+    /* libtcc.so, beside libmain.so (this library) in the APK's native library folder: the one place Android lets an
+     * app run a program from. */
+    Dl_info info;
+    if (!dladdr((void *)find_tools, &info) || !info.dli_fname) return 0;
+    snprintf(b.cc, sizeof b.cc, "%s", info.dli_fname);
+    char *slash = strrchr(b.cc, '/');
+    snprintf(slash ? slash + 1 : b.cc, sizeof b.cc - (size_t)(slash ? slash + 1 - b.cc : 0), "libtcc.so");
+    return 1;
+#elif defined(_WIN32)
     kit_path(b.python, sizeof b.python, "kit/python/python.exe");
     kit_path(b.cc, sizeof b.cc, "kit/llvm/bin/clang.exe");
     return 1;
@@ -315,6 +346,43 @@ static int run(const char *const *args, int slot) {
     snprintf(line + SDL_min(n, (int)sizeof line - 2), 2, "\n");
     log_text(line, strlen(line));
     if (SDL_GetAtomicInt(&b.cancel)) return -1;
+#ifdef __ANDROID__
+    /* SDL's processes are not supported on Android: fork and exec, the output read through a pipe. Between the fork
+     * and the exec the child calls only what is safe in a copy of a threaded process. */
+    int fd[2];
+    if (pipe(fd)) return -1;
+    int null_fd = open("/dev/null", O_RDONLY);
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (null_fd >= 0) dup2(null_fd, 0);
+        dup2(fd[1], 1), dup2(fd[1], 2);
+        close(fd[0]), close(fd[1]);
+        execv(args[0], (char *const *)args);
+        _exit(127);
+    }
+    close(fd[1]);
+    if (null_fd >= 0) close(null_fd);
+    if (pid < 0) {
+        close(fd[0]);
+        n = snprintf(line, sizeof line, "cannot start %s\n", args[0]);
+        log_text(line, (size_t)n);
+        return -1;
+    }
+    SDL_LockMutex(b.lock);
+    b.pids[slot] = pid;
+    SDL_UnlockMutex(b.lock);
+    char buf[4096];
+    for (ssize_t got; (got = read(fd[0], buf, sizeof buf)) != 0;)
+        if (got > 0) log_text(buf, (size_t)got);
+        else if (errno != EINTR) break;
+    close(fd[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    SDL_LockMutex(b.lock);
+    b.pids[slot] = 0;
+    SDL_UnlockMutex(b.lock);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#else
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
@@ -338,6 +406,7 @@ static int run(const char *const *args, int slot) {
     b.running[slot] = NULL;
     SDL_UnlockMutex(b.lock);
     SDL_DestroyProcess(p);
+#endif
     if (code) {
         n = snprintf(line, sizeof line, "exit code %d\n", code);
         log_text(line, (size_t)n);
@@ -356,20 +425,25 @@ static int SDLCALL compile_worker(void *slot_ptr) {
     int slot = (int)(intptr_t)slot_ptr;
     char inc[1024], gen[1024], src[1024], obj[1024];
     kit_path(inc, sizeof inc, "kit/include");
-    data_path(gen, sizeof gen, "game/build/gen");
+    game_path(gen, sizeof gen, "game/build/gen");
     for (int i; !SDL_GetAtomicInt(&b.failed) && (i = SDL_AddAtomicInt(&b.next, 1)) < b.source_count;) {
         snprintf(src, sizeof src, "%s/%s", gen, b.sources[i]);
-        data_path(obj, sizeof obj, "game/build/obj/");
+        game_path(obj, sizeof obj, "game/build/obj/");
         snprintf(obj + strlen(obj), sizeof obj - strlen(obj), "%.*s.o", (int)strlen(b.sources[i]) - 2, b.sources[i]);
         /* The flags of the developer build's game library (CMakeLists.txt), without debug info. */
         const char *args[32];
         int k = cc_command(args);
+#ifdef __ANDROID__ /* TinyCC: no optimiser, wraps signed overflow anyway; only the kit's headers */
+        static const char *const flags[] = {"-nostdinc", "-w", "-fPIC", "-DNDEBUG", "-DEGG_SINGLE_SCREEN=1", "-DRT_GAME_LIB",
+                                            NULL};
+#else
         static const char *const flags[] = {"-std=c11", "-O1", "-w", "-fwrapv", "-DNDEBUG", "-DEGG_SINGLE_SCREEN=1",
                                             "-DRT_GAME_LIB",
 #ifndef _WIN32
                                             "-fPIC",
 #endif
                                             NULL};
+#endif
         for (int f = 0; flags[f]; f++) args[k++] = flags[f];
         /* zig cc makes any -O clang's -O2, which took 757 s here against 152 s for -O1 (8 threads) */
         if (b.zig) args[k++] = "-Xclang", args[k++] = "-O1";
@@ -405,13 +479,35 @@ static int SDLCALL build_thread(void *unused) {
     kit_path(dsd, sizeof dsd, "kit/dsd/dsd" EXE);
     kit_path(recomp, sizeof recomp, "kit/recomp/recomp.py");
     kit_path(kit, sizeof kit, "kit");
-    data_path(work, sizeof work, "game/build");
-    data_path(extract, sizeof extract, "game/build/extract");
-    data_path(gen, sizeof gen, "game/build/gen");
-    data_path(obj, sizeof obj, "game/build/obj");
+    game_path(work, sizeof work, "game/build");
+    game_path(extract, sizeof extract, "game/build/extract");
+    game_path(gen, sizeof gen, "game/build/gen");
+    game_path(obj, sizeof obj, "game/build/obj");
     remove_tree(work);
     SDL_CreateDirectory(obj);
 
+#ifdef __ANDROID__ /* dsd and recomp.py's C copies, in this process, from the ROM in memory (translations applied) */
+    (void)dsd, (void)recomp, (void)extract;
+    set_step("Reading the game from the ROM");
+    RomImage img;
+    char why[600], line[700];
+    int n;
+    if (!rom_extract(rt_rom.data, rt_rom.size, &img, why, sizeof why)) {
+        n = snprintf(line, sizeof line, "reading the ROM: %s\n", why);
+        log_text(line, (size_t)n);
+        goto fail;
+    }
+    set_step("Translating the game's code to C");
+    char recomp_dir[1024];
+    kit_path(recomp_dir, sizeof recomp_dir, "kit/recomp");
+    Uint64 t0 = SDL_GetTicks();
+    int translated = recomp_generate(&img, kit, recomp_dir, rt_rom.code, gen, why, sizeof why);
+    rom_image_free(&img);
+    n = translated ? snprintf(line, sizeof line, "translated in %u ms\n", (unsigned)(SDL_GetTicks() - t0))
+                   : snprintf(line, sizeof line, "translating: %s\n", why);
+    log_text(line, (size_t)n);
+    if (!translated) goto fail;
+#else
     set_step("Reading the game from the ROM");
     const char *ex[] = {dsd, "rom", "extract", "--rom", b.rom, "--output-path", extract, NULL};
     if (run(ex, 0)) goto fail;
@@ -419,6 +515,7 @@ static int SDLCALL build_thread(void *unused) {
     const char *rc[] = {b.python, "-I", recomp, kit, gen, "--no-comments", "--extract", extract,
                         "--region", rt_rom.code, NULL};
     if (run(rc, 0)) goto fail;
+#endif
 
     set_step("Compiling the game");
     b.sources = SDL_GlobDirectory(gen, "*.c", 0, &b.source_count);
@@ -431,7 +528,7 @@ static int SDLCALL build_thread(void *unused) {
 
     set_step("Linking the game");
     char lib[1024];
-    data_path(lib, sizeof lib, GAME_LIBRARY);
+    game_path(lib, sizeof lib, GAME_LIBRARY);
     const char **link = SDL_calloc((size_t)b.source_count + 16, sizeof *link);
     char (*objs)[1024] = SDL_calloc((size_t)b.source_count, sizeof *objs);
     int k = cc_command(link);
@@ -448,6 +545,15 @@ static int SDLCALL build_thread(void *unused) {
     char implib[1024];
     kit_path(implib, sizeof implib, "kit/lib/libeggoftime.a");
     link[k++] = implib;
+#endif
+#ifdef __ANDROID__ /* TinyCC's runtime library for this ABI; the runtime's symbols come at load time (elf_load) */
+    char tcc1[1024];
+#ifdef __aarch64__
+    kit_path(tcc1, sizeof tcc1, "kit/lib/arm64-v8a/libtcc1.a");
+#else
+    kit_path(tcc1, sizeof tcc1, "kit/lib/armeabi-v7a/libtcc1.a");
+#endif
+    link[k++] = "-nostdlib", link[k++] = tcc1;
 #endif
     int linked = run(link, 0) == 0;
     SDL_free(link), SDL_free(objs);
@@ -469,6 +575,8 @@ static int build(const char *log_path, const char *rom_path) {
     char game_dir[1024];
     data_path(game_dir, sizeof game_dir, "game");
     SDL_CreateDirectory(game_dir);
+    game_path(game_dir, sizeof game_dir, "game");
+    SDL_CreateDirectory(game_dir);
     b.log = SDL_IOFromFile(log_path, "w");
     Uint64 start = SDL_GetTicks();
     snprintf(b.rom, sizeof b.rom, "%s", rom_path);
@@ -480,6 +588,9 @@ static int build(const char *log_path, const char *rom_path) {
             SDL_SetAtomicInt(&b.cancel, 1), SDL_SetAtomicInt(&b.failed, 1);
             SDL_LockMutex(b.lock);
             for (int i = 0; i < MAX_JOBS; i++) if (b.running[i]) SDL_KillProcess(b.running[i], true);
+#ifdef __ANDROID__
+            for (int i = 0; i < MAX_JOBS; i++) if (b.pids[i] > 0) kill(b.pids[i], SIGKILL);
+#endif
             SDL_UnlockMutex(b.lock);
         }
         SDL_LockMutex(b.lock);
@@ -517,18 +628,70 @@ static int build(const char *log_path, const char *rom_path) {
 
 /* ---- entry ---- */
 
+#ifdef __ANDROID__
+/* The kit comes in the APK's assets (android/build_apk.py: kit/files.txt lists them). TinyCC reads files, so it is
+ * copied to internal storage, again whenever the APK's kit.id differs from the copy's (kit.id written last). Returns
+ * the kit's id, or NULL (told) if it cannot. */
+static char *android_kit(void) {
+    char *id = SDL_LoadFile("kit/kit.id", NULL), path[1024];
+    if (!id) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg of Time", "This APK has no build kit.", NULL);
+        return NULL;
+    }
+    kit_path(path, sizeof path, "kit/kit.id");
+    char *have = SDL_LoadFile(path, NULL);
+    int same = have && !strcmp(have, id);
+    SDL_free(have);
+    if (same) return id;
+    char dir[1024];
+    kit_path(dir, sizeof dir, "kit");
+    remove_tree(dir);
+    char *list = SDL_LoadFile("kit/files.txt", NULL);
+    int ok = list != NULL;
+    for (char *rel = list, *next; ok && rel && *rel; rel = next) {
+        next = rel + strcspn(rel, "\n");
+        if (*next) *next++ = 0;
+        if (!*rel) continue;
+        char asset[1024], out[1024];
+        snprintf(asset, sizeof asset, "kit/%s", rel);
+        kit_path(out, sizeof out, asset);
+        char *slash = strrchr(out, '/');
+        if (slash) {
+            *slash = 0;
+            SDL_CreateDirectory(out);
+            *slash = '/';
+        }
+        size_t size = 0;
+        void *data = SDL_LoadFile(asset, &size);
+        ok = data && SDL_SaveFile(out, data, size);
+        SDL_free(data);
+        if (!ok) rt_log("kit: cannot copy %s: %s", asset, SDL_GetError());
+    }
+    SDL_free(list);
+    if (ok) ok = SDL_SaveFile(path, id, strlen(id));
+    if (!ok) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg of Time", "Cannot unpack the build kit.", NULL);
+        SDL_free(id);
+        return NULL;
+    }
+    return id;
+}
+#endif
+
 int game_build_prepare(const char *rom_arg) {
     char kit_id_path[1024], lib[1024], id_path[1024], log_path[1024];
     kit_path(kit_id_path, sizeof kit_id_path, "kit/kit.id");
-#ifdef __ANDROID__
-    snprintf(lib, sizeof lib, "libeggoftime_game.so"); /* packed in the app's native libraries */
-#else
-    data_path(lib, sizeof lib, GAME_LIBRARY);
-#endif
-    data_path(id_path, sizeof id_path, "game/build.id");
+    game_path(lib, sizeof lib, GAME_LIBRARY);
+    game_path(id_path, sizeof id_path, "game/build.id");
     data_path(log_path, sizeof log_path, "game/build.log");
+#ifdef __ANDROID__
+    (void)kit_id_path;
+    char *kit_id = android_kit(); /* the phone always builds the game: a release */
+    if (!kit_id) return 0;
+#else
     size_t kit_len = 0;
     char *kit_id = SDL_LoadFile(kit_id_path, &kit_len); /* a release: the kit's id */
+#endif
     if (!load_rom(rom_arg, kit_id != NULL)) {
         SDL_free(kit_id);
         return 0;
@@ -563,6 +726,7 @@ int game_build_prepare(const char *rom_arg) {
             /* dsd reads the ROM from a file: write the patched copy next to the build and delete it afterwards. */
             char patched_file[1024] = "";
             const char *rom_file = rt_rom.path;
+#ifndef __ANDROID__ /* the phone reads the patched ROM in memory */
             if (translated) {
                 char game_dir[1024];
                 data_path(game_dir, sizeof game_dir, "game");
@@ -577,6 +741,7 @@ int game_build_prepare(const char *rom_arg) {
                 }
                 rom_file = patched_file;
             }
+#endif
             int built = build(log_path, rom_file);
             if (patched_file[0]) SDL_RemovePath(patched_file);
             if (!built) return 0;

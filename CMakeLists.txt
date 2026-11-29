@@ -149,6 +149,9 @@ endif()
 option(EGG_RUNTIME_ONLY "Build only the runtime executable (CI, releases)" OFF)
 
 if(ANDROID)
+    # The phone's game build: dsd's and the recompiler's C copies, and the game library's loader.
+    list(APPEND RUNTIME_SOURCES runtime/rom_extract.c runtime/recomp_project.c runtime/recomp_translate.c
+        runtime/recomp_gen.c runtime/elf_load.c)
     add_library(eggoftime SHARED ${RUNTIME_SOURCES})
     set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "main")
     target_link_libraries(eggoftime PRIVATE log android)
@@ -292,7 +295,7 @@ if(EGG_LIBRASHADER)
                 $<TARGET_FILE_DIR:eggoftime>/librashader${LIBRASHADER_EXT})
 endif()
 
-if(EGG_RUNTIME_ONLY)
+if(EGG_RUNTIME_ONLY OR ANDROID) # Android: the phone builds the game library (runtime/game_build.c)
     return()
 endif()
 

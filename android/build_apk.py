@@ -124,6 +124,7 @@ def main():
                     data = f.read()
                 digest.update(name.encode() + b"\0" + len(data).to_bytes(8, "little") + data)
                 z.writestr("assets/kit/" + name, data)
+            z.writestr("assets/kit/files.txt", "".join(name + "\n" for name in sorted(kit)))  # what the phone copies
             z.writestr("assets/kit/kit.id", digest.hexdigest() + "\n")
         aligned = os.path.join(work, "aligned.apk")
         run(tool(build_tools, "zipalign"), "-p", "-f", "4", base, aligned)

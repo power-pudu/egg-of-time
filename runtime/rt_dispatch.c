@@ -1,27 +1,55 @@
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 
 #include "dispatch.h"
+#include "elf_load.h"
 #include "rt.h"
 
 const RtGame *rt_game;
 
+#ifdef __ANDROID__
+/* The phone builds the library with TinyCC, and Android's loader refuses it (elf_load.h): ours loads it, with the
+ * runtime's symbols from libmain.so (this library) and the C library's from the process. */
+static void *runtime_symbol(const char *name) {
+    static void *self;
+    if (!self) self = dlopen("libmain.so", RTLD_NOW | RTLD_NOLOAD);
+    void *p = self ? dlsym(self, name) : NULL;
+    return p ? p : dlsym(RTLD_DEFAULT, name);
+}
+#endif
+
 int rt_game_load(const char *path, const char **error) {
+#ifdef __ANDROID__
+    static char why[512];
+    ElfLib *lib = elf_load(path, runtime_symbol, why, sizeof why);
+    if (!lib) {
+        *error = why;
+        return 0;
+    }
+    const RtGame *g = (const RtGame *)elf_symbol(lib, RT_GAME_SYMBOL);
+#define UNLOAD(lib) (void)(lib) /* kept: a failed load ends the program */
+#else
     SDL_SharedObject *lib = SDL_LoadObject(path);
     if (!lib) {
         *error = SDL_GetError();
         return 0;
     }
     const RtGame *g = (const RtGame *)(void *)SDL_LoadFunction(lib, RT_GAME_SYMBOL);
+#define UNLOAD(lib) SDL_UnloadObject(lib)
+#endif
     if (!g || g->api_version != RT_API_VERSION) {
         *error = g ? "the game library was built for another version of the runtime" : "not a game library";
-        SDL_UnloadObject(lib);
+        UNLOAD(lib);
         return 0;
     }
     if (strcmp(g->game_code, rt_rom.code) != 0) {
         *error = "the game library was built from another version of the game than this ROM";
-        SDL_UnloadObject(lib);
+        UNLOAD(lib);
         return 0;
     }
+#undef UNLOAD
     rt_game = g; /* stays loaded */
     return 1;
 }
