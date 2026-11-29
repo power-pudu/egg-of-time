@@ -147,6 +147,9 @@ def main():
                 z.write(kit[name], "assets/buildkit/" + name)
             z.writestr("assets/buildkit/files.txt", "".join(name + "\n" for name in sorted(kit)))  # what the phone copies
             z.writestr("assets/buildkit/kit.id", kit_id(kit, id_files(a.builds)) + "\n")
+            # The mod folders' readme files, copied to the data folder's mods/ where missing (main.c's make_mod_folders)
+            for readme in sorted(glob.glob(os.path.join(HERE, "..", "res", "mods", "*", "readme.txt"))):
+                z.write(readme, "assets/modreadme/%s/readme.txt" % os.path.basename(os.path.dirname(readme)))
         aligned = os.path.join(work, "aligned.apk")
         run(tool(build_tools, "zipalign"), "-p", "-f", "4", base, aligned)
 

@@ -1,0 +1,23 @@
+/* Android: the player's files in the shared EggOfTime folder, and the access to it (android_files.c). */
+#ifndef EGG_ANDROID_FILES_H
+#define EGG_ANDROID_FILES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <SDL3/SDL.h>
+
+/* The data folder (with a trailing '/'), decided at the first look (main.c's find_dirs, before the log is open): the
+ * shared EggOfTime folder when the app may use it (the hidden folder's files it lacks copied across the first time),
+ * else the app's hidden folder. */
+void android_files_find(char *data_dir, size_t n);
+
+/* After the log is open: what android_files_find had to say. */
+void android_files_log(void);
+
+/* Once the window exists, before the ROM is looked for: without access (and not refused for good), the screen that
+ * asks for it, and the switch to the shared folder once given; then any note (where the files are, which were kept).
+ * extra_keys: as game_build_choose's. 0 if the player closed the window. */
+int android_storage_screen(uint32_t (*extra_keys)(Uint64 now));
+
+#endif

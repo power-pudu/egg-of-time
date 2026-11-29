@@ -19,6 +19,7 @@ void rt_log(const char *fmt, ...) RT_PRINTF(1, 2);
  * $XDG_DATA_HOME/EggOfTime/ (~/.local/share/EggOfTime/), with mods/ made on the first start. */
 const char *rt_install_dir(void);
 const char *rt_data_dir(void);
+void rt_set_data_dir(const char *dir); /* Android: the data folder moves (the shared folder, access given); log reopened */
 
 /* ---- memory.c ---- */
 #define RT_SHARED_WRAM_SIZE 0x8000u

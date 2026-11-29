@@ -1200,6 +1200,11 @@ void display_event(const SDL_Event *e) {
     }
 }
 
+void display_reload_settings(void) {
+    snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
+    load_settings();
+}
+
 int display_init(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();

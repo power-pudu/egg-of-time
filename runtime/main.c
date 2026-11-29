@@ -13,6 +13,7 @@
 
 #include "cheevos.h"
 #include "controls.h"
+#include "android_files.h"
 #include "display.h"
 #include "game_build.h"
 #include "local_achievements.h"
@@ -38,17 +39,21 @@ void rt_log(const char *fmt, ...) {
 
 static char install_dir[1024], data_dir[1024];
 
-#ifndef __ANDROID__
-/* The AppImage's (or macOS app's) data folder starts with the mod folders and their readme files, so the player
- * finds where mods go. */
+/* The AppImage's (or macOS app's, or Android's) data folder starts with the mod folders and their readme files, so
+ * the player finds where mods go. Android's come from the APK's assets (modreadme/, a relative path: SDL reads
+ * assets). */
 static void make_mod_folders(void) {
-    static const char *const mods[] = {"cutscenes", "music", "translation", "shaders", "graphics"};
+    static const char *const mods[] = {"cutscenes", "music", "translation", "shaders", "graphics", "sounds"};
     for (size_t i = 0; i < SDL_arraysize(mods); i++) {
         char from[1024], to[1024];
         snprintf(to, sizeof to, "%smods/%s", data_dir, mods[i]);
         SDL_CreateDirectory(to);
         snprintf(to, sizeof to, "%smods/%s/readme.txt", data_dir, mods[i]);
+#ifdef __ANDROID__
+        snprintf(from, sizeof from, "modreadme/%s/readme.txt", mods[i]);
+#else
         snprintf(from, sizeof from, "%smods/%s/readme.txt", install_dir, mods[i]);
+#endif
         SDL_PathInfo info;
         size_t size = 0;
         void *text = SDL_GetPathInfo(to, &info) ? NULL : SDL_LoadFile(from, &size);
@@ -56,16 +61,15 @@ static void make_mod_folders(void) {
         SDL_free(text);
     }
 }
-#endif
 
 #ifdef __ANDROID__
-/* Android: the data folder is the app's external files folder (Android/data/<package>/files), which adb and the
- * system's file manager reach. Its egg_env.txt, if any, sets environment variables (NAME=value lines): the
- * EGG_* test switches, which an app has no other way to receive. */
+/* Android: the data folder is the shared EggOfTime folder when the app may use it, else the app's external files
+ * folder (Android/data/<package>/files) (android_files.c). Its egg_env.txt, if any, sets environment variables
+ * (NAME=value lines): the EGG_* test switches, which an app has no other way to receive. */
 static void find_dirs(void) {
-    const char *ext = SDL_GetAndroidExternalStoragePath();
-    snprintf(data_dir, sizeof data_dir, "%s/", ext ? ext : ".");
+    android_files_find(data_dir, sizeof data_dir);
     snprintf(install_dir, sizeof install_dir, "%s", data_dir);
+    make_mod_folders();
     char path[1100];
     snprintf(path, sizeof path, "%segg_env.txt", data_dir);
     char *text = SDL_LoadFile(path, NULL);
@@ -141,13 +145,29 @@ static void open_log(void) {
     snprintf(path, sizeof path, "%seggoftime.log", rt_data_dir());
     log_file = fopen(path, "w");
     if (log_file) {
-        SDL_GetLogOutputFunction(&default_log_output, &default_log_userdata);
+        if (!default_log_output) SDL_GetLogOutputFunction(&default_log_output, &default_log_userdata);
         SDL_SetLogOutputFunction(log_output, NULL);
     } else {
         rt_log("cannot write %s", path);
     }
+#ifdef __ANDROID__
+    rt_log("data folder: %s", rt_data_dir());
+    android_files_log();
+#else
     if (strcmp(rt_data_dir(), rt_install_dir()) != 0) rt_log("data folder: %s", rt_data_dir());
+#endif
 }
+
+#ifdef __ANDROID__
+void rt_set_data_dir(const char *dir) {
+    snprintf(data_dir, sizeof data_dir, "%s", dir);
+    snprintf(install_dir, sizeof install_dir, "%s", data_dir);
+    make_mod_folders();
+    if (default_log_output) SDL_SetLogOutputFunction(default_log_output, default_log_userdata);
+    if (log_file) fclose(log_file), log_file = NULL;
+    open_log();
+}
+#endif
 
 _Noreturn void rt_fatal(CPU *cpu, const char *fmt, ...) {
     char msg[512];
@@ -371,6 +391,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!display_init()) return 1;
+    parse_autokeys(getenv("EGG_AUTOKEYS"));
+#ifdef __ANDROID__
+    if (!android_storage_screen(auto_keys)) return 1; /* the shared EggOfTime folder: asks for access */
+#endif
     sp_start(); /* Steam shows the game played, with a Steam copy connected */
     controls_init();
     if (!game_build_prepare(argc > 1 ? argv[1] : NULL)) return 1; /* the ROM and the game code */
@@ -381,7 +405,6 @@ int main(int argc, char **argv) {
     if (display_setting_get(SET_MODS)) gfxmod_load(); /* graphics mods: into the ROM in memory, and HD art */
     st_init(); /* the Steam translation, when chosen: the game's text files rebuilt in the ROM in memory */
     spu_open_output();
-    parse_autokeys(getenv("EGG_AUTOKEYS"));
     /* A resume state: ask the player first (not when a test loads its own state) */
     if (!getenv("EGG_LOAD_STATE") && !resume_offer(auto_keys)) return 1;
 

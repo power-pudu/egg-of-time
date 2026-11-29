@@ -107,6 +107,7 @@ set(RUNTIME_SOURCES
     runtime/state.c
     runtime/resume.c
     runtime/resume_files.c
+    runtime/android_files.c
     runtime/steam_edges.c
     runtime/steam_music.c
     runtime/steam_presence.c

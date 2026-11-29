@@ -8,6 +8,7 @@
 #include "video.h"
 
 int display_init(void); /* window, renderer, saved settings; 0 on failure */
+void display_reload_settings(void); /* the saved settings read again, from the data folder now (it moved: Android) */
 /* Draws a window frame; new_frame uploads the latest screens: top, bottom (256x192), main (`height` rows of
  * `width` columns) and the main screen's party layer (NULL: none), as video_copy_frame returns them; ui: its UI
  * layer (NULL: none), drawn at the scale of 192 rows over the whole picture. slide_dx/dy:
