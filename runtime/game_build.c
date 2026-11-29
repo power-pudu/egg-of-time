@@ -633,11 +633,12 @@ static int build(const char *log_path, const char *rom_path) {
 /* ---- entry ---- */
 
 #ifdef __ANDROID__
-/* The kit comes in the APK's assets (android/build_apk.py: kit/files.txt lists them). TinyCC reads files, so it is
- * copied to internal storage, again whenever the APK's kit.id differs from the copy's (kit.id written last). Returns
- * the kit's id, or NULL (told) if it cannot. */
+/* The kit comes in the APK's assets, buildkit/ (android/build_apk.py: buildkit/files.txt lists them). TinyCC reads
+ * files, so it is copied to internal storage, kit/, again whenever the APK's kit.id differs from the copy's (kit.id
+ * written last). The names differ because SDL opens a relative path in internal storage first, the assets after.
+ * Returns the kit's id, or NULL (told) if it cannot. */
 static char *android_kit(void) {
-    char *id = SDL_LoadFile("kit/kit.id", NULL), path[1024];
+    char *id = SDL_LoadFile("buildkit/kit.id", NULL), path[1024];
     if (!id) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg of Time", "This APK has no build kit.", NULL);
         return NULL;
@@ -650,15 +651,15 @@ static char *android_kit(void) {
     char dir[1024];
     kit_path(dir, sizeof dir, "kit");
     remove_tree(dir);
-    char *list = SDL_LoadFile("kit/files.txt", NULL);
+    char *list = SDL_LoadFile("buildkit/files.txt", NULL);
     int ok = list != NULL;
     for (char *rel = list, *next; ok && rel && *rel; rel = next) {
         next = rel + strcspn(rel, "\n");
         if (*next) *next++ = 0;
         if (!*rel) continue;
         char asset[1024], out[1024];
-        snprintf(asset, sizeof asset, "kit/%s", rel);
-        kit_path(out, sizeof out, asset);
+        snprintf(asset, sizeof asset, "buildkit/%s", rel);
+        kit_path(out, sizeof out, asset + 5); /* kit/<rel> */
         char *slash = strrchr(out, '/');
         if (slash) {
             *slash = 0;

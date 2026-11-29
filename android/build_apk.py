@@ -8,10 +8,12 @@ and libtcc1.a (its runtime library). Its ABI is read from CMakeCache.txt (ANDROI
 TinyCC's source folders (SDL's Java sources, TinyCC's headers and licence).
 
 The APK never holds the game's code: the phone builds it on the first start (runtime/game_build.c) with the kit
-in assets/kit/: the recompiler's config (config/: dsd's symbols and relocations, by version of the game), its
+in assets/buildkit/ (not kit/: SDL opens a relative path in internal storage first, where the phone's copy
+is kit/): the recompiler's config (config/: dsd's symbols and relocations, by version of the game), its
 overrides.txt and extra_code.txt, the headers the generated code includes (TinyCC's own, android/tcc_include/,
-runtime/recomp.h and dispatch.h), libtcc1.a by ABI, TinyCC's licence, and kit.id, a hash of all of it (a new kit
-makes the phone build the game again).
+runtime/recomp.h and dispatch.h), libtcc1.a by ABI, TinyCC's licence, and kit.id, a hash of all of it, of the
+translator's sources (runtime/rom_extract.c, recomp_*.c) and of libtcc.so (a new one makes the phone build the game
+again).
 Signed with the debug keystore (~/.android/debug.keystore, made if missing)."""
 import argparse
 import glob
@@ -65,7 +67,7 @@ def abi_of(build):
 
 
 def kit_files(builds):
-    """The kit: {path in assets/kit/: file on disk}."""
+    """The kit: {path in assets/buildkit/: file on disk}."""
     root = os.path.dirname(HERE)
     kit = {}
     for path in glob.glob(os.path.join(root, "config", "**", "*.txt"), recursive=True):
@@ -82,6 +84,29 @@ def kit_files(builds):
     for build in builds:
         kit["lib/%s/libtcc1.a" % abi_of(build)] = os.path.join(build, "libtcc1.a")
     return kit
+
+
+def id_files(builds):
+    """What else makes the game library, hashed into kit.id but not in the kit: the translator's sources (in
+    libmain.so on the phone, as recomp.py is in the PC's kit) and each ABI's compiler. {name: file on disk}."""
+    root = os.path.dirname(HERE)
+    ids = {}
+    for pattern in ("rom_extract.[ch]", "recomp_project.[ch]", "recomp_translate.[ch]", "recomp_gen.[ch]"):
+        for path in glob.glob(os.path.join(root, "runtime", pattern)):
+            ids["runtime/" + os.path.basename(path)] = path
+    for build in builds:
+        ids["tcc/%s/libtcc.so" % abi_of(build)] = os.path.join(build, "libtcc.so")
+    return ids
+
+
+def kit_id(kit, ids):
+    """kit.id: a hash of the kit and of id_files' files (a new one makes the phone build the game again)."""
+    digest = hashlib.sha1()
+    for name, path in sorted(list(kit.items()) + list(ids.items())):
+        with open(path, "rb") as f:
+            data = f.read()
+        digest.update(name.encode() + b"\0" + len(data).to_bytes(8, "little") + data)
+    return digest.hexdigest()
 
 
 def main():
@@ -118,14 +143,10 @@ def main():
                 for name, path in libs.items():
                     z.write(path, "lib/%s/%s" % (abi, name))
             kit = kit_files(a.builds)
-            digest = hashlib.sha1()
             for name in sorted(kit):
-                with open(kit[name], "rb") as f:
-                    data = f.read()
-                digest.update(name.encode() + b"\0" + len(data).to_bytes(8, "little") + data)
-                z.writestr("assets/kit/" + name, data)
-            z.writestr("assets/kit/files.txt", "".join(name + "\n" for name in sorted(kit)))  # what the phone copies
-            z.writestr("assets/kit/kit.id", digest.hexdigest() + "\n")
+                z.write(kit[name], "assets/buildkit/" + name)
+            z.writestr("assets/buildkit/files.txt", "".join(name + "\n" for name in sorted(kit)))  # what the phone copies
+            z.writestr("assets/buildkit/kit.id", kit_id(kit, id_files(a.builds)) + "\n")
         aligned = os.path.join(work, "aligned.apk")
         run(tool(build_tools, "zipalign"), "-p", "-f", "4", base, aligned)
 
