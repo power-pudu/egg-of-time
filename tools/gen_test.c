@@ -6,12 +6,16 @@
  *   gen_test project <rom.nds> <root> <region> <dump>  runtime/recomp_project.c against the Python model, as
  *                                                tools/recomp/dump_project.py prints it to <dump>.
  *
+ *   gen_test gen <rom.nds> <root> <region> <out> <ref>  runtime/recomp_gen.c writes <out>, which must match
+ *                                                recomp.py --no-comments output in <ref> file by file.
+ *
  *   cmake --build build --target gen_test && build/gen_test.exe extract rom/CT.nds extract */
 #include <SDL3/SDL.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "../runtime/recomp_gen.h"
 #include "../runtime/recomp_project.h"
 #include "../runtime/rom_extract.h"
 
@@ -208,10 +212,71 @@ static int test_project(const char *rom_path, const char *root, const char *regi
     return !ok;
 }
 
+static SDL_EnumerationResult SDLCALL list_file(void *user, const char *dir, const char *name) {
+    (void)dir;
+    char ***names = user;
+    int n = 0;
+    while (*names && (*names)[n]) n++;
+    *names = SDL_realloc(*names, sizeof **names * (size_t)(n + 2));
+    (*names)[n] = SDL_strdup(name), (*names)[n + 1] = NULL;
+    return SDL_ENUM_CONTINUE;
+}
+
+static int cmp_name(const void *a, const void *b) { return SDL_strcmp(*(char *const *)a, *(char *const *)b); }
+
+static char **list_dir(const char *dir, int *count) {
+    char **names = NULL;
+    SDL_EnumerateDirectory(dir, list_file, &names);
+    *count = 0;
+    while (names && names[*count]) (*count)++;
+    if (names) SDL_qsort(names, (size_t)*count, sizeof *names, cmp_name);
+    return names;
+}
+
+static int test_gen(const char *rom_path, const char *root, const char *region, const char *out, const char *ref) {
+    RomImage img;
+    if (!load_rom(rom_path, &img)) return 1;
+    char err[512], recomp_dir[1024];
+    SDL_snprintf(recomp_dir, sizeof recomp_dir, "%s/tools/recomp", root);
+    Uint64 t0 = SDL_GetTicksNS();
+    int ok = recomp_generate(&img, root, recomp_dir, region, out, err, sizeof err);
+    Uint64 t1 = SDL_GetTicksNS();
+    rom_image_free(&img);
+    if (!ok) return printf("gen FAIL: %s\n", err), 1;
+    int n_got, n_want;
+    char **got = list_dir(out, &n_got), **want = list_dir(ref, &n_want);
+    int bad = 0;
+    for (int i = 0; i < n_got || i < n_want; i++) {
+        if (i >= n_got || i >= n_want || SDL_strcmp(got[i], want[i])) {
+            bad = printf("gen FAIL: file lists differ at %s / %s\n", i < n_got ? got[i] : "(none)", i < n_want ? want[i] : "(none)");
+            break;
+        }
+        char a_path[1100], b_path[1100];
+        SDL_snprintf(a_path, sizeof a_path, "%s/%s", out, got[i]);
+        SDL_snprintf(b_path, sizeof b_path, "%s/%s", ref, want[i]);
+        size_t a_size = 0, b_size = 0;
+        char *a = SDL_LoadFile(a_path, &a_size), *b = SDL_LoadFile(b_path, &b_size);
+        if (!a || !b || a_size != b_size || memcmp(a, b, a_size)) {
+            printf("in %s:\n", got[i]);
+            if (a && b && !same_text("gen", a, b)) bad = 1;
+            else bad = printf("gen FAIL: %s differs (sizes %zu, %zu)\n", got[i], a_size, b_size);
+        }
+        SDL_free(a), SDL_free(b);
+        if (bad) break;
+    }
+    if (!bad) printf("gen PASS (%d files, %.0f ms)\n", n_got, (double)(t1 - t0) / 1e6);
+    for (int i = 0; i < n_got; i++) SDL_free(got[i]);
+    for (int i = 0; i < n_want; i++) SDL_free(want[i]);
+    SDL_free(got), SDL_free(want);
+    return bad != 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !SDL_strcmp(argv[1], "extract")) return test_extract(argv[2], argv[3]);
+    if (argc == 7 && !SDL_strcmp(argv[1], "gen")) return test_gen(argv[2], argv[3], argv[4], argv[5], argv[6]);
     if (argc == 6 && !SDL_strcmp(argv[1], "project")) return test_project(argv[2], argv[3], argv[4], argv[5]);
     printf("usage: gen_test extract <rom.nds> <dsd extraction>\n"
-           "       gen_test project <rom.nds> <root> <region> <dump>\n");
+           "       gen_test project <rom.nds> <root> <region> <dump>\n"
+           "       gen_test gen <rom.nds> <root> <region> <out dir> <recomp.py output>\n");
     return 2;
 }

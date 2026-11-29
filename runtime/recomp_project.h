@@ -89,5 +89,7 @@ void rc_overrides_free(RcOverrides *o);
 const RcOverride *rc_override(const RcOverrides *o, const char *module, uint32_t addr);
 
 int rc_map_get(const RcMap *m, uint32_t key); /* -1: not there */
+int rc_map_put(RcMap *m, uint32_t key, int val); /* val >= 0; 0: out of memory */
+void rc_map_free(RcMap *m);
 
 #endif

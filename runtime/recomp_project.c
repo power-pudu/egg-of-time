@@ -27,7 +27,7 @@ int rc_map_get(const RcMap *m, uint32_t key) {
     return m->vals[i] >= 0 ? m->vals[i] : -1;
 }
 
-static int map_put(RcMap *m, uint32_t key, int val) {
+int rc_map_put(RcMap *m, uint32_t key, int val) {
     if ((uint32_t)(m->count + 1) * 2 > m->cap) { /* load at most a half */
         RcMap g = {0};
         g.cap = m->cap ? m->cap * 2 : 64;
@@ -50,7 +50,7 @@ static int map_put(RcMap *m, uint32_t key, int val) {
     return 1;
 }
 
-static void map_free(RcMap *m) {
+void rc_map_free(RcMap *m) {
     SDL_free(m->keys), SDL_free(m->vals);
     SDL_zerop(m);
 }
@@ -79,7 +79,7 @@ static int put_function(RcModule *m, uint32_t addr, uint32_t size, int thumb, in
             m->functions = f, m->function_cap = cap;
         }
         k = m->function_count++;
-        if (!map_put(&m->function_at, addr, k)) return 0;
+        if (!rc_map_put(&m->function_at, addr, k)) return 0;
     }
     RcFunction *f = &m->functions[k];
     f->module = m, f->addr = addr, f->size = size, f->thumb = (uint8_t)thumb, f->unknown = (uint8_t)unknown;
@@ -97,7 +97,7 @@ static int put_reloc(RcModule *m, const RcReloc *r) {
             m->relocs = rs, m->reloc_cap = cap;
         }
         k = m->reloc_count++;
-        if (!map_put(&m->reloc_at, r->from, k)) return 0;
+        if (!rc_map_put(&m->reloc_at, r->from, k)) return 0;
     }
     m->relocs[k] = *r;
     return 1;
@@ -192,7 +192,7 @@ static int load_symbols(RcModule *m, const char *path, char *err, size_t n) {
             uint32_t size = sz ? (uint32_t)SDL_strtoul(sz + 7, NULL, 16) : 0;
             ok = put_function(m, addr, size, !SDL_strncmp(args, "thumb", 5), SDL_strstr(args, "unknown") != NULL);
         } else if (kind_len == 5 && !SDL_strncmp(kind, "label", 5)) {
-            ok = map_put(&m->labels, addr, !SDL_strncmp(args, "thumb", 5));
+            ok = rc_map_put(&m->labels, addr, !SDL_strncmp(args, "thumb", 5));
         }
     }
     SDL_free(text);
@@ -449,7 +449,7 @@ void rc_project_free(RcProject *p) {
     for (int i = 0; i < p->count; i++) {
         RcModule *m = &p->modules[i];
         SDL_free(m->functions), SDL_free(m->sorted), SDL_free(m->relocs);
-        map_free(&m->function_at), map_free(&m->labels), map_free(&m->reloc_at);
+        rc_map_free(&m->function_at), rc_map_free(&m->labels), rc_map_free(&m->reloc_at);
     }
     SDL_free(p->modules);
     SDL_zerop(p);
