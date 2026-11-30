@@ -35,6 +35,8 @@ int display_battle_ui_shown(void);
 int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit);
 /* A chosen (teal-framed) button of the battle UI touches the bottom screen near (bx, by). */
 int display_battle_lit_at(int bx, int by);
+/* The battle menu's state the battle UI shows (a BuiState; BUI_NONE when not shown). */
+int display_battle_state(void);
 int display_battle_layer_point(int lx, int ly, float *wx, float *wy);
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);

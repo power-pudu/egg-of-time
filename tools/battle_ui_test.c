@@ -81,7 +81,7 @@ static const char *dump; /* argv[2]: each layer written there as <name>_<w>.bmp,
 static void expect_layer(const char *name, int w, int h) {
     if (!load(name)) return;
     BuiState s = battle_ui_state(px);
-    int n = battle_ui_compose(layer, w, h, px, hits, 64);
+    int n = battle_ui_compose(layer, w, h, px, hits, 64, NULL);
     if (dump) {
         char path[600];
         snprintf(path, sizeof path, "%s/%s_%d.bmp", dump, name, w);
@@ -138,6 +138,31 @@ static void expect_layer(const char *name, int w, int h) {
     if (text && !found(w, 0, 0, w, h / 6 + 8, 40, 172, 8, 12)) fail(name, w, h, "no help text at the top");
 }
 
+/* A rim at the screen's foot with no black row under it: its button ends at the screen's last row. */
+static void expect_edge_button(void) {
+    for (int i = 0; i < 256 * 192; i++) px[i] = 0xFF808080u;
+    for (int x = 40; x < 120; x++) px[185 * 256 + x] = 0xFFD6CECEu; /* the bright rim (206, 206, 214) */
+    BuiButton b[48];
+    int n = battle_ui_buttons(px, b, 48);
+    if (n < 1) printf("battle_ui FAIL: edge: no button\n"), failed = 1;
+    for (int i = 0; i < n; i++)
+        if (b[i].y + b[i].h > 192) printf("battle_ui FAIL: edge: button %d past the screen (y %d h %d)\n", i, b[i].y, b[i].h), failed = 1;
+}
+
+/* The layer's size for the picture's shown columns and rows: at least the DS screen's, whatever their ratio. */
+static void expect_size(int cw, int ch, int zoom_ui, int want_h) {
+    int w, h;
+    battle_ui_size(cw, ch, zoom_ui, &w, &h);
+    if (w < 256 || h != want_h) printf("battle_ui FAIL: size %d x %d zoom %d: %d x %d\n", cw, ch, zoom_ui, w, h), failed = 1;
+}
+
+static void expect_composed_state(const char *name, BuiState want) {
+    if (!load(name)) return;
+    BuiState got = BUI_NONE;
+    battle_ui_compose(layer, 341, 192, px, hits, 64, &got);
+    if (got != want) printf("battle_ui FAIL: %s: composed state %d, want %d\n", name, (int)got, (int)want), failed = 1;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2 && argc != 3) {
         printf("usage: battle_ui_test <fixture dir> [layer dump dir]\n");
@@ -154,6 +179,13 @@ int main(int argc, char **argv) {
     expect_state("targets", BUI_TARGETS, 0);
     expect_state("field", BUI_NONE, -1);
     expect_state("black", BUI_NONE, -1);
+    expect_edge_button();
+    expect_size(330, 248, 1, 192); /* 4:3, zoomed out the most: 330 * 192 / 248 = 255.5 */
+    expect_size(330, 248, 0, 248);
+    expect_size(426, 240, 1, 192);
+    expect_composed_state("commands", BUI_COMMANDS);
+    expect_composed_state("targets", BUI_TARGETS);
+    expect_composed_state("field", BUI_NONE);
     static const char *const layers[] = {"idle", "commands", "commands_tech", "techs", "items", "targets", "field", "black"};
     for (size_t i = 0; i < SDL_arraysize(layers); i++) {
         expect_layer(layers[i], 341, 192);

@@ -526,10 +526,11 @@ int main(int argc, char **argv) {
     /* The battle UI: the game's battle menu often takes a first touch as choosing a button (framing it teal) and a
      * second as picking it (a button not chosen yet, and after Back even the chosen one). A tap is both: once released,
      * if the button it touched is there and chosen, a second touch where the first was (held TAP_MS). A touch that
-     * picked changed the screen: no second one. Looked at SECOND_FRAMES game frames after the release, when the
+     * picked changed the screen (the menu's state, not only the button: a list's first cell sits where the next
+     * screen's chosen one does): no second one. Looked at SECOND_FRAMES game frames after the release, when the
      * battle UI shows the game's answer (the bottom screen is drawn every other frame there: video.c bottom_rows). */
     enum { SECOND_FRAMES = 5 };
-    int bui_pressed = 0, bui_second = 0, bui_wait = 0, bui_bx = 0, bui_by = 0;
+    int bui_pressed = 0, bui_second = 0, bui_wait = 0, bui_bx = 0, bui_by = 0, bui_state = 0; /* the state pressed in */
     uint64_t bui_release = 0; /* shown_serial at the release */
     Uint64 bui_second_until = 0;
     uint32_t pad_prev = 0;
@@ -649,11 +650,11 @@ int main(int argc, char **argv) {
             int lit;
             bui_action = display_battle_tap(bwx, bwy, &tx_, &ty_, &lit);
             touching = bui_action == BUI_HIT_TOUCH;
-            if (!bui_pressed && touching) bui_second = 1, bui_bx = tx_, bui_by = ty_;
+            if (!bui_pressed && touching) bui_second = 1, bui_bx = tx_, bui_by = ty_, bui_state = display_battle_state();
         } else if (battle_ui && bui_pressed && bui_second) {
             bui_wait = 1, bui_release = shown_serial, bui_second = 0; /* released: the second touch soon */
         } else if (battle_ui && bui_wait && shown_serial >= bui_release + SECOND_FRAMES) {
-            if (display_battle_lit_at(bui_bx, bui_by)) bui_second_until = now_ms + TAP_MS;
+            if (display_battle_state() == bui_state && display_battle_lit_at(bui_bx, bui_by)) bui_second_until = now_ms + TAP_MS;
             bui_wait = 0;
         }
         if (battle_ui && !down && now_ms < bui_second_until) touching = 1, tx_ = bui_bx, ty_ = bui_by;

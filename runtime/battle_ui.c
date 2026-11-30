@@ -94,6 +94,7 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             int y1 = y + 2;
             while (y1 < H && y1 - y < 48 && !black(s[y1 * W + x0])) y1++;
             b.h = (short)(y1 < H && y1 - y < 48 ? y1 - b.y + 1 : 24);
+            if (b.y + b.h > H) b.h = (short)(H - b.y); /* no black row under it: to the screen's foot */
             int done = 0;
             for (int i = 0; i < n; i++) done |= overlaps(&found[i], &b) && inside(&found[i], x0, y);
             if (!done) found[n++] = b;
@@ -306,11 +307,19 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
     }
 }
 
-int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits) {
+void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h) {
+    *w = zoom_ui ? (cw * H + ch / 2) / ch : cw; /* rounded: 4:3 zoomed out the most is 255.5 */
+    *h = zoom_ui ? H : ch;
+    if (*w < W) *w = W;
+    if (*h < H) *h = H;
+}
+
+int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits, BuiState *state) {
     for (int i = 0; i < w * h; i++) layer[i] = 0;
     BuiButton b[MAX_BUTTONS];
     int n = battle_ui_buttons(bottom, b, MAX_BUTTONS);
     BuiState st = state_of(b, n);
+    if (state) *state = st;
     if (st == BUI_NONE) return 0;
     Out o = {layer, w, h, bottom, hits, 0, max_hits};
     const BuiButton *run = NULL, *back = NULL, *help = NULL;

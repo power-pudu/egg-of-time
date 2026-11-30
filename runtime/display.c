@@ -213,6 +213,7 @@ static int ui_on;                                      /* the UI layer is shown 
 static uint32_t bui_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static int bui_on, bui_w = SCREEN_W, bui_h = SCREEN_H, bui_n;
 static BuiHit bui_hits[32];
+static BuiState bui_state;
 static int main_w = SCREEN_W;                          /* the main screen's width (widescreen) */
 static int main_h = SCREEN_H;                          /* its rows (more when zoomed out) */
 static int main_guard;                                 /* hidden columns each side of it (camera smoothing) */
@@ -1281,12 +1282,11 @@ static void battle_ui_frame(const uint32_t *bottom) {
     bui_on = 0;
     if (!ss_battle_ui_wanted() || !main_shown(&primary)) return;
     content_size(&primary, &cw, &ch);
-    bui_w = SETTING(SET_ZOOM_UI) ? cw * SCREEN_H / ch : cw; /* Original size: as when not zoomed out */
-    bui_h = SETTING(SET_ZOOM_UI) ? SCREEN_H : ch;
-    if (bui_w < SCREEN_W || bui_w > VIDEO_LINE_MAX || bui_h < SCREEN_H || bui_h > VIDEO_ROWS_MAX) return;
+    battle_ui_size(cw, ch, SETTING(SET_ZOOM_UI), &bui_w, &bui_h); /* Original size: as when not zoomed out */
+    if (bui_w > VIDEO_LINE_MAX || bui_h > VIDEO_ROWS_MAX) return;
     static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
     if (bui_w != logged_w || bui_h != logged_h) rt_log("battle UI: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
-    bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits));
+    bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits), &bui_state);
     bui_on = bui_n > 0;
     if (bui_on) upload(&primary, 6, bui_px, 1);
 }
@@ -1552,6 +1552,8 @@ int display_window_point(int screen, int x, int y, float *wx, float *wy) {
 int display_touch(float wx, float wy, int *x, int *y) { return display_screen_point(wx, wy, 1, x, y); }
 
 int display_battle_ui_shown(void) { return bui_on; }
+
+int display_battle_state(void) { return bui_on ? (int)bui_state : BUI_NONE; }
 
 int display_battle_lit_at(int bx, int by) {
     for (int i = 0; bui_on && i < bui_n; i++) {

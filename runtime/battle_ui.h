@@ -27,7 +27,10 @@ typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; char l
 /* Lays the bottom screen's menu out in the corners of a w x h layer (ABGR, 0 = transparent; w >= 256, h >= 192):
  * Run top left, the help text in a bar beside it, the party bottom left, the commands bottom right, lists and
  * targets as a grid along the bottom with Back. Returns the hits (at most max_hits); 0 and a clear layer outside a
- * battle menu (BUI_NONE). */
-int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits);
+ * battle menu (BUI_NONE). *state (when not NULL): the menu's state. */
+int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits, BuiState *state);
+/* The layer's size over a picture showing cw x ch pixels: those, or with zoom_ui (Zoomed out text at Original size)
+ * 192 rows and the picture's ratio; never under the DS screen's 256 x 192. */
+void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h);
 
 #endif
