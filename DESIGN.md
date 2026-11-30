@@ -866,6 +866,21 @@ original bytes, and caches the result per region until the region is written.
   load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
   touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
   in portrait).
+- **One-screen DS-mode battles** (`runtime/battle_ui.c`; Android, or `EGG_VPAD=1` on the PC): the DS battle menu
+  lives on the bottom screen, which one screen hides. While `ss_battle_ui_wanted` (main screen alone, play, a battle,
+  Game Mode DS; set by `ss_compose`), `video.c` draws the whole bottom screen every other frame (its menu at 30 fps;
+  every frame cost the J7 its 40 fps floor), and the display builds a layer over the picture from it each frame
+  (`battle_ui_compose`, texture slot 6, not slid). It is pure: it finds the game's own buttons by their pixels (a
+  bright rim a row below a button's top edge, a dark rim for an unusable slot, the cyan frame of the chosen one, a
+  short cyan run for an arrow), tells the menu's state by their sizes and places (idle, commands, techs, items,
+  targets; no help bar: none), and copies the pieces it needs whole into the corners: Run (L+R) top left, the help
+  text and the acting member's panel at the top, the party's panels bottom left, the commands as a column bottom
+  right, lists as a grid along the bottom with Back (B) at the bottom right and the list's tab above it. Buttons get
+  the runtime's panels (teal frame when chosen); only their ink is copied, pulled together. Taps on it
+  (`display_battle_tap`) touch the bottom screen at the button's centre, hold L+R or press B; elsewhere a tap does
+  nothing. The game takes a first touch on a button not yet chosen as choosing it, so after the release, if that
+  button is now chosen (looked at 5 game frames later, when the layer shows the game's answer), a second touch
+  follows there. `tools/battle_ui_test.c` checks it on bottom screens captured locally (never committed).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
 - **Audio:** the ARM7 sound driver (NitroSDK SND) is emulated at a high level in `runtime/snd.c`. It takes the
