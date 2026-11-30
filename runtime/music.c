@@ -118,6 +118,8 @@ typedef struct Source {
     int64_t mem_pos;
     int pending;                  /* waiting for the Steam track named seq to be unpacked: nothing else is open */
     char seq[16];
+    int highpass;                 /* a Steam effect: played without what lies below 20 Hz (drift) */
+    double hp[2][4];              /* the high-pass's state per channel: inputs x1 x2, outputs y1 y2 */
 } Source;
 
 static Source *sources[PLAYERS];
@@ -249,6 +251,7 @@ static Source *open_source(const char *path, int msu, SteamTrack *track, int qui
     }
     static uint8_t logged[512 / 8]; /* Steam effects: logged the first time only (they can play many times a second) */
     int effect = track && !strncmp(path, "SE_", 3), k = effect ? (int)strtol(path + 3, NULL, 16) & 511 : 0;
+    s->highpass = effect;
     if (!quiet && (!effect || !(logged[k / 8] & 1 << k % 8))) {
         rt_log("%s: %s (%s, %d Hz, loop %lld-%lld)", track ? effect ? "steam sound" : "steam music" : "sound mod", path,
                codec->name, s->rate, (long long)s->loop_start, (long long)s->loop_end);
@@ -272,6 +275,23 @@ static int restart(Source *s) {
     return 1;
 }
 
+/* Some of the Steam release's effects drift slowly away from zero under their sound (Laser Spin's SE_172 by up to a
+ * quarter of full scale, below 1 Hz). No one hears it, but the levelling measured it as loudness and turned them
+ * down (Laser Spin and Ice's start 8 dB under the DS's), so they play, and are measured, through a 2nd-order
+ * Butterworth high-pass at 20 Hz. */
+static void high_pass(Source *s, float *stereo, int frames) {
+    const double w = 2 * SDL_PI_D * 20 / SPU_RATE, alpha = SDL_sin(w) / SDL_sqrt(2.0);
+    const double b0 = (1 + SDL_cos(w)) / 2 / (1 + alpha), a1 = -2 * SDL_cos(w) / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+    for (int c = 0; c < 2; c++) {
+        double *h = s->hp[c];
+        for (int k = 0; k < frames; k++) {
+            double x = stereo[k * 2 + c], y = b0 * (x - 2 * h[0] + h[1]) - a1 * h[2] - a2 * h[3];
+            h[1] = h[0], h[0] = x, h[3] = h[2], h[2] = y;
+            stereo[k * 2 + c] = (float)y;
+        }
+    }
+}
+
 /* Converts the part of a decoded frame inside the loop into the FIFO; 0 once the loop end is reached. */
 static int push_frame(Source *s, const AVFrame *f) {
     if (f->pts != AV_NOPTS_VALUE) {
@@ -293,6 +313,7 @@ static int push_frame(Source *s, const AVFrame *f) {
         if (max > 0 && (out = av_malloc((size_t)max * 2 * sizeof(float))) != NULL) {
             int got = swr_convert(s->swr, (uint8_t **)&out, max, in, end - start);
             if (got > 0) {
+                if (s->highpass) high_pass(s, out, got);
                 av_audio_fifo_write(s->fifo, (void **)&out, got);
                 s->restarts = 0;
             }

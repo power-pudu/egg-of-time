@@ -243,7 +243,8 @@ static uint32_t settings_keys(Scene sc, uint32_t keys) {
  * press becomes the one Up or Down that reaches the slot in that direction, if there is one. Down and Up within
  * a column skip a slot: the cursor is put on the slot between first (unseen: the game draws it only after
  * moving on), so the game's own move lands on the target. While choosing an item, the list is beside the slot
- * as on the DS, but Left (the game's way back to the slots, like B) is left out: only B goes back. */
+ * as on the DS, but Left (the game's way back to the slots, like B) is left out: only B goes back. With both
+ * screens shown (ss_classic_only off) the slots are the game's own column, and so are its keys. */
 static uint32_t equip_held, equip_key; /* the key held for the game until the cursor is on the slot */
 static int equip_to = -1, equip_wait;
 
@@ -252,6 +253,10 @@ static uint32_t equip_keys(Scene sc, uint32_t keys) {
     uint32_t pressed = keys & ~equip_held;
     equip_held = keys;
     uint32_t state = rt_r32(page + EQUIP_STATE);
+    if (!ss_classic_only()) {
+        equip_to = -1;
+        return keys;
+    }
     if (state != 0) {
         equip_to = -1;
         return state == EQUIP_PICKING ? keys & ~KEY_LEFT : keys; /* the list: Left would leave it, as B does */
@@ -304,11 +309,16 @@ static uint32_t options_keys(Scene sc, uint32_t keys) {
 }
 
 /* Party page: Y (unused by the game there) switches the main screen between the members and the Dual and
- * Triple techs. The techs view hides the cursor, so it keeps the D-pad and A from the game. */
+ * Triple techs. The techs view hides the cursor, so it keeps the D-pad and A from the game. With both screens
+ * shown (ss_classic_only off) there is no techs view: the keys are the game's. */
 static int party_techs;
 static uint32_t party_held;
 
 static uint32_t party_keys(uint32_t keys) {
+    if (!ss_classic_only()) {
+        party_held = keys;
+        return keys;
+    }
     if (keys & ~party_held & KEY_Y) party_techs = !party_techs;
     party_held = keys;
     keys &= ~KEY_Y;
@@ -316,8 +326,9 @@ static uint32_t party_keys(uint32_t keys) {
 }
 
 /* Arena monster page: the buttons are side by side on the main screen, so Left/Right move between them as the
- * game's Up/Down do. */
+ * game's Up/Down do (with both screens shown, ss_classic_only off, the game's own keys). */
 static uint32_t arena_keys(uint32_t keys) {
+    if (!ss_classic_only()) return keys;
     uint32_t moved = (keys & KEY_LEFT ? KEY_UP : 0) | (keys & KEY_RIGHT ? KEY_DOWN : 0);
     return (keys & ~(KEY_LEFT | KEY_RIGHT)) | moved;
 }
@@ -326,7 +337,7 @@ static uint32_t arena_keys(uint32_t keys) {
  * of items as rows, so Left/Right move as the game's Up/Down and Up/Down as its Left/Right. */
 static SDL_AtomicInt arena_choosing;
 static uint32_t arena_battle_keys(uint32_t keys) {
-    if (!SDL_GetAtomicInt(&arena_choosing)) return keys;
+    if (!ss_classic_only() || !SDL_GetAtomicInt(&arena_choosing)) return keys;
     uint32_t moved = (keys & KEY_LEFT ? KEY_UP : 0) | (keys & KEY_RIGHT ? KEY_DOWN : 0) |
                      (keys & KEY_UP ? KEY_LEFT : 0) | (keys & KEY_DOWN ? KEY_RIGHT : 0);
     return (keys & ~(KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) | moved;
