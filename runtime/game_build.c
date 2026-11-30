@@ -215,7 +215,7 @@ static int shots_taken;
 void game_build_test_touch(int (*fn)(Uint64 now, int *x, int *y)) { test_touch = fn; }
 
 /* The choice screens' buttons: stacked at the bottom of the screen, the text above them. */
-enum { BUTTON_W = 200, BUTTON_H = 24, BUTTON_GAP = 4, BUTTON_MARGIN = 8, TEXT_PITCH = UI_FONT_H + 4 };
+enum { TAP_DELAY_MS = 300, BUTTON_W = 200, BUTTON_H = 24, BUTTON_GAP = 4, BUTTON_MARGIN = 8, TEXT_PITCH = UI_FONT_H + 4 };
 
 static UiRect button_rect(int i, int n) {
     int y0 = SCREEN_H - BUTTON_MARGIN - n * BUTTON_H - (n - 1) * BUTTON_GAP;
@@ -273,13 +273,15 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
     float logged_x = -1, logged_y = -1;
     int shot_at = shots_taken;
     tapped = 0;
-    tap_since = SDL_GetTicksNS(); /* a press before the screen opened is not a tap on it */
+    /* A press before the screen opened is not a tap on it, nor one just after: a double tap (or a bouncing touch)
+     * on one screen must not pick the button in the same place on the next. */
+    tap_since = SDL_GetTicksNS() + TAP_DELAY_MS * SDL_NS_PER_MS;
     while (chosen == -2) {
         if (!pump(NULL)) break;
         uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;
         held = keys;
         int tx, ty, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
-        if (touching && !touch_held) tapped = 1, tap_x = tx, tap_y = ty;
+        if (touching && !touch_held && SDL_GetTicksNS() >= tap_since) tapped = 1, tap_x = tx, tap_y = ty;
         touch_held = touching;
         if (tapped) {
             tapped = 0;
