@@ -19,3 +19,6 @@ __pycache__/
 eggoftime.ini
 eggoftime.log
 /build-android-*/
+
+# Brainstorming mockups (superpowers)
+.superpowers/
