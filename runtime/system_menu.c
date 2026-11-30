@@ -52,6 +52,7 @@
 #include "steam_text.h"
 #include "system_menu.h"
 #include "ui_font.h"
+#include "ui_panel.h"
 #include "ui_text.h"
 #include "video.h"
 
@@ -455,73 +456,17 @@ void sysmenu_f1(void) { f1_pressed = 1; }
 
 /* ---- drawing ---- */
 
-typedef struct Rect { int x, y, w, h; } Rect;
-typedef struct Rgb { int r, g, b; } Rgb;
-/* A bevelled panel as the game draws them: outer edge, bright then dark rim, inner line, and a noisy fill
- * shading from top to bottom (colours measured on Game Settings). */
-typedef struct Style { Rgb edge, rim_lit, rim_shade, inner_lit, inner_shade, fill_top, fill_bottom; int noise; } Style;
-static const Style BAR = {{57, 66, 74}, {206, 206, 214}, {57, 66, 74}, {165, 165, 173}, {99, 107, 115},
-                          {123, 132, 140}, {57, 66, 74}, 16};
-static const Style BUTTON = {{8, 16, 16}, {99, 99, 99}, {8, 16, 16}, {82, 82, 82}, {49, 49, 57},
-                             {57, 62, 66}, {28, 34, 36}, 9};
-static const Style BUTTON_LIT = {{49, 49, 49}, {214, 214, 214}, {49, 49, 49}, {181, 181, 181}, {140, 140, 140},
-                                 {140, 140, 148}, {90, 99, 107}, 16};
-
-static uint32_t rgb(int r, int g, int b) {
-    r = SDL_clamp(r, 0, 255), g = SDL_clamp(g, 0, 255), b = SDL_clamp(b, 0, 255);
-    return 0xFF000000u | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r;
-}
-
-static uint32_t noise(int x, int y) { /* fixed per pixel, so the texture does not shimmer */
-    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
-}
-
-static void panel(uint32_t *s, Rect r, const Style *st) {
-    for (int y = 0; y < r.h; y++) {
-        for (int x = 0; x < r.w; x++) {
-            int left = x, top = y, right = r.w - 1 - x, bottom = r.h - 1 - y;
-            int d = SDL_min(SDL_min(left, top), SDL_min(right, bottom));
-            int lit = SDL_min(left, top) <= SDL_min(right, bottom);
-            Rgb c;
-            if (d == 0) c = st->edge;
-            else if (d == 1) c = lit ? st->rim_lit : st->rim_shade;
-            else if (d == 2) c = lit ? st->inner_lit : st->inner_shade;
-            else {
-                int n = (int)(noise(r.x + x, r.y + y) % (uint32_t)(2 * st->noise + 1)) - st->noise;
-                c.r = st->fill_top.r + (st->fill_bottom.r - st->fill_top.r) * y / r.h + n;
-                c.g = st->fill_top.g + (st->fill_bottom.g - st->fill_top.g) * y / r.h + n;
-                c.b = st->fill_top.b + (st->fill_bottom.b - st->fill_top.b) * y / r.h + n;
-            }
-            s[(r.y + y) * SCREEN_W + r.x + x] = rgb(c.r, c.g, c.b);
-        }
-    }
-}
-
-static void frame(uint32_t *s, Rect r, uint32_t color) {
-    for (int y = r.y; y < r.y + r.h; y++) {
-        for (int x = r.x; x < r.x + r.w; x++) {
-            if (x - r.x < 2 || r.x + r.w - x <= 2 || y - r.y < 2 || r.y + r.h - y <= 2) s[y * SCREEN_W + x] = color;
-        }
-    }
-}
-
 /* The game's B button sign: a white disc with a dark B. */
 static void b_sign(uint32_t *s, int cx, int cy) {
     for (int y = -8; y <= 8; y++) {
         for (int x = -8; x <= 8; x++) {
             int d = x * x + y * y;
-            if (d <= 64) s[(cy + y) * SCREEN_W + cx + x] = d > 49 ? rgb(16, 16, 16) : rgb(240, 240, 240);
+            if (d <= 64) s[(cy + y) * SCREEN_W + cx + x] = d > 49 ? ui_rgb(16, 16, 16) : ui_rgb(240, 240, 240);
         }
     }
-    ui_draw_text_flat(s, "B", cx - 1, cy - 3, rgb(24, 24, 24));
+    ui_draw_text_flat(s, "B", cx - 1, cy - 3, ui_rgb(24, 24, 24));
 }
 
-#define WHITE rgb(255, 255, 255)
-#define GREY rgb(176, 176, 176)
-#define YELLOW rgb(248, 240, 88) /* the game's chosen value */
-#define TEAL rgb(24, 198, 173)   /* the game's cursor frame */
 
 #define ROW_Y 27
 #define ROW_PITCH 17
@@ -532,7 +477,7 @@ static void scroll_arrow(uint32_t *s, int dir, int lit) {
     int cy = dir < 0 ? 7 : 16;
     for (int k = 0; k < 4; k++) {
         int y = cy + (dir < 0 ? k - 2 : 2 - k);
-        for (int x = 241 - k; x <= 241 + k; x++) s[y * SCREEN_W + x] = lit ? WHITE : rgb(90, 99, 107);
+        for (int x = 241 - k; x <= 241 + k; x++) s[y * SCREEN_W + x] = lit ? UI_WHITE : ui_rgb(90, 99, 107);
     }
 }
 
@@ -556,7 +501,7 @@ static const char *fit(const char *text, int w) {
     return buf;
 }
 
-static void centered(uint32_t *s, const char *text, Rect r, uint32_t color) {
+static void centered(uint32_t *s, const char *text, UiRect r, uint32_t color) {
     ui_draw_text(s, text, r.x + (r.w - ui_text_width(text)) / 2, r.y + 4, color);
 }
 
@@ -597,9 +542,9 @@ static const char *row_value(int i, int w) {
 }
 
 /* A bar panel in the middle of the screen with centred lines of text from its top. */
-static void dialog(uint32_t *s, Rect r, const char *const *lines, int n) {
-    panel(s, r, &BAR);
-    for (int i = 0; i < n; i++) ui_draw_text(s, lines[i], (SCREEN_W - ui_text_width(lines[i])) / 2, r.y + 10 + 12 * i, WHITE);
+static void dialog(uint32_t *s, UiRect r, const char *const *lines, int n) {
+    ui_panel(s, r, &UI_BAR);
+    for (int i = 0; i < n; i++) ui_draw_text(s, lines[i], (SCREEN_W - ui_text_width(lines[i])) / 2, r.y + 10 + 12 * i, UI_WHITE);
 }
 
 /* The dump's progress: a bar filling with the work done, and the time left at the pace so far. */
@@ -619,42 +564,42 @@ static void draw_dump_progress(uint32_t *s) {
         else SDL_snprintf(left, sizeof left, ui_text("About %d min left"), (int)((rest + 30000) / 60000));
     }
     const char *lines[] = {ui_text(gfxdump_running() ? "Dumping graphics..." : "Dumping audio...")};
-    Rect r = {28, 52, 200, 86}, bar = {44, 78, 168, 12};
+    UiRect r = {28, 52, 200, 86}, bar = {44, 78, 168, 12};
     dialog(s, r, lines, 1);
-    panel(s, bar, &BUTTON);
+    ui_panel(s, bar, &UI_BUTTON);
     int fill = (int)((float)(bar.w - 6) * share);
     for (int y = bar.y + 3; y < bar.y + bar.h - 3; y++) {
-        for (int x = bar.x + 3; x < bar.x + 3 + fill; x++) s[y * SCREEN_W + x] = TEAL;
+        for (int x = bar.x + 3; x < bar.x + 3 + fill; x++) s[y * SCREEN_W + x] = UI_TEAL;
     }
-    ui_draw_text(s, count, (SCREEN_W - ui_text_width(count)) / 2, 98, WHITE);
-    ui_draw_text(s, left, (SCREEN_W - ui_text_width(left)) / 2, 112, GREY);
+    ui_draw_text(s, count, (SCREEN_W - ui_text_width(count)) / 2, 98, UI_WHITE);
+    ui_draw_text(s, left, (SCREEN_W - ui_text_width(left)) / 2, 112, UI_GREY);
 }
 
 static void draw_controls(uint32_t *s) {
     const char *title = ui_text("Controls");
-    ui_draw_text(s, title, 12, 8, WHITE);
-    centered(s, ui_text("Keyboard"), (Rect){92, 4, 78, 16}, GREY);
-    centered(s, ui_text("Gamepad"), (Rect){174, 4, 62, 16}, GREY);
+    ui_draw_text(s, title, 12, 8, UI_WHITE);
+    centered(s, ui_text("Keyboard"), (UiRect){92, 4, 78, 16}, UI_GREY);
+    centered(s, ui_text("Gamepad"), (UiRect){174, 4, 62, 16}, UI_GREY);
     scroll_to(s, &ctl_top, ctl_cursor, ROW_RESET + 1);
     int capturing = controls_capturing();
     for (int r = ctl_top; r <= ROW_RESET && r < ctl_top + ROWS_SHOWN; r++) {
         int y = ROW_Y + (r - ctl_top) * ROW_PITCH, sel = r == ctl_cursor;
         if (r == ROW_RESET) {
-            Rect b = {6, y, 244, ROW_H};
-            panel(s, b, sel ? &BUTTON_LIT : &BUTTON);
-            if (sel) frame(s, b, TEAL);
-            centered(s, ui_text("Reset to defaults"), b, sel ? WHITE : GREY);
+            UiRect b = {6, y, 244, ROW_H};
+            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+            if (sel) ui_frame(s, b, UI_TEAL);
+            centered(s, ui_text("Reset to defaults"), b, sel ? UI_WHITE : UI_GREY);
             continue;
         }
-        Rect lr = {6, y, 82, ROW_H}, cells[2] = {{92, y, 78, ROW_H}, {174, y, 76, ROW_H}};
-        panel(s, lr, sel ? &BUTTON_LIT : &BUTTON);
-        ui_draw_text(s, ui_text(controls_name(r)), lr.x + 6, y + 4, sel ? WHITE : GREY);
+        UiRect lr = {6, y, 82, ROW_H}, cells[2] = {{92, y, 78, ROW_H}, {174, y, 76, ROW_H}};
+        ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+        ui_draw_text(s, ui_text(controls_name(r)), lr.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
         for (int c = 0; c < 2; c++) {
             int on = sel && c == ctl_pad;
-            panel(s, cells[c], &BUTTON);
-            if (on) frame(s, cells[c], TEAL);
+            ui_panel(s, cells[c], &UI_BUTTON);
+            if (on) ui_frame(s, cells[c], UI_TEAL);
             const char *v = on && capturing ? ui_text("Press...") : c ? ui_text(controls_pad_label(r)) : controls_key_label(r);
-            centered(s, v, cells[c], on ? YELLOW : WHITE);
+            centered(s, v, cells[c], on ? UI_YELLOW : UI_WHITE);
         }
     }
 }
@@ -718,10 +663,10 @@ typedef struct Achievement {
 } Achievement;
 
 static void draw_achievement(uint32_t *s, const Achievement *a, int y, int sel) {
-    Rect b = {6, y, 244, CH_SLOT * ROW_PITCH - 1};
-    panel(s, b, sel ? &BUTTON_LIT : &BUTTON);
-    if (sel) frame(s, b, TEAL);
-    Rect img = {b.x + 3, y + 2, CHEEVOS_BADGE, CHEEVOS_BADGE};
+    UiRect b = {6, y, 244, CH_SLOT * ROW_PITCH - 1};
+    ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+    if (sel) ui_frame(s, b, UI_TEAL);
+    UiRect img = {b.x + 3, y + 2, CHEEVOS_BADGE, CHEEVOS_BADGE};
     const uint32_t *badge = a->badge;
     for (int py = 0; py < img.h; py++) {
         for (int px = 0; px < img.w; px++) {
@@ -741,10 +686,10 @@ static void draw_achievement(uint32_t *s, const Achievement *a, int y, int sel) 
     if (a->progress[0]) SDL_snprintf(right, sizeof right, "%s", a->progress);
     else SDL_snprintf(right, sizeof right, "%u %s", a->points, a->points == 1 ? "pt" : "pts");
     int tx = img.x + img.w + 5, tw = b.x + b.w - 6 - tx, rw = ui_text_width(right);
-    uint32_t color = a->unlocked ? (sel ? YELLOW : WHITE) : (sel ? WHITE : GREY);
+    uint32_t color = a->unlocked ? (sel ? UI_YELLOW : UI_WHITE) : (sel ? UI_WHITE : UI_GREY);
     ui_draw_text(s, fit(a->title, tw - rw - 6), tx, y + 3, color);
     ui_draw_text(s, right, tx + tw - rw, y + 3, color);
-    draw_lines(s, a->description, tx, y + 14, tw, sel ? WHITE : GREY);
+    draw_lines(s, a->description, tx, y + 14, tw, sel ? UI_WHITE : UI_GREY);
 }
 
 /* Rows an entry of the RetroAchievements page takes. */
@@ -775,7 +720,7 @@ static void draw_cheevos(uint32_t *s) {
     SDL_snprintf(title, sizeof title, "%s", ui_text("Achievements"));
     for (int i = 0; i < n - fixed && items; i++) unlocked += items[i].unlocked;
     if (items && n > fixed) SDL_snprintf(title, sizeof title, ui_text("Achievements: %d of %d"), unlocked, n - fixed);
-    ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, WHITE);
+    ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, UI_WHITE);
     ch_cursor = SDL_min(ch_cursor, n - 1);
     ch_scroll(s, n, fixed);
     for (int r = ch_top, used = 0; r < n && used + ch_height(r, fixed) <= ROWS_SHOWN; used += ch_height(r++, fixed)) {
@@ -786,34 +731,34 @@ static void draw_cheevos(uint32_t *s) {
             continue;
         }
         if (rows[r] == CH_RA) { /* the heading of the login */
-            ui_draw_text(s, "RetroAchievements", (SCREEN_W - ui_text_width("RetroAchievements")) / 2, y + 4, sel ? YELLOW : WHITE);
+            ui_draw_text(s, "RetroAchievements", (SCREEN_W - ui_text_width("RetroAchievements")) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
             continue;
         }
         if (rows[r] == CH_LOCAL) { /* the heading of Egg of Time's own */
             char head[96];
             SDL_snprintf(head, sizeof head, ui_text("Egg of Time achievements: %d of %d"), la_unlocked_count(), LA_COUNT);
-            ui_draw_text(s, head, (SCREEN_W - ui_text_width(head)) / 2, y + 4, sel ? YELLOW : WHITE);
+            ui_draw_text(s, head, (SCREEN_W - ui_text_width(head)) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
             continue;
         }
         if (rows[r] == CH_LOGIN || rows[r] == CH_LOGOUT || rows[r] == CH_RESET) {
-            Rect b = {6, y, 244, ROW_H};
-            panel(s, b, sel ? &BUTTON_LIT : &BUTTON);
-            if (sel) frame(s, b, TEAL);
+            UiRect b = {6, y, 244, ROW_H};
+            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+            if (sel) ui_frame(s, b, UI_TEAL);
             const char *label = rows[r] == CH_RESET                        ? (reset_asked && sel ? "Reset all? A: Yes  B: No" : "Reset Egg of Time achievements")
                                 : rows[r] == CH_LOGOUT                     ? "Log out"
                                 : cheevos_state() == CHEEVOS_LOGGING_IN ? "Logging in..."
                                                                         : "Log in";
-            centered(s, ui_text(label), b, sel ? WHITE : GREY);
+            centered(s, ui_text(label), b, sel ? UI_WHITE : UI_GREY);
             continue;
         }
-        Rect lr = {6, y, 112, ROW_H}, vr = {122, y, 128, ROW_H};
-        panel(s, lr, sel ? &BUTTON_LIT : &BUTTON);
-        panel(s, vr, &BUTTON);
-        if (sel) frame(s, vr, TEAL);
+        UiRect lr = {6, y, 112, ROW_H}, vr = {122, y, 128, ROW_H};
+        ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+        ui_panel(s, vr, &UI_BUTTON);
+        if (sel) ui_frame(s, vr, UI_TEAL);
         const char *label = rows[r] == CH_PASSWORD ? "Password" : cheevos_state() == CHEEVOS_LOGGED_IN ? "Player" : "Name";
-        ui_draw_text(s, ui_text(label), lr.x + 6, y + 4, sel ? WHITE : GREY);
+        ui_draw_text(s, ui_text(label), lr.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
         const char *v = field_value(rows[r], vr.w - 12);
-        ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, y + 4, sel ? YELLOW : WHITE);
+        ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
     }
 }
 
@@ -847,16 +792,16 @@ static const char *cheevos_footer(void) {
 
 void sysmenu_draw(uint32_t *s) {
     for (int y = 0; y < SCREEN_H; y++) { /* backdrop: the game's brushed dark stripes */
-        for (int x = 0; x < SCREEN_W; x++) s[y * SCREEN_W + x] = (y & 1) ? rgb(24, 24, 24) : rgb(16, 16, 16);
+        for (int x = 0; x < SCREEN_W; x++) s[y * SCREEN_W + x] = (y & 1) ? ui_rgb(24, 24, 24) : ui_rgb(16, 16, 16);
     }
-    panel(s, (Rect){0, 0, 256, 24}, &BAR);
+    ui_panel(s, (UiRect){0, 0, 256, 24}, &UI_BAR);
     if (controls_page) {
         draw_controls(s);
     } else if (cheevos_page) {
         draw_cheevos(s);
     } else {
         const char *title = ui_text(cheats_page ? "Cheats" : steam_page ? "Connect Steam version" : "System Settings");
-        ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, WHITE);
+        ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, UI_WHITE);
 
         int rows[ROW_COUNT], n = page_rows(rows), at = 0;
         for (int r = 0; r < n; r++) if (rows[r] == cursor) at = r;
@@ -867,16 +812,16 @@ void sysmenu_draw(uint32_t *s) {
         lw = SDL_min(lw, 140);
         for (int r = top; r < n && r < top + ROWS_SHOWN; r++) {
             int i = rows[r], y = ROW_Y + (r - top) * ROW_PITCH, ty = y + 4, sel = i == cursor;
-            Rect lr = {6, y, lw, ROW_H}, vr = {lw + 10, y, 240 - lw, ROW_H};
-            panel(s, lr, sel ? &BUTTON_LIT : &BUTTON);
-            panel(s, vr, &BUTTON);
-            if (sel) frame(s, vr, TEAL);
-            ui_draw_text(s, fit(row_title(i), lw - 12), lr.x + 6, ty, sel ? WHITE : GREY);
+            UiRect lr = {6, y, lw, ROW_H}, vr = {lw + 10, y, 240 - lw, ROW_H};
+            ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+            ui_panel(s, vr, &UI_BUTTON);
+            if (sel) ui_frame(s, vr, UI_TEAL);
+            ui_draw_text(s, fit(row_title(i), lw - 12), lr.x + 6, ty, sel ? UI_WHITE : UI_GREY);
             const char *v = row_value(i, vr.w - (i < SET_COUNT ? 24 : 12)); /* a setting's arrows beside it */
-            ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, ty, sel ? YELLOW : WHITE);
+            ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, ty, sel ? UI_YELLOW : UI_WHITE);
             if (sel && i < SET_COUNT) {
-                ui_draw_text(s, "<", vr.x + 5, ty, WHITE);
-                ui_draw_text(s, ">", vr.x + vr.w - 8, ty, WHITE);
+                ui_draw_text(s, "<", vr.x + 5, ty, UI_WHITE);
+                ui_draw_text(s, ">", vr.x + vr.w - 8, ty, UI_WHITE);
             }
         }
     }
@@ -894,9 +839,9 @@ void sysmenu_draw(uint32_t *s) {
                                              ctl_cursor == CTL_EXIT_GAME ? "Hold for 3 seconds to exit the game." :
                                              "A: change.  Left/Right: key or pad.");
     else if (cheevos_page) footer = cheevos_footer();
-    panel(s, (Rect){0, 166, 222, 26}, &BAR);
-    draw_lines(s, footer, 8, ui_text_width(footer) <= 208 ? 175 : 170, 208, WHITE);
-    panel(s, (Rect){224, 166, 32, 26}, &BAR);
+    ui_panel(s, (UiRect){0, 166, 222, 26}, &UI_BAR);
+    draw_lines(s, footer, 8, ui_text_width(footer) <= 208 ? 175 : 170, 208, UI_WHITE);
+    ui_panel(s, (UiRect){224, 166, 32, 26}, &UI_BAR);
     b_sign(s, 240, 179);
     if (confirm) {
         const char *const language[] = {ui_text("Restart the game now?"), ui_text("The new language needs a restart."),
@@ -905,14 +850,14 @@ void sysmenu_draw(uint32_t *s) {
                                     ui_text("mods/graphics/dump. May take a while.")};
         const char *const audio[] = {ui_text("Dump all game audio?"), ui_text("Every sound effect and sample, to"),
                                      ui_text("mods/sounds/dump. May take a while.")};
-        dialog(s, (Rect){28, 52, 200, 86}, confirm == CONFIRM_DUMP ? dump : confirm == CONFIRM_DUMP_AUDIO ? audio : language, 3);
+        dialog(s, (UiRect){28, 52, 200, 86}, confirm == CONFIRM_DUMP ? dump : confirm == CONFIRM_DUMP_AUDIO ? audio : language, 3);
         for (int i = 0; i < 2; i++) {
-            Rect b = {64 + 72 * i, 106, 56, 20};
+            UiRect b = {64 + 72 * i, 106, 56, 20};
             int sel = (i == 0) == yes;
-            panel(s, b, sel ? &BUTTON_LIT : &BUTTON);
-            if (sel) frame(s, b, TEAL);
+            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+            if (sel) ui_frame(s, b, UI_TEAL);
             const char *label = ui_text(i == 0 ? "Yes" : "No");
-            ui_draw_text(s, label, b.x + (b.w - ui_text_width(label)) / 2, b.y + 6, sel ? WHITE : GREY);
+            ui_draw_text(s, label, b.x + (b.w - ui_text_width(label)) / 2, b.y + 6, sel ? UI_WHITE : UI_GREY);
         }
     } else if (dumping() && !controls_page && !cheevos_page) {
         draw_dump_progress(s);
@@ -920,7 +865,7 @@ void sysmenu_draw(uint32_t *s) {
 }
 
 void sysmenu_draw_select_button(uint32_t *s, int x1, int y1) {
-    Rect r = {x1 - SELECT_BUTTON_W, y1 - SELECT_BUTTON_H, SELECT_BUTTON_W, SELECT_BUTTON_H};
-    panel(s, r, &BUTTON);
-    ui_draw_text(s, "SELECT", r.x + (r.w - ui_text_width("SELECT")) / 2, r.y + 3, WHITE);
+    UiRect r = {x1 - SELECT_BUTTON_W, y1 - SELECT_BUTTON_H, SELECT_BUTTON_W, SELECT_BUTTON_H};
+    ui_panel(s, r, &UI_BUTTON);
+    ui_draw_text(s, "SELECT", r.x + (r.w - ui_text_width("SELECT")) / 2, r.y + 3, UI_WHITE);
 }
