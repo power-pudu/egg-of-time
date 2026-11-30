@@ -66,14 +66,19 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             int y1 = y; /* the frame's left side, or the triangle's rows */
             while (y1 + 1 < H && cyan(s[(y1 + 1) * W + x0])) y1++;
             BuiButton b = {(short)x0, (short)y, (short)(x - x0), (short)(y1 - y + 1), 1, 0, 0};
-            if (b.h < 6) { /* a triangle: its rows narrow towards the tip */
-                int y2 = y;
+            if (b.h < 6) { /* a triangle: its rows narrow towards the tip, below (down) or above (up) its widest */
+                int y2 = y, y0 = y;
                 for (int more = 1; more && y2 + 1 < H;) { /* down to the tip */
                     more = 0;
                     for (int xx = x0; xx < x && !more; xx++) more = cyan(s[(y2 + 1) * W + xx]);
                     y2 += more;
                 }
-                b.h = (short)(y2 - y + 1), b.lit = 0, b.arrow = 1;
+                for (int more = 1; more && y0 > 0;) { /* up to it: rows narrower than MIN_RUN */
+                    more = 0;
+                    for (int xx = x0; xx < x && !more; xx++) more = cyan(s[(y0 - 1) * W + xx]);
+                    y0 -= more;
+                }
+                b.y = (short)y0, b.h = (short)(y2 - y0 + 1), b.lit = 0, b.arrow = 1;
             }
             found[n++] = b;
         }
@@ -184,7 +189,7 @@ static int ink_at(const uint32_t *s, int x, int y) {
 
 static void add_hit(Out *o, Rect r, int action, int bx, int by, int lit) {
     if (o->n >= o->max) return;
-    o->hits[o->n++] = (BuiHit){(short)r.x, (short)r.y, (short)(r.x + r.w), (short)(r.y + r.h), (short)action, (short)bx, (short)by, (char)lit};
+    o->hits[o->n++] = (BuiHit){(short)r.x, (short)r.y, (short)(r.x + r.w), (short)(r.y + r.h), (short)action, (short)bx, (short)by, (char)lit, 0};
 }
 
 static Rect clip(const Out *o, Rect r) {
@@ -295,16 +300,72 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
         Rect r = {gx, gy - GAP - (lc.h + 2 * PAD_Y), SDL_max(lc.width + 2 * PAD_X, MIN_BUTTON_W), lc.h + 2 * PAD_Y};
         button(o, r, label, &lc, !is_header(label)); /* the tab switches; the header only names the command */
     }
-    int ay = br.y - GAP;
+    int ay = br.y - GAP, first_row = nc ? cell[0]->y : 96;
     for (int i = n - 1; i >= 0; i--) {
         if (!b[i].arrow) continue;
         Content ac = content_in(o, b[i].x, b[i].y, b[i].x + b[i].w, b[i].y + b[i].h);
         Rect r = {br.x, ay - (ac.h + 2 * PAD_Y), br.w, ac.h + 2 * PAD_Y};
         BuiButton src = b[i];
         src.lit = 0;
+        int had = o->n;
         button(o, r, &src, &ac, 1);
+        if (o->n > had) o->hits[had].arrow = (char)(b[i].y < first_row ? -1 : 1); /* above the rows: up */
         ay = r.y - GAP;
     }
+}
+
+/* Dragging: DRAG_START rows of the layer make a press a drag; DRAG_ROW rows (a list row's height) one row, at most
+ * one per DRAG_STEP_MS (the key, held TAP_MS and 4 game frames, then released). A fling: let go faster
+ * than FLING_SPEED rows per ms, FLING_ROWS rows per row/ms more (at most FLING_MAX), each touch FLING_SLOW ms after
+ * the last one's gap. */
+enum { DRAG_START = 6, DRAG_ROW = 22, DRAG_STEP_MS = 150, FLING_MAX = 12, FLING_SLOW = 25 };
+#define FLING_SPEED 0.25f
+#define FLING_ROWS 10.0f
+
+void battle_ui_drag(BuiDrag *d, int down, float ly, uint64_t ms) {
+    if (down && !d->down) { /* a press: it stops a fling */
+        *d = (BuiDrag){1, 0, ly, ly, 0, ms, d->next, 0, 0, 0};
+    } else if (down) {
+        float dt = (float)(ms - d->t);
+        if (dt > 0) d->vel = 0.5f * d->vel + 0.5f * (d->y - ly) / dt;
+        d->y = ly, d->t = ms;
+        float moved = d->y0 - ly; /* up: the list's next rows */
+        if (!d->dragging && SDL_fabsf(moved) >= DRAG_START) d->dragging = 1;
+        int rows = (int)(moved / DRAG_ROW);
+        if (d->dragging && rows != d->done) d->pending += rows - d->done, d->done = rows;
+    } else if (d->down) { /* let go */
+        d->down = 0;
+        float speed = SDL_fabsf(d->vel);
+        if (d->dragging && speed >= FLING_SPEED) {
+            int more = SDL_min(FLING_MAX, (int)(speed * FLING_ROWS + 0.5f));
+            d->pending += d->vel > 0 ? more : -more;
+        }
+    }
+}
+
+int battle_ui_drag_next(BuiDrag *d, uint64_t ms) {
+    if (!d->pending || ms < d->next) return 0;
+    int step = d->pending > 0 ? 1 : -1;
+    d->pending -= step;
+    if (!d->down) d->flung++; /* after the release: the fling's, ever slower */
+    d->next = ms + DRAG_STEP_MS + (uint64_t)(d->flung * FLING_SLOW);
+    return step;
+}
+
+void battle_ui_drag_stop(BuiDrag *d) { d->pending = 0; }
+
+int battle_ui_can_move(const BuiHit *hits, int n, int dir) {
+    const BuiHit *lit = NULL;
+    for (int i = 0; i < n; i++) {
+        if (hits[i].arrow == dir) return 1;
+        if (hits[i].action == BUI_HIT_TOUCH && hits[i].lit && !hits[i].arrow) lit = &hits[i];
+    }
+    for (int i = 0; lit && i < n; i++) { /* a row that way, in the chosen one's column (the tab above the rows: no) */
+        const BuiHit *h = &hits[i];
+        if (h->action != BUI_HIT_TOUCH || h->arrow || h->by < 50 || SDL_abs(h->bx - lit->bx) > 30) continue;
+        if (dir > 0 ? h->by > lit->by + 6 : h->by < lit->by - 6) return 1;
+    }
+    return 0;
 }
 
 void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h) {
@@ -371,4 +432,17 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
         list(&o, b, n, back);
     }
     return o.n;
+}
+
+uint32_t battle_ui_lit_sum(const uint32_t *bottom, const BuiHit *hits, int n) {
+    for (int i = 0; i < n; i++) {
+        const BuiHit *h = &hits[i];
+        if (h->action != BUI_HIT_TOUCH || !h->lit || h->arrow) continue;
+        uint32_t sum = 2166136261u ^ (uint32_t)(h->by << 16 | h->bx); /* FNV-1a */
+        for (int y = 28; y < 160; y++) /* the list's letters (a scroll keeps the chosen row's place), not the glow */
+            for (int x = 0; x < W; x++)
+                if (white(bottom[y * W + x])) sum = (sum ^ (uint32_t)(y * W + x)) * 16777619u;
+        return sum ? sum : 1;
+    }
+    return 0;
 }

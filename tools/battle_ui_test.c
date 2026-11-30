@@ -2,8 +2,10 @@
  * the game's pixels: made locally (EGG_SHOTS of a DS-mode battle, tools/ds_mode_state.py), never committed. Built on
  * request:
  *   cmake --build build --target battle_ui_test && build/battle_ui_test.exe <fixture dir> [layer dump dir]
- * The directory holds 256 x 192 BMPs: idle, commands (Attack lit), commands_tech, commands_item, techs, items,
- * targets, field (a field's bottom screen) and black. */
+ * The directory holds 256 x 192 BMPs: idle, commands (Attack lit), commands_tech, commands_item, techs, techs_up
+ * (scrolled down: both arrows), techs_mid (its second row chosen), techs_glow_a and _b (one row chosen, its frame's
+ * glow at two times), techs_last (its third row chosen, not scrolled), items, targets, field (a field's bottom screen)
+ * and black. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
@@ -163,6 +165,91 @@ static void expect_composed_state(const char *name, BuiState want) {
     if (got != want) printf("battle_ui FAIL: %s: composed state %d, want %d\n", name, (int)got, (int)want), failed = 1;
 }
 
+/* A tech list's scroll arrows answer as such (+1: the list's next rows, below them; -1 above). */
+static void expect_arrows(const char *name, int want_up) {
+    if (!load(name)) return;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), down = 0, up = 0;
+    for (int i = 0; i < n; i++) down += hits[i].arrow == 1 && hits[i].by > 140, up += hits[i].arrow == -1 && hits[i].by < 70;
+    if (down != 1 || up != want_up) printf("battle_ui FAIL: %s: arrows down %d up %d, want 1 and %d\n", name, down, up, want_up), failed = 1;
+    BuiButton b[48];
+    int nb = battle_ui_buttons(px, b, 48), h[2] = {0, 0}, k = 0;
+    for (int i = 0; i < nb && k < 2; i++)
+        if (b[i].arrow) h[k++] = b[i].h;
+    if (k == 2 && SDL_abs(h[0] - h[1]) > 1) printf("battle_ui FAIL: %s: arrows %d and %d rows tall\n", name, h[0], h[1]), failed = 1;
+}
+
+/* Up and Down move the chosen row while a row or an arrow is that way. */
+static void expect_moves(const char *name, int up, int down) {
+    if (!load(name)) return;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL);
+    int got_up = battle_ui_can_move(hits, n, -1), got_down = battle_ui_can_move(hits, n, 1);
+    if (got_up != up || got_down != down)
+        printf("battle_ui FAIL: %s: moves up %d down %d, want %d and %d\n", name, got_up, got_down, up, down), failed = 1;
+}
+
+/* The chosen row's sum: the same through its frame's glow, another for another row. */
+static uint32_t lit_sum_of(const char *name) {
+    if (!load(name)) return 0;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL);
+    return battle_ui_lit_sum(px, hits, n);
+}
+
+static void expect_lit_sums(void) {
+    uint32_t a = lit_sum_of("techs_glow_a"), b = lit_sum_of("techs_glow_b");
+    uint32_t t = lit_sum_of("techs"), m = lit_sum_of("techs_mid"), u = lit_sum_of("techs_up"), l = lit_sum_of("techs_last");
+    if (!a || a != b) printf("battle_ui FAIL: lit sum: %08x and %08x through the glow\n", a, b), failed = 1;
+    if (!t || t == m || m == u || t == u) printf("battle_ui FAIL: lit sum: rows %08x %08x %08x not told apart\n", t, m, u), failed = 1;
+    if (!l || l == u) printf("battle_ui FAIL: lit sum: the last row %08x and the list scrolled under it %08x\n", l, u), failed = 1;
+}
+
+/* Drags and flings: a finger's rows of the layer, one update per 16 ms frame; the rows moved. */
+static int drag_run(BuiDrag *d, const float *ys, int frames, int down_frames, uint64_t *t, int *gaps_ok, int *last_gap) {
+    int steps = 0;
+    uint64_t prev = 0;
+    for (int f = 0; f < frames; f++, *t += 16) {
+        int down = f < down_frames;
+        battle_ui_drag(d, down, down ? ys[f] : 0, *t);
+        int s = battle_ui_drag_next(d, *t);
+        if (!s) continue;
+        steps += s;
+        if (prev && *t - prev < 146) *gaps_ok = 0; /* a row at most every DRAG_STEP_MS */
+        if (prev) *last_gap = (int)(*t - prev);
+        prev = *t;
+    }
+    return steps;
+}
+
+static void expect_drag(void) {
+    float ys[64];
+    BuiDrag d = {0};
+    uint64_t t = 1000;
+    int ok = 1, gap = 0;
+    for (int f = 0; f < 64; f++) ys[f] = 120; /* a tap: no move */
+    int s = drag_run(&d, ys, 20, 4, &t, &ok, &gap);
+    if (s || d.dragging) printf("battle_ui FAIL: drag: a tap scrolled (%d) or dragged\n", s), failed = 1;
+    for (int f = 0; f < 64; f++) ys[f] = 120 - (f < 30 ? f * 2.2f : 66); /* up 3 rows (22 each), slowly, then still */
+    d = (BuiDrag){0};
+    s = drag_run(&d, ys, 64, 50, &t, &ok, &gap);
+    if (s != 3 || !d.dragging) printf("battle_ui FAIL: drag: up 3 rows gave %d (dragging %d)\n", s, d.dragging), failed = 1;
+    for (int f = 0; f < 64; f++) ys[f] = 60 + (f < 30 ? f * 1.5f : 45); /* down 2 rows */
+    d = (BuiDrag){0};
+    s = drag_run(&d, ys, 64, 50, &t, &ok, &gap);
+    if (s != -2) printf("battle_ui FAIL: drag: down 2 rows gave %d\n", s), failed = 1;
+    for (int f = 0; f < 64; f++) ys[f] = 150 - f * 15.0f; /* a flick: 1 row in 2 frames, released at once */
+    d = (BuiDrag){0};
+    s = drag_run(&d, ys, 120, 3, &t, &ok, &gap);
+    if (s <= 2) printf("battle_ui FAIL: drag: a flick went on %d rows\n", s), failed = 1;
+    if (gap <= 160) printf("battle_ui FAIL: drag: a flick did not slow down (last gap %d ms)\n", gap), failed = 1;
+    if (!ok) printf("battle_ui FAIL: drag: arrow touches closer than STEP_MS\n"), failed = 1;
+    d = (BuiDrag){0};
+    for (int f = 0; f < 64; f++) ys[f] = 150 - f * 15.0f;
+    t += 1000;
+    drag_run(&d, ys, 6, 3, &t, &ok, &gap); /* flung: then the list's end */
+    battle_ui_drag_stop(&d);
+    s = drag_run(&d, ys, 60, 0, &t, &ok, &gap);
+    if (s) printf("battle_ui FAIL: drag: %d rows after a stop\n", s), failed = 1;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2 && argc != 3) {
         printf("usage: battle_ui_test <fixture dir> [layer dump dir]\n");
@@ -180,13 +267,20 @@ int main(int argc, char **argv) {
     expect_state("field", BUI_NONE, -1);
     expect_state("black", BUI_NONE, -1);
     expect_edge_button();
+    expect_arrows("techs", 0);
+    expect_arrows("techs_up", 1); /* scrolled: an arrow above the rows too */
+    expect_moves("techs", 0, 1);    /* the first row chosen, the list at its top */
+    expect_moves("techs_up", 1, 1); /* the last row shown chosen, more above and below */
+    expect_moves("techs_mid", 1, 1); /* the second row chosen, the list at its top: no arrow above */
+    expect_lit_sums();
+    expect_drag();
     expect_size(330, 248, 1, 192); /* 4:3, zoomed out the most: 330 * 192 / 248 = 255.5 */
     expect_size(330, 248, 0, 248);
     expect_size(426, 240, 1, 192);
     expect_composed_state("commands", BUI_COMMANDS);
     expect_composed_state("targets", BUI_TARGETS);
     expect_composed_state("field", BUI_NONE);
-    static const char *const layers[] = {"idle", "commands", "commands_tech", "techs", "items", "targets", "field", "black"};
+    static const char *const layers[] = {"idle", "commands", "commands_tech", "techs", "techs_up", "items", "targets", "field", "black"};
     for (size_t i = 0; i < SDL_arraysize(layers); i++) {
         expect_layer(layers[i], 341, 192);
         expect_layer(layers[i], 441, 248);

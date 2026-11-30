@@ -32,7 +32,11 @@ int display_touch(float wx, float wy, int *x, int *y);
 /* The one-screen DS-mode battle UI (battle_ui.c): shown this frame; a window point on it -> BUI_HIT_* (TOUCH: the
  * bottom screen's (bx, by)), BUI_HIT_NONE elsewhere; a layer pixel -> window point (tests). */
 int display_battle_ui_shown(void);
-int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit);
+int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *row); /* row: the point's, of the layer */
+/* Down (dir +1) or Up (-1) moves the shown list's chosen row (battle_ui_can_move). */
+int display_battle_can_move(int dir);
+/* The chosen row of the shown list, summed from its text: another value, another row (or the list moved). */
+uint32_t display_battle_lit_sum(void);
 /* A chosen (teal-framed) button of the battle UI touches the bottom screen near (bx, by). */
 int display_battle_lit_at(int bx, int by);
 /* The battle menu's state the battle UI shows (a BuiState; BUI_NONE when not shown). */

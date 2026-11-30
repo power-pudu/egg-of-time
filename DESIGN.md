@@ -877,10 +877,17 @@ original bytes, and caches the result per region until the region is written.
   text and the acting member's panel at the top, the party's panels bottom left, the commands as a column bottom
   right, lists as a grid along the bottom with Back (B) at the bottom right and the list's tab above it. Buttons get
   the runtime's panels (teal frame when chosen); only their ink is copied, pulled together. Taps on it
-  (`display_battle_tap`) touch the bottom screen at the button's centre, hold L+R or press B; elsewhere a tap does
-  nothing. The game takes a first touch on a button not yet chosen as choosing it, so after the release, if that
-  button is now chosen (looked at 5 game frames later, when the layer shows the game's answer), a second touch
-  follows there. `tools/battle_ui_test.c` checks it on bottom screens captured locally (never committed).
+  (`display_battle_tap`) touch the bottom screen at the button's centre on release, held 60 ms and 10 game frames
+  (the J7's game ignored 6), hold L+R or press B; elsewhere a tap does nothing. The game takes a first touch on a
+  button not yet chosen as choosing it, so if 20 game frames later the menu is the same and that button chosen, a
+  second touch follows there (again, up to 6 times: the game drops touches while a monster acts). A press that moves
+  is a drag (`battle_ui_drag`): each row's height of travel is a Down or Up (the game moves the chosen row and the
+  list follows; its arrows answer a touch a second late), a quick let-go flings on, slowing down. Each key waits
+  until the list changed (`battle_ui_lit_sum`: the chosen row's place and the list's white letters), pressed again
+  every 20 frames up to 6 times; it stops where the chosen row has no row or arrow that way. The game takes the
+  rows slowly on the J7 (about one a second while monsters act). The battle UI ends as the last enemy falls (ov003's
+  won flag at 0x02119520): the results' texts are not covered. `tools/battle_ui_test.c` checks it on bottom
+  screens captured locally (never committed).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
 - **Audio:** the ARM7 sound driver (NitroSDK SND) is emulated at a high level in `runtime/snd.c`. It takes the

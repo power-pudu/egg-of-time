@@ -214,6 +214,7 @@ static uint32_t bui_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static int bui_on, bui_w = SCREEN_W, bui_h = SCREEN_H, bui_n;
 static BuiHit bui_hits[32];
 static BuiState bui_state;
+static const uint32_t *bui_bottom; /* the bottom screen the hits are of (main.c's copy, kept between frames) */
 static int main_w = SCREEN_W;                          /* the main screen's width (widescreen) */
 static int main_h = SCREEN_H;                          /* its rows (more when zoomed out) */
 static int main_guard;                                 /* hidden columns each side of it (camera smoothing) */
@@ -1288,6 +1289,7 @@ static void battle_ui_frame(const uint32_t *bottom) {
     if (bui_w != logged_w || bui_h != logged_h) rt_log("battle UI: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
     bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits), &bui_state);
     bui_on = bui_n > 0;
+    bui_bottom = bottom;
     if (bui_on) upload(&primary, 6, bui_px, 1);
 }
 
@@ -1553,6 +1555,10 @@ int display_touch(float wx, float wy, int *x, int *y) { return display_screen_po
 
 int display_battle_ui_shown(void) { return bui_on; }
 
+uint32_t display_battle_lit_sum(void) { return bui_on ? battle_ui_lit_sum(bui_bottom, bui_hits, bui_n) : 0; }
+
+int display_battle_can_move(int dir) { return bui_on && battle_ui_can_move(bui_hits, bui_n, dir); }
+
 int display_battle_state(void) { return bui_on ? (int)bui_state : BUI_NONE; }
 
 int display_battle_lit_at(int bx, int by) {
@@ -1563,7 +1569,7 @@ int display_battle_lit_at(int bx, int by) {
     return 0;
 }
 
-int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit) {
+int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *row) {
     int cw, ch, sx, sy;
     float px, py;
     if (!bui_on || !screen_slot(&primary, 0, &sx, &sy)) return BUI_HIT_NONE;
@@ -1572,6 +1578,7 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit) {
     SDL_FRect d = dest_rect(&primary);
     float cx = (px - d.x) * cw / d.w - sx, cy = (py - d.y) * ch / d.h - sy; /* the main screen's shown pixels */
     int lx = (int)SDL_floorf(cx * bui_w / cw), ly = (int)SDL_floorf(cy * bui_h / ch);
+    *row = cy * bui_h / ch;
     for (int i = 0; i < bui_n; i++) {
         const BuiHit *h = &bui_hits[i];
         if (lx < h->x0 || lx >= h->x1 || ly < h->y0 || ly >= h->y1) continue;
