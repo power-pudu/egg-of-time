@@ -16,6 +16,9 @@ extern const UiStyle UI_BAR, UI_BUTTON, UI_BUTTON_LIT; /* a bar; a button; the c
 uint32_t ui_rgb(int r, int g, int b);
 void ui_panel(uint32_t *s, UiRect r, const UiStyle *st);
 void ui_frame(uint32_t *s, UiRect r, uint32_t color); /* a 2-pixel frame (the game's cursor) */
+/* The same on a buffer stride pixels wide. */
+void ui_panel_in(uint32_t *s, int stride, UiRect r, const UiStyle *st);
+void ui_frame_in(uint32_t *s, int stride, UiRect r, uint32_t color);
 
 #define UI_WHITE ui_rgb(255, 255, 255)
 #define UI_GREY ui_rgb(176, 176, 176)

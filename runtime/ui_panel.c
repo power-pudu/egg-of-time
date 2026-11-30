@@ -23,7 +23,9 @@ static uint32_t noise(int x, int y) { /* fixed per pixel, so the texture does no
     return h ^ (h >> 16);
 }
 
-void ui_panel(uint32_t *s, UiRect r, const UiStyle *st) {
+void ui_panel(uint32_t *s, UiRect r, const UiStyle *st) { ui_panel_in(s, SCREEN_W, r, st); }
+
+void ui_panel_in(uint32_t *s, int stride, UiRect r, const UiStyle *st) {
     for (int y = 0; y < r.h; y++) {
         for (int x = 0; x < r.w; x++) {
             int left = x, top = y, right = r.w - 1 - x, bottom = r.h - 1 - y;
@@ -39,15 +41,17 @@ void ui_panel(uint32_t *s, UiRect r, const UiStyle *st) {
                 c.g = st->fill_top.g + (st->fill_bottom.g - st->fill_top.g) * y / r.h + n;
                 c.b = st->fill_top.b + (st->fill_bottom.b - st->fill_top.b) * y / r.h + n;
             }
-            s[(r.y + y) * SCREEN_W + r.x + x] = ui_rgb(c.r, c.g, c.b);
+            s[(r.y + y) * stride + r.x + x] = ui_rgb(c.r, c.g, c.b);
         }
     }
 }
 
-void ui_frame(uint32_t *s, UiRect r, uint32_t color) {
+void ui_frame(uint32_t *s, UiRect r, uint32_t color) { ui_frame_in(s, SCREEN_W, r, color); }
+
+void ui_frame_in(uint32_t *s, int stride, UiRect r, uint32_t color) {
     for (int y = r.y; y < r.y + r.h; y++) {
         for (int x = r.x; x < r.x + r.w; x++) {
-            if (x - r.x < 2 || r.x + r.w - x <= 2 || y - r.y < 2 || r.y + r.h - y <= 2) s[y * SCREEN_W + x] = color;
+            if (x - r.x < 2 || r.x + r.w - x <= 2 || y - r.y < 2 || r.y + r.h - y <= 2) s[y * stride + x] = color;
         }
     }
 }

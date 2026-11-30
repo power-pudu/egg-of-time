@@ -14,6 +14,10 @@
 
 #include <stdlib.h>
 
+#include <SDL3/SDL.h>
+
+#include "ui_panel.h"
+
 enum { W = 256, H = 192, MIN_RUN = 16, MAX_BUTTONS = 48 };
 
 static int channel(uint32_t p, int shift) { return (int)(p >> shift & 0xFF); }
@@ -64,14 +68,18 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             BuiButton b = {(short)x0, (short)y, (short)(x - x0), (short)(y1 - y + 1), 1, 0, 0};
             if (b.h < 6) { /* a triangle: its rows narrow towards the tip */
                 int y2 = y;
-                while (y2 + 1 < H && cyan(s[(y2 + 1) * W + x0 + b.w / 2])) y2++;
+                for (int more = 1; more && y2 + 1 < H;) { /* down to the tip */
+                    more = 0;
+                    for (int xx = x0; xx < x && !more; xx++) more = cyan(s[(y2 + 1) * W + xx]);
+                    y2 += more;
+                }
                 b.h = (short)(y2 - y + 1), b.lit = 0, b.arrow = 1;
             }
             found[n++] = b;
         }
     }
     /* Every other button: its top rim, two pixels in from its outer edge; its bottom the first black row. */
-    for (int y = 2; y < H && n < MAX_BUTTONS; y++) {
+    for (int y = 1; y < H && n < MAX_BUTTONS; y++) {
         for (int x = 2; x < W;) {
             uint32_t p = s[y * W + x];
             int lit_rim = rim(p), dim = !lit_rim && dark_rim(p);
@@ -140,4 +148,218 @@ int battle_ui_lit(const uint32_t *bottom, BuiState s) {
         k++;
     }
     return -1;
+}
+
+/* ---- the layer ---- */
+
+enum { MARGIN = 4, GAP = 2, PAD_X = 8, PAD_Y = 4, MIN_BUTTON_W = 56, PIECE_GAP = 10, INSET = 4, PANEL_H = 31 };
+
+typedef struct Out {
+    uint32_t *l;
+    int w, h;
+    const uint32_t *s;
+    BuiHit *hits;
+    int n, max;
+} Out;
+
+typedef struct Rect { int x, y, w, h; } Rect;
+
+/* The game's ink on a steel button: its letters, their outline, portraits, icons; not the steel (greys). */
+static int white(uint32_t p) { return channel(p, 0) >= 240 && channel(p, 8) >= 240 && channel(p, 16) >= 240; }
+/* Not the steel's greys (its fill, rims and bevel lines): white letters, coloured letters, portraits, icons. */
+static int strong(uint32_t p) {
+    int r = channel(p, 0), g = channel(p, 8), b = channel(p, 16);
+    return white(p) || !(abs(r - g) <= 16 && abs(g - b) <= 24 && r >= 24);
+}
+static int dark(uint32_t p) { return channel(p, 0) < 24 && channel(p, 8) < 24 && channel(p, 16) < 24; }
+/* Dark pixels count as the letters' outline beside one (not the buttons' black edges). */
+static int ink_at(const uint32_t *s, int x, int y) {
+    uint32_t p = s[y * W + x];
+    if (strong(p)) return 1;
+    if (!dark(p)) return 0;
+    return (x > 0 && strong(s[y * W + x - 1])) || (x + 1 < W && strong(s[y * W + x + 1])) ||
+           (y > 0 && strong(s[(y - 1) * W + x])) || (y + 1 < H && strong(s[(y + 1) * W + x]));
+}
+
+static void add_hit(Out *o, Rect r, int action, int bx, int by) {
+    if (o->n >= o->max) return;
+    o->hits[o->n++] = (BuiHit){(short)r.x, (short)r.y, (short)(r.x + r.w), (short)(r.y + r.h), (short)action, (short)bx, (short)by};
+}
+
+static Rect clip(const Out *o, Rect r) {
+    int x0 = SDL_max(r.x, 0), y0 = SDL_max(r.y, 0), x1 = SDL_min(r.x + r.w, o->w), y1 = SDL_min(r.y + r.h, o->h);
+    return (Rect){x0, y0, SDL_max(x1 - x0, 0), SDL_max(y1 - y0, 0)};
+}
+
+/* A rectangle of the bottom screen copied as it is (the game's own panels and icons). */
+static void copy_rect(Out *o, int sx, int sy, int sw, int sh, int dx, int dy) {
+    for (int y = 0; y < sh; y++) {
+        for (int x = 0; x < sw; x++) {
+            int X = dx + x, Y = dy + y, SX = sx + x, SY = sy + y;
+            if (X >= 0 && Y >= 0 && X < o->w && Y < o->h && SX >= 0 && SY >= 0 && SX < W && SY < H)
+                o->l[Y * o->w + X] = o->s[SY * W + SX];
+        }
+    }
+}
+
+/* A button's content: its ink's pieces (groups apart by more than PIECE_GAP columns), to be pulled together. */
+typedef struct Content { int x[4], w[4], n, y, h, width; } Content;
+
+static Content content_in(const Out *o, int x0, int y0, int x1, int y1) {
+    Content c = {0};
+    x0 = SDL_max(x0, 0), y0 = SDL_max(y0, 0), x1 = SDL_min(x1, W), y1 = SDL_min(y1, H);
+    int top = H, bottom = -1, run = -1, last = -1;
+    for (int x = x0; x < x1; x++) {
+        int any = 0;
+        for (int y = y0; y < y1; y++) {
+            if (!ink_at(o->s, x, y)) continue;
+            any = 1, top = SDL_min(top, y), bottom = SDL_max(bottom, y);
+        }
+        if (!any) continue;
+        if (run < 0 || x - last > PIECE_GAP) {
+            if (c.n == 4) break;
+            if (run >= 0) c.w[c.n - 1] = last - run + 1;
+            run = x, c.x[c.n++] = x;
+        }
+        last = x;
+    }
+    if (run >= 0) c.w[c.n - 1] = last - run + 1;
+    c.y = top, c.h = bottom >= top ? bottom - top + 1 : 0;
+    for (int i = 0; i < c.n; i++) c.width += c.w[i] + (i ? PIECE_GAP / 2 : 0);
+    return c;
+}
+
+static Content content(const Out *o, const BuiButton *b) {
+    return content_in(o, b->x + INSET, b->y + INSET, b->x + b->w - INSET, b->y + b->h - INSET);
+}
+
+/* The content's ink drawn at (dx, dy). */
+static void draw_content(Out *o, const Content *c, int dx, int dy) {
+    for (int i = 0; i < c->n; i++) {
+        for (int y = 0; y < c->h; y++) {
+            for (int x = 0; x < c->w[i]; x++) {
+                int X = dx + x, Y = dy + y;
+                if (ink_at(o->s, c->x[i] + x, c->y + y) && X >= 0 && Y >= 0 && X < o->w && Y < o->h)
+                    o->l[Y * o->w + X] = o->s[(c->y + y) * W + c->x[i] + x];
+            }
+        }
+        dx += c->w[i] + PIECE_GAP / 2;
+    }
+}
+
+/* A steel button of ours (the battle's bevel), the chosen one in the game's teal frame, holding a content; with hit,
+ * a tap on it touches the source button's centre. */
+static void button(Out *o, Rect r, const BuiButton *src, const Content *c, int hit) {
+    r = clip(o, r);
+    if (r.w < 6 || r.h < 6) return;
+    ui_panel_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, &UI_BAR);
+    if (src->lit) ui_frame_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, UI_TEAL);
+    draw_content(o, c, r.x + (r.w - c->width) / 2, r.y + (r.h - c->h) / 2);
+    if (hit) add_hit(o, r, BUI_HIT_TOUCH, src->x + src->w / 2, src->y + src->h / 2);
+}
+
+/* The acting member's panel (its column, from the last commands shown): shown while a list is open. Compose runs on
+ * one thread (the presenting one). */
+static int acting_x = 8;
+
+/* A list or the targets: a grid along the bottom, in the game's columns, Back at its right end, the scroll arrows
+ * above Back, the targets' header (or the tech list's tab) above the grid. */
+static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
+    Rect br = {o->w - MARGIN - (back ? back->w : 28), o->h - MARGIN - (back ? back->h : 24), back ? back->w : 28,
+               back ? back->h : 24};
+    if (back) copy_rect(o, back->x, back->y, back->w, back->h, br.x, br.y);
+    else ui_panel_in(o->l, o->w, (UiRect){br.x, br.y, br.w, br.h}, &UI_BAR);
+    add_hit(o, br, BUI_HIT_BACK, 0, 0);
+    const BuiButton *cell[16], *label = NULL;
+    Content cc[16];
+    int col[16], row[16], nc = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = 0, last_y = -100;
+    for (int i = 0; i < n; i++) {
+        const BuiButton *x = &b[i];
+        if (x->arrow || x->y < 28 || x->y >= 160) continue;
+        if (is_header(x) || (x->h < 30 && x->w <= 90 && x->y < 60)) {
+            label = x;
+            continue;
+        }
+        if (x->w < 90 || x->empty || nc == 16) continue;
+        if (x->y - last_y > 6) rows++, last_y = x->y;
+        cell[nc] = x, cc[nc] = content(o, x), col[nc] = x->x >= W / 2, row[nc] = rows - 1;
+        cols = SDL_max(cols, col[nc] + 1);
+        cw = SDL_max(cw, cc[nc].width + 2 * PAD_X), ch = SDL_max(ch, cc[nc].h + 2 * PAD_Y);
+        nc++;
+    }
+    int gx = br.x - GAP - cols * (cw + GAP) + GAP, gy = o->h - MARGIN - rows * (ch + GAP) + GAP;
+    for (int k = 0; k < nc; k++) button(o, (Rect){gx + col[k] * (cw + GAP), gy + row[k] * (ch + GAP), cw, ch}, cell[k], &cc[k], 1);
+    if (label) {
+        Content lc = content(o, label);
+        Rect r = {gx, gy - GAP - (lc.h + 2 * PAD_Y), SDL_max(lc.width + 2 * PAD_X, MIN_BUTTON_W), lc.h + 2 * PAD_Y};
+        button(o, r, label, &lc, !is_header(label)); /* the tab switches; the header only names the command */
+    }
+    int ay = br.y - GAP;
+    for (int i = n - 1; i >= 0; i--) {
+        if (!b[i].arrow) continue;
+        Content ac = content_in(o, b[i].x, b[i].y, b[i].x + b[i].w, b[i].y + b[i].h);
+        Rect r = {br.x, ay - (ac.h + 2 * PAD_Y), br.w, ac.h + 2 * PAD_Y};
+        BuiButton src = b[i];
+        src.lit = 0;
+        button(o, r, &src, &ac, 1);
+        ay = r.y - GAP;
+    }
+}
+
+int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits) {
+    for (int i = 0; i < w * h; i++) layer[i] = 0;
+    BuiButton b[MAX_BUTTONS];
+    int n = battle_ui_buttons(bottom, b, MAX_BUTTONS);
+    BuiState st = state_of(b, n);
+    if (st == BUI_NONE) return 0;
+    Out o = {layer, w, h, bottom, hits, 0, max_hits};
+    const BuiButton *run = NULL, *back = NULL, *help = NULL;
+    for (int i = 0; i < n; i++) {
+        if (b[i].y < 150) continue;
+        if (b[i].x < 32) run = &b[i];
+        else if (b[i].x >= 220) back = &b[i];
+        else help = &b[i];
+    }
+    /* Run (the game's L+R icon, held) top left; the help bar beside it, while it says something. */
+    Rect rr = {MARGIN, MARGIN, run ? run->w : 28, run ? run->h : 24};
+    if (run) copy_rect(&o, run->x, run->y, run->w, run->h, rr.x, rr.y);
+    else ui_panel_in(layer, w, (UiRect){rr.x, rr.y, rr.w, rr.h}, &UI_BAR);
+    add_hit(&o, rr, BUI_HIT_RUN, 0, 0);
+    int says = 0; /* white letters on the help bar */
+    for (int y = help ? help->y + INSET : H; y < (help ? help->y + help->h - INSET : 0); y++)
+        for (int x = help->x + INSET; x < help->x + help->w - INSET; x++) says += white(bottom[y * W + x]);
+    if (says >= 8) copy_rect(&o, help->x, help->y, help->w, help->h, rr.x + rr.w + GAP, MARGIN);
+    /* The party panels (portrait, HP, MP, ATB: rows 0-30). */
+    int panels[3], np = 0;
+    for (int i = 0; i < n && np < 3; i++)
+        if (b[i].y < 10 && b[i].w >= 60 && b[i].w <= 90) panels[np++] = i;
+    if (st == BUI_IDLE || st == BUI_COMMANDS) { /* stacked bottom left, the first on top */
+        for (int k = 0; k < np; k++) {
+            const BuiButton *p = &b[panels[k]];
+            copy_rect(&o, p->x, 0, p->w, PANEL_H, MARGIN, h - MARGIN - (np - k) * (PANEL_H + GAP) + GAP);
+        }
+    } else { /* a list open: the acting member's panel under Run */
+        for (int k = 0; k < np; k++) {
+            const BuiButton *p = &b[panels[k]];
+            if (np > 1 && abs(p->x - acting_x) > 20) continue;
+            copy_rect(&o, p->x, 0, p->w, PANEL_H, MARGIN, rr.y + rr.h + GAP);
+            break;
+        }
+    }
+    if (st == BUI_COMMANDS) { /* a column in the bottom-right corner */
+        const BuiButton *c[4];
+        Content cc[4];
+        int nc = 0, bw = MIN_BUTTON_W, bh = 0;
+        for (int i = 0; i < n && nc < 4; i++) {
+            if (!is_command(&b[i])) continue;
+            c[nc] = &b[i], cc[nc] = content(&o, &b[i]);
+            bw = SDL_max(bw, cc[nc].width + 2 * PAD_X), bh = SDL_max(bh, cc[nc].h + 2 * PAD_Y);
+            nc++;
+        }
+        if (nc) acting_x = c[0]->x;
+        for (int k = 0; k < nc; k++) button(&o, (Rect){w - MARGIN - bw, h - MARGIN - (nc - k) * (bh + GAP) + GAP, bw, bh}, c[k], &cc[k], 1);
+    } else if (st != BUI_IDLE) {
+        list(&o, b, n, back);
+    }
+    return o.n;
 }
