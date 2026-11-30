@@ -859,8 +859,8 @@ original bytes, and caches the result per region until the region is written.
   controls drawn by the display over the picture, only while the main screen is shown alone in play
   (`ss_pad_wanted`, set by `ss_compose`: the field, world map, warp, race, Epoch, and battles in Classic mode; not
   in menus, the title, movies or DS-mode battles). A floating stick (8 ways, a dead zone of 0.3 of its radius) where
-  a finger lands on the left half; A/B/X/Y as a diamond at the bottom right, L/R above it, SELECT/START at the
-  bottom centre; each finger is followed on its own (multi-touch). Its unit is 58 dp (the display's content scale),
+  a finger lands on the left half; A/B/X/Y as a diamond at the bottom right, L and R in the top corners,
+  SELECT/START at the bottom centre; each finger is followed on its own (multi-touch). Its unit is 58 dp (the display's content scale),
   at most a sixth of the window's height. A press holds at least 60 ms, as the main screen's taps do. Four extra
   buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick
   load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
@@ -901,6 +901,10 @@ original bytes, and caches the result per region until the region is written.
   screen); the end callback frees what it set up; the per-frame one (bottom-screen animation) is left out.
   Skipping (START or a touch, as the game's per-frame callbacks do; for the intro, whose callback ov017 0x02199930
   takes any newly pressed button (mask 0xfff, 0x02199894), any button) sets their "skipped" byte at 0x0207b3d0.
+  Taps (a click, a finger) during any cutscene, the game's own player too (`movie_running`: both players' wrappers
+  mark it; a state load or reboot clears it), skip only twice: the first shows "Tap again to skip" ("Click" on the
+  PC) centred at the bottom for 2.5 s (`display_hint`), a second one in that time is a touch at the bottom screen's
+  centre (`main.c`). START still skips at once.
   Decoding: the codec's hardware decoder (D3D11VA, VideoToolbox, VAAPI, CUDA, ... in that order) or software on
   every core; frames are copied to YUV420P/NV12 (others, e.g. 10-bit, through swscale) and drawn by `movie_draw`
   over the whole window instead of the screens. Pacing follows the audio played, falling back to the wall clock

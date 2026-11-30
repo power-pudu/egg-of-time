@@ -229,7 +229,7 @@ static char capture_path[1024]; /* save the next presented window here (bring-up
 #define MESSAGE_H 16
 static char message[128];
 static uint32_t message_px[MESSAGE_W * MESSAGE_H];
-static int message_w, message_dirty;
+static int message_w, message_dirty, message_bottom; /* message_bottom: display_hint's place */
 static Uint64 message_until;
 static SDL_Texture *message_tex;
 /* The popup (display_popup): drawn into popup_px with the runtime's pixel font, shown scaled like the message box. */
@@ -252,6 +252,7 @@ static void message_changed(unsigned ms) {
 
 static void show_message(const char *fmt, const char *arg) {
     snprintf(message, sizeof message, fmt, arg);
+    message_bottom = 0;
     message_changed(MESSAGE_MS);
 }
 
@@ -262,6 +263,13 @@ void display_text_input(int on) {
 
 void display_message(const char *text, unsigned ms) {
     snprintf(message, sizeof message, "%s", text);
+    message_bottom = 0;
+    message_changed(ms);
+}
+
+void display_hint(const char *text, unsigned ms) {
+    snprintf(message, sizeof message, "%s", text);
+    message_bottom = 1;
     message_changed(ms);
 }
 
@@ -282,8 +290,10 @@ static void draw_message(void) {
     }
     SDL_GetRenderOutputSize(ren, &ww, &wh);
     float k = SDL_max(2.0f, SDL_floorf(wh / 270.0f));
+    float x = message_bottom ? SDL_roundf((ww - message_w * k) / 2) : 4 * k;
+    float y = message_bottom ? wh - (MESSAGE_H + 8) * k : 4 * k;
     SDL_RenderTexture(ren, message_tex, &(SDL_FRect){0, 0, (float)message_w, MESSAGE_H},
-                      &(SDL_FRect){4 * k, 4 * k, message_w * k, MESSAGE_H * k});
+                      &(SDL_FRect){x, y, message_w * k, MESSAGE_H * k});
 }
 
 void display_popup(const uint32_t *image, int size, const char *line1, const char *line2, unsigned ms) {

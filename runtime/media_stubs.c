@@ -11,9 +11,20 @@ int movie_draw(SDL_Renderer *ren) {
     (void)ren;
     return 0;
 }
-/* The game's movie players (overrides.txt): the originals. */
-void rt_movie_play(CPU *cpu) { rt_call_wrapped(cpu, "ov017", 0x02198d20u); }
-void rt_movie_play_scene(CPU *cpu) { rt_call_wrapped(cpu, "ov017", 0x02198da0u); }
+/* The game's movie players (overrides.txt): the originals, marked as playing (movie_running). */
+static SDL_AtomicInt game_playing;
+int movie_running(void) { return SDL_GetAtomicInt(&game_playing); }
+void movie_reset(void) { SDL_SetAtomicInt(&game_playing, 0); }
+void rt_movie_play(CPU *cpu) {
+    SDL_SetAtomicInt(&game_playing, 1);
+    rt_call_wrapped(cpu, "ov017", 0x02198d20u);
+    SDL_SetAtomicInt(&game_playing, 0);
+}
+void rt_movie_play_scene(CPU *cpu) {
+    SDL_SetAtomicInt(&game_playing, 1);
+    rt_call_wrapped(cpu, "ov017", 0x02198da0u);
+    SDL_SetAtomicInt(&game_playing, 0);
+}
 
 void music_prepare(int pno, uint32_t seq_data, uint32_t bank) { (void)pno, (void)seq_data, (void)bank; }
 void music_stop(int pno) { (void)pno; }

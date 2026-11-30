@@ -31,6 +31,8 @@ int display_window_point(int screen, int x, int y, float *wx, float *wy);
 int display_touch(float wx, float wy, int *x, int *y);
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);
+/* The same box, centred at the bottom of the window (a hint: "Tap again to skip"); ms 0 takes it away. */
+void display_hint(const char *text, unsigned ms);
 /* Shows a popup in the window's top right corner for ms milliseconds (replacing any current one), sliding in and out:
  * an image (size pixels square, ABGR8888 with alpha; NULL: none) left of two lines of text, the first bright. */
 void display_popup(const uint32_t *image, int size, const char *line1, const char *line2, unsigned ms);

@@ -60,8 +60,8 @@ static void lay_out(float w, float h, float u) {
     shapes[B_B] = (Shape){cx, cy + s, u, u, 1};
     shapes[B_X] = (Shape){cx, cy - s, u, u, 1};
     shapes[B_Y] = (Shape){cx - s, cy, u, u, 1};
-    shapes[B_L] = (Shape){cx - 0.9f * u, cy - s - 1.25f * u, 1.5f * u, 0.7f * u, 1};
-    shapes[B_R] = (Shape){cx + 0.9f * u, cy - s - 1.25f * u, 1.5f * u, 0.7f * u, 1};
+    shapes[B_L] = (Shape){0.3f * u + 0.9f * u, 0.3f * u + 0.4f * u, 1.8f * u, 0.8f * u, 1}; /* the top corners */
+    shapes[B_R] = (Shape){w - 0.3f * u - 0.9f * u, 0.3f * u + 0.4f * u, 1.8f * u, 0.8f * u, 1};
     shapes[B_SELECT] = (Shape){w / 2 - 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
     shapes[B_START] = (Shape){w / 2 + 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
     int n = 0;

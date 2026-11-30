@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "movie.h"
 #include "rt.h"
 #include "widescreen.h"
 
@@ -276,10 +277,12 @@ void rt_state_poll(CPU *cpu) {
             snprintf(rt_state_refused, sizeof rt_state_refused, "%s", rt_state_load_path);
             return;
         }
+        movie_reset();
         rt_threads_restart(0); /* continues in rt_state_apply_requested, on the scheduler */
     } else if (rt_state_request == RT_STATE_REBOOT) {
         rt_state_request = 0;
         rt_log("reboot");
+        movie_reset();
         rt_threads_restart(1); /* continues in rt_boot, on a new boot thread */
     }
 }

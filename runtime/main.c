@@ -16,6 +16,7 @@
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
+#include "movie.h"
 #include "local_achievements.h"
 #include "gfx_mod.h"
 #include "resume.h"
@@ -510,6 +511,11 @@ int main(int argc, char **argv) {
      * pressed: a tap shorter than a game frame still reaches the game. */
     enum { TAP_MS = 60 };
     Uint64 tap_until = 0;
+    /* While a cutscene plays, a tap only shows "Tap again to skip" for SKIP_HINT_MS; a second one in that time is a
+     * touch (the skip, for the game's player and the replacements alike), held SKIP_TOUCH_MS at the bottom screen's
+     * centre. START still skips at once. */
+    enum { SKIP_HINT_MS = 2500, SKIP_TOUCH_MS = 100 };
+    Uint64 skip_hint_until = 0, skip_touch_until = 0;
     uint32_t pad_prev = 0;
     float tap_wx = 0, tap_wy = 0;
     while (running && !SDL_GetAtomicInt(&game_finished)) {
@@ -523,7 +529,20 @@ int main(int argc, char **argv) {
             else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                      e.type == SDL_EVENT_MOUSE_WHEEL) {
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
-                    tap_until = SDL_GetTicks() + TAP_MS, tap_wx = e.button.x, tap_wy = e.button.y;
+                    Uint64 now = SDL_GetTicks();
+                    if (!movie_running() || sysmenu_is_open()) {
+                        tap_until = now + TAP_MS, tap_wx = e.button.x, tap_wy = e.button.y;
+                    } else if (now < skip_hint_until) {
+                        skip_touch_until = now + SKIP_TOUCH_MS, skip_hint_until = 0;
+                        display_hint("", 0);
+                    } else {
+                        skip_hint_until = now + SKIP_HINT_MS;
+#ifdef __ANDROID__
+                        display_hint(ui_text("Tap again to skip"), SKIP_HINT_MS);
+#else
+                        display_hint(ui_text("Click again to skip"), SKIP_HINT_MS);
+#endif
+                    }
                 }
                 mouse_used = SDL_GetTicks();
                 if (!SDL_CursorVisible()) SDL_ShowCursor();
@@ -595,7 +614,12 @@ int main(int argc, char **argv) {
          * EGG_TOUCH_POS) land there too: on the bottom screen when shown, else on the main screen. */
         float mx, my;
         SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
-        int down = (mb & SDL_BUTTON_LMASK) || SDL_GetTicks() < tap_until;
+        int in_movie = movie_running(); /* taps count only twice (skip_hint_until) */
+        if (!in_movie && skip_hint_until) {
+            if (SDL_GetTicks() < skip_hint_until) display_hint("", 0); /* the cutscene ended: the hint goes too */
+            skip_hint_until = 0;
+        }
+        int down = !in_movie && ((mb & SDL_BUTTON_LMASK) || SDL_GetTicks() < tap_until);
         if (!(mb & SDL_BUTTON_LMASK) && down) mx = tap_wx, my = tap_wy;
         int tx_, ty_, touching = 0, tap_select = 0;
         if (down && display_touch(mx, my, &tx_, &ty_)) {
@@ -612,6 +636,7 @@ int main(int argc, char **argv) {
                 touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
             }
         }
+        if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {
             rt_touch_x = tx_;
             rt_touch_y = ty_;

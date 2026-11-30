@@ -53,6 +53,10 @@
 
 static SDL_Mutex *lock;
 static SDL_AtomicInt playing;
+static SDL_AtomicInt game_playing; /* the game's own player is running (rt_movie_play, rt_movie_play_scene) */
+
+int movie_running(void) { return SDL_GetAtomicInt(&playing) || SDL_GetAtomicInt(&game_playing); }
+void movie_reset(void) { SDL_SetAtomicInt(&game_playing, 0); }
 static AVFrame *latest;  /* latest frame to show: YUV420P or NV12 (under lock) */
 static uint64_t serial;  /* counts published frames (under lock) */
 
@@ -506,13 +510,21 @@ static void game_movie_play_scene(CPU *cpu) { rt_call_wrapped(cpu, "ov017", 0x02
 void rt_movie_play(CPU *cpu) {
     char path[1024];
     int masked;
+    SDL_SetAtomicInt(&game_playing, 1);
     if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked) || !play_file(path, masked, KEY_START))
         game_movie_play(cpu);
+    SDL_SetAtomicInt(&game_playing, 0);
 }
 /* This one also takes callbacks the game's player calls with the scene's data ([sp]) in r1: r1 when it starts (it
  * sets up the bottom screen and the scene's result, which the front end reads next), r2 every frame (left out:
  * the bottom screen's animation), r3 when it ends (frees what r1 set up). */
+static void movie_play_scene(CPU *cpu);
 void rt_movie_play_scene(CPU *cpu) {
+    SDL_SetAtomicInt(&game_playing, 1);
+    movie_play_scene(cpu);
+    SDL_SetAtomicInt(&game_playing, 0);
+}
+static void movie_play_scene(CPU *cpu) {
     char path[1024];
     int masked;
     if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked)) {
