@@ -904,7 +904,10 @@ original bytes, and caches the result per region until the region is written.
   DS's effect through the audio dump's copy of the driver (`sounddump_effect_loudness`, in memory, one effect at a
   time beside a dump), decodes Steam's as `music_mix` would (`music_track_loudness`), measures both by their loudest
   50 ms (`sound_loudness`) and keeps the difference as the effect's gain (within 20 dB). All 417 take about 2.5 s;
-  in game the bomb's explosions then come within 0.2 dB of the DS's. The 9 silent on the DS (empty slots) get the
+  in game the bomb's explosions then come within 0.2 dB of the DS's. Steam's effects are decoded through a 20 Hz
+  high-pass (2nd-order Butterworth), for playing and measuring alike: 62 of them drift slowly away from zero under
+  their sound (below 1 Hz; Laser Spin's SE_172 by up to a quarter of full scale), which no one hears but which counted
+  as loudness turned them down (Laser Spin and the start of Marle's Ice 8 dB under the DS's). The 9 silent on the DS (empty slots) get the
   levelled ones' median, +6.9 dB. Order: the player's `mods/sounds/SE_xxx.*`, then the DS when a wave archive of the effect's
   bank has sample files (Mods on: the player's mods come before Steam's), then Steam's. It plays as an effect mod
   (once to its end past the game's effect, or looping until stopped), mono and centred, at its gain.
