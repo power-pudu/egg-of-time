@@ -48,6 +48,7 @@
 #include "translation.h"
 #include "ui_font.h"
 #include "ui_panel.h"
+#include "ui_text.h"
 #include "video.h"
 
 #define DEFAULT_ROM "rom/CT.nds"
@@ -173,6 +174,7 @@ static int pump(int *key) {
     return 1;
 }
 
+#if !defined(__ANDROID__) && !defined(_WIN32) /* the Linux and macOS "tools missing" screen */
 /* Shows the lines until a key press (1) or the window closes (0). */
 static int wait_key(const char *const *lines, int count) {
     for (;;) {
@@ -183,6 +185,7 @@ static int wait_key(const char *const *lines, int count) {
         SDL_Delay(16);
     }
 }
+#endif
 
 /* Text wrapped to the screen's width at its spaces (Japanese marks its breaks so), into lines[] (up to max), each
  * at most n bytes; returns how many. */
@@ -320,12 +323,24 @@ static void SDLCALL on_pick(void *user, const char *const *files, int filter) {
     SDL_SetAtomicInt(&picked, files && files[0] ? 1 : -1);
 }
 
+/* A ROM screen: its text over "Choose ROM" and (not on Android: Back or Home does that) "Exit game"; 1 to choose. */
+static int ask_rom(const char *const *text, int count) {
+    const char *const choices[] = {ui_text("Choose ROM"), ui_text("Exit game")};
+#ifdef __ANDROID__
+    return game_build_choose(text, count, choices, 1, -1, NULL) == 0;
+#else
+    return game_build_choose(text, count, choices, 2, 1, NULL) == 0;
+#endif
+}
+
 /* Asks for the ROM file and loads it; 0 if the window was closed. */
 static int pick_rom(void) {
     static const SDL_DialogFileFilter filter = {"Nintendo DS ROM (*.nds)", "nds"};
-    static const char *const ask[] = {"Egg of Time", "Choose your Chrono Trigger ROM", "(a .nds file)"};
+    const char *const ask[] = {"Egg of Time", ui_text("Choose your Chrono Trigger ROM"), ui_text("(a .nds file)")};
+    const char *const none[] = {ui_text("No ROM chosen"), ui_text("The game needs your own Chrono Trigger ROM.")};
     for (;;) {
         SDL_SetAtomicInt(&picked, 0);
+        rt_log("rom: asking for the ROM file");
         SDL_ShowOpenFileDialog(on_pick, NULL, NULL, &filter, 1, NULL, false);
         while (!SDL_GetAtomicInt(&picked)) {
             if (!pump(NULL)) return 0;
@@ -333,9 +348,7 @@ static int pick_rom(void) {
             SDL_Delay(16);
         }
         if (SDL_GetAtomicInt(&picked) > 0 && rt_load_rom(picked_path)) return 1;
-        static const char *const none[] = {"No ROM chosen", "The game needs your own Chrono Trigger ROM.",
-                                           "Press a key to choose it, or Esc to quit."};
-        if (!wait_key(none, 3)) return 0;
+        if (!ask_rom(none, 2)) return 0;
     }
 }
 
@@ -361,10 +374,10 @@ static int load_rom(const char *rom_arg, int release) {
         for (size_t i = 0; i < SDL_arraysize(ROM_SHA1); i++) known |= !strcmp(rom_sha, ROM_SHA1[i]);
         if (known) break;
         rt_log("rom: SHA-1 %s is not a known dump (game code %s)", rom_sha, rt_rom.code);
-        static const char *const wrong[] = {"This is not the right ROM", "Egg of Time needs Chrono Trigger for the DS",
-                                            "(USA, Europe or Japan), an unmodified dump.",
-                                            "Press a key to choose another file, or Esc to quit."};
-        if (!wait_key(wrong, 4)) return 0;
+        const char *const wrong[] = {ui_text("This is not the right ROM"),
+                                     ui_text("Egg of Time needs Chrono Trigger for the DS"),
+                                     ui_text("(USA, Europe or Japan), an unmodified dump.")};
+        if (!ask_rom(wrong, 3)) return 0;
         ok = 0;
     }
     /* Keep a copy in rom/ in the data folder, so it is found next time and the saves stay beside it. */
