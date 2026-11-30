@@ -47,6 +47,7 @@
 #include "rt.h"
 #include "translation.h"
 #include "ui_font.h"
+#include "ui_panel.h"
 #include "video.h"
 
 #define DEFAULT_ROM "rom/CT.nds"
@@ -148,12 +149,20 @@ static void show(const char *const *lines, int count, float progress) {
     display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL);
 }
 
+/* A tap (left click; Android makes taps clicks) pump saw on the screen the start-up screens are drawn on, pressed
+ * at or after tap_since (ns): its DS pixels. */
+static int tapped, tap_x, tap_y;
+static Uint64 tap_since = ~(Uint64)0;
+
 /* Handles window events; 0 when the player closes the window. *key is set on a key press or click. */
 static int pump(int *key) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         display_event(&e);
         if (e.type == SDL_EVENT_QUIT) return 0;
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && e.button.timestamp >= tap_since &&
+            display_screen_point(e.button.x, e.button.y, 0, &tap_x, &tap_y))
+            tapped = 1;
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             if (display_key(e.key.scancode)) continue;
             if (e.key.scancode == SDL_SCANCODE_ESCAPE) return 0;
@@ -197,42 +206,105 @@ static int wrap(const char *text, char lines[][160], int max, int width) {
     return count;
 }
 
+static int (*test_touch)(Uint64 now, int *x, int *y);
+static int shots_taken;
+
+void game_build_test_touch(int (*fn)(Uint64 now, int *x, int *y)) { test_touch = fn; }
+
+/* The choice screens' buttons: stacked at the bottom of the screen, the text above them. */
+enum { BUTTON_W = 200, BUTTON_H = 24, BUTTON_GAP = 4, BUTTON_MARGIN = 8, TEXT_PITCH = UI_FONT_H + 4 };
+
+static UiRect button_rect(int i, int n) {
+    int y0 = SCREEN_H - BUTTON_MARGIN - n * BUTTON_H - (n - 1) * BUTTON_GAP;
+    return (UiRect){(SCREEN_W - BUTTON_W) / 2, y0 + i * (BUTTON_H + BUTTON_GAP), BUTTON_W, BUTTON_H};
+}
+
+/* The text centred above the buttons (first line amber), each choice a button, the highlighted one lit and framed. */
+static void show_choices(const char *const *lines, int count, const char *const *choices, int n, int at) {
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) screen[i] = blank[i] = 0xFF000000u;
+    int top = button_rect(0, n).y;
+    int y = (top - count * TEXT_PITCH) / 2;
+    for (int i = 0; i < count; i++, y += TEXT_PITCH) {
+        uint32_t color = i == 0 ? 0xFF40D0FFu : 0xFFFFFFFFu; /* ABGR: the first line amber */
+        ui_draw_text(screen, lines[i], (SCREEN_W - ui_text_width(lines[i])) / 2, y, color);
+    }
+    for (int i = 0; i < n; i++) {
+        UiRect b = button_rect(i, n);
+        ui_panel(screen, b, i == at ? &UI_BUTTON_LIT : &UI_BUTTON);
+        if (i == at) ui_frame(screen, b, UI_TEAL);
+        ui_draw_text(screen, choices[i], b.x + (b.w - ui_text_width(choices[i])) / 2, b.y + (b.h - UI_FONT_H) / 2,
+                     i == at ? UI_YELLOW : UI_WHITE);
+    }
+    const uint32_t *const screens[3] = {screen, blank, screen};
+    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL);
+}
+
+/* The button under a DS pixel, or -1. */
+static int button_at(int x, int y, int n) {
+    for (int i = 0; i < n; i++) {
+        UiRect b = button_rect(i, n);
+        if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return i;
+    }
+    return -1;
+}
+
 int game_build_choose(const char *const *text, int count, const char *const *choices, int n, int cancel,
                       uint32_t (*extra_keys)(Uint64 now)) {
+    if (n > 4) n = 4;
     char lines[16][160];
-    const char *shown[24];
-    int k = 0;
-    for (int i = 0; i < count && k < 14; i++) {
-        int got = wrap(text[i], &lines[k], 14 - k, SCREEN_W - 24);
+    const char *shown[16];
+    int k = 0, max = SDL_min(16, (button_rect(0, n).y - 4) / TEXT_PITCH); /* lines that fit above the buttons */
+    for (int i = 0; i < count && k < max; i++) {
+        int got = wrap(text[i], &lines[k], max - k, SCREEN_W - 24);
         for (int j = 0; j < got; j++) shown[k + j] = lines[k + j];
         k += got;
     }
-    int first_choice = k + 1;
-    shown[k++] = "";
-    char marked[4][160];
     SDL_Gamepad *pad = NULL;
     int pads = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&pads);
     if (ids && pads > 0) pad = SDL_OpenGamepad(ids[0]);
     SDL_free(ids);
     uint32_t held = ~0u; /* keys held when the screen opens act only once released */
-    int at = 0, chosen = -2;
+    int at = 0, chosen = -2, touch_held = 1; /* likewise a finger: a pick needs a new press */
     rt_log("choose: %s (at %llu ms)", count > 1 ? text[1] : text[0], (unsigned long long)SDL_GetTicks());
+    for (int i = 0; i < n; i++) {
+        UiRect b = button_rect(i, n);
+        int x = b.x + b.w / 2, y = b.y + b.h / 2;
+        float wx = 0, wy = 0;
+        display_window_point(0, x, y, &wx, &wy);
+        rt_log("choose button %d: ds %d,%d win %.0f,%.0f", i, x, y, wx, wy);
+    }
+    int shot_at = shots_taken;
+    tapped = 0;
+    tap_since = SDL_GetTicksNS(); /* a press before the screen opened is not a tap on it */
     while (chosen == -2) {
         if (!pump(NULL)) break;
         uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;
         held = keys;
+        int tx, ty, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
+        if (touching && !touch_held) tapped = 1, tap_x = tx, tap_y = ty;
+        touch_held = touching;
+        if (tapped) {
+            tapped = 0;
+            int hit = button_at(tap_x, tap_y, n);
+            if (hit >= 0) at = chosen = hit;
+        }
+        if (chosen != -2) break;
         if (pressed & KEY_UP) at = (at + n - 1) % n;
         if (pressed & KEY_DOWN) at = (at + 1) % n;
         if (pressed & KEY_A) chosen = at;
         else if ((pressed & KEY_B) && cancel >= 0) chosen = cancel;
-        for (int i = 0; i < n && i < 4; i++) {
-            snprintf(marked[i], sizeof marked[i], "%s%s%s", i == at ? "> " : "", choices[i], i == at ? " <" : "");
-            shown[first_choice + i] = marked[i];
+        show_choices(shown, k, choices, n, at);
+        const char *shots = SDL_getenv("EGG_SHOTS"); /* tests: each screen once, as drawn (main.c) */
+        if (shots && shots_taken == shot_at) {
+            char path[512];
+            SDL_snprintf(path, sizeof path, "%s/choose_%d.bmp", shots, shots_taken++);
+            SDL_Surface *sf = SDL_CreateSurfaceFrom(SCREEN_W, SCREEN_H, SDL_PIXELFORMAT_ABGR8888, screen, SCREEN_W * 4);
+            if (sf) SDL_SaveBMP(sf, path), SDL_DestroySurface(sf);
         }
-        show(shown, first_choice + SDL_min(n, 4), -1);
         SDL_Delay(16);
     }
+    tap_since = ~(Uint64)0; /* taps count only while a choice screen is open */
     if (pad) SDL_CloseGamepad(pad);
     return chosen;
 }

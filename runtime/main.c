@@ -300,6 +300,29 @@ static uint32_t auto_keys(Uint64 now) {
     return keys;
 }
 
+/* A TOUCH entry of EGG_AUTOKEYS under way: 1, and where (EGG_TOUCH_POS="x,y[;x,y...]": the n-th TOUCH entry uses
+ * the n-th position; default the screen's centre). */
+static int auto_touch(Uint64 now, int *x, int *y) {
+    if (!(auto_keys(now) & AUTO_TOUCH)) return 0;
+    *x = SCREEN_W / 2;
+    *y = SCREEN_H / 2;
+    const char *pos = getenv("EGG_TOUCH_POS");
+    int idx = 0;
+    for (int i = 0; i < autokey_count; i++) {
+        if (autokeys[i].key != AUTO_TOUCH) continue;
+        if (now >= autokeys[i].at && now < autokeys[i].until) break;
+        idx++;
+    }
+    for (int i = 0; pos && *pos; i++) {
+        int px, py;
+        if (sscanf(pos, "%d,%d", &px, &py) == 2) *x = px, *y = py;
+        if (i == idx) break;
+        pos = strchr(pos, ';');
+        if (pos) pos++;
+    }
+    return 1;
+}
+
 /* ---- presentation ---- */
 
 static uint32_t top_px[SCREEN_W * SCREEN_H], bottom_px[SCREEN_W * SCREEN_H], main_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
@@ -392,6 +415,7 @@ int main(int argc, char **argv) {
     }
     if (!display_init()) return 1;
     parse_autokeys(getenv("EGG_AUTOKEYS"));
+    game_build_test_touch(auto_touch);
     sp_start(); /* Steam shows the game played, with a Steam copy connected */
     controls_init();
 #ifdef __ANDROID__
@@ -544,24 +568,8 @@ int main(int argc, char **argv) {
         }
         if (mb) mouse_used = SDL_GetTicks(); /* not while a button is held (touching the bottom screen) */
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
-        if (auto_keys(SDL_GetTicks()) & AUTO_TOUCH) {
-            int tx = SCREEN_W / 2, ty = SCREEN_H / 2;
-            /* EGG_TOUCH_POS="x,y[;x,y...]": the n-th TOUCH entry of EGG_AUTOKEYS uses the n-th position. */
-            const char *pos = getenv("EGG_TOUCH_POS");
-            Uint64 now = SDL_GetTicks();
-            int idx = 0;
-            for (int i = 0; i < autokey_count; i++) {
-                if (autokeys[i].key != AUTO_TOUCH) continue;
-                if (now >= autokeys[i].at && now < autokeys[i].until) break;
-                idx++;
-            }
-            for (int i = 0; pos && *pos; i++) {
-                int x, y;
-                if (sscanf(pos, "%d,%d", &x, &y) == 2) { tx = x; ty = y; }
-                if (i == idx) break;
-                pos = strchr(pos, ';');
-                if (pos) pos++;
-            }
+        int tx, ty;
+        if (auto_touch(SDL_GetTicks(), &tx, &ty)) {
             touching = 1;
             rt_touch_x = tx;
             rt_touch_y = ty;
