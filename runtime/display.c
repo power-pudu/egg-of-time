@@ -1471,11 +1471,11 @@ uint64_t display_frame_ns(void) {
     return fps ? SDL_NS_PER_SECOND / (uint64_t)fps : 0;
 }
 
-int display_touch(float wx, float wy, int *x, int *y) {
+int display_screen_point(float wx, float wy, int screen, int *x, int *y) {
     int cw, ch, sx, sy;
     float px, py;
     View *v = secondary.win && SDL_GetMouseFocus() == secondary.win ? &secondary : &primary; /* the pointer's window */
-    if (!screen_slot(v, 1, &sx, &sy)) return 0;
+    if (!screen_slot(v, screen, &sx, &sy)) return 0;
     content_size(v, &cw, &ch);
     SDL_RenderCoordinatesFromWindow(v->ren, wx, wy, &px, &py);
     SDL_FRect d = dest_rect(v);
@@ -1485,5 +1485,16 @@ int display_touch(float wx, float wy, int *x, int *y) {
     *y = (int)cy;
     return 1;
 }
+
+int display_window_point(int screen, int x, int y, float *wx, float *wy) {
+    int cw, ch, sx, sy;
+    if (!screen_slot(&primary, screen, &sx, &sy)) return 0;
+    content_size(&primary, &cw, &ch);
+    SDL_FRect d = dest_rect(&primary);
+    return SDL_RenderCoordinatesToWindow(primary.ren, d.x + (x + sx + 0.5f) * d.w / cw, d.y + (y + sy + 0.5f) * d.h / ch,
+                                         wx, wy);
+}
+
+int display_touch(float wx, float wy, int *x, int *y) { return display_screen_point(wx, wy, 1, x, y); }
 
 void display_capture(const char *path) { snprintf(capture_path, sizeof capture_path, "%s", path); }

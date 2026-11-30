@@ -23,6 +23,10 @@ int display_camera_smoothing(void);
 int display_key(SDL_Scancode sc);
 /* Window events: the second screen window's closing, moves and monitor changes. */
 void display_event(const SDL_Event *e);
+/* A window point (the pointer's window) on a shown screen (0 top / main, 1 bottom), as its native pixels; 0 when
+ * that screen is not under it. display_window_point: the inverse, in the main window (tests' logs). */
+int display_screen_point(float wx, float wy, int screen, int *x, int *y);
+int display_window_point(int screen, int x, int y, float *wx, float *wy);
 /* Pointer position in the window it is over -> bottom-screen pixel, when the bottom screen is shown there. */
 int display_touch(float wx, float wy, int *x, int *y);
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
