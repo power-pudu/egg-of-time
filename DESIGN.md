@@ -1100,6 +1100,17 @@ original bytes, and caches the result per region until the region is written.
   would bring the old card image back over it) or that the load refuses is renamed `*.old` with a note. System
   Settings' last row, Quit to title (A, then A again), deletes it and powers the game on again. Tests:
   `tools/resume_test.c` (the decision) and the scratch-ROM runs in the plan's workspace.
+- **Start-up screens:** every choice before the game (the resume question and its warning, Android's storage ask,
+  its notes, "No ROM chosen" and the wrong-ROM screen) is `game_build_choose`: the text wrapped above, each choice a
+  200 x 24 button stacked at the bottom of the main screen in System Settings' look (`ui_panel.c`, shared with
+  system_menu.c; the highlighted one lit, framed teal, its text yellow). A tap (a left click: Android makes taps
+  clicks) inside a button picks it at once, mapped from the window with `display_screen_point(..., 0, ...)`; a tap
+  elsewhere does nothing. Up/Down and A still work, B picks the cancel choice. A press or finger from before the
+  screen opened picks nothing (events stamped earlier are dropped; the test touch needs a new press). The ROM
+  screens offer "Choose ROM" and, not on Android (Back or Home does that), "Exit game". Text lines are limited to
+  what fits above the buttons. Tests: `EGG_AUTOKEYS` TOUCH entries reach these screens (`game_build_test_touch`),
+  each screen logs its buttons' DS and window centres (`choose button N: ds X,Y win X,Y`, again when the window
+  changes) and `EGG_SHOTS` saves each screen once (`choose_N.bmp`); phones are tapped with `adb shell input tap`.
 - **Anti-piracy (DS Protect):** the game's checks pass because the runtime behaves like a retail DS, not through
   code patches. DS Protect (encrypted at rest, decrypted around each call; dsd decrypts it for analysis, so the
   generated code is correct) has two detectors behind four entry points:
