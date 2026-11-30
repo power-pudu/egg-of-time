@@ -6,6 +6,12 @@
 
 #include "resume_files.h"
 
+void resume_id_of(const unsigned char *data, size_t size, char *out, size_t n) {
+    Uint64 h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < size; i++) h = (h ^ data[i]) * 0x100000001b3ull;
+    snprintf(out, n, "%zu %016llx", size, (unsigned long long)h);
+}
+
 /* The .sav's id as written in a .sav-id file. */
 static void sav_id(const char *sav_path, char *out, size_t n) {
     size_t size = 0;
@@ -14,10 +20,8 @@ static void sav_id(const char *sav_path, char *out, size_t n) {
         snprintf(out, n, "none");
         return;
     }
-    Uint64 h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < size; i++) h = (h ^ data[i]) * 0x100000001b3ull;
+    resume_id_of(data, size, out, n);
     SDL_free(data);
-    snprintf(out, n, "%zu %016llx", size, (unsigned long long)h);
 }
 
 int resume_write_sav_id(const char *sav_id_path, const char *sav_path) {

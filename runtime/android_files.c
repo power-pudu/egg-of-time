@@ -28,12 +28,14 @@
 
 #define ASK_NO "ask_storage.no" /* in the hidden folder: "Don't ask again" */
 #define COPIED "shared.copied"  /* in the hidden folder: its files were copied across (access given) */
+#define PLAYED "played.hidden"  /* in the hidden folder: played there after access was taken away */
 
 static char hidden[1024], shared[1024]; /* both with a trailing '/' */
 static char pending[4096];              /* lines for the log, said before it was open */
 static int log_open;
 static int kept;                        /* files left in the hidden folder, the shared one having its own */
 static int failed;                      /* files that could not be copied across (tried again next start) */
+static int played_hidden;               /* PLAYED: where both differ, the newer copy wins */
 static enum { NOTE_NONE, NOTE_HIDDEN, NOTE_MOVED, NOTE_LOST } note;
 
 static void say(const char *fmt, const char *arg) {
@@ -137,7 +139,7 @@ static int copy_file(const char *from, const char *to) {
 static SDL_EnumerationResult SDLCALL copy_entry(void *userdata, const char *dirname, const char *fname) {
     const char *rel = userdata; /* the folder's path under the hidden folder ("" or "rom/") */
     if (!*rel && (!strcmp(fname, "game") || !strcmp(fname, "kit") || !strcmp(fname, "eggoftime.log") ||
-                  !strcmp(fname, ASK_NO) || !strcmp(fname, COPIED)))
+                  !strcmp(fname, ASK_NO) || !strcmp(fname, COPIED) || !strcmp(fname, PLAYED)))
         return SDL_ENUM_CONTINUE; /* the game build's, the log, this file's flags: not the player's files */
     char from[1100], to[1100], sub[1024];
     snprintf(from, sizeof from, "%s%s", dirname, fname);
@@ -152,22 +154,43 @@ static SDL_EnumerationResult SDLCALL copy_entry(void *userdata, const char *dirn
     } else if (!exists(to)) {
         if (!copy_file(from, to)) say("files: cannot copy %s to the EggOfTime folder", sub), failed++;
     } else if (!same_file(from, to)) {
-        say("files: left in the hidden folder: %s", sub);
-        kept++;
+        SDL_PathInfo there;
+        if (played_hidden && SDL_GetPathInfo(to, &there) && info.modify_time > there.modify_time) {
+            /* Played in the hidden folder while the shared one could not be read: its copy is the newer one. The
+             * shared one is kept beside it (<name>.bak, or .bak2...), never deleted. */
+            char bak[1200];
+            snprintf(bak, sizeof bak, "%s.bak", to);
+            for (int i = 2; exists(bak) && i < 100; i++) snprintf(bak, sizeof bak, "%s.bak%d", to, i);
+            if (SDL_RenamePath(to, bak) && copy_file(from, to)) say("files: newer in the hidden folder, copied: %s", sub);
+            else say("files: cannot copy %s to the EggOfTime folder", sub), failed++;
+        } else {
+            say("files: left in the hidden folder: %s", sub);
+            kept++;
+        }
     }
     return SDL_ENUM_CONTINUE;
 }
 
-/* The hidden folder's files copied across (the first time access is given), and the flag that says so. */
-static void copy_across(void) {
-    char flag[1100];
+/* The hidden folder's files copied across (the first time access is given), and the flag that says so; 0 if a
+ * file could not be copied: the game then stays in the hidden folder this time (a save or the ROM left behind
+ * would look lost), and tries again next start. */
+static int copy_across(void) {
+    char flag[1100], played[1100];
     snprintf(flag, sizeof flag, "%s" COPIED, hidden);
-    if (exists(flag)) return;
+    snprintf(played, sizeof played, "%s" PLAYED, hidden);
+    if (exists(flag)) return 1;
+    played_hidden = exists(played);
+    failed = kept = 0;
     SDL_EnumerateDirectory(hidden, copy_entry, "");
-    if (failed) return; /* not done: tried again next start */
+    if (failed) {
+        say("files: not everything could be copied to %s: playing from the hidden folder", shared);
+        return 0;
+    }
     SDL_SaveFile(flag, "", 0);
+    SDL_RemovePath(played);
     say("files: the hidden folder's files copied to %s", shared);
     note = NOTE_MOVED;
+    return 1;
 }
 
 void android_files_find(char *data_dir, size_t n) {
@@ -176,13 +199,16 @@ void android_files_find(char *data_dir, size_t n) {
     shared_folder(shared, sizeof shared);
     char flag[1100];
     snprintf(flag, sizeof flag, "%s" COPIED, hidden);
-    if (shared[0] && storage_allowed() && usable()) {
-        copy_across();
+    int allowed = shared[0] && storage_allowed();
+    if (allowed && usable() && copy_across()) {
         snprintf(data_dir, n, "%s", shared);
         return;
     }
     snprintf(data_dir, n, "%s", hidden);
-    if (exists(flag)) { /* access given before, taken away since */
+    if (!allowed && shared[0] && exists(flag)) { /* access given before, taken away since */
+        char played[1100];
+        snprintf(played, sizeof played, "%s" PLAYED, hidden);
+        SDL_SaveFile(played, "", 0);
         SDL_RemovePath(flag);
         say("files: %s cannot be read: playing from the hidden folder", shared);
         note = NOTE_LOST;
@@ -207,6 +233,13 @@ static SDL_AtomicInt answered; /* the permission prompt (up to Android 10) was a
 static void SDLCALL prompt_answered(void *userdata, const char *permission, bool granted) {
     (void)userdata, (void)permission, (void)granted;
     SDL_SetAtomicInt(&answered, 1);
+}
+
+/* Reading asked first, then writing (the system gives only what is asked for, and both are needed). */
+static void SDLCALL read_answered(void *userdata, const char *permission, bool granted) {
+    (void)userdata, (void)permission;
+    if (granted) SDL_RequestAndroidPermission("android.permission.WRITE_EXTERNAL_STORAGE", prompt_answered, NULL);
+    else SDL_SetAtomicInt(&answered, 1);
 }
 
 /* The waiting screen's keys: its one choice taken once access is given (looked at every quarter second) or the
@@ -244,7 +277,8 @@ static int show_note(uint32_t (*extra_keys)(Uint64 now)) {
 int android_storage_screen(uint32_t (*extra_keys)(Uint64 now)) {
     char flag[1100];
     snprintf(flag, sizeof flag, "%s" ASK_NO, hidden);
-    if (!strcmp(rt_data_dir(), hidden) && shared[0] && note != NOTE_LOST && !exists(flag)) {
+    /* Not asked when access is given but the copy across failed (said in the log; tried again next start). */
+    if (!strcmp(rt_data_dir(), hidden) && shared[0] && note != NOTE_LOST && !exists(flag) && !storage_allowed()) {
         const char *const text[] = {"Egg of Time",
                                     ui_text("Egg of Time keeps your ROM, saves and mods in an EggOfTime folder on your "
                                             "phone, where file managers and a PC can reach them. That needs access to "
@@ -255,14 +289,13 @@ int android_storage_screen(uint32_t (*extra_keys)(Uint64 now)) {
         if (c == 0) {
             SDL_SetAtomicInt(&answered, 0);
             if (SDL_GetAndroidSDKVersion() >= 30) ask_storage_settings();
-            else SDL_RequestAndroidPermission("android.permission.WRITE_EXTERNAL_STORAGE", prompt_answered, NULL);
+            else SDL_RequestAndroidPermission("android.permission.READ_EXTERNAL_STORAGE", read_answered, NULL);
             const char *const wait[] = {"Egg of Time", ui_text("Turn on file access for Egg of Time, then come back here.")};
             const char *const cont[] = {ui_text("Continue")};
             base_keys = extra_keys;
             if (game_build_choose(wait, 2, cont, 1, 0, waiting_keys) < 0) return 0;
         }
-        if (c == 0 && storage_allowed() && usable()) {
-            copy_across();
+        if (c == 0 && storage_allowed() && usable() && copy_across()) {
             rt_set_data_dir(shared);
             display_reload_settings(); /* the shared folder's settings, where it had its own */
             controls_init();

@@ -1086,8 +1086,11 @@ original bytes, and caches the result per region until the region is written.
   at the poll, the game playing on. The request is cleared once the writer has the file, so whoever waits on it then
   waits for the writer (`rt_state_wait_written`).
 - **Resuming** (`runtime/resume.c`, the decision in `resume_files.c`): a second save state, `<rom>.resume`, separate
-  from the player's own slot, with `<rom>.resume.sav-id` beside it (the `.sav`'s size and FNV-1a 64 hash when the
-  state was written, or `none`). Written when the game writes its `.sav`, every minute of play on the PC (not while
+  from the player's own slot, with `<rom>.resume.sav-id` beside it: the `.sav`'s size and FNV-1a 64 hash as the
+  game last read or wrote it at that snapshot (`card_backup_id`), or `none`, written by the writer thread after the
+  state (`RT_STATE_SAVE_RESUME`, its own request, so the player's F5 is never redirected). So a `.sav` imported while
+  the game runs, or a crash between a `.sav` write and the next resume write, never matches, while a state the
+  player loaded with F7 (an older card image, the `.sav` untouched) still does. Written when the game writes its `.sav`, every minute of play on the PC (not while
   System Settings is open), on quit (Esc held, the window closed) and, on Android, when the app goes to the
   background, where the game thread is then held at its next poll (`rt_hold_game`) until the app is back; emulated
   time lost meanwhile is dropped as after any host stall. Nothing is written before play starts (logos, title,
@@ -1187,7 +1190,10 @@ original bytes, and caches the result per region until the region is written.
   later hide the app's own `Android/data/org.eggoftime/files`). It needs the storage permissions up to Android 10
   (reading and writing: with writing alone the storage is not mounted for the app) or "All files access" from 11.
   With access, the data folder is `EggOfTime/` from the first moment, and the first time the hidden folder's files
-  are copied across, nothing overwritten (files both hold, differing, are named in the log and on a note). Without
+  are copied across, nothing overwritten (files both hold, differing, are named in the log and on a note). A copy
+  that fails keeps the game in the hidden folder that run (tried again next start). After access was taken away and
+  the game played in the hidden folder (`played.hidden`), its newer files win when access comes back, the shared
+  folder's copy kept as `<name>.bak`. Without
   it, a screen before the ROM offers Allow, Not now and Don't ask again (`ask_storage.no`), and the game runs from
   the hidden folder; access given there switches the data folder at once (the log reopened, settings and controls
   read again). Access taken away later falls back to the hidden folder with a note. The mod folders' readme files

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "resume.h"
+#include "resume_files.h"
 #include "rt.h"
 
 #define ROMCTRL 0x1A4u
@@ -73,6 +74,7 @@ enum { RESULT_SUCCESS = 0, RESULT_FAILURE = 1, RESULT_INVALID_PARAM = 2 };
 
 static uint8_t *backup;
 static uint32_t backup_size;
+static char disk_id[64] = "none"; /* the .sav as the game last read or wrote it (resume_files.c's id) */
 
 static void backup_open(uint32_t size) {
     backup = malloc(size);
@@ -84,12 +86,14 @@ static void backup_open(uint32_t size) {
         size_t got = fread(backup, 1, size, f);
         fclose(f);
         rt_log("card: loaded %zu bytes of save data from %s", got, rt_rom.save_path);
+        resume_id_of(backup, got, disk_id, sizeof disk_id);
     }
 }
 
 static void backup_flush(void) {
     FILE *f = fopen(rt_rom.save_path, "wb");
     if (!f || fwrite(backup, 1, backup_size, f) != backup_size) rt_log("card: cannot write %s", rt_rom.save_path);
+    else resume_id_of(backup, backup_size, disk_id, sizeof disk_id);
     if (f) fclose(f);
     resume_sav_written(); /* the resume state goes with the .sav as it is now */
 }
@@ -133,6 +137,11 @@ uint32_t card_read_data(void) {
 }
 
 /* The backup chip's contents are part of the state; the .sav file changes only when the game writes again. */
+/* Game thread: the .sav as the game last read or wrote it ("none": never), as resume_files.c gives a .sav's id. The
+ * resume state's .sav-id is this, taken with its snapshot: a .sav changed behind the game's back (imported while it
+ * runs) then never matches, while a save state the player loaded (an older card image, the .sav untouched) does. */
+void card_backup_id(char *out, size_t n) { snprintf(out, n, "%s", disk_id); }
+
 void card_state(RtStateIO *s) {
     static uint8_t image[0x10000];
     uint32_t size = backup ? backup_size : 0;

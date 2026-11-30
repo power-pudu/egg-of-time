@@ -40,6 +40,7 @@ struct RtStateIO {
 volatile int rt_state_request;
 char rt_state_load_path[1024];
 char rt_state_save_path[1024];
+char rt_state_resume_path[1024];
 char rt_state_refused[1024];
 
 /* The writer thread's one file: the snapshot and where it goes (set: pending or being written). */
@@ -48,6 +49,7 @@ static SDL_Condition *write_cond;
 static uint8_t *write_buf;
 static size_t write_len;
 static char write_path[1024];
+static char write_side_path[1100], write_side[96]; /* and a small file written after it (or none): the .sav-id */
 static int writing;
 
 static int write_file(const char *path, const uint8_t *buf, size_t len) {
@@ -70,8 +72,13 @@ static int writer_main(void *arg) {
         snprintf(path, sizeof path, "%s", write_path);
         uint8_t *buf = write_buf;
         size_t len = write_len;
+        char side_path[1100], side[96];
+        snprintf(side_path, sizeof side_path, "%s", write_side_path);
+        snprintf(side, sizeof side, "%s", write_side);
         SDL_UnlockMutex(write_lock);
-        if (write_file(path, buf, len)) rt_log("state: saved %s", path);
+        int ok = write_file(path, buf, len);
+        if (ok && side_path[0] && !write_file(side_path, (const uint8_t *)side, strlen(side))) ok = 0;
+        if (ok) rt_log("state: saved %s", path);
         else rt_log("state: saving %s failed", path);
         SDL_LockMutex(write_lock);
         writing = 0; /* its buffer is the next snapshot's (save) */
@@ -98,18 +105,24 @@ int rt_state_wait_written(uint32_t timeout_ms) {
     return done;
 }
 
-/* Hands a snapshot to the writer thread (started the first time); 0 if it cannot start. */
-static int write_async(const char *path, uint8_t *buf, size_t len) {
+/* Hands a snapshot to the writer thread (started the first time), with the side file to write once it is written
+ * (side_path NULL: none); 0 if it cannot start (tried again next time). */
+static int write_async(const char *path, uint8_t *buf, size_t len, const char *side_path, const char *side) {
     if (!write_lock) {
         write_lock = SDL_CreateMutex(), write_cond = SDL_CreateCondition();
         SDL_Thread *t = write_lock && write_cond ? SDL_CreateThread(writer_main, "state writer", NULL) : NULL;
         if (!t) {
             rt_log("state: no writer thread: %s", SDL_GetError());
+            if (write_lock) SDL_DestroyMutex(write_lock);
+            if (write_cond) SDL_DestroyCondition(write_cond);
+            write_lock = NULL, write_cond = NULL;
             return 0;
         }
         SDL_DetachThread(t);
     }
     SDL_LockMutex(write_lock);
+    snprintf(write_side_path, sizeof write_side_path, "%s", side_path ? side_path : "");
+    snprintf(write_side, sizeof write_side, "%s", side ? side : "");
     snprintf(write_path, sizeof write_path, "%s", path);
     write_buf = buf, write_len = len, writing = 1;
     SDL_BroadcastCondition(write_cond);
@@ -209,7 +222,7 @@ static void all_state(RtStateIO *s) {
 
 /* Saving: the snapshot, handed to the writer thread. Its buffer is kept for the next one (one is written at a time),
  * so a snapshot copies into memory already in use instead of new pages. */
-static int save(const char *path) {
+static int save(const char *path, const char *side_path, const char *side) {
     static uint8_t *kept;
     static size_t kept_cap;
     RtStateIO s = {MODE_SAVE, NULL, 1, kept, 0, kept_cap};
@@ -217,7 +230,7 @@ static int save(const char *path) {
     all_state(&s);
     kept = s.buf, kept_cap = s.cap;
     rt_log("state: snapshot %u us", (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency()));
-    return s.ok && write_async(path, s.buf, s.len);
+    return s.ok && write_async(path, s.buf, s.len, side_path, side);
 }
 
 static int run(const char *path, int mode) {
@@ -233,17 +246,26 @@ static int run(const char *path, int mode) {
 
 /* Game thread, from rt_poll. */
 void rt_state_poll(CPU *cpu) {
-    if (rt_state_request == RT_STATE_SAVE) {
+    int req = rt_state_request;
+    if (req == RT_STATE_SAVE || req == RT_STATE_SAVE_RESUME) {
         /* The running thread must be at a poll with a known address, outside interrupt handlers. */
         if (cpu != rt_cur_cpu || !cpu->poll_pc || cpu->irq_depth || !rt_threads_can_save()) return;
         if (rt_state_writing()) return; /* the last one is still being written: this one waits, play does not */
-        char path[1024]; /* rt_state_save_path is for this save alone */
-        snprintf(path, sizeof path, "%s", rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path);
-        rt_state_save_path[0] = 0;
-        int ok = save(path);
-        if (rt_state_request == RT_STATE_SAVE) rt_state_request = 0; /* once the writer has the file (whoever waits on the
-                                                                      * request then waits for the writer); not a reboot
-                                                                      * asked meanwhile */
+        char path[1024], side_path[1100], side[96];
+        int ok;
+        if (req == RT_STATE_SAVE_RESUME) { /* with its .sav-id (card_backup_id), written after it */
+            snprintf(path, sizeof path, "%s", rt_state_resume_path);
+            snprintf(side_path, sizeof side_path, "%s.sav-id", path);
+            card_backup_id(side, sizeof side);
+            ok = save(path, side_path, side);
+        } else { /* rt_state_save_path is for this save alone */
+            snprintf(path, sizeof path, "%s", rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path);
+            rt_state_save_path[0] = 0;
+            ok = save(path, NULL, NULL);
+        }
+        /* Cleared once the writer has the file (whoever waits on the request then waits for the writer), unless
+         * another was asked for meanwhile (the player's save, a load, a reboot). */
+        SDL_CompareAndSwapAtomicInt((SDL_AtomicInt *)(void *)&rt_state_request, req, 0);
         if (ok) rt_log("state: saving %s (frame %llu)", path, (unsigned long long)rt_frame_count);
         else rt_log("state: saving %s failed", path);
     } else if (rt_state_request == RT_STATE_LOAD) {

@@ -217,6 +217,7 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
     SDL_free(ids);
     uint32_t held = ~0u; /* keys held when the screen opens act only once released */
     int at = 0, chosen = -2;
+    rt_log("choose: %s (at %llu ms)", count > 1 ? text[1] : text[0], (unsigned long long)SDL_GetTicks());
     while (chosen == -2) {
         if (!pump(NULL)) break;
         uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;

@@ -41,15 +41,16 @@ ResumeStart resume_start(void) {
     return resume_decide(resume, id, rt_rom.save_path);
 }
 
-void resume_write(void) {
+void resume_init(void) {
     char resume[1100], id[1100];
     resume_paths(resume, id, sizeof resume);
-    if (!resume_write_sav_id(id, rt_rom.save_path)) {
-        rt_log("resume: cannot write %s", id);
-        return;
-    }
-    snprintf(rt_state_save_path, sizeof rt_state_save_path, "%s", resume);
-    rt_state_request = RT_STATE_SAVE;
+    snprintf(rt_state_resume_path, sizeof rt_state_resume_path, "%s", resume);
+}
+
+/* The game thread writes the state and then its .sav-id: the .sav as the game last read or wrote it, at that
+ * snapshot (card.c), so a .sav imported meanwhile, or one the game wrote after it, never matches. */
+void resume_write(void) {
+    if (!rt_state_request) rt_state_request = RT_STATE_SAVE_RESUME;
 }
 
 void resume_discard(void) {
@@ -60,9 +61,12 @@ void resume_discard(void) {
 }
 
 void resume_quit_to_title(void) {
-    rt_state_save_path[0] = 0; /* a resume write asked for and not taken: dropped, so a later F5 saves as usual */
-    rt_state_request = RT_STATE_REBOOT;
-    rt_state_wait_written(1000); /* one being written would bring the file back */
+    rt_state_request = RT_STATE_REBOOT; /* a resume write asked for and not taken is dropped */
+    /* A snapshot under way hands its file to the writer before the game thread takes the reboot; then the writer is
+     * waited for, so neither file comes back after they are deleted. */
+    Uint64 end = SDL_GetTicks() + 1000;
+    while (rt_state_request == RT_STATE_REBOOT && SDL_GetTicks() < end) SDL_Delay(2);
+    rt_state_wait_written(1000);
     resume_discard();
 }
 

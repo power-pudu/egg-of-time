@@ -392,11 +392,11 @@ int main(int argc, char **argv) {
     }
     if (!display_init()) return 1;
     parse_autokeys(getenv("EGG_AUTOKEYS"));
-#ifdef __ANDROID__
-    if (!android_storage_screen(auto_keys)) return 1; /* the shared EggOfTime folder: asks for access */
-#endif
     sp_start(); /* Steam shows the game played, with a Steam copy connected */
     controls_init();
+#ifdef __ANDROID__
+    if (!android_storage_screen(auto_keys)) return 1; /* the shared EggOfTime folder: asks for access (keys bound) */
+#endif
     if (!game_build_prepare(argc > 1 ? argv[1] : NULL)) return 1; /* the ROM and the game code */
     st_check(); /* EGG_STEAMTEXT_CHECK=1: the Steam text codec against the ROM, then exits */
     steam_music_check(); /* EGG_STEAMMUSIC_CHECK=1: the Steam music tracks, then exits */
@@ -406,6 +406,7 @@ int main(int argc, char **argv) {
     st_init(); /* the Steam translation, when chosen: the game's text files rebuilt in the ROM in memory */
     spu_open_output();
     /* A resume state: ask the player first (not when a test loads its own state) */
+    resume_init();
     if (!getenv("EGG_LOAD_STATE") && !resume_offer(auto_keys)) return 1;
 
     /* Deep C call chains (recompiled calls + tail calls) need a large host stack. */

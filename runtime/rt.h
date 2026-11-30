@@ -144,9 +144,12 @@ int rt_language(void); /* the language the game runs in: LANGUAGE_ID_* (its firm
 void rt_selftest(CPU *cpu); /* selftest.c */
 
 /* ---- state.c: save states ---- */
-enum { RT_STATE_SAVE = 1, RT_STATE_LOAD = 2, RT_STATE_REBOOT = 3 }; /* REBOOT: power the game on again */
+enum { RT_STATE_SAVE = 1, RT_STATE_LOAD = 2, RT_STATE_REBOOT = 3, RT_STATE_SAVE_RESUME = 4 };
+/* REBOOT: power the game on again. SAVE_RESUME: the resume state (rt_state_resume_path), with its .sav-id: the
+ * .sav as the game last read or wrote it, at that snapshot (resume.c) */
 extern volatile int rt_state_request; /* set by the host thread; handled at the game's next poll */
 extern char rt_state_load_path[1024];  /* file for RT_STATE_LOAD (default: rt_rom.state_path) */
+extern char rt_state_resume_path[1024]; /* file for RT_STATE_SAVE_RESUME: set before the game thread starts */
 extern char rt_state_save_path[1024];  /* file for the next RT_STATE_SAVE, cleared once used (default: rt_rom.state_path) */
 int rt_state_writing(void);                    /* a saved state's file is still being written (state.c) */
 extern char rt_state_refused[1024];            /* the last state file RT_STATE_LOAD refused (checked first) */
@@ -168,6 +171,7 @@ void sched_state(RtStateIO *s);
 void video_state(RtStateIO *s);
 void pxi_state(RtStateIO *s);
 void card_state(RtStateIO *s);
+void card_backup_id(char *out, size_t n); /* game thread: the .sav's id as the game last read or wrote it (card.c) */
 void snd_state(RtStateIO *s);
 void spu_state(RtStateIO *s);
 void threads_state(RtStateIO *s);

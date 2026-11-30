@@ -15,6 +15,7 @@ ResumeStart resume_start(void);  /* the start-up decision for this ROM (resume_d
 void resume_write(void);         /* asks the game thread for the resume state, the .sav-id written now */
 void resume_discard(void);       /* deletes both files */
 void resume_set_aside(void);     /* renames both to *.old (one kept, not loaded again) */
+void resume_init(void);          /* before the game thread starts: the resume state's path (rt_state_resume_path) */
 void resume_load(void);          /* asks the game thread to load it (RT_STATE_LOAD checks it first) */
 
 /* Before the game thread starts: with a resume state for this .sav, asks the player (resume, or the title screen after

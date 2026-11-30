@@ -370,12 +370,6 @@ static uint32_t input(uint32_t keys) {
         cheats_page = steam_page = 0, cursor = settings_cursor, top = settings_top;
         return 0;
     }
-    if ((act & (KEY_B | KEY_SELECT)) || left) {
-        if (place == SS_MENU_PAUSE && !left) resume_until = now + RESUME_MS;
-        place = SS_MENU_NONE;
-        blocked = keys;
-        return 0;
-    }
     if (quit_asked && act && !left) { /* the answer to "Quit to title?": A quits, any other key keeps playing */
         quit_asked = 0;
         if ((act & KEY_A) && cursor == ROW_QUIT) {
@@ -383,6 +377,12 @@ static uint32_t input(uint32_t keys) {
             place = SS_MENU_NONE;
             blocked = keys;
         }
+        return 0;
+    }
+    if ((act & (KEY_B | KEY_SELECT)) || left) {
+        if (place == SS_MENU_PAUSE && !left) resume_until = now + RESUME_MS;
+        place = SS_MENU_NONE;
+        blocked = keys;
         return 0;
     }
     if (dumping()) return 0; /* the progress covers the rows */
