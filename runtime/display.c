@@ -48,6 +48,7 @@
 #include "system_menu.h"
 #include "ui_font.h"
 #include "ui_text.h"
+#include "battle_ui.h"
 #include "video.h"
 #include "vpad.h"
 
@@ -186,10 +187,10 @@ static Setting settings[SET_COUNT] = {
 typedef struct View {
     SDL_Window *win;
     SDL_Renderer *ren;
-    SDL_Texture *native[6], *smooth[6], *internal; /* top, bottom, main, party, still, UI (zoom out) */
-    SDL_Texture *hd_tex[6]; /* the screens' HD art (graphics mods), drawn over them: transparent where they have none */
-    int hd_k[6];            /* its scale; 0: not drawn */
-    SDL_Rect hd_rect[6];    /* the part of hd_tex last drawn (native pixels); the rest is transparent */
+    SDL_Texture *native[7], *smooth[7], *internal; /* top, bottom, main, party, still, UI (zoom out), battle UI */
+    SDL_Texture *hd_tex[7]; /* the screens' HD art (graphics mods), drawn over them: transparent where they have none */
+    int hd_k[7];            /* its scale; 0: not drawn */
+    SDL_Rect hd_rect[7];    /* the part of hd_tex last drawn (native pixels); the rest is transparent */
     SDL_Texture *lcd_mask;  /* LCD filter: one pixel's grid at lcd_mask_n */
     int lcd_mask_n;
 } View;
@@ -206,6 +207,12 @@ static char saved_shader[1024];                        /* eggoftime.ini's shader
 static int party_on;                                   /* the party layer is shown (camera smoothing) */
 static int still_on;                                   /* the still layer is shown (camera smoothing) */
 static int ui_on;                                      /* the UI layer is shown (zoom out) */
+/* The one-screen DS-mode battle UI (battle_ui.c): its layer over the picture, bui_w x bui_h (the picture's shown
+ * columns and rows; with Zoomed out text at Original size, 192 rows stretched to the picture's height), and its
+ * hits, made from the bottom screen with each new frame. Main thread. */
+static uint32_t bui_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
+static int bui_on, bui_w = SCREEN_W, bui_h = SCREEN_H, bui_n;
+static BuiHit bui_hits[32];
 static int main_w = SCREEN_W;                          /* the main screen's width (widescreen) */
 static int main_h = SCREEN_H;                          /* its rows (more when zoomed out) */
 static int main_guard;                                 /* hidden columns each side of it (camera smoothing) */
@@ -554,9 +561,9 @@ static void scale2x(const uint32_t *src, int w, int h, uint32_t *dst) {
     }
 }
 
-static int screen_width(int tex) { return tex >= 2 ? main_w : SCREEN_W; }
+static int screen_width(int tex) { return tex == 6 ? bui_w : tex >= 2 ? main_w : SCREEN_W; }
 static int ui_tall(void) { return !SETTING(SET_ZOOM_UI); } /* the UI layer as tall as the picture (video_set_ui_edges) */
-static int screen_height(int tex) { return tex >= 2 && (tex < 5 || ui_tall()) ? main_h : SCREEN_H; }
+static int screen_height(int tex) { return tex == 6 ? bui_h : tex >= 2 && (tex < 5 || ui_tall()) ? main_h : SCREEN_H; }
 
 /* px with the Color setting applied (px itself for Original). */
 static const uint32_t *color_corrected(const uint32_t *px, int w, int h) {
@@ -798,7 +805,9 @@ static void compose_hd(const HdJob *job) {
 /* The screen's sources, when the view draws it from HD art now (not through a shader; Mods on, or the letters of a
  * Steam translation drawn from TrueType). */
 static const VideoHd *hd_source(const View *v, int tex) {
-    if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras()) || !gfxmod_hd_scale()) return NULL;
+    if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras()) || !gfxmod_hd_scale() ||
+        tex == 6) /* the battle UI: pixels only */
+        return NULL;
     return tex == 0 ? hd_frame->top : tex == 1 ? hd_frame->bottom : tex == 2 ? hd_frame->main
            : tex == 3 ? hd_frame->party : tex == 4 ? hd_frame->still : hd_frame->ui;
 }
@@ -981,6 +990,12 @@ static void draw_ui(const View *v, int x, int y, int n, int cw, int ch) {
              (SDL_FRect){(float)x * n, ((float)y + top) * n, (float)cw * n, (float)SCREEN_H * n});
 }
 
+/* The battle UI over the main screen's shown part (at x, y, cw x ch native pixels), not slid. */
+static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
+    if (!bui_on || v != &primary) return;
+    draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, (SDL_FRect){(float)x * n, (float)y * n, (float)cw * n, (float)ch * n});
+}
+
 /* Draws the view's shown screens into its internal target, then the target into its window (through the shader
  * if one is chosen: then the target is the native size). */
 static void draw_screens(View *v) {
@@ -1007,7 +1022,7 @@ static void draw_screens(View *v) {
             draw_tex(v, tex, (SDL_FRect){0, 0, (float)w, (float)h}, r);
             screens[nshown] = screen;
             shown[nshown++] = r;
-            if (tex == 2) draw_ui(v, x, y, n, cw, ch);
+            if (tex == 2) draw_ui(v, x, y, n, cw, ch), draw_battle_ui(v, x, y, n, cw, ch);
             continue;
         }
         /* The field with its hidden columns and rows, slid (camera smoothing); rows beyond the picture repeat its edge. */
@@ -1028,6 +1043,7 @@ static void draw_screens(View *v) {
             draw_tex(v, 3, (SDL_FRect){(float)main_guard, gy, vw, vh}, (SDL_FRect){(float)x * n, (float)y * n, vw * n, vh * n});
         }
         draw_ui(v, x, y, n, cw, ch);
+        draw_battle_ui(v, x, y, n, cw, ch);
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
@@ -1105,7 +1121,7 @@ int display_steam_picked(int *ok) {
     return 1;
 }
 
-/* The view's screen textures (the first count of top, bottom, main, party, still, UI). The main screen is opaque
+/* The view's screen textures (the first count of top, bottom, main, party, still, UI, battle UI). The main screen is opaque
  * except where the still layer shows through it; the party, still and UI layers are transparent elsewhere. */
 static int create_textures(View *v, int count) {
     for (int i = 0; i < count; i++) {
@@ -1251,12 +1267,26 @@ int display_init(void) {
     SDL_SetRenderVSync(ren, SETTING(SET_VSYNC));
     if (SETTING(SET_WINDOW) != WINDOW_WINDOWED) last_full = SETTING(SET_WINDOW);
     if (!force_windowed) apply_window_mode(win, SETTING(SET_WINDOW));
-    if (!create_textures(&primary, 6)) return 0;
+    if (!create_textures(&primary, 7)) return 0;
     if (SETTING(SET_SECOND)) {
         if (!open_second()) SETTING(SET_SECOND) = 0;
         resize_window();
     }
     return 1;
+}
+
+/* The battle UI for this frame, from the bottom screen (in a DS-mode battle on one screen). */
+static void battle_ui_frame(const uint32_t *bottom) {
+    int cw, ch;
+    bui_on = 0;
+    if (!ss_battle_ui_wanted() || !main_shown(&primary)) return;
+    content_size(&primary, &cw, &ch);
+    bui_w = SETTING(SET_ZOOM_UI) ? cw * SCREEN_H / ch : cw; /* Original size: as when not zoomed out */
+    bui_h = SETTING(SET_ZOOM_UI) ? SCREEN_H : ch;
+    if (bui_w < SCREEN_W || bui_w > VIDEO_LINE_MAX || bui_h < SCREEN_H || bui_h > VIDEO_ROWS_MAX) return;
+    bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits));
+    bui_on = bui_n > 0;
+    if (bui_on) upload(&primary, 6, bui_px, 1);
 }
 
 void display_frame(const uint32_t *const screens[3], const uint32_t *party, const uint32_t *still, const uint32_t *ui,
@@ -1302,6 +1332,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         if (party_on) upload(&primary, 3, party, shown[2]);
         if (still_on) upload(&primary, 4, still, shown[2]);
         if (ui_on) upload(&primary, 5, ui, shown[2]);
+        battle_ui_frame(screens[1]);
         hd_frame = NULL;
         reupload = 0;
     }
@@ -1517,5 +1548,34 @@ int display_window_point(int screen, int x, int y, float *wx, float *wy) {
 }
 
 int display_touch(float wx, float wy, int *x, int *y) { return display_screen_point(wx, wy, 1, x, y); }
+
+int display_battle_ui_shown(void) { return bui_on; }
+
+int display_battle_tap(float wx, float wy, int *bx, int *by) {
+    int cw, ch, sx, sy;
+    float px, py;
+    if (!bui_on || !screen_slot(&primary, 0, &sx, &sy)) return BUI_HIT_NONE;
+    content_size(&primary, &cw, &ch);
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, &px, &py);
+    SDL_FRect d = dest_rect(&primary);
+    float cx = (px - d.x) * cw / d.w - sx, cy = (py - d.y) * ch / d.h - sy; /* the main screen's shown pixels */
+    int lx = (int)SDL_floorf(cx * bui_w / cw), ly = (int)SDL_floorf(cy * bui_h / ch);
+    for (int i = 0; i < bui_n; i++) {
+        const BuiHit *h = &bui_hits[i];
+        if (lx < h->x0 || lx >= h->x1 || ly < h->y0 || ly >= h->y1) continue;
+        *bx = h->bx, *by = h->by;
+        return h->action;
+    }
+    return BUI_HIT_NONE;
+}
+
+int display_battle_layer_point(int lx, int ly, float *wx, float *wy) {
+    int cw, ch, sx, sy;
+    if (!bui_on || !screen_slot(&primary, 0, &sx, &sy)) return 0;
+    content_size(&primary, &cw, &ch);
+    SDL_FRect d = dest_rect(&primary);
+    float cx = (lx + 0.5f) * cw / bui_w + sx, cy = (ly + 0.5f) * ch / bui_h + sy;
+    return SDL_RenderCoordinatesToWindow(primary.ren, d.x + cx * d.w / cw, d.y + cy * d.h / ch, wx, wy);
+}
 
 void display_capture(const char *path) { snprintf(capture_path, sizeof capture_path, "%s", path); }

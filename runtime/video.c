@@ -2326,7 +2326,7 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
  * (the J7); the panel's columns alone, the field 6% more. A scene changing within a frame shows the rows it starts
  * reading a frame late. */
 static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
-    if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
+    if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift || ss_battle_ui_wanted()) return; /* the battle UI reads it */
     if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride()) return;
     if (ss_enabled() && (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */)
         *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H, /* map_panel_shown's rows above and below it */

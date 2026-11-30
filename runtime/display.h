@@ -29,6 +29,11 @@ int display_screen_point(float wx, float wy, int screen, int *x, int *y);
 int display_window_point(int screen, int x, int y, float *wx, float *wy);
 /* Pointer position in the window it is over -> bottom-screen pixel, when the bottom screen is shown there. */
 int display_touch(float wx, float wy, int *x, int *y);
+/* The one-screen DS-mode battle UI (battle_ui.c): shown this frame; a window point on it -> BUI_HIT_* (TOUCH: the
+ * bottom screen's (bx, by)), BUI_HIT_NONE elsewhere; a layer pixel -> window point (tests). */
+int display_battle_ui_shown(void);
+int display_battle_tap(float wx, float wy, int *bx, int *by);
+int display_battle_layer_point(int lx, int ly, float *wx, float *wy);
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);
 /* The same box, centred at the bottom of the window (a hint: "Tap again to skip"); ms 0 takes it away. */

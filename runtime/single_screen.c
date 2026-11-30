@@ -112,6 +112,7 @@
 #include "system_menu.h"
 #include "ui_font.h"
 #include "video.h"
+#include "vpad.h"
 
 enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
@@ -352,7 +353,7 @@ int ss_main_alone(void) { return ss_enabled() && display_main_only(); }
 #ifdef __ANDROID__
 int ss_classic_only(void) { return 0; }
 #else
-int ss_classic_only(void) { return ss_main_alone(); }
+int ss_classic_only(void) { return ss_main_alone() && !vpad_enabled(); } /* EGG_VPAD=1: as on Android (tests) */
 #endif
 
 /* Game Mode held at Classic while ss_classic_only: set each frame outside battle (overlay 3), so a Game Mode
@@ -1679,8 +1680,9 @@ int ss_bottom_shift(int *rows) {
 static SDL_AtomicInt menu_place, minimap_rows;
 
 int ss_menu_place(void) { return SDL_GetAtomicInt(&menu_place); }
-static SDL_AtomicInt pad_wanted;
+static SDL_AtomicInt pad_wanted, battle_ui_wanted;
 int ss_pad_wanted(void) { return SDL_GetAtomicInt(&pad_wanted); }
+int ss_battle_ui_wanted(void) { return SDL_GetAtomicInt(&battle_ui_wanted); }
 static SDL_AtomicInt select_drawn;
 void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (int)current().obj : 0); } /* for this scene */
 int ss_select_opens_menu(void) {
@@ -1744,6 +1746,7 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, ss_main_alone() && play && (!rt_overlay_resident(3) /* a battle */ || classic));
+    SDL_SetAtomicInt(&battle_ui_wanted, ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02);
     if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);

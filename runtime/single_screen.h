@@ -45,6 +45,9 @@ void ss_set_select_drawn(int drawn);
  * no touch (the field and world map, the warp, the race, the Epoch's ride) and in their Classic-mode battles (a DS-mode
  * battle is played by touch). Set as each frame is composed. */
 int ss_pad_wanted(void);
+/* A DS-mode battle shown on one screen: its menu, on the hidden bottom screen, is laid out over the picture
+ * (battle_ui.c, drawn by display.c). Set by ss_compose. */
+int ss_battle_ui_wanted(void);
 /* The Minimap setting (display.c) shows this rectangle of the bottom screen: the field's and the world map's
  * map panel. Any thread: the rows at the top of the main screen the map may cover now (0: it is not shown). */
 enum { SS_MAP_X = 26, SS_MAP_Y = 26, SS_MAP_W = 204, SS_MAP_H = 140 };
