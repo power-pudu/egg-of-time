@@ -52,6 +52,10 @@ Nothing derived from the ROM is meant to be committed or distributed: `extract/`
   game function is still recompiled under its usual name, for the runtime function to call (hooks).
 - `swi` → `rt_swi` (HLE BIOS: Div, Sqrt, CpuSet, LZ77/Huffman/RLE, IntrWait, VBlankIntrWait, Halt, CRC16).
 - `mcr/mrc p15` → `rt_cp15_*` (TCM setup, cache ops as no-ops, wait-for-interrupt).
+- An instruction's scratch values (`m`, `ad`, `v`, `o2v`...) are assigned, not declared, in its block; each
+  function declares the set once (`RT_SCRATCH`, recomp.h). TinyCC, which builds the game on the phones, gives every
+  block declaration a stack slot of its own: 31 KB a frame in the Mobiclip decoder (`m_mobiclip_itcm_any`), whose
+  deep nesting overflowed the 8 MB game-thread stack in the intro movie. Clang's code is the same either way.
 
 ## Overlay dispatch
 Overlays are loaded by the game's own code (recompiled crt0/FS functions reading the card), so the

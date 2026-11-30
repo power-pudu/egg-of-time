@@ -261,6 +261,13 @@ RT_API void rt_call_unwindable(CPU *cpu, uint32_t ret, void (*fn)(CPU *), void (
 /* Tail jump through an address. Jumping to the expected return address is a return. */
 RT_API void rt_jump(CPU *cpu, uint32_t target);
 
+/* The generated code's scratch values (an instruction's operands, address, loaded value...), declared once per
+ * function and assigned by each instruction: TinyCC (the phones' game build) gives every block's own declarations
+ * a stack slot of their own, 31 KB a frame in the Mobiclip decoder, whose deep nesting then overflowed the game
+ * thread's stack (the intro movie). Unused in most functions. */
+#define RT_SCRATCH_ __attribute__((unused))
+#define RT_SCRATCH uint32_t t RT_SCRATCH_, m RT_SCRATCH_, sa RT_SCRATCH_, sc RT_SCRATCH_, o2 RT_SCRATCH_,     o2v RT_SCRATCH_, scv RT_SCRATCH_, ad RT_SCRATCH_, nb RT_SCRATCH_, v RT_SCRATCH_, ob RT_SCRATCH_,     npc RT_SCRATCH_, om RT_SCRATCH_, v0 RT_SCRATCH_, v1 RT_SCRATCH_; uint64_t r RT_SCRATCH_, acc RT_SCRATCH_
+
 /* Function return (bx lr, pop {pc}, ...). Code that returns somewhere other than its caller
  * (e.g. NitroSDK sets lr to the IRQ thread-switch routine before calling an IRQ handler) jumps there. */
 RT_API void rt_return_mismatch(CPU *cpu, uint32_t target);

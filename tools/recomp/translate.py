@@ -106,8 +106,8 @@ class FunctionTranslator:
         """Call through a register value."""
         self.resume_sites.add(ret & ~1)
         if self.any_name:
-            return [f"uint32_t t = {expr};", f"rt_call_unwindable(cpu, {h(ret)}, NULL, NULL, t);"]
-        return [f"uint32_t t = {expr};", f"RT_CALL_ADDR(t, {h(ret)});"]
+            return [f"t = {expr};", f"rt_call_unwindable(cpu, {h(ret)}, NULL, NULL, t);"]
+        return [f"t = {expr};", f"RT_CALL_ADDR(t, {h(ret)});"]
 
     def computed_jump(self, expr):
         """Jump to a register value. Intra-function targets use the dispatch switch."""
@@ -149,11 +149,11 @@ class FunctionTranslator:
         if ins & 0x10:  # register-specified shift
             rs = (ins >> 8) & 0xF
             src = self.reg(rm, pc + 4)
-            lines = [f"uint32_t m = {src}, sa = {self.reg(rs, pc + 4)} & 0xFF;"]
+            lines = [f"m = {src}, sa = {self.reg(rs, pc + 4)} & 0xFF;"]
             if need_carry:
-                lines.append(f"uint32_t sc = cpu->c; uint32_t o2 = rt_{SHIFT_FN[typ]}_rc(m, sa, &sc);")
+                lines.append(f"sc = cpu->c; o2 = rt_{SHIFT_FN[typ]}_rc(m, sa, &sc);")
                 return lines, "o2", "sc"
-            lines.append(f"uint32_t o2 = rt_{SHIFT_FN[typ]}_r(m, sa);")
+            lines.append(f"o2 = rt_{SHIFT_FN[typ]}_r(m, sa);")
             return lines, "o2", None
         n = (ins >> 7) & 0x1F
         if typ in (SHIFT_LSR, SHIFT_ASR) and n == 0:
@@ -163,7 +163,7 @@ class FunctionTranslator:
         src = self.reg(rm, pc)
         if typ == SHIFT_LSL and n == 0:
             return [], src, None
-        lines = [f"uint32_t m = {src};"]
+        lines = [f"m = {src};"]
         carry = self.shift_imm_carry("m", typ, n) if need_carry else None
         return lines, self.shift_imm_expr("m", typ, n), carry
 
@@ -172,10 +172,10 @@ class FunctionTranslator:
         """Emits a data-processing op. a_expr = Rn value, b = operand 2. Returns Decoded fields."""
         lines = list(b_lines)
         if len(b_lines):
-            lines.append(f"uint32_t o2v = {b_expr};")
+            lines.append(f"o2v = {b_expr};")
             b_expr = "o2v"
             if b_carry:
-                lines.append(f"uint32_t scv = {b_carry};")
+                lines.append(f"scv = {b_carry};")
                 b_carry = "scv"
         a, b = a_expr, b_expr
         if s:
@@ -241,16 +241,16 @@ class FunctionTranslator:
                     v = sext(v, 16)
                 return [f"R[{rd}] = {h(v)};"], True
         base = self.reg(rn, pc)
-        lines.append(f"uint32_t ad = {base};")
+        lines.append(f"ad = {base};")
         if pre:
             lines.append(f"ad = ad {sign} {off_expr};")
             new_base = "ad"
         else:
-            lines.append(f"uint32_t nb = ad {sign} {off_expr};")
+            lines.append(f"nb = ad {sign} {off_expr};")
             new_base = "nb"
         do_wb = (wb or not pre) and rn != 15
         if load:
-            lines.append(f"uint32_t v = {self.load_expr(kind, 'ad')};")
+            lines.append(f"v = {self.load_expr(kind, 'ad')};")
             if do_wb:
                 lines.append(f"R[{rn}] = {new_base};")
             if rd == 15:
@@ -277,13 +277,13 @@ class FunctionTranslator:
             start = "4" if pre else "0"
         else:
             start = f"-{4 * n}" if pre else f"-{4 * n - 4}"
-        lines.append(f"uint32_t ob = R[{rn}], ad = ob + (uint32_t)({start});")
+        lines.append(f"ob = R[{rn}], ad = ob + (uint32_t)({start});")
         wb_val = f"ob + {4 * n}u" if up else f"ob - {4 * n}u"
         if load:
             pc_loaded = False
             for i, r in enumerate(regs):
                 if r == 15:
-                    lines.append(f"uint32_t npc = rt_r32(ad + {4 * i});")
+                    lines.append(f"npc = rt_r32(ad + {4 * i});")
                     pc_loaded = True
                 else:
                     lines.append(f"R[{r}] = rt_r32(ad + {4 * i});")
@@ -364,8 +364,8 @@ class FunctionTranslator:
                 rm = ins & 0xF
                 rd_, rn_ = rd, rn
                 if b == "8":
-                    return [f"uint32_t t = rt_r8(R[{rn_}]); rt_w8(R[{rn_}], R[{rm}]); R[{rd_}] = t;"], True
-                return [f"uint32_t t = rt_ldr32(R[{rn_}]); rt_w32(R[{rn_}], R[{rm}]); R[{rd_}] = t;"], True
+                    return [f"t = rt_r8(R[{rn_}]); rt_w8(R[{rn_}], R[{rm}]); R[{rd_}] = t;"], True
+                return [f"t = rt_ldr32(R[{rn_}]); rt_w32(R[{rn_}], R[{rm}]); R[{rd_}] = t;"], True
             if (ins & 0x0FC000F0) == 0x00000090:
                 rd_, rn_, rs, rm = (ins >> 16) & 0xF, (ins >> 12) & 0xF, (ins >> 8) & 0xF, ins & 0xF
                 val = f"R[{rm}] * R[{rs}]" + (f" + R[{rn_}]" if ins & (1 << 21) else "")
@@ -378,7 +378,7 @@ class FunctionTranslator:
                 signed = ins & (1 << 22)
                 ty = "int64_t" if signed else "uint64_t"
                 cast = "(int64_t)(int32_t)" if signed else "(uint64_t)"
-                lines = [f"uint64_t r = (uint64_t)(({ty}){cast}R[{rm}] * {cast}R[{rs}]);"]
+                lines = [f"r = (uint64_t)(({ty}){cast}R[{rm}] * {cast}R[{rs}]);"]
                 if ins & (1 << 21):
                     lines.append(f"r += ((uint64_t)R[{hi}] << 32) | R[{lo}];")
                 lines.append(f"R[{lo}] = (uint32_t)r; R[{hi}] = (uint32_t)(r >> 32);")
@@ -419,7 +419,7 @@ class FunctionTranslator:
                     n = 32
                 if typ == SHIFT_ROR and n == 0:
                     typ = SHIFT_RRX
-                off_lines = [f"uint32_t om = {self.reg(rm, pc)};"]
+                off_lines = [f"om = {self.reg(rm, pc)};"]
                 off_expr = self.shift_imm_expr("om", typ, n)
                 const, off = False, 0
             return self.single_transfer(addr, load, "b" if byte else "w", rd, rn, pre, up, wb, off_lines, off_expr,
@@ -561,12 +561,12 @@ class FunctionTranslator:
                 self.unimpl_ins(d, ins)
                 return d.lines, True
             sign = "+" if up else "-"
-            lines = list(off_lines) + [f"uint32_t ad = {self.reg(rn, pc)};"]
+            lines = list(off_lines) + [f"ad = {self.reg(rn, pc)};"]
             if pre:
                 lines.append(f"ad = ad {sign} {off_expr};")
             nb = "ad" if pre else f"ad {sign} {off_expr}"
             if sh == 2:
-                lines += [f"uint32_t v0 = rt_r32(ad), v1 = rt_r32(ad + 4);"]
+                lines += [f"v0 = rt_r32(ad), v1 = rt_r32(ad + 4);"]
                 if wb or not pre:
                     lines.append(f"R[{rn}] = {nb};")
                 lines.append(f"R[{rd}] = v0; R[{rd + 1}] = v1;")
@@ -591,7 +591,7 @@ class FunctionTranslator:
                 return [f"R[{rd}] = rt_qadd_flag(cpu, {prod}, R[{rn}]);"]
             return [f"R[{rd}] = {prod};"]
         if op == 2:
-            return [f"uint64_t acc = (((uint64_t)R[{rd}] << 32) | R[{rn}]) + (uint64_t)(int64_t)({half(rm, x)} * {half(rs, y)});",
+            return [f"acc = (((uint64_t)R[{rd}] << 32) | R[{rn}]) + (uint64_t)(int64_t)({half(rm, x)} * {half(rs, y)});",
                     f"R[{rn}] = (uint32_t)acc; R[{rd}] = (uint32_t)(acc >> 32);"]
         return [f"R[{rd}] = (uint32_t)({half(rm, x)} * {half(rs, y)});"]
 
@@ -609,10 +609,10 @@ class FunctionTranslator:
             n = (hw >> 6) & 0x1F
             if typ in (SHIFT_LSR, SHIFT_ASR) and n == 0:
                 n = 32
-            lines = [f"uint32_t m = R[{mid3}];"]
+            lines = [f"m = R[{mid3}];"]
             carry = self.shift_imm_carry("m", typ, n)
             if carry:
-                lines.append(f"uint32_t scv = {carry};")
+                lines.append(f"scv = {carry};")
             lines.append(f"R[{lo3}] = rt_logic_s(cpu, {self.shift_imm_expr('m', typ, n)});")
             if carry:
                 lines.append("cpu->c = scv;")
@@ -634,7 +634,7 @@ class FunctionTranslator:
             rd, rs = lo3, mid3
             if op in (2, 3, 4, 7):  # register shifts
                 fn = {2: "lsl", 3: "lsr", 4: "asr", 7: "ror"}[op]
-                d.lines = [f"uint32_t sc = cpu->c; R[{rd}] = rt_logic_s(cpu, rt_{fn}_rc(R[{rd}], R[{rs}] & 0xFF, &sc)); cpu->c = sc;"]
+                d.lines = [f"sc = cpu->c; R[{rd}] = rt_logic_s(cpu, rt_{fn}_rc(R[{rd}], R[{rs}] & 0xFF, &sc)); cpu->c = sc;"]
                 return d
             if op == 9:  # NEG
                 d.lines = [f"R[{rd}] = rt_sub_s(cpu, 0, R[{rs}]);"]
@@ -849,10 +849,10 @@ class FunctionTranslator:
             self.labels.add(self.entry)
         cases = sorted(t for t in self.labels if t in insns) if self.has_dispatch else []
         if self.any_name:
-            out = [f"void {name}(CPU *cpu, uint32_t entry) {{", "    uint32_t tgt = entry;",
+            out = [f"void {name}(CPU *cpu, uint32_t entry) {{", "    uint32_t tgt = entry;", "    RT_SCRATCH;",
                    "    goto L__dispatch;"]
         else:
-            out = [f"void {name}(CPU *cpu) {{", "    uint32_t tgt;",
+            out = [f"void {name}(CPU *cpu) {{", "    uint32_t tgt;", "    RT_SCRATCH;",
                    "    if (__builtin_expect(cpu->resume_pc != 0, 0)) { tgt = cpu->resume_pc; cpu->resume_pc = 0; goto L__resume; }"]
             if self.entry != min(insns, default=self.entry):
                 out.append(f"    goto L_{self.entry:08x};")

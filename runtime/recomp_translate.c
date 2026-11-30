@@ -211,7 +211,7 @@ static int64_t branch(FT *t, Lines *out, int64_t addr, int64_t target, int link,
 
 static void reg_call(FT *t, Lines *out, const char *expr, int64_t ret) {
     set_add(t, &t->resume_sites, U(ret & ~(int64_t)1));
-    L(t, out, "uint32_t t = %s;", expr);
+    L(t, out, "t = %s;", expr);
     if (t->any_name) L(t, out, "rt_call_unwindable(cpu, " H ", NULL, NULL, t);", U(ret));
     else L(t, out, "RT_CALL_ADDR(t, " H ");", U(ret));
 }
@@ -254,13 +254,13 @@ static void arm_op2(FT *t, uint32_t ins, int64_t pc, int need_carry, Lines *setu
     if (ins & 0x10) { /* register-specified shift */
         int rs = (ins >> 8) & 0xF;
         const char *src = reg(t, rm, pc + 4);
-        L(t, setup, "uint32_t m = %s, sa = %s & 0xFF;", src, reg(t, rs, pc + 4));
+        L(t, setup, "m = %s, sa = %s & 0xFF;", src, reg(t, rs, pc + 4));
         if (need_carry) {
-            L(t, setup, "uint32_t sc = cpu->c; uint32_t o2 = rt_%s_rc(m, sa, &sc);", SHIFT_FN[typ]);
+            L(t, setup, "sc = cpu->c; o2 = rt_%s_rc(m, sa, &sc);", SHIFT_FN[typ]);
             *val = "o2", *carry = "sc";
             return;
         }
-        L(t, setup, "uint32_t o2 = rt_%s_r(m, sa);", SHIFT_FN[typ]);
+        L(t, setup, "o2 = rt_%s_r(m, sa);", SHIFT_FN[typ]);
         *val = "o2";
         return;
     }
@@ -272,7 +272,7 @@ static void arm_op2(FT *t, uint32_t ins, int64_t pc, int need_carry, Lines *setu
         *val = src;
         return;
     }
-    L(t, setup, "uint32_t m = %s;", src);
+    L(t, setup, "m = %s;", src);
     if (need_carry) *carry = shift_imm_carry(t, "m", typ, n);
     *val = shift_imm_expr(t, "m", typ, n);
 }
@@ -285,10 +285,10 @@ static int dp(FT *t, Lines *out, int64_t addr, int op, int s, int rd, const char
     int had_b_lines = b_lines && b_lines->n;
     if (b_lines) cat(t, out, b_lines, "");
     if (had_b_lines) {
-        L(t, out, "uint32_t o2v = %s;", b);
+        L(t, out, "o2v = %s;", b);
         b = "o2v";
         if (b_carry) {
-            L(t, out, "uint32_t scv = %s;", b_carry);
+            L(t, out, "scv = %s;", b_carry);
             b_carry = "scv";
         }
     }
@@ -389,18 +389,18 @@ static int single_transfer(FT *t, Lines *out, int64_t addr, int load, const char
         }
     }
     if (off_lines) cat(t, out, off_lines, "");
-    L(t, out, "uint32_t ad = %s;", reg(t, rn, pc));
+    L(t, out, "ad = %s;", reg(t, rn, pc));
     const char *new_base;
     if (pre) {
         L(t, out, "ad = ad %s %s;", sign, off_expr);
         new_base = "ad";
     } else {
-        L(t, out, "uint32_t nb = ad %s %s;", sign, off_expr);
+        L(t, out, "nb = ad %s %s;", sign, off_expr);
         new_base = "nb";
     }
     int do_wb = (wb || !pre) && rn != 15;
     if (load) {
-        L(t, out, "uint32_t v = %s;", load_expr(t, kind, "ad"));
+        L(t, out, "v = %s;", load_expr(t, kind, "ad"));
         if (do_wb) L(t, out, "R[%d] = %s;", rn, new_base);
         if (rd == 15) {
             if (rn == 13 && !pre && up && !SDL_strcmp(kind, "w")) {
@@ -431,13 +431,13 @@ static int block_transfer(FT *t, Lines *out, int64_t addr, int load, int rn, con
         return 1;
     }
     const char *start = up ? (pre ? "4" : "0") : pre ? S(t, "-%d", 4 * n) : S(t, "-%d", 4 * n - 4);
-    L(t, out, "uint32_t ob = R[%d], ad = ob + (uint32_t)(%s);", rn, start);
+    L(t, out, "ob = R[%d], ad = ob + (uint32_t)(%s);", rn, start);
     const char *wb_val = up ? S(t, "ob + %du", 4 * n) : S(t, "ob - %du", 4 * n);
     if (load) {
         int pc_loaded = 0;
         for (int i = 0; i < n; i++) {
             if (regs[i] == 15) {
-                L(t, out, "uint32_t npc = rt_r32(ad + %d);", 4 * i);
+                L(t, out, "npc = rt_r32(ad + %d);", 4 * i);
                 pc_loaded = 1;
             } else {
                 L(t, out, "R[%d] = rt_r32(ad + %d);", regs[i], 4 * i);
@@ -594,11 +594,11 @@ static int arm_halfword(FT *t, Dec *d, Lines *out, uint32_t ins, int64_t addr, i
             return 1;
         }
         const char *sign = up ? "+" : "-";
-        L(t, out, "uint32_t ad = %s;", reg(t, rn, pc));
+        L(t, out, "ad = %s;", reg(t, rn, pc));
         if (pre) L(t, out, "ad = ad %s %s;", sign, off_expr);
         const char *nb = pre ? "ad" : S(t, "ad %s %s", sign, off_expr);
         if (sh == 2) {
-            L(t, out, "uint32_t v0 = rt_r32(ad), v1 = rt_r32(ad + 4);");
+            L(t, out, "v0 = rt_r32(ad), v1 = rt_r32(ad + 4);");
             if (wb || !pre) L(t, out, "R[%d] = %s;", rn, nb);
             L(t, out, "R[%d] = v0; R[%d] = v1;", rd, rd + 1);
         } else {
@@ -625,7 +625,7 @@ static void arm_dsp_mul(FT *t, Lines *out, uint32_t ins) {
         if (x == 0) L(t, out, "R[%d] = rt_qadd_flag(cpu, %s, R[%d]);", rd, prod, rn);
         else L(t, out, "R[%d] = %s;", rd, prod);
     } else if (op == 2) {
-        L(t, out, "uint64_t acc = (((uint64_t)R[%d] << 32) | R[%d]) + (uint64_t)(int64_t)(%s * %s);", rd, rn,
+        L(t, out, "acc = (((uint64_t)R[%d] << 32) | R[%d]) + (uint64_t)(int64_t)(%s * %s);", rd, rn,
           half(t, rm, x), half(t, rs, y));
         L(t, out, "R[%d] = (uint32_t)acc; R[%d] = (uint32_t)(acc >> 32);", rn, rd);
     } else {
@@ -653,8 +653,8 @@ static int arm_body(FT *t, Dec *d, Lines *out, uint32_t ins, int64_t addr, int64
         if ((ins & 0x0F900090) == 0x01000080) return arm_dsp_mul(t, out, ins), 1;
         if ((ins & 0x0FB00FF0) == 0x01000090) {
             int rm = ins & 0xF;
-            if (ins & (1u << 22)) L(t, out, "uint32_t t = rt_r8(R[%d]); rt_w8(R[%d], R[%d]); R[%d] = t;", rn, rn, rm, rd);
-            else L(t, out, "uint32_t t = rt_ldr32(R[%d]); rt_w32(R[%d], R[%d]); R[%d] = t;", rn, rn, rm, rd);
+            if (ins & (1u << 22)) L(t, out, "t = rt_r8(R[%d]); rt_w8(R[%d], R[%d]); R[%d] = t;", rn, rn, rm, rd);
+            else L(t, out, "t = rt_ldr32(R[%d]); rt_w32(R[%d], R[%d]); R[%d] = t;", rn, rn, rm, rd);
             return 1;
         }
         if ((ins & 0x0FC000F0) == 0x00000090) {
@@ -668,7 +668,7 @@ static int arm_body(FT *t, Dec *d, Lines *out, uint32_t ins, int64_t addr, int64
             int hi = (ins >> 16) & 0xF, lo = (ins >> 12) & 0xF, rs = (ins >> 8) & 0xF, rm = ins & 0xF;
             int sgn = (ins >> 22) & 1;
             const char *ty = sgn ? "int64_t" : "uint64_t", *cast = sgn ? "(int64_t)(int32_t)" : "(uint64_t)";
-            L(t, out, "uint64_t r = (uint64_t)((%s)%sR[%d] * %sR[%d]);", ty, cast, rm, cast, rs);
+            L(t, out, "r = (uint64_t)((%s)%sR[%d] * %sR[%d]);", ty, cast, rm, cast, rs);
             if (ins & (1u << 21)) L(t, out, "r += ((uint64_t)R[%d] << 32) | R[%d];", hi, lo);
             L(t, out, "R[%d] = (uint32_t)r; R[%d] = (uint32_t)(r >> 32);", lo, hi);
             if (ins & (1u << 20)) L(t, out, "cpu->n = (uint32_t)(r >> 63); cpu->z = r == 0;");
@@ -713,7 +713,7 @@ static int arm_body(FT *t, Dec *d, Lines *out, uint32_t ins, int64_t addr, int64
             int rm = ins & 0xF, typ = (ins >> 5) & 3, n = (ins >> 7) & 0x1F;
             if ((typ == SHIFT_LSR || typ == SHIFT_ASR) && n == 0) n = 32;
             if (typ == SHIFT_ROR && n == 0) typ = SHIFT_RRX;
-            L(t, &off_lines, "uint32_t om = %s;", reg(t, rm, pc));
+            L(t, &off_lines, "om = %s;", reg(t, rm, pc));
             off_expr = shift_imm_expr(t, "om", typ, n), is_const = 0;
         }
         return single_transfer(t, out, addr, load, byte ? "b" : "w", rd, rn, pre, up, wb, &off_lines, off_expr, pc, is_const, off);
@@ -828,9 +828,9 @@ static void decode_thumb(FT *t, Dec *d) {
     if (top5 <= 2) { /* shift by immediate */
         int typ = top5, n = (hw >> 6) & 0x1F;
         if ((typ == SHIFT_LSR || typ == SHIFT_ASR) && n == 0) n = 32;
-        L(t, o, "uint32_t m = R[%d];", mid3);
+        L(t, o, "m = R[%d];", mid3);
         const char *carry = shift_imm_carry(t, "m", typ, n);
-        if (carry) L(t, o, "uint32_t scv = %s;", carry);
+        if (carry) L(t, o, "scv = %s;", carry);
         L(t, o, "R[%d] = rt_logic_s(cpu, %s);", lo3, shift_imm_expr(t, "m", typ, n));
         if (carry) L(t, o, "cpu->c = scv;");
         return;
@@ -851,7 +851,7 @@ static void decode_thumb(FT *t, Dec *d) {
         int op = (hw >> 6) & 0xF, rd = lo3, rs = mid3;
         if (op == 2 || op == 3 || op == 4 || op == 7) {
             const char *fn = op == 2 ? "lsl" : op == 3 ? "lsr" : op == 4 ? "asr" : "ror";
-            L(t, o, "uint32_t sc = cpu->c; R[%d] = rt_logic_s(cpu, rt_%s_rc(R[%d], R[%d] & 0xFF, &sc)); cpu->c = sc;", rd, fn, rd, rs);
+            L(t, o, "sc = cpu->c; R[%d] = rt_logic_s(cpu, rt_%s_rc(R[%d], R[%d] & 0xFF, &sc)); cpu->c = sc;", rd, fn, rd, rs);
             return;
         }
         if (op == 9) {
@@ -1156,10 +1156,12 @@ char *rc_translate(RcGen *g, const RcFunction *f, uint32_t entry, const char *na
     if (any_name) {
         out_fmt(&o, "void %s(CPU *cpu, uint32_t entry) {", name);
         out_put(&o, "    uint32_t tgt = entry;");
+        out_put(&o, "    RT_SCRATCH;");
         out_put(&o, "    goto L__dispatch;");
     } else {
         out_fmt(&o, "void %s(CPU *cpu) {", name);
         out_put(&o, "    uint32_t tgt;");
+        out_put(&o, "    RT_SCRATCH;");
         out_put(&o, "    if (__builtin_expect(cpu->resume_pc != 0, 0)) { tgt = cpu->resume_pc; cpu->resume_pc = 0; goto L__resume; }");
         if (entry != first) out_fmt(&o, "    goto L_%08x;", entry);
     }
