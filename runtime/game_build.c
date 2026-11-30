@@ -270,13 +270,7 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
     uint32_t held = ~0u; /* keys held when the screen opens act only once released */
     int at = 0, chosen = -2, touch_held = 1; /* likewise a finger: a pick needs a new press */
     rt_log("choose: %s (at %llu ms)", count > 1 ? text[1] : text[0], (unsigned long long)SDL_GetTicks());
-    for (int i = 0; i < n; i++) {
-        UiRect b = button_rect(i, n);
-        int x = b.x + b.w / 2, y = b.y + b.h / 2;
-        float wx = 0, wy = 0;
-        display_window_point(0, x, y, &wx, &wy);
-        rt_log("choose button %d: ds %d,%d win %.0f,%.0f", i, x, y, wx, wy);
-    }
+    float logged_x = -1, logged_y = -1;
     int shot_at = shots_taken;
     tapped = 0;
     tap_since = SDL_GetTicksNS(); /* a press before the screen opened is not a tap on it */
@@ -298,6 +292,18 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         if (pressed & KEY_A) chosen = at;
         else if ((pressed & KEY_B) && cancel >= 0) chosen = cancel;
         show_choices(shown, k, choices, n, at);
+        float wx = 0, wy = 0; /* tests tap the buttons' window centres: logged again when the window changes */
+        UiRect b0 = button_rect(0, n);
+        display_window_point(0, b0.x + b0.w / 2, b0.y + b0.h / 2, &wx, &wy);
+        if (wx != logged_x || wy != logged_y) {
+            logged_x = wx, logged_y = wy;
+            for (int i = 0; i < n; i++) {
+                UiRect b = button_rect(i, n);
+                int x = b.x + b.w / 2, y = b.y + b.h / 2;
+                display_window_point(0, x, y, &wx, &wy);
+                rt_log("choose button %d: ds %d,%d win %.0f,%.0f", i, x, y, wx, wy);
+            }
+        }
         const char *shots = SDL_getenv("EGG_SHOTS"); /* tests: each screen once, as drawn (main.c) */
         if (shots && shots_taken == shot_at) {
             char path[512];
