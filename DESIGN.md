@@ -874,8 +874,11 @@ original bytes, and caches the result per region until the region is written.
   bright rim a row below a button's top edge, a dark rim for an unusable slot, the cyan frame of the chosen one, a
   short cyan run for an arrow), tells the menu's state by their sizes and places (idle, commands, techs, items,
   targets; no help bar: none), and copies the pieces it needs whole into the corners: Run (L+R) top left, the help
-  text and the acting member's panel at the top, the party's panels bottom left, the commands as a column bottom
-  right, lists as a grid along the bottom with Back (B) at the bottom right and the list's tab above it. Buttons get
+  text and the acting member's panel at the top, the party's panels bottom left, the commands bottom right (with
+  three members, a column per ready member, side by side in the game's order: a ready member's commands have white
+  letters, a waiting one's grey), lists as a grid along the bottom with Back (B) at the bottom right and the list's
+  tabs above it in a row inside the right edge (Combo: Single, Dual, Triple Tech). An item's party targets (a
+  portrait card per member, 80 high) become a row of their names. Buttons get
   the runtime's panels (teal frame when chosen); only their ink is copied, pulled together. Taps on it
   (`display_battle_tap`) touch the bottom screen at the button's centre on release, held 60 ms and 10 game frames
   (the J7's game ignored 6), hold L+R or press B; elsewhere a tap does nothing. The game takes a first touch on a

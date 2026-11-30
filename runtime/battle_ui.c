@@ -83,7 +83,8 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             found[n++] = b;
         }
     }
-    /* Every other button: its top rim, two pixels in from its outer edge; its bottom the first black row. */
+    /* Every other button: its top rim, two pixels in from its outer edge; its bottom the first black row (within 96:
+     * a party card, an item's target, is 80 high). */
     for (int y = 1; y < H && n < MAX_BUTTONS; y++) {
         for (int x = 2; x < W;) {
             uint32_t p = s[y * W + x];
@@ -97,8 +98,8 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             if (x - x0 < MIN_RUN) continue;
             BuiButton b = {(short)(x0 - 2), (short)(y - 2), (short)(x - x0 + 4), 0, 0, (char)dim, 0};
             int y1 = y + 2;
-            while (y1 < H && y1 - y < 48 && !black(s[y1 * W + x0])) y1++;
-            b.h = (short)(y1 < H && y1 - y < 48 ? y1 - b.y + 1 : 24);
+            while (y1 < H && y1 - y < 96 && !black(s[y1 * W + x0])) y1++;
+            b.h = (short)(y1 < H && y1 - y < 96 ? y1 - b.y + 1 : 24);
             if (b.y + b.h > H) b.h = (short)(H - b.y); /* no black row under it: to the screen's foot */
             int done = 0;
             for (int i = 0; i < n; i++) done |= overlaps(&found[i], &b) && inside(&found[i], x0, y);
@@ -114,22 +115,24 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
 /* The sorts of button, by their size and place. */
 static int is_bar(const BuiButton *b) { return b->y >= 150 && b->w >= 150; }
 static int is_choice_area(const BuiButton *b) { return !b->arrow && b->y >= 28 && b->y < 160; }
-static int is_command(const BuiButton *b) { return is_choice_area(b) && b->w >= 60 && b->w <= 90 && b->h >= 30; }
+static int is_command(const BuiButton *b) { return is_choice_area(b) && b->w >= 60 && b->w <= 90 && b->h >= 30 && b->h < 60; }
+static int is_card(const BuiButton *b) { return is_choice_area(b) && b->w >= 50 && b->w <= 90 && b->h >= 60; } /* a member's portrait and name */
 static int is_row(const BuiButton *b) { return is_choice_area(b) && b->w >= 200 && b->y >= 50; }
 static int is_header(const BuiButton *b) { return is_choice_area(b) && b->w >= 200 && b->y < 50; }
 static int is_cell(const BuiButton *b) { return is_choice_area(b) && b->w >= 90 && b->w <= 130; }
 
 static BuiState state_of(const BuiButton *b, int n) {
-    int bar = 0, header = 0, rows = 0, cells = 0, commands = 0;
+    int bar = 0, header = 0, rows = 0, cells = 0, commands = 0, cards = 0;
     for (int i = 0; i < n; i++) {
         bar |= is_bar(&b[i]);
         header |= is_header(&b[i]);
         rows += is_row(&b[i]);
         cells += is_cell(&b[i]);
         commands += is_command(&b[i]);
+        cards += is_card(&b[i]);
     }
     if (!bar) return BUI_NONE;
-    if (header && cells) return BUI_TARGETS;
+    if (header && (cells || cards)) return BUI_TARGETS; /* enemies' names, or the party's cards (an item) */
     if (rows) return BUI_TECHS;
     if (cells) return BUI_ITEMS;
     if (commands >= 2) return BUI_COMMANDS;
@@ -147,7 +150,7 @@ int battle_ui_lit(const uint32_t *bottom, BuiState s) {
     for (int i = 0; i < n; i++) {
         int choice = s == BUI_COMMANDS ? is_command(&b[i])
                      : s == BUI_TECHS  ? is_row(&b[i])
-                     : s == BUI_ITEMS || s == BUI_TARGETS ? is_cell(&b[i]) && !b[i].empty
+                     : s == BUI_ITEMS || s == BUI_TARGETS ? (is_cell(&b[i]) || is_card(&b[i])) && !b[i].empty
                                                           : 0;
         if (!choice) continue;
         if (b[i].lit) return k;
@@ -172,6 +175,14 @@ typedef struct Rect { int x, y, w, h; } Rect;
 
 /* The game's ink on a steel button: its letters, their outline, portraits, icons; not the steel (greys). */
 static int white(uint32_t p) { return channel(p, 0) >= 240 && channel(p, 8) >= 240 && channel(p, 16) >= 240; }
+
+/* White letters inside a button (a ready member's command; a waiting one's are grey). */
+static int white_count(const uint32_t *s, const BuiButton *b) {
+    int count = 0;
+    for (int y = b->y + INSET; y < b->y + b->h - INSET && y < H; y++)
+        for (int x = b->x + INSET; x < b->x + b->w - INSET && x < W; x++) count += white(s[y * W + x]);
+    return count;
+}
 /* Not the steel's greys (its fill, rims and bevel lines): white letters, coloured letters, portraits, icons. */
 static int strong(uint32_t p) {
     int r = channel(p, 0), g = channel(p, 8), b = channel(p, 16);
@@ -276,14 +287,21 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
     if (back) copy_rect(o, back->x, back->y, back->w, back->h, br.x, br.y);
     else ui_panel_in(o->l, o->w, (UiRect){br.x, br.y, br.w, br.h}, &UI_BAR);
     add_hit(o, br, BUI_HIT_BACK, 0, 0, 0);
-    const BuiButton *cell[16], *label = NULL;
+    const BuiButton *cell[16], *label[3];
     Content cc[16];
-    int col[16], row[16], nc = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = 0, last_y = -100;
+    int col[16], row[16], nc = 0, nl = 0, ncard = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = 0, last_y = -100;
     for (int i = 0; i < n; i++) {
         const BuiButton *x = &b[i];
         if (x->arrow || x->y < 28 || x->y >= 160) continue;
-        if (is_header(x) || (x->h < 30 && x->w <= 90 && x->y < 60)) {
-            label = x;
+        if (is_header(x) || (x->h < 30 && x->w <= 90 && x->y < 60)) { /* the header, or the tabs (Combo: three) */
+            if (nl < 3) label[nl++] = x;
+            continue;
+        }
+        if (is_card(x) && nc < 16) { /* the party's cards: their names in a row, in the game's order */
+            cell[nc] = x, cc[nc] = content_in(o, x->x + INSET, x->y + x->h * 3 / 4 - INSET, x->x + x->w - INSET, x->y + x->h - INSET);
+            col[nc] = ncard++, row[nc] = 0, rows = 1, cols = SDL_max(cols, ncard);
+            cw = SDL_max(cw, cc[nc].width + 2 * PAD_X), ch = SDL_max(ch, cc[nc].h + 2 * PAD_Y);
+            nc++;
             continue;
         }
         if (x->w < 90 || x->empty || nc == 16) continue;
@@ -295,10 +313,14 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
     }
     int gx = br.x - GAP - cols * (cw + GAP) + GAP, gy = o->h - MARGIN - rows * (ch + GAP) + GAP;
     for (int k = 0; k < nc; k++) button(o, (Rect){gx + col[k] * (cw + GAP), gy + row[k] * (ch + GAP), cw, ch}, cell[k], &cc[k], 1);
-    if (label) {
-        Content lc = content(o, label);
-        Rect r = {gx, gy - GAP - (lc.h + 2 * PAD_Y), SDL_max(lc.width + 2 * PAD_X, MIN_BUTTON_W), lc.h + 2 * PAD_Y};
-        button(o, r, label, &lc, !is_header(label)); /* the tab switches; the header only names the command */
+    Content lc[3];
+    int row_w = -GAP;
+    for (int k = 0; k < nl; k++) lc[k] = content(o, label[k]), row_w += SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W) + GAP;
+    for (int k = 0, lx = SDL_min(gx, o->w - MARGIN - row_w); k < nl; k++) { /* in a row above the rows, in the game's
+                                                                               * order, inside the right margin */
+        Rect r = {lx, gy - GAP - (lc[k].h + 2 * PAD_Y), SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W), lc[k].h + 2 * PAD_Y};
+        button(o, r, label[k], &lc[k], !is_header(label[k])); /* a tab switches; the header only names the command */
+        lx += r.w + GAP;
     }
     int ay = br.y - GAP, first_row = nc ? cell[0]->y : 96;
     for (int i = n - 1; i >= 0; i--) {
@@ -416,18 +438,30 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
             break;
         }
     }
-    if (st == BUI_COMMANDS) { /* a column in the bottom-right corner */
-        const BuiButton *c[4];
-        Content cc[4];
-        int nc = 0, bw = MIN_BUTTON_W, bh = 0;
-        for (int i = 0; i < n && nc < 4; i++) {
-            if (!is_command(&b[i])) continue;
-            c[nc] = &b[i], cc[nc] = content(&o, &b[i]);
+    if (st == BUI_COMMANDS) { /* each ready member's column (white letters; the others' are grey), side by side in
+                                * the bottom-right corner in the game's order */
+        enum { MAX_CMD = 12 };
+        const BuiButton *c[MAX_CMD];
+        Content cc[MAX_CMD];
+        int nc = 0, bw = MIN_BUTTON_W, bh = 0, colx[3], ncol = 0, col[MAX_CMD], row[MAX_CMD], rows = 0, used[3] = {0};
+        for (int i = 0; i < n && nc < MAX_CMD; i++) {
+            if (!is_command(&b[i]) || white_count(o.s, &b[i]) < 8) continue;
+            int k = 0;
+            while (k < ncol && abs(colx[k] - b[i].x) > 20) k++;
+            if (k == ncol) {
+                if (ncol == 3) continue;
+                colx[ncol++] = b[i].x;
+            }
+            c[nc] = &b[i], cc[nc] = content(&o, &b[i]), col[nc] = k, row[nc] = used[k]++;
+            rows = SDL_max(rows, used[k]);
             bw = SDL_max(bw, cc[nc].width + 2 * PAD_X), bh = SDL_max(bh, cc[nc].h + 2 * PAD_Y);
+            if (b[i].lit || nc == 0) acting_x = b[i].x; /* the chosen command's member opens the list */
             nc++;
         }
-        if (nc) acting_x = c[0]->x;
-        for (int k = 0; k < nc; k++) button(&o, (Rect){w - MARGIN - bw, h - MARGIN - (nc - k) * (bh + GAP) + GAP, bw, bh}, c[k], &cc[k], 1);
+        for (int k = 0; k < nc; k++) {
+            int x = w - MARGIN - (ncol - col[k]) * (bw + GAP) + GAP, y = h - MARGIN - (rows - row[k]) * (bh + GAP) + GAP;
+            button(&o, (Rect){x, y, bw, bh}, c[k], &cc[k], 1);
+        }
     } else if (st != BUI_IDLE) {
         list(&o, b, n, back);
     }

@@ -4,8 +4,9 @@
  *   cmake --build build --target battle_ui_test && build/battle_ui_test.exe <fixture dir> [layer dump dir]
  * The directory holds 256 x 192 BMPs: idle, commands (Attack lit), commands_tech, commands_item, techs, techs_up
  * (scrolled down: both arrows), techs_mid (its second row chosen), techs_glow_a and _b (one row chosen, its frame's
- * glow at two times), techs_last (its third row chosen, not scrolled), items, targets, field (a field's bottom screen)
- * and black. */
+ * glow at two times), techs_last (its third row chosen, not scrolled), commands3 (three members, the middle one
+ * ready), combo (its tech list: three tabs), allies (an item's party: three cards, the middle one chosen), items3
+ * (three members' items), items, targets, field (a field's bottom screen) and black. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
@@ -105,22 +106,31 @@ static void expect_layer(const char *name, int w, int h) {
     }
     int run = hit_of(n, BUI_HIT_RUN, 0, 0, 0, 0);
     if (run < 0 || hits[run].x0 >= w / 8 || hits[run].y0 >= h / 8) fail(name, w, h, "no Run at the top left");
-    if (s == BUI_IDLE || s == BUI_COMMANDS) { /* the portrait in the bottom-left quarter */
-        if (!found(w, 0, h / 2, w / 2, h, 11, 3, 16, 16)) fail(name, w, h, "no party portrait bottom left");
-    } else if (!found(w, 0, 0, w / 2, h / 2, 11, 3, 16, 16)) {
-        fail(name, w, h, "no acting member's portrait top left");
+    if (s == BUI_IDLE || s == BUI_COMMANDS) { /* the first portrait in the left half, below the top third */
+        if (!found(w, 0, h / 3, w / 2, h, 11, 3, 16, 16)) fail(name, w, h, "no party portrait bottom left");
+    } else { /* one member's portrait (each panel's, 3 in from its left edge) in the top-left quarter */
+        BuiButton pb[48];
+        int npb = battle_ui_buttons(px, pb, 48), any = 0;
+        for (int i = 0; i < npb && !any; i++)
+            if (pb[i].y < 4 && pb[i].w >= 70) any = found(w, 0, 0, w / 2, h / 2, pb[i].x + 3, 3, 16, 16);
+        if (!any) fail(name, w, h, "no acting member's portrait top left");
     }
-    if (s == BUI_COMMANDS) {
-        static const short ys[3] = {36, 76, 116};
-        int lit = battle_ui_lit(px, s);
-        for (int c = 0; c < 3; c++) {
-            int k = hit_of(n, BUI_HIT_TOUCH, 10, ys[c], 86, ys[c] + 36);
-            if (k < 0) {
-                fail(name, w, h, "a command without its touch");
+    if (s == BUI_COMMANDS) { /* every ready member's command (white letters) touchable, teal when chosen */
+        BuiButton b[48];
+        int nb = battle_ui_buttons(px, b, 48);
+        for (int i = 0; i < nb; i++) {
+            if (b[i].arrow || b[i].w < 60 || b[i].w > 90 || b[i].h < 30 || b[i].y < 28 || b[i].y >= 160) continue;
+            int letters = 0;
+            for (int y = b[i].y + 4; y < b[i].y + b[i].h - 4; y++)
+                for (int x = b[i].x + 4; x < b[i].x + b[i].w - 4; x++) letters += (px[y * 256 + x] & 0xF0F0F0u) == 0xF0F0F0u;
+            int k = hit_of(n, BUI_HIT_TOUCH, b[i].x, b[i].y, b[i].x + b[i].w, b[i].y + b[i].h);
+            if ((letters >= 8) != (k >= 0)) {
+                fail(name, w, h, letters >= 8 ? "a ready command without its touch" : "a waiting command touchable");
                 continue;
             }
+            if (k < 0) continue;
             if (hits[k].x0 < w / 2 || hits[k].y0 < h / 2) fail(name, w, h, "a command outside the bottom-right quarter");
-            if ((c == lit) != teal_in(w, &hits[k])) fail(name, w, h, "the lit command's teal frame");
+            if (b[i].lit != teal_in(w, &hits[k])) fail(name, w, h, "the lit command's teal frame");
         }
     }
     if (s == BUI_TECHS || s == BUI_ITEMS || s == BUI_TARGETS) {
@@ -185,6 +195,51 @@ static void expect_moves(const char *name, int up, int down) {
     int got_up = battle_ui_can_move(hits, n, -1), got_down = battle_ui_can_move(hits, n, 1);
     if (got_up != up || got_down != down)
         printf("battle_ui FAIL: %s: moves up %d down %d, want %d and %d\n", name, got_up, got_down, up, down), failed = 1;
+}
+
+/* Three members, one ready (Crono, the middle column): his three commands only, Attack chosen; the others' dark
+ * columns not touchable. */
+static void expect_commands3(void) {
+    if (!load("commands3")) return;
+    if (battle_ui_state(px) != BUI_COMMANDS) printf("battle_ui FAIL: commands3: state %d\n", (int)battle_ui_state(px)), failed = 1;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), touches = 0, middle = 0, lit = 0;
+    for (int i = 0; i < n; i++) {
+        if (hits[i].action != BUI_HIT_TOUCH) continue;
+        touches++, middle += hits[i].bx >= 90 && hits[i].bx < 166, lit += hits[i].lit;
+        if (hits[i].x0 < 341 / 2 || hits[i].y0 < 192 / 2) printf("battle_ui FAIL: commands3: a command outside the corner\n"), failed = 1;
+    }
+    if (touches != 3 || middle != 3 || lit != 1)
+        printf("battle_ui FAIL: commands3: %d touches, %d of the ready column, %d chosen; want 3, 3, 1\n", touches, middle, lit), failed = 1;
+}
+
+/* Combo's tech list: its three tabs (Single, Dual, Triple Tech) all touchable, in the game's order, above the rows. */
+static void expect_combo_tabs(void) {
+    if (!load("combo")) return;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), tabs = 0, last_x = -1, ordered = 1, top_row = 999;
+    for (int i = 0; i < n; i++)
+        if (hits[i].action == BUI_HIT_TOUCH && !hits[i].arrow && hits[i].by >= 60) top_row = SDL_min(top_row, hits[i].y0);
+    for (int i = 0; i < n; i++) {
+        if (hits[i].action != BUI_HIT_TOUCH || hits[i].by >= 60) continue;
+        tabs++, ordered &= hits[i].bx > last_x, last_x = hits[i].bx;
+        if (hits[i].y1 > top_row) printf("battle_ui FAIL: combo: a tab below the rows\n"), failed = 1;
+    }
+    if (tabs != 3 || !ordered) printf("battle_ui FAIL: combo: %d tabs (in order %d), want 3\n", tabs, ordered), failed = 1;
+}
+
+/* An item on the party: a card per member (portrait, name), each touchable, side by side in the game's order, the
+ * chosen one lit. */
+static void expect_ally_cards(void) {
+    if (!load("allies")) return;
+    BuiState st;
+    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, &st), cards = 0, lit = -1, last_bx = -1, last_x = -1, ordered = 1;
+    for (int i = 0; i < n; i++) {
+        if (hits[i].action != BUI_HIT_TOUCH || hits[i].by < 60) continue;
+        if (hits[i].lit) lit = cards;
+        ordered &= hits[i].bx > last_bx && hits[i].x0 > last_x, last_bx = hits[i].bx, last_x = hits[i].x0;
+        cards++;
+    }
+    if (st != BUI_TARGETS || cards != 3 || lit != 1 || !ordered)
+        printf("battle_ui FAIL: allies: state %d, %d cards (lit %d, in order %d), want 5, 3 (1, 1)\n", st, cards, lit, ordered), failed = 1;
 }
 
 /* The chosen row's sum: the same through its frame's glow, another for another row. */
@@ -273,6 +328,9 @@ int main(int argc, char **argv) {
     expect_moves("techs_up", 1, 1); /* the last row shown chosen, more above and below */
     expect_moves("techs_mid", 1, 1); /* the second row chosen, the list at its top: no arrow above */
     expect_lit_sums();
+    expect_commands3();
+    expect_combo_tabs();
+    expect_ally_cards();
     expect_drag();
     expect_size(330, 248, 1, 192); /* 4:3, zoomed out the most: 330 * 192 / 248 = 255.5 */
     expect_size(330, 248, 0, 248);
@@ -280,7 +338,7 @@ int main(int argc, char **argv) {
     expect_composed_state("commands", BUI_COMMANDS);
     expect_composed_state("targets", BUI_TARGETS);
     expect_composed_state("field", BUI_NONE);
-    static const char *const layers[] = {"idle", "commands", "commands_tech", "techs", "techs_up", "items", "targets", "field", "black"};
+    static const char *const layers[] = {"idle", "commands", "commands_tech", "commands3", "combo", "allies", "items3", "techs", "techs_up", "items", "targets", "field", "black"};
     for (size_t i = 0; i < SDL_arraysize(layers); i++) {
         expect_layer(layers[i], 341, 192);
         expect_layer(layers[i], 441, 248);
