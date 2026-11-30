@@ -1284,6 +1284,8 @@ static void battle_ui_frame(const uint32_t *bottom) {
     bui_w = SETTING(SET_ZOOM_UI) ? cw * SCREEN_H / ch : cw; /* Original size: as when not zoomed out */
     bui_h = SETTING(SET_ZOOM_UI) ? SCREEN_H : ch;
     if (bui_w < SCREEN_W || bui_w > VIDEO_LINE_MAX || bui_h < SCREEN_H || bui_h > VIDEO_ROWS_MAX) return;
+    static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
+    if (bui_w != logged_w || bui_h != logged_h) rt_log("battle UI: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
     bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits));
     bui_on = bui_n > 0;
     if (bui_on) upload(&primary, 6, bui_px, 1);
@@ -1551,7 +1553,15 @@ int display_touch(float wx, float wy, int *x, int *y) { return display_screen_po
 
 int display_battle_ui_shown(void) { return bui_on; }
 
-int display_battle_tap(float wx, float wy, int *bx, int *by) {
+int display_battle_lit_at(int bx, int by) {
+    for (int i = 0; bui_on && i < bui_n; i++) {
+        const BuiHit *h = &bui_hits[i];
+        if (h->action == BUI_HIT_TOUCH && h->lit && abs(h->bx - bx) <= 6 && abs(h->by - by) <= 6) return 1;
+    }
+    return 0;
+}
+
+int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit) {
     int cw, ch, sx, sy;
     float px, py;
     if (!bui_on || !screen_slot(&primary, 0, &sx, &sy)) return BUI_HIT_NONE;
@@ -1563,7 +1573,7 @@ int display_battle_tap(float wx, float wy, int *bx, int *by) {
     for (int i = 0; i < bui_n; i++) {
         const BuiHit *h = &bui_hits[i];
         if (lx < h->x0 || lx >= h->x1 || ly < h->y0 || ly >= h->y1) continue;
-        *bx = h->bx, *by = h->by;
+        *bx = h->bx, *by = h->by, *lit = h->lit;
         return h->action;
     }
     return BUI_HIT_NONE;

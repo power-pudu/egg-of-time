@@ -87,6 +87,9 @@ static void expect_layer(const char *name, int w, int h) {
         snprintf(path, sizeof path, "%s/%s_%d.bmp", dump, name, w);
         SDL_Surface *out = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_ABGR8888, layer, w * 4);
         if (out) SDL_SaveBMP(out, path), SDL_DestroySurface(out);
+        for (int i = 0; i < n; i++) /* where to tap (EGG_TOUCH_POS "b<x>,<y>") */
+            printf("%s %dx%d hit %d: %d,%d-%d,%d -> %d,%d\n", name, w, h, hits[i].action, hits[i].x0, hits[i].y0, hits[i].x1,
+                   hits[i].y1, hits[i].bx, hits[i].by);
     }
     if (s == BUI_NONE) {
         int clear = n == 0;
@@ -155,6 +158,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < SDL_arraysize(layers); i++) {
         expect_layer(layers[i], 341, 192);
         expect_layer(layers[i], 441, 248);
+        expect_layer(layers[i], 426, 240); /* a 16:9 window zoomed out to 77% */
     }
     printf(failed ? "battle_ui: FAILED\n" : "battle_ui: all passed\n");
     return failed;

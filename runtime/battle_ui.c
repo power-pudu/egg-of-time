@@ -181,9 +181,9 @@ static int ink_at(const uint32_t *s, int x, int y) {
            (y > 0 && strong(s[(y - 1) * W + x])) || (y + 1 < H && strong(s[(y + 1) * W + x]));
 }
 
-static void add_hit(Out *o, Rect r, int action, int bx, int by) {
+static void add_hit(Out *o, Rect r, int action, int bx, int by, int lit) {
     if (o->n >= o->max) return;
-    o->hits[o->n++] = (BuiHit){(short)r.x, (short)r.y, (short)(r.x + r.w), (short)(r.y + r.h), (short)action, (short)bx, (short)by};
+    o->hits[o->n++] = (BuiHit){(short)r.x, (short)r.y, (short)(r.x + r.w), (short)(r.y + r.h), (short)action, (short)bx, (short)by, (char)lit};
 }
 
 static Rect clip(const Out *o, Rect r) {
@@ -255,7 +255,7 @@ static void button(Out *o, Rect r, const BuiButton *src, const Content *c, int h
     ui_panel_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, &UI_BAR);
     if (src->lit) ui_frame_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, UI_TEAL);
     draw_content(o, c, r.x + (r.w - c->width) / 2, r.y + (r.h - c->h) / 2);
-    if (hit) add_hit(o, r, BUI_HIT_TOUCH, src->x + src->w / 2, src->y + src->h / 2);
+    if (hit) add_hit(o, r, BUI_HIT_TOUCH, src->x + src->w / 2, src->y + src->h / 2, src->lit);
 }
 
 /* The acting member's panel (its column, from the last commands shown): shown while a list is open. Compose runs on
@@ -269,7 +269,7 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
                back ? back->h : 24};
     if (back) copy_rect(o, back->x, back->y, back->w, back->h, br.x, br.y);
     else ui_panel_in(o->l, o->w, (UiRect){br.x, br.y, br.w, br.h}, &UI_BAR);
-    add_hit(o, br, BUI_HIT_BACK, 0, 0);
+    add_hit(o, br, BUI_HIT_BACK, 0, 0, 0);
     const BuiButton *cell[16], *label = NULL;
     Content cc[16];
     int col[16], row[16], nc = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = 0, last_y = -100;
@@ -324,7 +324,7 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
     Rect rr = {MARGIN, MARGIN, run ? run->w : 28, run ? run->h : 24};
     if (run) copy_rect(&o, run->x, run->y, run->w, run->h, rr.x, rr.y);
     else ui_panel_in(layer, w, (UiRect){rr.x, rr.y, rr.w, rr.h}, &UI_BAR);
-    add_hit(&o, rr, BUI_HIT_RUN, 0, 0);
+    add_hit(&o, rr, BUI_HIT_RUN, 0, 0, 0);
     int says = 0; /* white letters on the help bar */
     for (int y = help ? help->y + INSET : H; y < (help ? help->y + help->h - INSET : 0); y++)
         for (int x = help->x + INSET; x < help->x + help->w - INSET; x++) says += white(bottom[y * W + x]);

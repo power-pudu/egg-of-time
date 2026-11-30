@@ -22,7 +22,7 @@ int battle_ui_lit(const uint32_t *bottom, BuiState s);
 
 /* A place of the layer that answers a tap: a DS touch at (bx, by) of the bottom screen, or Run (L+R held) / Back (B). */
 enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK };
-typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; } BuiHit;
+typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; char lit; } BuiHit; /* lit: the chosen one */
 
 /* Lays the bottom screen's menu out in the corners of a w x h layer (ABGR, 0 = transparent; w >= 256, h >= 192):
  * Run top left, the help text in a bar beside it, the party bottom left, the commands bottom right, lists and
