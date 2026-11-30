@@ -879,16 +879,24 @@ original bytes, and caches the result per region until the region is written.
   letters, a waiting one's grey), lists as a grid along the bottom with Back (B) at the bottom right and the list's
   tabs above it in a row inside the right edge (Combo: Single, Dual, Triple Tech). An item's party targets (a
   portrait card per member, 80 high) become a row of their names. Buttons get
-  the runtime's panels (teal frame when chosen); only their ink is copied, pulled together. Taps on it
+  the runtime's panels (teal frame when chosen); only their ink is copied, pulled together. A button found by its
+  rim reaches the backdrop's first column on its right (the rim stops 4 pixels in there, 2 on the left). Taps on it
   (`display_battle_tap`) touch the bottom screen at the button's centre on release, held 60 ms and 10 game frames
   (the J7's game ignored 6), hold L+R or press B; elsewhere a tap does nothing. The game takes a first touch on a
   button not yet chosen as choosing it, so if 20 game frames later the menu is the same and that button chosen, a
-  second touch follows there (again, up to 6 times: the game drops touches while a monster acts). A press that moves
-  is a drag (`battle_ui_drag`): each row's height of travel is a Down or Up (the game moves the chosen row and the
-  list follows; its arrows answer a touch a second late), a quick let-go flings on, slowing down. Each key waits
-  until the list changed (`battle_ui_lit_sum`: the chosen row's place and the list's white letters), pressed again
-  every 20 frames up to 6 times; it stops where the chosen row has no row or arrow that way. The game takes the
-  rows slowly on the J7 (about one a second while monsters act). The battle UI ends as the last enemy falls (ov003's
+  second touch follows there (again, up to 6 times: the game drops touches while a monster acts). The tech and item
+  lists scroll like a phone's (`runtime/battle_list.c`): the game draws only the entries it shows (3 techs, 8 items,
+  as sprites), but its list's place is two bytes of ov000 (the first entry shown, the chosen one among them: techs
+  0x0211af7e / 0x0211af75 + the acting member's slot at 0x0211af6b, their count at 0x0211b0a2 + slot; items 0x0211af7c
+  / 0x0211af7b), and written they show at once. So when a list opens, the first entry shown is written further and
+  further on, each entry the bottom screen then shows (not the chosen one: its frame glows) is copied whole, and the
+  place is put back; an entry is taken once the entries shown changed since the place did and then held still 4
+  game frames (the J7 draws a new place several frames late). The items' end is their empty cells (the game's arrows
+  do not follow a written place). The layer shows 4 rows of the copies at a fixed height, no arrows: a press that
+  moves 6 rows drags them (`battle_ui_scroll`), let go moving they fling on and slow down; a tapped entry is written
+  as the chosen one, and once shown chosen it is touched. The game's own moves (a tab) bring its chosen entry into
+  view. When the bytes disagree with the screen (the chosen entry shown elsewhere), the game's rows and arrows stay.
+  The battle UI ends as the last enemy falls (ov003's
   won flag at 0x02119520): the results' texts are not covered. `tools/battle_ui_test.c` checks it on bottom
   screens captured locally (never committed).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),

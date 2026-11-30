@@ -109,6 +109,7 @@ set(RUNTIME_SOURCES
     runtime/resume_files.c
     runtime/android_files.c
     runtime/ui_panel.c
+    runtime/battle_list.c
     runtime/battle_ui.c
     runtime/vpad.c
     runtime/steam_edges.c

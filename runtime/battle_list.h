@@ -1,0 +1,21 @@
+/* The battle menu's lists as phone lists (battle_list.c): in a DS-mode battle shown on one screen, the tech and item
+ * lists scroll whole on the battle UI's layer, from copies of every entry as the game drew it. */
+#ifndef EGG_BATTLE_LIST_H
+#define EGG_BATTLE_LIST_H
+
+#include <stdint.h>
+
+#include "battle_ui.h"
+
+/* Each presented frame of the battle UI (display.c): the bottom screen. The list to compose with, or NULL (no list
+ * open, or it cannot be read: the game's own rows and arrows then). */
+const BuiList *battle_list_frame(const uint32_t *bottom);
+/* The finger, each frame (main.c, the same thread): down at layer row ly; on_list: its press began on an entry. A
+ * fling goes on between presses. Returns 1 while the finger drags the list (a drag picks nothing). */
+int battle_list_finger(int down, int on_list, float ly, uint64_t ms);
+/* A tapped entry: the game is made to choose it; battle_list_touch then gives, once, where the bottom screen is to
+ * be touched to pick it (the chosen button: one touch picks it). */
+void battle_list_pick(int entry);
+int battle_list_touch(int *bx, int *by);
+
+#endif

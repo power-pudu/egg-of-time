@@ -11,6 +11,7 @@
 #include <stdio.h>
 
 #include "../runtime/battle_ui.h"
+#include "../runtime/ui_panel.h"
 
 static int failed;
 static const char *dir;
@@ -84,7 +85,7 @@ static const char *dump; /* argv[2]: each layer written there as <name>_<w>.bmp,
 static void expect_layer(const char *name, int w, int h) {
     if (!load(name)) return;
     BuiState s = battle_ui_state(px);
-    int n = battle_ui_compose(layer, w, h, px, hits, 64, NULL);
+    int n = battle_ui_compose(layer, w, h, px, NULL, hits, 64, NULL);
     if (dump) {
         char path[600];
         snprintf(path, sizeof path, "%s/%s_%d.bmp", dump, name, w);
@@ -171,14 +172,14 @@ static void expect_size(int cw, int ch, int zoom_ui, int want_h) {
 static void expect_composed_state(const char *name, BuiState want) {
     if (!load(name)) return;
     BuiState got = BUI_NONE;
-    battle_ui_compose(layer, 341, 192, px, hits, 64, &got);
+    battle_ui_compose(layer, 341, 192, px, NULL, hits, 64, &got);
     if (got != want) printf("battle_ui FAIL: %s: composed state %d, want %d\n", name, (int)got, (int)want), failed = 1;
 }
 
 /* A tech list's scroll arrows answer as such (+1: the list's next rows, below them; -1 above). */
 static void expect_arrows(const char *name, int want_up) {
     if (!load(name)) return;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), down = 0, up = 0;
+    int n = battle_ui_compose(layer, 341, 192, px, NULL, hits, 64, NULL), down = 0, up = 0;
     for (int i = 0; i < n; i++) down += hits[i].arrow == 1 && hits[i].by > 140, up += hits[i].arrow == -1 && hits[i].by < 70;
     if (down != 1 || up != want_up) printf("battle_ui FAIL: %s: arrows down %d up %d, want 1 and %d\n", name, down, up, want_up), failed = 1;
     BuiButton b[48];
@@ -188,21 +189,12 @@ static void expect_arrows(const char *name, int want_up) {
     if (k == 2 && SDL_abs(h[0] - h[1]) > 1) printf("battle_ui FAIL: %s: arrows %d and %d rows tall\n", name, h[0], h[1]), failed = 1;
 }
 
-/* Up and Down move the chosen row while a row or an arrow is that way. */
-static void expect_moves(const char *name, int up, int down) {
-    if (!load(name)) return;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL);
-    int got_up = battle_ui_can_move(hits, n, -1), got_down = battle_ui_can_move(hits, n, 1);
-    if (got_up != up || got_down != down)
-        printf("battle_ui FAIL: %s: moves up %d down %d, want %d and %d\n", name, got_up, got_down, up, down), failed = 1;
-}
-
 /* Three members, one ready (Crono, the middle column): his three commands only, Attack chosen; the others' dark
  * columns not touchable. */
 static void expect_commands3(void) {
     if (!load("commands3")) return;
     if (battle_ui_state(px) != BUI_COMMANDS) printf("battle_ui FAIL: commands3: state %d\n", (int)battle_ui_state(px)), failed = 1;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), touches = 0, middle = 0, lit = 0;
+    int n = battle_ui_compose(layer, 341, 192, px, NULL, hits, 64, NULL), touches = 0, middle = 0, lit = 0;
     for (int i = 0; i < n; i++) {
         if (hits[i].action != BUI_HIT_TOUCH) continue;
         touches++, middle += hits[i].bx >= 90 && hits[i].bx < 166, lit += hits[i].lit;
@@ -213,9 +205,24 @@ static void expect_commands3(void) {
 }
 
 /* Combo's tech list: its three tabs (Single, Dual, Triple Tech) all touchable, in the game's order, above the rows. */
+/* Each button found by its rim reaches its right border: the column after it is the backdrop's (nearly black). */
+static void expect_right_edges(const char *name) {
+    if (!load(name)) return;
+    BuiButton b[64];
+    int n = battle_ui_buttons(px, b, 64);
+    for (int i = 0; i < n; i++) {
+        if (b[i].lit || b[i].arrow || b[i].x + b[i].w >= 256) continue;
+        int y = SDL_max(b[i].y + 4, 0);
+        uint32_t in = px[y * 256 + b[i].x + b[i].w - 1], out = px[y * 256 + b[i].x + b[i].w];
+        int in_dark = (in & 0xFF) <= 20 && (in >> 8 & 0xFF) <= 20, out_dark = (out & 0xFF) <= 20 && (out >> 8 & 0xFF) <= 20;
+        if (in_dark || !out_dark)
+            printf("battle_ui FAIL: %s: the button at %d,%d (%d wide) ends off its right border\n", name, b[i].x, b[i].y, b[i].w), failed = 1;
+    }
+}
+
 static void expect_combo_tabs(void) {
     if (!load("combo")) return;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL), tabs = 0, last_x = -1, ordered = 1, top_row = 999;
+    int n = battle_ui_compose(layer, 341, 192, px, NULL, hits, 64, NULL), tabs = 0, last_x = -1, ordered = 1, top_row = 999;
     for (int i = 0; i < n; i++)
         if (hits[i].action == BUI_HIT_TOUCH && !hits[i].arrow && hits[i].by >= 60) top_row = SDL_min(top_row, hits[i].y0);
     for (int i = 0; i < n; i++) {
@@ -231,7 +238,7 @@ static void expect_combo_tabs(void) {
 static void expect_ally_cards(void) {
     if (!load("allies")) return;
     BuiState st;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, &st), cards = 0, lit = -1, last_bx = -1, last_x = -1, ordered = 1;
+    int n = battle_ui_compose(layer, 341, 192, px, NULL, hits, 64, &st), cards = 0, lit = -1, last_bx = -1, last_x = -1, ordered = 1;
     for (int i = 0; i < n; i++) {
         if (hits[i].action != BUI_HIT_TOUCH || hits[i].by < 60) continue;
         if (hits[i].lit) lit = cards;
@@ -242,67 +249,100 @@ static void expect_ally_cards(void) {
         printf("battle_ui FAIL: allies: state %d, %d cards (lit %d, in order %d), want 5, 3 (1, 1)\n", st, cards, lit, ordered), failed = 1;
 }
 
-/* The chosen row's sum: the same through its frame's glow, another for another row. */
-static uint32_t lit_sum_of(const char *name) {
-    if (!load(name)) return 0;
-    int n = battle_ui_compose(layer, 341, 192, px, hits, 64, NULL);
-    return battle_ui_lit_sum(px, hits, n);
+/* The list's entries as the bottom screen shows them: techs three rows (more below; scrolled: above too), items
+ * eight cells; none outside a list. */
+static void expect_entries(const char *name, int want_n, int want_down, int want_up) {
+    if (!load(name)) return;
+    BuiButton e[16];
+    BuiState s;
+    int down, up, n = battle_ui_entries(px, &s, e, 16, &down, &up);
+    if (n != want_n || down != want_down || up != want_up)
+        printf("battle_ui FAIL: %s: %d entries (down %d, up %d), want %d (%d, %d)\n", name, n, down, up, want_n, want_down,
+               want_up), failed = 1;
 }
 
-static void expect_lit_sums(void) {
-    uint32_t a = lit_sum_of("techs_glow_a"), b = lit_sum_of("techs_glow_b");
-    uint32_t t = lit_sum_of("techs"), m = lit_sum_of("techs_mid"), u = lit_sum_of("techs_up"), l = lit_sum_of("techs_last");
-    if (!a || a != b) printf("battle_ui FAIL: lit sum: %08x and %08x through the glow\n", a, b), failed = 1;
-    if (!t || t == m || m == u || t == u) printf("battle_ui FAIL: lit sum: rows %08x %08x %08x not told apart\n", t, m, u), failed = 1;
-    if (!l || l == u) printf("battle_ui FAIL: lit sum: the last row %08x and the list scrolled under it %08x\n", l, u), failed = 1;
-}
-
-/* Drags and flings: a finger's rows of the layer, one update per 16 ms frame; the rows moved. */
-static int drag_run(BuiDrag *d, const float *ys, int frames, int down_frames, uint64_t *t, int *gaps_ok, int *last_gap) {
-    int steps = 0;
-    uint64_t prev = 0;
-    for (int f = 0; f < frames; f++, *t += 16) {
-        int down = f < down_frames;
-        battle_ui_drag(d, down, down ? ys[f] : 0, *t);
-        int s = battle_ui_drag_next(d, *t);
-        if (!s) continue;
-        steps += s;
-        if (prev && *t - prev < 146) *gaps_ok = 0; /* a row at most every DRAG_STEP_MS */
-        if (prev) *last_gap = (int)(*t - prev);
-        prev = *t;
-    }
-    return steps;
-}
-
-static void expect_drag(void) {
-    float ys[64];
-    BuiDrag d = {0};
+/* A finger scrolling a list: a tap moves nothing, a drag moves it with the finger (within its ends), a flick flings
+ * on after the release and stops, a press stops a fling. One update per 16 ms frame. */
+static void expect_scroll(void) {
+    BuiScroll sc = {0};
+    float off = 50, max = 200;
     uint64_t t = 1000;
-    int ok = 1, gap = 0;
-    for (int f = 0; f < 64; f++) ys[f] = 120; /* a tap: no move */
-    int s = drag_run(&d, ys, 20, 4, &t, &ok, &gap);
-    if (s || d.dragging) printf("battle_ui FAIL: drag: a tap scrolled (%d) or dragged\n", s), failed = 1;
-    for (int f = 0; f < 64; f++) ys[f] = 120 - (f < 30 ? f * 2.2f : 66); /* up 3 rows (22 each), slowly, then still */
-    d = (BuiDrag){0};
-    s = drag_run(&d, ys, 64, 50, &t, &ok, &gap);
-    if (s != 3 || !d.dragging) printf("battle_ui FAIL: drag: up 3 rows gave %d (dragging %d)\n", s, d.dragging), failed = 1;
-    for (int f = 0; f < 64; f++) ys[f] = 60 + (f < 30 ? f * 1.5f : 45); /* down 2 rows */
-    d = (BuiDrag){0};
-    s = drag_run(&d, ys, 64, 50, &t, &ok, &gap);
-    if (s != -2) printf("battle_ui FAIL: drag: down 2 rows gave %d\n", s), failed = 1;
-    for (int f = 0; f < 64; f++) ys[f] = 150 - f * 15.0f; /* a flick: 1 row in 2 frames, released at once */
-    d = (BuiDrag){0};
-    s = drag_run(&d, ys, 120, 3, &t, &ok, &gap);
-    if (s <= 2) printf("battle_ui FAIL: drag: a flick went on %d rows\n", s), failed = 1;
-    if (gap <= 160) printf("battle_ui FAIL: drag: a flick did not slow down (last gap %d ms)\n", gap), failed = 1;
-    if (!ok) printf("battle_ui FAIL: drag: arrow touches closer than STEP_MS\n"), failed = 1;
-    d = (BuiDrag){0};
-    for (int f = 0; f < 64; f++) ys[f] = 150 - f * 15.0f;
-    t += 1000;
-    drag_run(&d, ys, 6, 3, &t, &ok, &gap); /* flung: then the list's end */
-    battle_ui_drag_stop(&d);
-    s = drag_run(&d, ys, 60, 0, &t, &ok, &gap);
-    if (s) printf("battle_ui FAIL: drag: %d rows after a stop\n", s), failed = 1;
+    for (int f = 0; f < 5; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 100 + (f & 1) * 3, t); /* a tap: jitter */
+    battle_ui_scroll(&sc, &off, max, 0, 0, t), t += 16;
+    if (off != 50) printf("battle_ui FAIL: scroll: a tap moved the list to %.1f\n", off), failed = 1;
+    int dragging = 0;
+    for (int f = 0; f <= 40; f++, t += 16) dragging |= battle_ui_scroll(&sc, &off, max, 1, 100 - f, t); /* up 40 */
+    if (!dragging || SDL_fabsf(off - (50 + 40 - BUI_DRAG_START)) > 0.5f)
+        printf("battle_ui FAIL: scroll: a drag up 40 rows moved it to %.1f (dragging %d)\n", off, dragging), failed = 1;
+    for (int f = 0; f < 30; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 60, t); /* still: then let go */
+    battle_ui_scroll(&sc, &off, max, 0, 0, t), t += 16;
+    float held = off;
+    for (int f = 0; f < 30; f++, t += 16) battle_ui_scroll(&sc, &off, max, 0, 0, t);
+    if (off != held) printf("battle_ui FAIL: scroll: let go still, it moved on (%.1f to %.1f)\n", held, off), failed = 1;
+    for (int f = 0; f < 4; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 150 - f * 12.0f, t); /* a flick up */
+    battle_ui_scroll(&sc, &off, max, 0, 0, t), t += 16;
+    float let_go = off, prev = off, last_step = 1e9f;
+    int slowed = 1;
+    for (int f = 0; f < 40; f++, t += 16) {
+        battle_ui_scroll(&sc, &off, max, 0, 0, t);
+        if (off - prev > last_step + 0.01f) slowed = 0;
+        last_step = off - prev, prev = off;
+    }
+    if (off - let_go < 20 || !slowed) printf("battle_ui FAIL: scroll: a flick went on %.1f rows (slowing %d)\n", off - let_go, slowed), failed = 1;
+    for (int f = 0; f < 400; f++, t += 16) battle_ui_scroll(&sc, &off, max, 0, 0, t);
+    if (sc.vel != 0 || off > max) printf("battle_ui FAIL: scroll: a fling never stopped (%.3f) or passed the end\n", sc.vel), failed = 1;
+    for (int f = 0; f < 4; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 150 - f * 12.0f, t); /* flicked again */
+    battle_ui_scroll(&sc, &off, max, 0, 0, t), t += 16;
+    battle_ui_scroll(&sc, &off, max, 1, 100, t), t += 16; /* a press stops it */
+    held = off;
+    for (int f = 0; f < 10; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 100, t);
+    if (off != held) printf("battle_ui FAIL: scroll: a press did not stop a fling\n"), failed = 1;
+    sc = (BuiScroll){0}, off = 0;
+    for (int f = 0; f <= 40; f++, t += 16) battle_ui_scroll(&sc, &off, max, 1, 100 + f, t); /* down at the top */
+    if (off != 0) printf("battle_ui FAIL: scroll: dragged past the list's top (%.1f)\n", off), failed = 1;
+}
+
+/* A scrolling list over the techs screen: ten entries (the screen's three, again), the view the same height at any
+ * offset, only entries in it touchable, each once, the chosen one framed in teal; no arrows. */
+static uint32_t entries_px[16 * 244 * 30];
+static unsigned char entries_have[16];
+
+static int list_view(BuiList *l, float offset, int *top, int *bottom, int *lit_framed, int *arrows) {
+    l->offset = offset;
+    int n = battle_ui_compose(layer, 426, 240, px, l, hits, 64, NULL), k = 0;
+    *top = 999, *bottom = -1, *lit_framed = 0, *arrows = 0;
+    for (int i = 0; i < n; i++) {
+        *arrows += hits[i].arrow != 0;
+        if (hits[i].action != BUI_HIT_ENTRY) continue;
+        k++, *top = SDL_min(*top, hits[i].y0), *bottom = SDL_max(*bottom, hits[i].y1);
+        if (hits[i].lit) *lit_framed = layer[hits[i].y0 * 426 + hits[i].x0 + 1] == UI_TEAL ||
+                                       layer[(hits[i].y1 - 1) * 426 + hits[i].x0 + 1] == UI_TEAL;
+    }
+    return k;
+}
+
+static void expect_list_view(void) {
+    if (!load("techs")) return;
+    BuiButton e[16];
+    BuiState s;
+    int down, up, n = battle_ui_entries(px, &s, e, 16, &down, &up);
+    if (n < 3) return;
+    BuiList l = {entries_px, entries_have, 10, 1, e[1].w, e[1].h, 8, -1, 0, 0}; /* the ninth chosen */
+    for (int i = 0; i < 10; i++) { /* the unchosen second row, again and again */
+        for (int y = 0; y < l.eh; y++)
+            for (int x = 0; x < l.ew; x++) entries_px[(i * l.eh + y) * l.ew + x] = px[(e[1].y + y) * 256 + e[1].x + x];
+        entries_have[i] = 1;
+    }
+    float max = battle_ui_list_max(&l);
+    int t0, b0, t1, b1, lit0, lit1, a0, a1;
+    int k0 = list_view(&l, 0, &t0, &b0, &lit0, &a0), k1 = list_view(&l, max / 2 + 5, &t1, &b1, &lit1, &a1);
+    if (max <= 0 || k0 != BUI_LIST_ROWS || k1 != BUI_LIST_ROWS + 1 || t0 != t1 || b0 != b1 || a0 || a1)
+        printf("battle_ui FAIL: list view: %d and %d entries shown, rows %d-%d and %d-%d, arrows %d %d (max %.0f)\n", k0, k1,
+               t0, b0, t1, b1, a0, a1, max), failed = 1;
+    list_view(&l, max, &t1, &b1, &lit1, &a1);
+    if (!lit1) printf("battle_ui FAIL: list view: the chosen entry not framed\n"), failed = 1;
+    if (battle_ui_list_reveal(&l, 9, 0) != max || battle_ui_list_reveal(&l, 0, max) != 0 || battle_ui_list_reveal(&l, 7, max) != max)
+        printf("battle_ui FAIL: list view: revealing entries\n"), failed = 1;
 }
 
 int main(int argc, char **argv) {
@@ -324,14 +364,17 @@ int main(int argc, char **argv) {
     expect_edge_button();
     expect_arrows("techs", 0);
     expect_arrows("techs_up", 1); /* scrolled: an arrow above the rows too */
-    expect_moves("techs", 0, 1);    /* the first row chosen, the list at its top */
-    expect_moves("techs_up", 1, 1); /* the last row shown chosen, more above and below */
-    expect_moves("techs_mid", 1, 1); /* the second row chosen, the list at its top: no arrow above */
-    expect_lit_sums();
+    expect_entries("techs", 3, 1, 0);
+    expect_entries("techs_up", 3, 1, 1);
+    expect_entries("items", 8, 1, 0);
+    expect_entries("commands", 0, 0, 0);
+    expect_list_view();
     expect_commands3();
+    static const char *const edged[] = {"idle", "commands", "commands3", "combo", "allies", "items3", "items", "techs", "targets"};
+    for (size_t i = 0; i < SDL_arraysize(edged); i++) expect_right_edges(edged[i]);
     expect_combo_tabs();
     expect_ally_cards();
-    expect_drag();
+    expect_scroll();
     expect_size(330, 248, 1, 192); /* 4:3, zoomed out the most: 330 * 192 / 248 = 255.5 */
     expect_size(330, 248, 0, 248);
     expect_size(426, 240, 1, 192);

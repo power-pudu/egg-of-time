@@ -96,7 +96,9 @@ int battle_ui_buttons(const uint32_t *s, BuiButton *out, int max) {
             int x0 = x;
             while (x < W && (lit_rim ? rim(s[y * W + x]) : dark_rim(s[y * W + x]))) x++;
             if (x - x0 < MIN_RUN) continue;
-            BuiButton b = {(short)(x0 - 2), (short)(y - 2), (short)(x - x0 + 4), 0, 0, (char)dim, 0};
+            int x1 = x; /* the right border: the rim stops further in on that side, so to the backdrop's first column */
+            while (x1 < W && x1 - x < 6 && !black(s[(y + 2) * W + x1])) x1++;
+            BuiButton b = {(short)(x0 - 2), (short)(y - 2), (short)(x1 - x0 + 2), 0, 0, (char)dim, 0};
             int y1 = y + 2;
             while (y1 < H && y1 - y < 96 && !black(s[y1 * W + x0])) y1++;
             b.h = (short)(y1 < H && y1 - y < 96 ? y1 - b.y + 1 : 24);
@@ -279,9 +281,51 @@ static void button(Out *o, Rect r, const BuiButton *src, const Content *c, int h
  * one thread (the presenting one). */
 static int acting_x = 8;
 
+/* A scrolling list's rows: all of them, their pitch, those shown (fixed for a list), the view's height. */
+static int list_rows(const BuiList *l) { return (l->count + l->cols - 1) / l->cols; }
+static int list_pitch(const BuiList *l) { return l->eh + GAP; }
+static int list_shown(const BuiList *l) { return SDL_min(list_rows(l), BUI_LIST_ROWS); } /* fixed for a list */
+static int list_view_h(const BuiList *l) { return list_shown(l) * list_pitch(l) - GAP; }
+
+/* The header or tabs (Combo: three) in a row above the list at gy, from gx, inside the right margin. */
+static void labels(Out *o, const BuiButton *const *label, int nl, int gx, int gy) {
+    Content lc[3];
+    int row_w = -GAP;
+    for (int k = 0; k < nl; k++) lc[k] = content(o, label[k]), row_w += SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W) + GAP;
+    for (int k = 0, lx = SDL_min(gx, o->w - MARGIN - row_w); k < nl; k++) {
+        Rect r = {lx, gy - GAP - (lc[k].h + 2 * PAD_Y), SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W), lc[k].h + 2 * PAD_Y};
+        button(o, r, label[k], &lc[k], !is_header(label[k])); /* a tab switches; the header only names the command */
+        lx += r.w + GAP;
+    }
+}
+
+/* A scrolling list (BuiList): its rows above Back's left side, a fixed BUI_LIST_ROWS high, each entry the game's own
+ * button (a frame of the game's teal on the chosen one); the part of an entry outside the view is cut. Each shown
+ * entry is a hit (BUI_HIT_ENTRY). */
+static void scroll_list(Out *o, const BuiList *l, const Rect *br, const BuiButton *const *label, int nl) {
+    int pitch = list_pitch(l), vh = list_view_h(l), vw = l->cols * (l->ew + GAP) - GAP;
+    int vx = br->x - GAP - vw, vy = o->h - MARGIN - vh, off = (int)SDL_floorf(l->offset);
+    for (int i = 0; i < l->count; i++) {
+        int ex = vx + i % l->cols * (l->ew + GAP), ey = vy + i / l->cols * pitch - off;
+        int y0 = SDL_max(ey, vy), y1 = SDL_min(ey + l->eh, vy + vh);
+        if (y1 <= y0) continue;
+        const uint32_t *e = l->px + (size_t)i * (size_t)(l->ew * l->eh);
+        if (!l->have[i]) ui_panel_in(o->l, o->w, (UiRect){ex, y0, l->ew, y1 - y0}, &UI_BAR); /* not drawn yet */
+        for (int y = y0; y < y1 && y < o->h; y++) {
+            for (int x = 0; x < l->ew && ex + x < o->w; x++) {
+                int fx = x < 2 || x >= l->ew - 2 || y - ey < 2 || ey + l->eh - y <= 2; /* the chosen one's frame */
+                uint32_t p = i == l->lit && fx ? UI_TEAL : l->have[i] ? e[(y - ey) * l->ew + x] : 0;
+                if (p) o->l[y * o->w + ex + x] = p;
+            }
+        }
+        add_hit(o, (Rect){ex, y0, l->ew, y1 - y0}, BUI_HIT_ENTRY, i, 0, i == l->lit);
+    }
+    labels(o, label, nl, vx, vy);
+}
+
 /* A list or the targets: a grid along the bottom, in the game's columns, Back at its right end, the scroll arrows
- * above Back, the targets' header (or the tech list's tab) above the grid. */
-static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
+ * above Back, the targets' header (or the tech list's tab) above the grid; with l, that list scrolling instead. */
+static void list(Out *o, const BuiButton *b, int n, const BuiButton *back, const BuiList *l) {
     Rect br = {o->w - MARGIN - (back ? back->w : 28), o->h - MARGIN - (back ? back->h : 24), back ? back->w : 28,
                back ? back->h : 24};
     if (back) copy_rect(o, back->x, back->y, back->w, back->h, br.x, br.y);
@@ -311,17 +355,13 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
         cw = SDL_max(cw, cc[nc].width + 2 * PAD_X), ch = SDL_max(ch, cc[nc].h + 2 * PAD_Y);
         nc++;
     }
+    if (l && l->count > 0) {
+        scroll_list(o, l, &br, label, nl);
+        return;
+    }
     int gx = br.x - GAP - cols * (cw + GAP) + GAP, gy = o->h - MARGIN - rows * (ch + GAP) + GAP;
     for (int k = 0; k < nc; k++) button(o, (Rect){gx + col[k] * (cw + GAP), gy + row[k] * (ch + GAP), cw, ch}, cell[k], &cc[k], 1);
-    Content lc[3];
-    int row_w = -GAP;
-    for (int k = 0; k < nl; k++) lc[k] = content(o, label[k]), row_w += SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W) + GAP;
-    for (int k = 0, lx = SDL_min(gx, o->w - MARGIN - row_w); k < nl; k++) { /* in a row above the rows, in the game's
-                                                                               * order, inside the right margin */
-        Rect r = {lx, gy - GAP - (lc[k].h + 2 * PAD_Y), SDL_max(lc[k].width + 2 * PAD_X, MIN_BUTTON_W), lc[k].h + 2 * PAD_Y};
-        button(o, r, label[k], &lc[k], !is_header(label[k])); /* a tab switches; the header only names the command */
-        lx += r.w + GAP;
-    }
+    labels(o, label, nl, gx, gy);
     int ay = br.y - GAP, first_row = nc ? cell[0]->y : 96;
     for (int i = n - 1; i >= 0; i--) {
         if (!b[i].arrow) continue;
@@ -336,56 +376,67 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back) {
     }
 }
 
-/* Dragging: DRAG_START rows of the layer make a press a drag; DRAG_ROW rows (a list row's height) one row, at most
- * one per DRAG_STEP_MS (the key, held TAP_MS and 4 game frames, then released). A fling: let go faster
- * than FLING_SPEED rows per ms, FLING_ROWS rows per row/ms more (at most FLING_MAX), each touch FLING_SLOW ms after
- * the last one's gap. */
-enum { DRAG_START = 6, DRAG_ROW = 22, DRAG_STEP_MS = 150, FLING_MAX = 12, FLING_SLOW = 25 };
-#define FLING_SPEED 0.25f
-#define FLING_ROWS 10.0f
+/* ---- scrolling lists ---- */
 
-void battle_ui_drag(BuiDrag *d, int down, float ly, uint64_t ms) {
-    if (down && !d->down) { /* a press: it stops a fling */
-        *d = (BuiDrag){1, 0, ly, ly, 0, ms, d->next, 0, 0, 0};
-    } else if (down) {
-        float dt = (float)(ms - d->t);
-        if (dt > 0) d->vel = 0.5f * d->vel + 0.5f * (d->y - ly) / dt;
-        d->y = ly, d->t = ms;
-        float moved = d->y0 - ly; /* up: the list's next rows */
-        if (!d->dragging && SDL_fabsf(moved) >= DRAG_START) d->dragging = 1;
-        int rows = (int)(moved / DRAG_ROW);
-        if (d->dragging && rows != d->done) d->pending += rows - d->done, d->done = rows;
-    } else if (d->down) { /* let go */
-        d->down = 0;
-        float speed = SDL_fabsf(d->vel);
-        if (d->dragging && speed >= FLING_SPEED) {
-            int more = SDL_min(FLING_MAX, (int)(speed * FLING_ROWS + 0.5f));
-            d->pending += d->vel > 0 ? more : -more;
-        }
+int battle_ui_entries(const uint32_t *bottom, BuiState *s, BuiButton *out, int max, int *down, int *up) {
+    BuiButton b[MAX_BUTTONS];
+    int n = battle_ui_buttons(bottom, b, MAX_BUTTONS), k = 0, first_y = -1;
+    *down = *up = 0;
+    *s = state_of(b, n);
+    if (*s != BUI_TECHS && *s != BUI_ITEMS) return 0;
+    for (int i = 0; i < n && k < max; i++) { /* from the top, then left to right (battle_ui_buttons' order) */
+        if (*s == BUI_TECHS ? !is_row(&b[i]) : !is_cell(&b[i])) continue;
+        if (first_y < 0) first_y = b[i].y;
+        out[k++] = b[i];
     }
+    for (int i = 0; i < n && k; i++)
+        if (b[i].arrow) *(b[i].y < first_y ? up : down) = 1;
+    return k;
 }
 
-int battle_ui_drag_next(BuiDrag *d, uint64_t ms) {
-    if (!d->pending || ms < d->next) return 0;
-    int step = d->pending > 0 ? 1 : -1;
-    d->pending -= step;
-    if (!d->down) d->flung++; /* after the release: the fling's, ever slower */
-    d->next = ms + DRAG_STEP_MS + (uint64_t)(d->flung * FLING_SLOW);
-    return step;
+float battle_ui_list_max(const BuiList *l) { return (float)((list_rows(l) - list_shown(l)) * list_pitch(l)); }
+
+float battle_ui_list_reveal(const BuiList *l, int i, float offset) {
+    float top = (float)(i / l->cols * list_pitch(l)), bottom = top + (float)l->eh;
+    if (top < offset) offset = top;
+    if (bottom > offset + (float)list_view_h(l)) offset = bottom - (float)list_view_h(l);
+    return SDL_clamp(offset, 0.0f, battle_ui_list_max(l));
 }
 
-void battle_ui_drag_stop(BuiDrag *d) { d->pending = 0; }
+/* A fling slows to 1/e every FLING_MS; under STOP_SPEED rows per ms it stops. The speed is the finger's over its
+ * last few updates (each update's weighs half). */
+#define FLING_MS 325.0f
+#define STOP_SPEED 0.02f
 
-int battle_ui_can_move(const BuiHit *hits, int n, int dir) {
-    const BuiHit *lit = NULL;
-    for (int i = 0; i < n; i++) {
-        if (hits[i].arrow == dir) return 1;
-        if (hits[i].action == BUI_HIT_TOUCH && hits[i].lit && !hits[i].arrow) lit = &hits[i];
+int battle_ui_scroll(BuiScroll *s, float *offset, float max, int down, float ly, uint64_t ms) {
+    float dt = s->t && ms > s->t ? (float)(ms - s->t) : 0.0f;
+    if (down && !s->down) { /* a press: it stops a fling */
+        s->down = 1, s->dragging = 0, s->y = ly, s->vel = 0;
+        s->t = ms;
+        return 0;
     }
-    for (int i = 0; lit && i < n; i++) { /* a row that way, in the chosen one's column (the tab above the rows: no) */
-        const BuiHit *h = &hits[i];
-        if (h->action != BUI_HIT_TOUCH || h->arrow || h->by < 50 || SDL_abs(h->bx - lit->bx) > 30) continue;
-        if (dir > 0 ? h->by > lit->by + 6 : h->by < lit->by - 6) return 1;
+    s->t = ms;
+    if (down) {
+        float moved = s->y - ly; /* up: later entries */
+        if (!s->dragging && SDL_fabsf(moved) < BUI_DRAG_START) return 0;
+        if (!s->dragging) moved = moved > 0 ? moved - BUI_DRAG_START : moved + BUI_DRAG_START; /* no jump */
+        s->dragging = 1;
+        if (dt > 0) s->vel = 0.5f * s->vel + 0.5f * moved / dt;
+        *offset = SDL_clamp(*offset + moved, 0.0f, max);
+        s->y = ly;
+        return 1;
+    }
+    if (s->down) { /* let go: a drag flings on at its speed */
+        s->down = 0;
+        if (!s->dragging) s->vel = 0;
+        s->dragging = 0;
+        return 0;
+    }
+    if (s->vel != 0 && dt > 0) {
+        *offset += s->vel * dt;
+        s->vel *= SDL_expf(-dt / FLING_MS);
+        if (*offset <= 0 || *offset >= max || SDL_fabsf(s->vel) < STOP_SPEED) s->vel = 0;
+        *offset = SDL_clamp(*offset, 0.0f, max);
     }
     return 0;
 }
@@ -397,7 +448,8 @@ void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h) {
     if (*h < H) *h = H;
 }
 
-int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits, BuiState *state) {
+int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, const BuiList *l, BuiHit *hits, int max_hits,
+                      BuiState *state) {
     for (int i = 0; i < w * h; i++) layer[i] = 0;
     BuiButton b[MAX_BUTTONS];
     int n = battle_ui_buttons(bottom, b, MAX_BUTTONS);
@@ -420,7 +472,7 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
     int says = 0; /* white letters on the help bar */
     for (int y = help ? help->y + INSET : H; y < (help ? help->y + help->h - INSET : 0); y++)
         for (int x = help->x + INSET; x < help->x + help->w - INSET; x++) says += white(bottom[y * W + x]);
-    if (says >= 8) copy_rect(&o, help->x, help->y, help->w, help->h, rr.x + rr.w + GAP, MARGIN);
+    if (says >= 8 && !(l && l->busy)) copy_rect(&o, help->x, help->y, help->w, help->h, rr.x + rr.w + GAP, MARGIN);
     /* The party panels (portrait, HP, MP, ATB: rows 0-30). */
     int panels[3], np = 0;
     for (int i = 0; i < n && np < 3; i++)
@@ -433,7 +485,7 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
     } else { /* a list open: the acting member's panel under Run */
         for (int k = 0; k < np; k++) {
             const BuiButton *p = &b[panels[k]];
-            if (np > 1 && abs(p->x - acting_x) > 20) continue;
+            if (np > 1 && (l && l->slot >= 0 ? k != l->slot : abs(p->x - acting_x) > 20)) continue;
             copy_rect(&o, p->x, 0, p->w, PANEL_H, MARGIN, rr.y + rr.h + GAP);
             break;
         }
@@ -463,20 +515,7 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, Bui
             button(&o, (Rect){x, y, bw, bh}, c[k], &cc[k], 1);
         }
     } else if (st != BUI_IDLE) {
-        list(&o, b, n, back);
+        list(&o, b, n, back, l && (st == BUI_TECHS || st == BUI_ITEMS) ? l : NULL);
     }
     return o.n;
-}
-
-uint32_t battle_ui_lit_sum(const uint32_t *bottom, const BuiHit *hits, int n) {
-    for (int i = 0; i < n; i++) {
-        const BuiHit *h = &hits[i];
-        if (h->action != BUI_HIT_TOUCH || !h->lit || h->arrow) continue;
-        uint32_t sum = 2166136261u ^ (uint32_t)(h->by << 16 | h->bx); /* FNV-1a */
-        for (int y = 28; y < 160; y++) /* the list's letters (a scroll keeps the chosen row's place), not the glow */
-            for (int x = 0; x < W; x++)
-                if (white(bottom[y * W + x])) sum = (sum ^ (uint32_t)(y * W + x)) * 16777619u;
-        return sum ? sum : 1;
-    }
-    return 0;
 }

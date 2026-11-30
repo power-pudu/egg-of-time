@@ -48,6 +48,7 @@
 #include "system_menu.h"
 #include "ui_font.h"
 #include "ui_text.h"
+#include "battle_list.h"
 #include "battle_ui.h"
 #include "video.h"
 #include "vpad.h"
@@ -1287,7 +1288,8 @@ static void battle_ui_frame(const uint32_t *bottom) {
     if (bui_w > VIDEO_LINE_MAX || bui_h > VIDEO_ROWS_MAX) return;
     static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
     if (bui_w != logged_w || bui_h != logged_h) rt_log("battle UI: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
-    bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, bui_hits, (int)SDL_arraysize(bui_hits), &bui_state);
+    bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, battle_list_frame(bottom), bui_hits, (int)SDL_arraysize(bui_hits),
+                              &bui_state);
     bui_on = bui_n > 0;
     bui_bottom = bottom;
     if (bui_on) upload(&primary, 6, bui_px, 1);
@@ -1555,17 +1557,13 @@ int display_touch(float wx, float wy, int *x, int *y) { return display_screen_po
 
 int display_battle_ui_shown(void) { return bui_on; }
 
-uint32_t display_battle_lit_sum(void) { return bui_on ? battle_ui_lit_sum(bui_bottom, bui_hits, bui_n) : 0; }
-
-int display_battle_can_move(int dir) { return bui_on && battle_ui_can_move(bui_hits, bui_n, dir); }
-
 int display_battle_state(void) { return bui_on ? (int)bui_state : BUI_NONE; }
 
 int display_battle_lit_at(int bx, int by) {
-    for (int i = 0; bui_on && i < bui_n; i++) {
-        const BuiHit *h = &bui_hits[i];
-        if (h->action == BUI_HIT_TOUCH && h->lit && abs(h->bx - bx) <= 6 && abs(h->by - by) <= 6) return 1;
-    }
+    BuiButton b[48];
+    int n = bui_on ? battle_ui_buttons(bui_bottom, b, 48) : 0;
+    for (int i = 0; i < n; i++)
+        if (b[i].lit && bx >= b[i].x && bx < b[i].x + b[i].w && by >= b[i].y && by < b[i].y + b[i].h) return 1;
     return 0;
 }
 

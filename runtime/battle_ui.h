@@ -21,39 +21,55 @@ BuiState battle_ui_state(const uint32_t *bottom);
 int battle_ui_lit(const uint32_t *bottom, BuiState s);
 
 /* A place of the layer that answers a tap: a DS touch at (bx, by) of the bottom screen, or Run (L+R held) / Back (B). */
-enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK };
-/* lit: the chosen one; arrow: a list's scroll arrow, +1 down (its next rows), -1 up, else 0. */
+enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK, BUI_HIT_ENTRY };
+/* ENTRY: an entry of a scrolling list (BuiList), bx its number. lit: the chosen one; arrow: a list's scroll arrow
+ * (no BuiList), +1 down (its next rows), -1 up, else 0. */
 typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; char lit, arrow; } BuiHit;
+struct BuiList;
 
 /* Lays the bottom screen's menu out in the corners of a w x h layer (ABGR, 0 = transparent; w >= 256, h >= 192):
  * Run top left, the help text in a bar beside it, the party bottom left, the commands bottom right, lists and
- * targets as a grid along the bottom with Back. Returns the hits (at most max_hits); 0 and a clear layer outside a
- * battle menu (BUI_NONE). *state (when not NULL): the menu's state. */
-int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, BuiHit *hits, int max_hits, BuiState *state);
+ * targets as a grid along the bottom with Back; with list (not NULL), that list scrolling there instead of the
+ * game's rows and arrows. Returns the hits (at most max_hits); 0 and a clear layer outside a battle menu (BUI_NONE).
+ * *state (when not NULL): the menu's state. */
+int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, const struct BuiList *list, BuiHit *hits,
+                      int max_hits, BuiState *state);
 /* The layer's size over a picture showing cw x ch pixels: those, or with zoom_ui (Zoomed out text at Original size)
  * 192 rows and the picture's ratio; never under the DS screen's 256 x 192. */
 void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h);
 
-/* Scrolling a list by dragging it: a finger moving up a row's height (of the layer) is one row on (main.c: Down; the
- * game moves the chosen row, the list follows), down one row back; let go while moving fast, it flings on, slowing
- * down. A touch that moved past a few rows of the layer is a drag: it picks nothing. Zeroed before the first use. */
-typedef struct BuiDrag {
+/* The list the bottom screen shows (techs: its rows; items: its cells, empty ones too, left to right then down), in
+ * the game's order; *down / *up: its arrows show more entries that way; *s: the menu's state. Their count (0 outside
+ * a list). */
+int battle_ui_entries(const uint32_t *bottom, BuiState *s, BuiButton *out, int max, int *down, int *up);
+
+/* A scrolling list (battle_list.c keeps it): every entry of the game's list as the game drew it, ew x eh pixels
+ * each (the bottom screen's, ABGR) at px + i * ew * eh, have[i] once drawn. The layer shows BUI_LIST_ROWS rows of it
+ * (fewer if the list has fewer), offset layer rows past its first; no arrows. busy: the entries are being gathered
+ * (the help bar, which follows the game's chosen entry meanwhile, is not shown). slot: the acting member's panel
+ * (0-2; -1: the last commands'). */
+enum { BUI_LIST_ROWS = 4 };
+typedef struct BuiList {
+    const uint32_t *px;
+    const unsigned char *have;
+    int count, cols, ew, eh, lit, slot;
+    float offset;
+    char busy;
+} BuiList;
+/* How far the list scrolls: its rows past the shown ones, in layer rows. */
+float battle_ui_list_max(const BuiList *l);
+/* The offset that shows entry i whole, nearest to offset. */
+float battle_ui_list_reveal(const BuiList *l, int i, float offset);
+
+/* A finger scrolling a list: offset follows it (up: the later entries), let go moving, it flings on and slows down.
+ * A press that moved under BUI_DRAG_START layer rows is a tap. Zeroed before the first use; one update per frame
+ * (down: the finger at layer row ly; ms: now). Returns 1 while the finger drags. */
+enum { BUI_DRAG_START = 6 };
+typedef struct BuiScroll {
     char down, dragging;
-    float y0, y, vel;     /* where the press began and the finger last was (layer rows); its speed (rows per ms, up +) */
-    uint64_t t, next;     /* the last update; the next arrow touch's earliest time (ms) */
-    int done, pending, flung; /* rows touched for this drag; arrow touches owed (+ down); those made by the fling */
-} BuiDrag;
-/* One update per frame: the finger (down, at layer row ly) at ms. */
-void battle_ui_drag(BuiDrag *d, int down, float ly, uint64_t ms);
-/* The row to move now (+1 on, -1 back, 0 none), at most one per DRAG_STEP_MS, slower along a fling; the caller asks
- * only when the game can take one. */
-int battle_ui_drag_next(BuiDrag *d, uint64_t ms);
-/* Up (dir -1) or Down (+1) moves the chosen row of the list in the hits: a row that way in its column, or an arrow. */
-int battle_ui_can_move(const BuiHit *hits, int n, int dir);
-/* The chosen row's place and the list's letters (white: the chosen frame's glow brightens the steel, not them),
- * summed: changes when Up or Down was taken (another row chosen, or the list scrolled under it). 0: none chosen. */
-uint32_t battle_ui_lit_sum(const uint32_t *bottom, const BuiHit *hits, int n);
-/* No more rows: the list's end (no arrow that way) or another menu. */
-void battle_ui_drag_stop(BuiDrag *d);
+    float y, vel; /* the finger's last row; the list's speed (layer rows per ms, + later entries) */
+    uint64_t t;
+} BuiScroll;
+int battle_ui_scroll(BuiScroll *s, float *offset, float max, int down, float ly, uint64_t ms);
 
 #endif

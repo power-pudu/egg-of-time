@@ -11,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include "battle_list.h"
 #include "battle_ui.h"
 #include "cheevos.h"
 #include "controls.h"
@@ -306,7 +307,7 @@ static uint32_t auto_keys(Uint64 now) {
 }
 
 /* A TOUCH entry of EGG_AUTOKEYS under way: 1, and where (EGG_TOUCH_POS="x,y[;x,y...]": the n-th TOUCH entry uses
- * the n-th position; default the screen's centre). */
+ * the n-th position; default the screen's centre; "x,y>x2,y2": a drag from one to the other over the entry's time). */
 static int auto_touch_at(Uint64 now, int *x, int *y, int *layer) {
     if (!(auto_keys(now) & AUTO_TOUCH)) return 0;
     *x = SCREEN_W / 2;
@@ -314,14 +315,20 @@ static int auto_touch_at(Uint64 now, int *x, int *y, int *layer) {
     *layer = 0;
     const char *pos = getenv("EGG_TOUCH_POS");
     int idx = 0;
+    float f = 0;
     for (int i = 0; i < autokey_count; i++) {
         if (autokeys[i].key != AUTO_TOUCH) continue;
-        if (now >= autokeys[i].at && now < autokeys[i].until) break;
+        if (now >= autokeys[i].at && now < autokeys[i].until) {
+            f = (float)(now - autokeys[i].at) / (float)(autokeys[i].until - autokeys[i].at);
+            break;
+        }
         idx++;
     }
     for (int i = 0; pos && *pos; i++) {
-        int px, py, b = *pos == 'b'; /* "b<x>,<y>": a point of the battle UI's layer */
-        if (sscanf(pos + b, "%d,%d", &px, &py) == 2) *x = px, *y = py, *layer = b;
+        int px, py, qx, qy, b = *pos == 'b'; /* "b<x>,<y>": a point of the battle UI's layer */
+        int got = sscanf(pos + b, "%d,%d>%d,%d", &px, &py, &qx, &qy);
+        if (got == 4) px += (int)SDL_lroundf((float)(qx - px) * f), py += (int)SDL_lroundf((float)(qy - py) * f);
+        if (got >= 2) *x = px, *y = py, *layer = b;
         if (i == idx) break;
         pos = strchr(pos, ';');
         if (pos) pos++;
@@ -531,21 +538,17 @@ int main(int argc, char **argv) {
      * screen's chosen one does): no second one. Looked at SECOND_FRAMES game frames after the touch, when the battle
      * UI shows the game's answer (the game takes several frames to open the next menu, and the bottom screen is
      * drawn every other frame there: video.c bottom_rows).
-     * A button's touch waits for the release: a press that moves is a drag (battle_ui_drag), scrolling a list with
-     * Down and Up (the game moves the chosen row, the list follows; its arrows answer a touch a second late and once)
-     * while the chosen row can go that way; it picks nothing. Run and Back act while held. */
+     * A button's touch waits for the release. A list (battle_list.c) scrolls under a finger pressed on it: a press
+     * that moves is a drag and picks nothing; a tap on an entry has the game choose it, then touches it there. Run
+     * and Back act while held. */
     /* Held TAP_MS and HOLD_FRAMES game frames: the game takes a menu's touch after 8 of its frames (the J7: 6 do
-     * nothing; KEY_FRAMES for Down and Up, which the J7 dropped at 1-2). A drag's row is looked at STEP_FRAMES after
-     * its key: the chosen row not changed (the game drops keys too while a monster acts), the key again, up to
-     * STEP_TRIES (about 2 s on the J7); then the next row. */
-    enum { SECOND_FRAMES = 20, SECOND_TRIES = 6, HOLD_FRAMES = 10, KEY_FRAMES = 6, STEP_FRAMES = 20, STEP_TRIES = 6 };
+     * nothing). */
+    enum { SECOND_FRAMES = 20, SECOND_TRIES = 6, HOLD_FRAMES = 10 };
     int bui_pressed = 0, bui_tap = 0, bui_tapped = 0, bui_wait = 0, bui_tries = 0, bui_bx = 0, bui_by = 0, bui_state = 0; /* the state pressed in */
+    int bui_entry = -1, bui_on_list = 0; /* the list's entry pressed (-1: a button); the press began on the list */
     int bui_tx = 0, bui_ty = 0; /* the touch the runtime holds until bui_touch_until: the tap or its second */
-    uint64_t bui_release = 0, bui_touch_from = 0, bui_key_from = 0; /* shown_serial when the tap's touch ended; began */
-    Uint64 bui_touch_until = 0, bui_key_until = 0;
-    uint32_t bui_key = 0, bui_key_sum = 0; /* a drag's Down or Up, held until bui_key_until; the chosen row then */
-    int bui_key_tries = 0;                  /* that row's keys so far; 0: none under way */
-    BuiDrag bui_drag = {0};
+    uint64_t bui_release = 0, bui_touch_from = 0; /* shown_serial when the tap's touch ended; began */
+    Uint64 bui_touch_until = 0;
     uint32_t pad_prev = 0;
     float tap_wx = 0, tap_wy = 0;
     while (running && !SDL_GetAtomicInt(&game_finished)) {
@@ -664,15 +667,18 @@ int main(int argc, char **argv) {
             float row;
             int act = display_battle_tap(bwx, bwy, &bx, &by, &lit, &row);
             if (!bui_pressed) { /* a press: a tap, unless it moves; it ends a fling and a second touch to come */
-                bui_tap = act == BUI_HIT_TOUCH, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
-                if (bui_tap) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
+                bui_tap = act == BUI_HIT_TOUCH || act == BUI_HIT_ENTRY, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
+                bui_on_list = act == BUI_HIT_ENTRY, bui_entry = bui_on_list ? bx : -1;
+                if (act == BUI_HIT_TOUCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
             }
-            battle_ui_drag(&bui_drag, 1, row, now_ms);
-            if (bui_drag.dragging) bui_tap = 0;
+            if (battle_list_finger(1, bui_on_list, row, now_ms)) bui_tap = 0;
             else if (act == BUI_HIT_RUN || act == BUI_HIT_BACK) bui_action = act;
         } else if (battle_ui) {
-            battle_ui_drag(&bui_drag, 0, 0, now_ms);
-            if (bui_pressed && bui_tap) { /* released without moving: the tap's touch */
+            battle_list_finger(0, 0, 0, now_ms);
+            if (bui_pressed && bui_tap && bui_entry >= 0) { /* an entry: chosen first (battle_list_touch) */
+                battle_list_pick(bui_entry);
+                bui_tap = 0;
+            } else if (bui_pressed && bui_tap) { /* released without moving: the tap's touch */
                 bui_tx = bui_bx, bui_ty = bui_by, bui_touch_until = now_ms + TAP_MS, bui_touch_from = shown_serial;
                 bui_tap = 0, bui_tapped = 1;
             } else if (bui_tapped && now_ms >= bui_touch_until && shown_serial >= bui_touch_from + HOLD_FRAMES) {
@@ -684,24 +690,15 @@ int main(int argc, char **argv) {
                 bui_wait = 0;
             }
         }
-        int key_held = bui_key_until && (now_ms < bui_key_until || shown_serial < bui_key_from + KEY_FRAMES);
-        int looked = battle_ui && !key_held && shown_serial >= bui_key_from + STEP_FRAMES;
-        if (looked && bui_key_tries) { /* the last row's key: taken (the chosen row changed), else again */
-            if (display_battle_lit_sum() != bui_key_sum) bui_key_tries = 0;
-            else if (bui_key_tries < STEP_TRIES) bui_key_tries++, bui_key_until = now_ms + TAP_MS, bui_key_from = shown_serial;
-            else bui_key_tries = 0, battle_ui_drag_stop(&bui_drag);
-        }
-        int step = looked && !bui_key_tries ? battle_ui_drag_next(&bui_drag, now_ms) : 0;
-        if (step) { /* a drag's row: Down or Up, while the chosen row can go that way */
-            if (display_battle_can_move(step))
-                bui_key = step > 0 ? KEY_DOWN : KEY_UP, bui_key_until = now_ms + TAP_MS, bui_key_from = shown_serial,
-                bui_key_sum = display_battle_lit_sum(), bui_key_tries = 1;
-            else battle_ui_drag_stop(&bui_drag);
+        int lbx, lby;
+        if (battle_ui && battle_list_touch(&lbx, &lby)) { /* the entry tapped is chosen: its touch */
+            bui_bx = bui_tx = lbx, bui_by = bui_ty = lby, bui_state = display_battle_state(), bui_tries = bui_wait = 0;
+            bui_touch_until = now_ms + TAP_MS, bui_touch_from = shown_serial, bui_tapped = 1;
         }
         if (battle_ui && bui_touch_until && (now_ms < bui_touch_until || shown_serial < bui_touch_from + HOLD_FRAMES))
             touching = 1, tx_ = bui_tx, ty_ = bui_ty;
         bui_pressed = battle_ui && down;
-        if (!battle_ui) bui_tap = bui_tapped = bui_wait = bui_key_tries = 0, bui_touch_until = bui_key_until = 0, bui_drag = (BuiDrag){0};
+        if (!battle_ui) bui_tap = bui_tapped = bui_wait = 0, bui_touch_until = 0;
         if (!battle_ui && down && display_touch(mx, my, &tx_, &ty_)) {
             touching = 1;
         } else if (!battle_ui && down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
@@ -726,7 +723,6 @@ int main(int argc, char **argv) {
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
 
         uint32_t bui_keys = bui_action == BUI_HIT_RUN ? KEY_L | KEY_R : bui_action == BUI_HIT_BACK ? KEY_B : 0;
-        if (battle_ui && key_held) bui_keys |= bui_key;
         rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys);
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
         int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);
