@@ -169,14 +169,14 @@ original bytes, and caches the result per region until the region is written.
     mods), and changed at once in game (`st_frame`, at VBlank on the game thread, about 80 ms): the files are rebuilt
     and served, then every copy of a text file in main RAM that is still byte for byte the file as served before
     (a 4-aligned `"\0\0\0\0TEXT"` and its whole served length: a changed copy, or a freed block reused, no longer
-    matches and is left alone) is written over with the new one and zeros after it. For the new file to fit, while a
-    Steam copy is connected every text file is served with room for any language, the game's own text included:
-    its size + 30% + 64 bytes (the most a language grows a file is 24%, Korean; German 18%), zeros after it, which
-    the game's blocks then hold. Text already drawn keeps its language until drawn again; a copy that does not match
-    (a save state's RAM from another language or build) takes the new language when the game reads the file again.
-    The extra letters below are a fixed function of the character, so text in RAM keeps meaning the same letters.
-    Without a Steam copy (nothing padded) a change waits for System Settings' restart (`st_power_on`) or the next
-    start.
+    matches and is left alone) is written over with the new one and zeros after it, when the new one fits in it.
+    Every file is served at its own size, no larger: the game keeps the text files it reads in a 256 KB heap
+    (0x0224e808) that a battle fills to its last 20 KB (the first Blue Imp battle in Guardia Forest: 14 files and
+    msg/big/monster.msg). Served with room for any language (+30% each, once done while a Steam copy was connected),
+    monster.msg found no room and the battle waited for it forever. Text already drawn keeps its language until
+    drawn again; a copy that does not match, or that the new file does not fit in (a longer language), takes the new
+    language when the game reads the file again. The extra letters below are a fixed function of the character, so
+    text in RAM keeps meaning the same letters.
     System Settings > Language lists the copy's languages after the game's own (`display_setting_count/get/set`):
     choosing one sets `steamtext` and `steamlang`, served at once; the restart prompt asks only for a change of
     the game's own language. The menu's text follows the Steam language chosen (`display_ui_language`), the

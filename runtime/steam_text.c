@@ -445,8 +445,8 @@ static void load_fonts(const char *lang) {
 
 /* ---- serving files ---- */
 
-/* Files rebuilt, waiting to be served: size bytes of data, served as cap bytes (zeros after them). */
-typedef struct Built { uint32_t id; uint8_t *data; size_t size, cap; } Built;
+/* Files rebuilt, waiting to be served: size bytes of data. */
+typedef struct Built { uint32_t id; uint8_t *data; size_t size; } Built;
 
 /* The files serve these bytes from now on: copied to a buffer of their own that card reads find past the ROM's end
  * (rt_rom.more: rt_rom.data never moves, sdat.c keeps pointers into it), their FAT entries pointed there. Returns 0
@@ -455,7 +455,7 @@ static uint8_t *overlay;
 static int serve(const Built *b, int n) {
     uint32_t base = (uint32_t)((rt_rom.size + 0x1FF) & ~(size_t)0x1FF);
     size_t end = 0;
-    for (int i = 0; i < n; i++) end = ((end + 3) & ~(size_t)3) + b[i].cap;
+    for (int i = 0; i < n; i++) end = ((end + 3) & ~(size_t)3) + b[i].size;
     if (!n || (uint64_t)base + end > 0xFFFFFFFFu) return 0;
     uint8_t *o = malloc(end);
     if (!o) return 0;
@@ -465,10 +465,9 @@ static int serve(const Built *b, int n) {
     for (int i = 0; i < n; i++) {
         at = (at + 3) & ~(size_t)3;
         memcpy(o + at, b[i].data, b[i].size);
-        memset(o + at + b[i].size, 0, b[i].cap - b[i].size);
         put32(rt_rom.data + fat + b[i].id * 8, (uint32_t)(base + at));
-        put32(rt_rom.data + fat + b[i].id * 8 + 4, (uint32_t)(base + at + b[i].cap));
-        at += b[i].cap;
+        put32(rt_rom.data + fat + b[i].id * 8 + 4, (uint32_t)(base + at + b[i].size));
+        at += b[i].size;
     }
     free(overlay);
     overlay = o, rt_rom.more = o, rt_rom.more_at = base, rt_rom.more_size = (uint32_t)end;
@@ -483,15 +482,6 @@ typedef struct File { char path[128]; uint32_t id, start, end; int modded; } Fil
 static File *files;
 static int file_count, listed, learned = -1; /* learned: -1 not tried yet */
 static char applied[16]; /* the language served, "" none */
-static int padded;        /* the files are served with room for any language (a Steam copy connected) */
-
-/* The room a text file is served with while a Steam copy is connected, so that any of the copy's languages can be
- * written over the game's copy of it in RAM later (st_frame): the most a language makes a file grow is 24% (Korean;
- * German 18%). */
-static size_t cap_of(const File *f) {
-    size_t n = f->end - f->start;
-    return (n + n * 3 / 10 + 64 + 3) & ~(size_t)3;
-}
 
 /* The dump's bytes of file id (rt_rom.path: never patched); NULL if unreadable. */
 static uint8_t *dump_file(SDL_IOStream *io, uint32_t id, uint32_t *size) {
@@ -595,24 +585,25 @@ static void restore(void) {
     rt_rom.more = NULL, rt_rom.more_at = rt_rom.more_size = 0;
     free(overlay), overlay = NULL;
     gfxfont_extra_reset();
-    applied[0] = 0, padded = 0;
+    applied[0] = 0;
 }
 
-/* Serves the text the settings ask for: the chosen Steam language's, else the game's own; with a Steam copy
- * connected, every file with room for any language (cap_of). 0 when nothing changed. */
+/* Serves the text the settings ask for: the chosen Steam language's, else the game's own. Each file is served at its
+ * own size, no larger: the game keeps the text files it reads in a 256 KB heap (0x0224e808), which a battle in Guardia
+ * Forest fills to 20 KB of its end, so room kept after every file (30% each) left no room for msg/big/monster.msg and
+ * the battle waited for it forever. 0 when nothing changed. */
 static int apply(void) {
     const char *lang = display_steam_text_language();
-    int pad = se_available();
-    if (!strcmp(lang, applied) && pad == padded) return 0;
-    if (!pad) {
-        if (*applied || padded) restore();
-        if (!*lang) return 1;
+    if (!strcmp(lang, applied)) return 0;
+    if (!*lang) {
+        restore();
+        return 1;
     }
     Uint64 t0 = SDL_GetTicks();
     list_files();
-    if (*lang && learned < 0) learned = learn(); /* from the game's own files, once */
-    if (*lang && !learned) rt_log("steam text: nothing to learn the codes from");
-    int use = *lang && learned > 0;
+    if (learned < 0) learned = learn(); /* from the game's own files, once */
+    if (!learned) rt_log("steam text: nothing to learn the codes from");
+    int use = learned > 0;
     if (use) load_fonts(lang), extras = 1;
     int served = 0, rebuilt = 0, kept = 0;
     long grown = 0; /* bytes the text files grew by */
@@ -625,10 +616,9 @@ static int apply(void) {
         size_t len = 0;
         uint8_t *out = use ? rebuild(&m, f->path, lang, &len, &kept) : NULL;
         if (out) rebuilt++, grown += (long)len - (long)(f->end - f->start);
-        else if (pad && (out = malloc(f->end - f->start)) != NULL) memcpy(out, rt_rom.data + f->start, len = f->end - f->start);
-        if (out) built[served++] = (Built){f->id, out, len, pad ? SDL_max(cap_of(f), len) : len};
+        if (out) built[served++] = (Built){f->id, out, len};
     }
-    if (*applied || padded) { /* the files not served again: the ROM's */
+    if (*applied) { /* the files not served again: the ROM's */
         uint32_t fat = le32(rt_rom.data + 0x48);
         for (int i = 0; i < file_count; i++) {
             put32(rt_rom.data + fat + files[i].id * 8, files[i].start);
@@ -639,13 +629,12 @@ static int apply(void) {
     }
     int ok = built && served && serve(built, served);
     snprintf(applied, sizeof applied, "%s", ok && rebuilt ? lang : "");
-    padded = ok && pad;
     if (!*applied) gfxfont_extra_reset(); /* no text uses them: the game's glyph routines as they were */
     for (int i = 0; built && i < file_count; i++) free(built[i].data);
     free(built);
     extras = 0;
-    if (*lang) rt_log("steam text: %s, %d files (%+ld KB) in %u ms; %d strings keep the game's text", lang, rebuilt,
-                      grown / 1024, (unsigned)(SDL_GetTicks() - t0), kept);
+    rt_log("steam text: %s, %d files (%+ld KB) in %u ms; %d strings keep the game's text", lang, rebuilt,
+           grown / 1024, (unsigned)(SDL_GetTicks() - t0), kept);
     return 1;
 }
 
@@ -690,7 +679,7 @@ static int patch_ram(const Old *old, const uint8_t *more, uint32_t more_at, uint
 
 void st_frame(void) {
     const char *lang = display_steam_text_language();
-    if (!padded || (!strcmp(lang, applied))) return; /* without room kept, a change waits for the game's boot */
+    if (!se_available() || !strcmp(lang, applied)) return; /* the Steam languages: a Steam copy connected */
     uint32_t fat = le32(rt_rom.data + 0x48);
     Old *old = malloc((size_t)(file_count + 1) * sizeof *old);
     if (!old) return;
