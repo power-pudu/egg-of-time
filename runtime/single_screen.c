@@ -1679,6 +1679,8 @@ int ss_bottom_shift(int *rows) {
 static SDL_AtomicInt menu_place, minimap_rows;
 
 int ss_menu_place(void) { return SDL_GetAtomicInt(&menu_place); }
+static SDL_AtomicInt pad_wanted;
+int ss_pad_wanted(void) { return SDL_GetAtomicInt(&pad_wanted); }
 static SDL_AtomicInt select_drawn;
 void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (int)current().obj : 0); } /* for this scene */
 int ss_select_opens_menu(void) {
@@ -1737,8 +1739,12 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     int map_ok = ss_enabled() && (sc.kind == SCENE_FIELD || sc.kind == SCENE_OVERWORLD) &&
                  !rt_overlay_resident(3) /* a battle */ && map_panel_shown(bottom);
     SDL_SetAtomicInt(&minimap_rows, map_ok ? video_box_top() : 0);
-    if (sc.kind == SCENE_FIELD || sc.kind == SCENE_WARP || sc.kind == SCENE_OVERWORLD || sc.kind == SCENE_RACE ||
-        sc.kind == SCENE_EPOCH_RIDE) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
+    int play = sc.kind == SCENE_FIELD || sc.kind == SCENE_WARP || sc.kind == SCENE_OVERWORLD || sc.kind == SCENE_RACE ||
+               sc.kind == SCENE_EPOCH_RIDE;
+    uint32_t cfg = rt_r32(CONFIG);
+    int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
+    SDL_SetAtomicInt(&pad_wanted, ss_main_alone() && play && (!rt_overlay_resident(3) /* a battle */ || classic));
+    if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);
         return wide_w;

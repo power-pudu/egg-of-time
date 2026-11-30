@@ -49,6 +49,7 @@
 #include "ui_font.h"
 #include "ui_text.h"
 #include "video.h"
+#include "vpad.h"
 
 #define WINDOW_SCALE 3
 #define SMOOTH_SCALE 4
@@ -157,6 +158,11 @@ static Setting settings[SET_COUNT] = {
     /* At power-on, the "Licensed by Nintendo" and Square Enix logos left out, and the intro movie (patches.c). */
     [SET_SKIP_LOGOS] = {"skiplogos", "Skip intro logos", 2, 0, onoff_names, onoff_labels},
     [SET_SKIP_MOVIE] = {"skipintro", "Skip intro movie", 2, 0, onoff_names, onoff_labels},
+    /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
+    [SET_PAD_SAVE] = {"padsave", "Pad: Quick save", 2, 0, onoff_names, onoff_labels},
+    [SET_PAD_LOAD] = {"padload", "Pad: Quick load", 2, 0, onoff_names, onoff_labels},
+    [SET_PAD_MENU] = {"padmenu", "Pad: System Settings", 2, 0, onoff_names, onoff_labels},
+    [SET_PAD_FF] = {"padff", "Pad: Fast forward", 2, 0, onoff_names, onoff_labels},
     /* The Steam version, read from the player's own copy (steam_edges.c), listed once one is connected. Import extended
      * maps: in widescreen, beside the rooms, the tiles the Steam release draws there. The others are still to come. */
     [SET_STEAM] = {"steamedges", "Import extended maps", 2, 1, yesno_names, yesno_labels},
@@ -1294,6 +1300,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_RenderClear(ren);
     int movie = movie_draw(ren);
     if (!movie) draw_screens(&primary);
+    if (!movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
     draw_message();
     draw_popup();
     if (capture_path[0]) {
@@ -1391,6 +1398,10 @@ int display_setting_shown(int id) {
     case SET_FONT_SMALL: return SETTING(SET_MODS) && gfxfont_has_ttf(1);
     case SET_RESOLUTION:
     case SET_FILTER: return !SETTING(SET_SHADER); /* a shader replaces them */
+    case SET_PAD_SAVE:
+    case SET_PAD_LOAD:
+    case SET_PAD_MENU:
+    case SET_PAD_FF: return vpad_enabled();
     default: return 1;
     }
 }

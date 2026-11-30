@@ -28,6 +28,7 @@
 #include "system_menu.h"
 #include "ui_text.h"
 #include "video.h"
+#include "vpad.h"
 
 static SDL_AtomicInt game_finished;
 
@@ -422,6 +423,11 @@ static SDL_Gamepad *first_gamepad(void) {
 
 int main(int argc, char **argv) {
     open_log();
+#ifdef __ANDROID__
+    /* Landscape, either way up (the manifest's sensorLandscape): SDL otherwise lets a resizable window turn to
+     * portrait. Portrait comes as a layout of its own (later). */
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_Init: %s", SDL_GetError());
         return 1;
@@ -504,11 +510,13 @@ int main(int argc, char **argv) {
      * pressed: a tap shorter than a game frame still reaches the game. */
     enum { TAP_MS = 60 };
     Uint64 tap_until = 0;
+    uint32_t pad_prev = 0;
     float tap_wx = 0, tap_wy = 0;
     while (running && !SDL_GetAtomicInt(&game_finished)) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             display_event(&e);
+            vpad_event(&e);
             if (e.type == SDL_EVENT_QUIT) running = 0;
             else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
             else if (sysmenu_text_event(&e)) continue; /* System Settings > RetroAchievements: typing */
@@ -540,6 +548,14 @@ int main(int argc, char **argv) {
             }
         }
         uint32_t autok = auto_keys(SDL_GetTicks());
+        uint32_t pad_act = vpad_actions(); /* the virtual pad's extra buttons: as F5, F7, F1, fast forward */
+        if (pad_act & ~pad_prev & VPAD_SAVE) rt_state_request = RT_STATE_SAVE;
+        if (pad_act & ~pad_prev & VPAD_LOAD) {
+            rt_state_load_path[0] = 0;
+            rt_state_request = RT_STATE_LOAD;
+        }
+        if (pad_act & ~pad_prev & VPAD_MENU) sysmenu_f1();
+        pad_prev = pad_act;
         if (autok & ~auto_prev & AUTO_SAVE) rt_state_request = RT_STATE_SAVE;
         if (autok & ~auto_prev & AUTO_LOAD) {
             rt_state_load_path[0] = 0;
@@ -604,9 +620,9 @@ int main(int argc, char **argv) {
         if (mb) mouse_used = SDL_GetTicks(); /* not while a button is held (touching the bottom screen) */
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
 
-        rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0));
+        rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys());
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
-        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF);
+        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);
         rt_set_speed(ff ? 2 : 1);
 
         int cam_dx, cam_dy, cam_cut;

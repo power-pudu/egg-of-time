@@ -855,6 +855,17 @@ original bytes, and caches the result per region until the region is written.
   DS's "Touch to Start" (on the bottom screen, not shown). A press holds the touch at least 60 ms, so a tap shorter
   than a game frame still reaches the game. As on the DS, a first tap on a menu button highlights it and a second
   one picks it. No origins are kept for straight copies (the field, battles): no added work while playing.
+- **Virtual pad** (`runtime/vpad.c`; Android, or `EGG_VPAD=1` on the PC, where the mouse then touches): touch
+  controls drawn by the display over the picture, only while the main screen is shown alone in play
+  (`ss_pad_wanted`, set by `ss_compose`: the field, world map, warp, race, Epoch, and battles in Classic mode; not
+  in menus, the title, movies or DS-mode battles). A floating stick (8 ways, a dead zone of 0.3 of its radius) where
+  a finger lands on the left half; A/B/X/Y as a diamond at the bottom right, L/R above it, SELECT/START at the
+  bottom centre; each finger is followed on its own (multi-touch). Its unit is 58 dp (the display's content scale),
+  at most a sixth of the window's height. A press holds at least 60 ms, as the main screen's taps do. Four extra
+  buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick
+  load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
+  touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
+  in portrait).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
 - **Audio:** the ARM7 sound driver (NitroSDK SND) is emulated at a high level in `runtime/snd.c`. It takes the

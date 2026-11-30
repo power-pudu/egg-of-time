@@ -1,0 +1,257 @@
+/* The virtual gamepad: touch controls over the picture on phones, in play on one screen (ss_pad_wanted: the field, the
+ * world map, Classic-mode battles; menus and DS-mode battles are touched directly).
+ *
+ * Landscape, drawn see-through by the display over the finished picture (no work on the game thread):
+ *   - the left half: a stick that appears where the thumb lands, shown while it is held; the thumb's offset from where
+ *     it landed is the D-pad (eight ways), the stick following a thumb that goes past its rim;
+ *   - bottom right: A, B, X and Y as the DS has them (A right, B bottom, X top, Y left), L and R above them;
+ *   - bottom centre: SELECT and START; top centre: the extra buttons turned on in System Settings (Quick save, Quick
+ *     load, System Settings, Fast forward), host actions rather than DS keys.
+ * Sizes follow the display's content scale (Android: dp), a button about 9 mm across on any phone. Every finger is its
+ * own (multi-touch): one steers while another presses. A finger keeps what it landed on until it lifts. A key or
+ * gamepad press hides the pad until the screen is touched again. */
+#include "display.h"
+#include "rt.h"
+#include "single_screen.h"
+#include "system_menu.h"
+#include "ui_font.h"
+#include "video.h"
+#include "vpad.h"
+
+enum { B_A, B_B, B_X, B_Y, B_L, B_R, B_SELECT, B_START, B_SAVE, B_LOAD, B_MENU, B_FF, B_COUNT };
+static const char *const labels[B_COUNT] = {"A", "B", "X", "Y", "L", "R", "SELECT", "START", "SAVE", "LOAD", "MENU", "FF"};
+static const uint32_t ds_keys[B_COUNT] = {KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R, KEY_SELECT, KEY_START};
+static const uint32_t actions[B_COUNT] = {[B_SAVE] = VPAD_SAVE, [B_LOAD] = VPAD_LOAD, [B_MENU] = VPAD_MENU, [B_FF] = VPAD_FF};
+static const int extra_setting[B_COUNT] = {[B_SAVE] = SET_PAD_SAVE, [B_LOAD] = SET_PAD_LOAD, [B_MENU] = SET_PAD_MENU, [B_FF] = SET_PAD_FF};
+
+#define UNIT_DP 58.0f /* a button's width: about 9 mm (160 dp to the inch) */
+
+typedef struct Shape { float x, y, w, h; int shown; } Shape; /* centre and size; w == h: a circle, else a pill */
+static Shape shapes[B_COUNT];
+static float out_w, out_h, unit; /* the window's output pixels as last drawn, the button size */
+
+enum { ROLE_NONE, ROLE_STICK, ROLE_BUTTON, ROLE_HELD }; /* HELD: nothing under it, kept so its lifting is known */
+typedef struct Finger { SDL_FingerID id; int role, button; float x, y; } Finger;
+static Finger fingers[10];
+static float stick_x, stick_y; /* the stick's centre while a finger steers */
+static int device_used;        /* a key or gamepad was pressed since the last touch: the pad is hidden */
+static Uint64 pressed_until[B_COUNT]; /* a press holds its button at least PRESS_MS: a quick tap still reaches the game */
+#define PRESS_MS 60
+
+int vpad_enabled(void) {
+#ifdef __ANDROID__
+    return 1;
+#else
+    static int on = -1;
+    if (on < 0) {
+        on = SDL_getenv("EGG_VPAD") && SDL_atoi(SDL_getenv("EGG_VPAD"));
+        if (on) SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"); /* tests: the mouse touches */
+    }
+    return on;
+#endif
+}
+
+static int shown(void) { return vpad_enabled() && !device_used && ss_pad_wanted() && !sysmenu_is_open(); }
+
+/* Where everything goes in a w x h window, a button `u` wide. */
+static void lay_out(float w, float h, float u) {
+    float cx = w - 2.0f * u, cy = h - 2.0f * u, s = 1.05f * u;
+    shapes[B_A] = (Shape){cx + s, cy, u, u, 1};
+    shapes[B_B] = (Shape){cx, cy + s, u, u, 1};
+    shapes[B_X] = (Shape){cx, cy - s, u, u, 1};
+    shapes[B_Y] = (Shape){cx - s, cy, u, u, 1};
+    shapes[B_L] = (Shape){cx - 0.9f * u, cy - s - 1.25f * u, 1.5f * u, 0.7f * u, 1};
+    shapes[B_R] = (Shape){cx + 0.9f * u, cy - s - 1.25f * u, 1.5f * u, 0.7f * u, 1};
+    shapes[B_SELECT] = (Shape){w / 2 - 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
+    shapes[B_START] = (Shape){w / 2 + 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
+    int n = 0;
+    for (int b = B_SAVE; b < B_COUNT; b++) n += display_setting_get(extra_setting[b]) != 0;
+    for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
+        int on = display_setting_get(extra_setting[b]) != 0;
+        shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * 1.45f * u, 0.45f * u, 1.3f * u, 0.55f * u, on};
+        k += on;
+    }
+}
+
+/* The button under a point (a little beyond its edge counts), or -1. */
+static int button_at(float x, float y) {
+    float m = 0.12f * unit;
+    for (int b = 0; b < B_COUNT; b++) {
+        const Shape *s = &shapes[b];
+        if (!s->shown) continue;
+        if (s->w == s->h) {
+            float dx = x - s->x, dy = y - s->y, r = s->w / 2 + m;
+            if (dx * dx + dy * dy <= r * r) return b;
+        } else if (SDL_fabsf(x - s->x) <= s->w / 2 + m && SDL_fabsf(y - s->y) <= s->h / 2 + m) {
+            return b;
+        }
+    }
+    return -1;
+}
+
+static Finger *finger(SDL_FingerID id, int add) {
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) if (fingers[i].role && fingers[i].id == id) return &fingers[i];
+    if (!add) return NULL;
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) if (!fingers[i].role) return &fingers[i];
+    return NULL;
+}
+
+static float stick_radius(void) { return 1.1f * unit; }
+
+void vpad_event(const SDL_Event *e) {
+    if (!vpad_enabled()) return;
+    switch (e->type) {
+    case SDL_EVENT_KEY_DOWN:
+        if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) device_used = 1;
+        return;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: device_used = 1; return;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (e->gaxis.value > 16000 || e->gaxis.value < -16000) device_used = 1;
+        return;
+    case SDL_EVENT_FINGER_DOWN: {
+        device_used = 0;
+        if (!out_w || !shown()) return;
+        Finger *f = finger(e->tfinger.fingerID, 1);
+        if (!f) return;
+        float x = e->tfinger.x * out_w, y = e->tfinger.y * out_h;
+        int b = button_at(x, y);
+        int steering = 0;
+        for (size_t i = 0; i < SDL_arraysize(fingers); i++) steering |= fingers[i].role == ROLE_STICK;
+        *f = (Finger){e->tfinger.fingerID, ROLE_NONE, -1, x, y};
+        if (b >= 0) f->role = ROLE_BUTTON, f->button = b, pressed_until[b] = SDL_GetTicks() + PRESS_MS;
+        else if (x < out_w / 2 && !steering) f->role = ROLE_STICK, stick_x = x, stick_y = y;
+        else f->role = ROLE_HELD;
+        return;
+    }
+    case SDL_EVENT_FINGER_MOTION: {
+        Finger *f = finger(e->tfinger.fingerID, 0);
+        if (!f) return;
+        f->x = e->tfinger.x * out_w, f->y = e->tfinger.y * out_h;
+        if (f->role == ROLE_STICK) { /* past the rim the stick follows the thumb */
+            float dx = f->x - stick_x, dy = f->y - stick_y, d = SDL_sqrtf(dx * dx + dy * dy), r = stick_radius();
+            if (d > r) stick_x = f->x - dx * r / d, stick_y = f->y - dy * r / d;
+        }
+        return;
+    }
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED: {
+        Finger *f = finger(e->tfinger.fingerID, 0);
+        if (f) f->role = ROLE_NONE;
+        return;
+    }
+    default: return;
+    }
+}
+
+/* The stick's direction as D-pad keys (eight ways, a dead zone in the middle). */
+static uint32_t stick_keys(void) {
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) {
+        if (fingers[i].role != ROLE_STICK) continue;
+        float dx = fingers[i].x - stick_x, dy = fingers[i].y - stick_y, r = stick_radius();
+        if (dx * dx + dy * dy < 0.09f * r * r) return 0;
+        float t = 0.4142f; /* tan 22.5 degrees */
+        uint32_t k = 0;
+        if (dx > SDL_fabsf(dy) * t) k |= KEY_RIGHT;
+        if (-dx > SDL_fabsf(dy) * t) k |= KEY_LEFT;
+        if (dy > SDL_fabsf(dx) * t) k |= KEY_DOWN;
+        if (-dy > SDL_fabsf(dx) * t) k |= KEY_UP;
+        return k;
+    }
+    return 0;
+}
+
+static int held(int b) {
+    if (SDL_GetTicks() < pressed_until[b]) return 1;
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) if (fingers[i].role == ROLE_BUTTON && fingers[i].button == b) return 1;
+    return 0;
+}
+
+uint32_t vpad_keys(void) {
+    if (!shown()) return 0;
+    uint32_t k = stick_keys();
+    for (int b = 0; b < B_COUNT; b++) if (ds_keys[b] && held(b)) k |= ds_keys[b];
+    return k;
+}
+
+uint32_t vpad_actions(void) {
+    if (!shown()) return 0;
+    uint32_t a = 0;
+    for (int b = 0; b < B_COUNT; b++) if (actions[b] && shapes[b].shown && held(b)) a |= actions[b];
+    return a;
+}
+
+/* ---- drawing ---- */
+
+/* A filled shape (circle, or pill: two half circles and the band between), as a triangle fan. */
+static void fill(SDL_Renderer *ren, const Shape *s, float grow, SDL_FColor c) {
+    enum { SEG = 20 };
+    SDL_Vertex v[2 * SEG + 4];
+    int idx[3 * (2 * SEG + 2)], n = 0, m = 0;
+    float r = s->h / 2 + grow, half = s->w / 2 - s->h / 2;
+    v[n++] = (SDL_Vertex){{s->x, s->y}, c, {0, 0}};
+    for (int side = 0; side < 2; side++) {
+        float ox = side ? -half : half;
+        for (int i = 0; i <= SEG; i++) {
+            float a = SDL_PI_F * ((float)i / SEG - 0.5f) + (side ? SDL_PI_F : 0);
+            v[n++] = (SDL_Vertex){{s->x + ox + r * SDL_cosf(a), s->y + r * SDL_sinf(a)}, c, {0, 0}};
+        }
+    }
+    for (int i = 1; i < n; i++) idx[m++] = 0, idx[m++] = i, idx[m++] = i + 1 < n ? i + 1 : 1;
+    SDL_RenderGeometry(ren, NULL, v, n, idx, m);
+}
+
+static SDL_Texture *label_tex; /* the labels, one a row (ui_font), white on clear */
+static int label_w[B_COUNT];
+#define LABEL_ROW 10
+
+static void make_labels(SDL_Renderer *ren) {
+    static uint32_t px[SCREEN_W * SCREEN_H];
+    SDL_memset(px, 0, sizeof px);
+    for (int b = 0; b < B_COUNT; b++) {
+        label_w[b] = ui_text_width(labels[b]);
+        ui_draw_text_flat(px, labels[b], 0, b * LABEL_ROW, 0xFFFFFFFFu);
+    }
+    label_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, SCREEN_W, SCREEN_H);
+    if (!label_tex) return;
+    SDL_UpdateTexture(label_tex, NULL, px, SCREEN_W * 4);
+    SDL_SetTextureBlendMode(label_tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(label_tex, SDL_SCALEMODE_NEAREST);
+}
+
+void vpad_draw(SDL_Renderer *ren, float scale) {
+    int w, h;
+    if (!vpad_enabled() || !SDL_GetRenderOutputSize(ren, &w, &h)) return;
+    out_w = (float)w, out_h = (float)h;
+    unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), out_h / 6);
+    lay_out(out_w, out_h, unit);
+    if (!shown()) {
+        for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
+        return;
+    }
+    if (!label_tex) make_labels(ren);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    const SDL_FColor rim = {1, 1, 1, 0.45f}, body = {0.1f, 0.1f, 0.12f, 0.45f}, lit = {0.85f, 0.85f, 0.9f, 0.6f};
+    for (int b = 0; b < B_COUNT; b++) {
+        const Shape *s = &shapes[b];
+        if (!s->shown) continue;
+        float edge = SDL_max(1.0f, 0.05f * unit);
+        fill(ren, s, 0, rim);
+        Shape in = *s;
+        in.w -= 2 * edge, in.h -= 2 * edge;
+        fill(ren, &in, 0, held(b) ? lit : body);
+        if (!label_tex) continue;
+        float k = SDL_max(1.0f, SDL_floorf((b < B_L ? 0.42f : 0.3f) * unit / UI_FONT_H));
+        while (label_w[b] * k > s->w * 0.85f && k > 1) k -= 1;
+        SDL_FRect src = {0, (float)(b * LABEL_ROW), (float)label_w[b], UI_FONT_H};
+        SDL_FRect dst = {SDL_roundf(s->x - label_w[b] * k / 2), SDL_roundf(s->y - UI_FONT_H * k / 2), label_w[b] * k, UI_FONT_H * k};
+        SDL_SetTextureAlphaModFloat(label_tex, 0.85f);
+        SDL_RenderTexture(ren, label_tex, &src, &dst);
+    }
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) { /* the stick, while a thumb steers */
+        if (fingers[i].role != ROLE_STICK) continue;
+        float r = stick_radius(), dx = fingers[i].x - stick_x, dy = fingers[i].y - stick_y, d = SDL_sqrtf(dx * dx + dy * dy);
+        if (d > r) dx *= r / d, dy *= r / d;
+        fill(ren, &(Shape){stick_x, stick_y, 2 * r, 2 * r, 1}, 0, (SDL_FColor){0.1f, 0.1f, 0.12f, 0.35f});
+        fill(ren, &(Shape){stick_x + dx, stick_y + dy, unit, unit, 1}, 0, (SDL_FColor){0.85f, 0.85f, 0.9f, 0.55f});
+    }
+}
