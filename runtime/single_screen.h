@@ -14,8 +14,12 @@
  * menu, but the main screen is the top screen and the keys reach the game unchanged. */
 int ss_enabled(void);
 void ss_set_enabled(int on);
-/* Any thread: Game Mode is held at Classic (its one-screen battle interface): single screen mode on, with the main
- * screen shown alone (display_main_only). With both screens shown, the game's Game Mode is the player's. */
+/* Any thread: the one-screen layouts apply: single screen mode on, with the main screen shown alone
+ * (display_main_only). */
+int ss_main_alone(void);
+/* Any thread: Game Mode is held at Classic (its one-screen battle interface) and its row left out: the main screen
+ * shown alone, except on Android, where the row is shown and Game Mode is the player's (the one-screen DS-mode
+ * battle interface). With both screens shown, the game's Game Mode is the player's. */
 int ss_classic_only(void);
 
 /* Game thread only. */
@@ -51,5 +55,13 @@ int ss_minimap_rows(void);
  * bottom, or -1 (HD sources follow it); under (the same size): for a letter's pixel moved alone, the colour it was put
  * over (0: none), shown by its HD art's clear texels. */
 enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
+/* Taps on the main screen the runtime answers itself, before a tap is traced back to the bottom screen (video.c):
+ * SS_TAP_MENU opens System Settings (the runtime's SELECT buttons, and the game's SELECT button relabelled, whose
+ * own touch would be "Defaults"); SS_TAP_TOUCH touches the bottom screen at (bx, by) (the title's "Press any
+ * button": the DS's "Touch to Start" is on the bottom screen, not shown). Rectangles in main screen pixels. */
+enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU };
+typedef struct SsTap { short x0, y0, x1, y1, action, bx, by; } SsTap;
+typedef struct SsTaps { int n; SsTap tap[4]; } SsTaps;
 int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
-               const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under);
+               const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
+               SsTaps *taps);

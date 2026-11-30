@@ -78,6 +78,10 @@ const VideoBottomTop *video_bottom_top(void);
  * that hold still on screen while the room slides (the prison bridge's sky) and of the backdrop, left out of main
  * (transparent there) so camera smoothing slides only the room over them. */
 /* hd (NULL: not wanted): the pixels' sources for HD graphics mods, when the frame has them (hd->on). */
+/* Display thread: a tap at (x, y) of a one-screen main screen as last composed (single_screen.c), as SS_TAP_*: TOUCH
+ * the bottom screen at *bx, *by (a pixel taken from it, traced back), MENU System Settings, or NONE (a pixel of the
+ * top screen, or the field's wide picture). */
+int video_main_tap(int x, int y, int *bx, int *by);
 int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_h, uint32_t *party, int *party_on, uint32_t *still,
                      int *still_on, uint32_t *ui, int *ui_on, VideoHdFrame *hd);
 /* Zoomed out text Smaller: the UI layer is the zoomed picture's height, its boxes at its top and bottom (else the

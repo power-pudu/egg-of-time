@@ -807,7 +807,10 @@ original bytes, and caches the result per region until the region is written.
     the game gets a pulsed Down, and Up/Down wrap between rows 1 and 2 (the direction is decided when a press
     starts). SELECT, the game's "Defaults", is withheld from the game and its button reads "System settings"
     (painted over with the button's own texture, built-in font, on the bottom screen, so in every layout): it opens
-    the System Settings menu.
+    the System Settings menu. On Android Game Mode is the player's (the one-screen DS-mode battle interface comes
+    with the touch work): its row is shown, the header left out and the description one row shorter; Game Mode's own
+    description, a taller box beside a picture of a DS-mode battle, is shown from top row 89 to 179, without the
+    footer. The field menu's Settings page likewise keeps the row there.
   - Name entry (ov012, vtable 0x02156880, built only at 0x021224cc): the character on a patch of grass on the
     top screen; the name, portrait, keyboard and buttons fill the bottom screen. The word at scene + 0x4e48 is
     the scene's state: 0 while the character, the floor and the keyboard fade in, 1 entering the name, 2 after
@@ -838,7 +841,20 @@ original bytes, and caches the result per region until the region is written.
 - **Classic mode default** (single screen mode): the game's own "Game Mode: DS / Classic" option (New Game
   settings scene, ov007) defaults to Classic. `func_ov007_0212a3f0`, which resets the options when the scene opens and on
   "Defaults", is wrapped by `rt_ct_settings_defaults` (`runtime/patches.c`, `tools/recomp/overrides.txt`),
-  which calls the original when single screen mode is off.
+  which calls the original when single screen mode is off, and on Android (`ss_classic_only` is 0 there: the
+  game's own default, DS, and Game Mode not held at Classic).
+- **Taps on the one-screen main screen:** with the main screen shown alone, a tap (a left click; Android makes taps
+  clicks) is traced back to the bottom screen and given to the game as its own touch, so every menu the DS answers
+  by touch answers on one screen too. `ss_compose` keeps each main pixel's origin (an index into the top or bottom
+  screen, the same map HD art follows) whenever it puts the main screen together from pieces; a straight copy of the
+  bottom screen maps as it is; the top screen and the field's wide picture take no touch. `video_main_tap` takes the
+  nearest pixel within 10 that came from the bottom screen and is still that colour, and moves the tap as that pixel
+  was moved (a finger between a label's letters touches its button). The runtime answers some taps itself
+  (`SsTaps`): the SELECT buttons ("System settings" in Game Settings and the Settings page, whose own touch would be
+  the game's "Defaults", and the title menu's SELECT) open System Settings; before the title's menu, any tap is the
+  DS's "Touch to Start" (on the bottom screen, not shown). A press holds the touch at least 60 ms, so a tap shorter
+  than a game frame still reaches the game. As on the DS, a first tap on a menu button highlights it and a second
+  one picks it. No origins are kept for straight copies (the field, battles): no added work while playing.
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
 - **Audio:** the ARM7 sound driver (NitroSDK SND) is emulated at a high level in `runtime/snd.c`. It takes the

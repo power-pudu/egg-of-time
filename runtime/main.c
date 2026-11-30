@@ -20,6 +20,7 @@
 #include "gfx_mod.h"
 #include "resume.h"
 #include "rt.h"
+#include "single_screen.h"
 #include "sound.h"
 #include "steam_music.h"
 #include "steam_presence.h"
@@ -254,7 +255,8 @@ static int SDLCALL game_thread(void *arg) {
 /* ---- input ---- */
 
 /* EGG_AUTOKEYS="<ms>:<KEY>:<ms>,...": press keys at fixed times after start (automated tests).
- * KEY TOUCH taps the bottom screen at EGG_TOUCH_POS="x,y" (default: the centre); SAVESTATE / LOADSTATE
+ * KEY TOUCH taps the bottom screen at EGG_TOUCH_POS="x,y" (default: the centre), or with the main screen shown
+ * alone in single screen mode that point of the main screen (as a finger would); SAVESTATE / LOADSTATE
  * act like F5 / F7, REBOOT like confirming a restart (System Settings, Language), LAYOUT / SWAP / FILTER like
  * F2 / F3 / F4, MENU like F1, ESC like holding Exit game, FF like holding Left Shift (fast forward). */
 #define AUTO_TOUCH (1u << 31)
@@ -498,6 +500,11 @@ int main(int argc, char **argv) {
     enum { CURSOR_HIDE_MS = 2000 };
     Uint64 mouse_used = SDL_GetTicks();
     int save_held = 0, load_held = 0; /* the Save state and Load state inputs (System Settings > Controls) */
+    /* A press of the left button (a tap: Android makes taps clicks) holds the touch at least TAP_MS, where it was
+     * pressed: a tap shorter than a game frame still reaches the game. */
+    enum { TAP_MS = 60 };
+    Uint64 tap_until = 0;
+    float tap_wx = 0, tap_wy = 0;
     while (running && !SDL_GetAtomicInt(&game_finished)) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -507,6 +514,9 @@ int main(int argc, char **argv) {
             else if (sysmenu_text_event(&e)) continue; /* System Settings > RetroAchievements: typing */
             else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                      e.type == SDL_EVENT_MOUSE_WHEEL) {
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+                    tap_until = SDL_GetTicks() + TAP_MS, tap_wx = e.button.x, tap_wy = e.button.y;
+                }
                 mouse_used = SDL_GetTicks();
                 if (!SDL_CursorVisible()) SDL_ShowCursor();
             } else if (e.type == SDL_EVENT_WINDOW_MOUSE_ENTER || e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
@@ -563,29 +573,41 @@ int main(int argc, char **argv) {
         }
         save_held = save_now;
         load_held = load_now;
-        rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST));
-        /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
-        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF);
-        rt_set_speed(ff ? 2 : 1);
-
-        /* Touch: left mouse button on the bottom screen, when it is shown. */
+        /* Touch: left mouse button (or a tap) on the bottom screen, when it is shown; on the main screen shown alone
+         * in single screen mode, traced back to the bottom screen where the main screen took it from (video.c), or a
+         * button of the runtime's own (System Settings: SELECT for the menu). Test taps (EGG_AUTOKEYS TOUCH, at
+         * EGG_TOUCH_POS) land there too: on the bottom screen when shown, else on the main screen. */
         float mx, my;
         SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
-        int tx_, ty_;
-        int touching = (mb & SDL_BUTTON_LMASK) && display_touch(mx, my, &tx_, &ty_);
+        int down = (mb & SDL_BUTTON_LMASK) || SDL_GetTicks() < tap_until;
+        if (!(mb & SDL_BUTTON_LMASK) && down) mx = tap_wx, my = tap_wy;
+        int tx_, ty_, touching = 0, tap_select = 0;
+        if (down && display_touch(mx, my, &tx_, &ty_)) {
+            touching = 1;
+        } else if (down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
+            int got = video_main_tap(tx_, ty_, &tx_, &ty_);
+            touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
+        }
+        int tx, ty;
+        if (auto_touch(SDL_GetTicks(), &tx, &ty)) {
+            touching = 1, tx_ = tx, ty_ = ty;
+            if (ss_main_alone() && !sysmenu_is_open()) {
+                int got = video_main_tap(tx, ty, &tx_, &ty_);
+                touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
+            }
+        }
         if (touching) {
             rt_touch_x = tx_;
             rt_touch_y = ty_;
         }
+        rt_touch_down = touching;
         if (mb) mouse_used = SDL_GetTicks(); /* not while a button is held (touching the bottom screen) */
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
-        int tx, ty;
-        if (auto_touch(SDL_GetTicks(), &tx, &ty)) {
-            touching = 1;
-            rt_touch_x = tx;
-            rt_touch_y = ty;
-        }
-        rt_touch_down = touching;
+
+        rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0));
+        /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
+        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF);
+        rt_set_speed(ff ? 2 : 1);
 
         int cam_dx, cam_dy, cam_cut;
         uint64_t frame_t, serial = video_frame_serial(&cam_dx, &cam_dy, &cam_cut, &frame_t);

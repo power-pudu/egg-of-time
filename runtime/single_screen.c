@@ -16,7 +16,8 @@
  *     runtime's menu (not shown on screen).
  *   - Game Settings (ov007, after New Game): the options on the bottom screen, the highlighted one's
  *     description on the top screen. The main screen shows Battle Mode and Movies with the description under
- *     the highlighted one; Game Mode is left out (single screen mode always plays Classic) and SELECT reads
+ *     the highlighted one; Game Mode is left out (single screen mode plays Classic, except on Android, where its
+ *     row is shown: compose_settings) and SELECT reads
  *     "System settings" instead of the game's "Defaults": it opens the runtime's menu (system_menu.c).
  *   - Name entry (ov012): the character on a patch of grass on the top screen, the keyboard, name and
  *     portrait filling the bottom screen. The main screen shows the top screen while the character appears
@@ -44,7 +45,7 @@
  *     and MP) at the right, then the time, location and gold in one bar as on the Main Menu page.
  *   - Its Settings page: every option's value on the top screen, the tabs, four options and "Defaults" on
  *     the bottom one. The main screen shows the bottom screen; on the first tab without Game Mode (single
- *     screen mode always plays Classic), the other options moved up. SELECT reads "System settings" instead
+ *     screen mode plays Classic, except on Android), the other options moved up. SELECT reads "System settings" instead
  *     of "Defaults": it opens the runtime's menu, as in Game Settings.
  *   - Its Bestiary page: the monster and its panel on the top screen, the tabs, a list of four (number, name) and
  *     the count discovered on the bottom one. The main screen shows the top screen with the tabs over its title,
@@ -253,7 +254,7 @@ static uint32_t equip_keys(Scene sc, uint32_t keys) {
     uint32_t pressed = keys & ~equip_held;
     equip_held = keys;
     uint32_t state = rt_r32(page + EQUIP_STATE);
-    if (!ss_classic_only()) {
+    if (!ss_main_alone()) {
         equip_to = -1;
         return keys;
     }
@@ -315,7 +316,7 @@ static int party_techs;
 static uint32_t party_held;
 
 static uint32_t party_keys(uint32_t keys) {
-    if (!ss_classic_only()) {
+    if (!ss_main_alone()) {
         party_held = keys;
         return keys;
     }
@@ -328,7 +329,7 @@ static uint32_t party_keys(uint32_t keys) {
 /* Arena monster page: the buttons are side by side on the main screen, so Left/Right move between them as the
  * game's Up/Down do (with both screens shown, ss_classic_only off, the game's own keys). */
 static uint32_t arena_keys(uint32_t keys) {
-    if (!ss_classic_only()) return keys;
+    if (!ss_main_alone()) return keys;
     uint32_t moved = (keys & KEY_LEFT ? KEY_UP : 0) | (keys & KEY_RIGHT ? KEY_DOWN : 0);
     return (keys & ~(KEY_LEFT | KEY_RIGHT)) | moved;
 }
@@ -337,7 +338,7 @@ static uint32_t arena_keys(uint32_t keys) {
  * of items as rows, so Left/Right move as the game's Up/Down and Up/Down as its Left/Right. */
 static SDL_AtomicInt arena_choosing;
 static uint32_t arena_battle_keys(uint32_t keys) {
-    if (!ss_classic_only() || !SDL_GetAtomicInt(&arena_choosing)) return keys;
+    if (!ss_main_alone() || !SDL_GetAtomicInt(&arena_choosing)) return keys;
     uint32_t moved = (keys & KEY_LEFT ? KEY_UP : 0) | (keys & KEY_RIGHT ? KEY_DOWN : 0) |
                      (keys & KEY_UP ? KEY_LEFT : 0) | (keys & KEY_DOWN ? KEY_RIGHT : 0);
     return (keys & ~(KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) | moved;
@@ -347,7 +348,12 @@ static SDL_AtomicInt turned_off;
 
 int ss_enabled(void) { return EGG_SINGLE_SCREEN && !SDL_GetAtomicInt(&turned_off); }
 void ss_set_enabled(int on) { SDL_SetAtomicInt(&turned_off, !on); }
-int ss_classic_only(void) { return ss_enabled() && display_main_only(); }
+int ss_main_alone(void) { return ss_enabled() && display_main_only(); }
+#ifdef __ANDROID__
+int ss_classic_only(void) { return 0; }
+#else
+int ss_classic_only(void) { return ss_main_alone(); }
+#endif
 
 /* Game Mode held at Classic while ss_classic_only: set each frame outside battle (overlay 3), so a Game Mode
  * chosen with both screens shown goes back to Classic once the layout shows the main screen alone again; the
@@ -391,7 +397,7 @@ uint32_t ss_game_keys(uint32_t keys) {
  * screen, SCREEN_W * SCREEN_H plus one into the bottom screen, or -1. Kept by put and cp, the composing's copies;
  * a pixel drawn some other way keeps a stale entry, which video.c drops as the colours no longer match. */
 static uint32_t *o_main;
-static int32_t *o_map;
+static int32_t *o_map, *o_pending; /* o_pending: the origins, cleared once something is put together */
 static uint32_t *o_under; /* by main pixel: the colour a letter moved there was put over (0: none) */
 static const uint32_t *o_top, *o_bottom;
 
@@ -403,8 +409,24 @@ static int32_t origin_of(const uint32_t *s) {
     return -1;
 }
 
+/* A tap the runtime answers itself (SS_TAP_*), on this rectangle of the main screen. */
+static SsTaps *o_taps;
+
+static void add_tap(int x0, int y0, int x1, int y1, int action, int bx, int by) {
+    if (o_taps && o_taps->n < (int)SDL_arraysize(o_taps->tap))
+        o_taps->tap[o_taps->n++] = (SsTap){(short)x0, (short)y0, (short)x1, (short)y1, (short)action, (short)bx, (short)by};
+}
+
+/* The origins cleared, the first time the main screen is put together from pieces. */
+static void origins_ready(void) {
+    if (!o_pending) return;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) o_pending[i] = -1, o_under[i] = 0;
+    o_map = o_pending, o_pending = NULL;
+}
+
 /* *d = *s, d's origin s's. */
 static void put(uint32_t *d, const uint32_t *s) {
+    origins_ready();
     if (o_map && d >= o_main && d < o_main + SCREEN_W * SCREEN_H) o_map[d - o_main] = origin_of(s), o_under[d - o_main] = 0;
     *d = *s;
 }
@@ -419,6 +441,7 @@ static void put_text(uint32_t *d, const uint32_t *s) {
 /* memcpy into the main screen, with the pixels' origins. */
 static void cp(uint32_t *d, const uint32_t *s, size_t bytes) {
     size_t n = bytes / 4;
+    origins_ready();
     if (o_map && d >= o_main && d < o_main + SCREEN_W * SCREEN_H) {
         size_t at = (size_t)(d - o_main), m = SDL_min(n, (size_t)SCREEN_W * SCREEN_H - at);
         int32_t o = origin_of(s);
@@ -458,6 +481,8 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
     cp(main, top, SCREEN_W * SCREEN_H * 4);
     overlay(main, bottom, COPYRIGHT_Y0, COPYRIGHT_Y1, 0, COPYRIGHT_DY);
     Scene sc = current();
+    if (sc.kind == SCENE_TITLE && rt_r16(sc.obj + TITLE_PHASE) != TITLE_MENU)
+        add_tap(0, 0, SCREEN_W, SCREEN_H, SS_TAP_TOUCH, SCREEN_W / 2, SCREEN_H / 2);
     /* States before the waiting one set the bottom screen up, "Touch to Start" included: no menu yet. */
     if (sc.kind == SCENE_TITLE && rt_r16(sc.obj + TITLE_STATE) < TITLE_WAITING) return;
     if (title_waiting(sc)) {
@@ -498,7 +523,10 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
         }
     }
     /* SELECT opens System Settings from the menu: its button, bottom right, right above the copyright. */
-    if (rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU) sysmenu_draw_select_button(main, SELECT_HINT_X1, SELECT_HINT_Y1);
+    if (rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU) {
+        sysmenu_draw_select_button(main, SELECT_HINT_X1, SELECT_HINT_Y1);
+        add_tap(SELECT_HINT_X1 - SELECT_BUTTON_W, SELECT_HINT_Y1 - SELECT_BUTTON_H, SELECT_HINT_X1, SELECT_HINT_Y1, SS_TAP_MENU, 0, 0);
+    }
 }
 
 /* Game Settings: top screen, the highlighted option's title and description box; bottom screen, the options
@@ -506,8 +534,11 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
  * full-width bands of both: header, Battle Mode, Movies with the description box under the highlighted one,
  * the buttons with SELECT relabelled, footer (26 + 27 + 27 + 66 + 20 + 26 = 192 rows). */
 typedef struct Band { int screen, y0, h; } Band;
-static const Band SET_HEADER = {0, 0, 26}, SET_BATTLE = {1, 58, 27}, SET_MOVIES = {1, 98, 27},
-                  SET_DESC = {0, 119, 66}, SET_BUTTONS = {1, 142, 20}, SET_FOOTER = {1, 166, 26};
+static const Band SET_HEADER = {0, 0, 26}, SET_MODE = {1, 18, 27}, SET_BATTLE = {1, 58, 27}, SET_MOVIES = {1, 98, 27},
+                  SET_DESC = {0, 119, 66}, SET_DESC_SHORT = {0, 119, 65},
+                  SET_DESC_MODE = {0, 89, 91}, SET_BUTTONS = {1, 142, 20}, SET_FOOTER = {1, 166, 26};
+#define SELECT_BUTTON_X0 16 /* the game's SELECT button (x 16-119 of its row of buttons) */
+#define SELECT_BUTTON_X1 120
 #define SELECT_LABEL_X0 46 /* the "Defaults" label (x 48-84 of the SELECT button, x 16-119)... */
 #define SELECT_LABEL_X1 117
 #define SELECT_LABEL_Y0 5  /* ...rows 147-156 of the bottom screen, painted over with... */
@@ -532,15 +563,23 @@ static void relabel_select(uint32_t *main, int y) {
     ui_draw_text(main, ui_text_in(ui_game_language(), "System settings"), SELECT_LABEL_X0 + 2, y + 6, 0xFFFFFFFFu);
 }
 
+/* With the Game Mode row (ss_classic_only off, Android): Game Mode, Battle Mode and Movies with the description under
+ * the highlighted one, the header left out and the description one row shorter (27 + 27 + 27 + 65 + 20 + 26). Game
+ * Mode's description is a taller box (top rows 84-185, its text 94-177 in English) beside a picture of a DS-mode
+ * battle: shown from row 89 to 179, without the footer (27 + 91 + 27 + 27 + 20). */
 static void compose_settings(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
-    int movies = rt_r8(sc.obj + SETTINGS_ROW_SHOWN) == 2;
-    int y = put_band(main, 0, SET_HEADER, top, bottom);
+    int shown = rt_r8(sc.obj + SETTINGS_ROW_SHOWN), mode_row = !ss_classic_only();
+    Band desc = !mode_row ? SET_DESC : shown == 0 ? SET_DESC_MODE : SET_DESC_SHORT;
+    int y = mode_row ? 0 : put_band(main, 0, SET_HEADER, top, bottom);
+    if (mode_row) y = put_band(main, y, SET_MODE, top, bottom);
+    if (mode_row && shown == 0) y = put_band(main, y, desc, top, bottom);
     y = put_band(main, y, SET_BATTLE, top, bottom);
-    if (!movies) y = put_band(main, y, SET_DESC, top, bottom);
+    if (shown == 1 || (!mode_row && shown == 0)) y = put_band(main, y, desc, top, bottom);
     y = put_band(main, y, SET_MOVIES, top, bottom);
-    if (movies) y = put_band(main, y, SET_DESC, top, bottom);
+    if (shown == 2) y = put_band(main, y, desc, top, bottom);
+    add_tap(SELECT_BUTTON_X0, y, SELECT_BUTTON_X1, y + SET_BUTTONS.h, SS_TAP_MENU, 0, 0);
     y = put_band(main, y, SET_BUTTONS, top, bottom);
-    put_band(main, y, SET_FOOTER, top, bottom);
+    if (!(mode_row && shown == 0)) put_band(main, y, SET_FOOTER, top, bottom);
 }
 
 /* Field menu, Main Menu page (see the top). Top screen: title rows 0-22, party panels 127x47 at x 0, y 24 + 48 n
@@ -1101,7 +1140,8 @@ static void compose_party(uint32_t *main, const uint32_t *top, const uint32_t *b
 
 static void compose_options(Scene sc, uint32_t *main, const uint32_t *bottom) {
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (rt_r8(rt_r32(sc.obj + MENU_PAGE) + OPTIONS_TAB) != 0) return;
+    add_tap(SELECT_BUTTON_X0, OPTIONS_SELECT_Y, SELECT_BUTTON_X1, OPTIONS_SELECT_Y + SET_BUTTONS.h, SS_TAP_MENU, 0, 0);
+    if (rt_r8(rt_r32(sc.obj + MENU_PAGE) + OPTIONS_TAB) != 0 || !ss_classic_only()) return; /* tab 0: without Game Mode */
     blit(main, 0, OPTION_Y, bottom, 0, OPTION_Y + OPTION_H, SCREEN_W, OPTIONS_END - OPTION_Y - OPTION_H);
     for (int y = OPTIONS_END - OPTION_H; y < OPTIONS_END; y++)
         blit(main, 0, y, bottom, 0, BACKDROP_Y + (y - OPTIONS_END + OPTION_H) % (OPTIONS_END - BACKDROP_Y), SCREEN_W, 1);
@@ -1669,10 +1709,17 @@ static void pause_hint(uint32_t *main, int w, int h) {
     ui_draw_text_in(main, w, hint, (w - ui_text_width(hint)) / 2, h - UI_FONT_H - 6, 0xFFFFFFFFu);
 }
 
+/* The main screen a straight copy of one picture (*from says which: no origins kept). */
+static void copy_all(uint32_t *main, const uint32_t *src, size_t bytes, int *from, int which) {
+    memcpy(main, src, bytes);
+    *from = which;
+}
+
 int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
-               const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under) {
-    o_main = main, o_map = origin, o_under = under, o_top = top, o_bottom = bottom;
-    if (origin) for (int i = 0; i < SCREEN_W * SCREEN_H; i++) origin[i] = -1, under[i] = 0;
+               const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
+               SsTaps *taps) {
+    o_main = main, o_map = NULL, o_pending = origin, o_under = under, o_top = top, o_bottom = bottom, o_taps = taps;
+    if (taps) taps->n = 0;
     Scene sc = current();
     *from = SS_FROM_NONE;
     read_design_backdrop();
@@ -1692,22 +1739,19 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     SDL_SetAtomicInt(&minimap_rows, map_ok ? video_box_top() : 0);
     if (sc.kind == SCENE_FIELD || sc.kind == SCENE_WARP || sc.kind == SCENE_OVERWORLD || sc.kind == SCENE_RACE ||
         sc.kind == SCENE_EPOCH_RIDE) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
-        cp(main, wide, (size_t)wide_w * wide_h * 4);
-        *from = SS_FROM_WIDE;
+        copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);
         return wide_w;
     }
     if (!ss_enabled()) {
-        cp(main, top, SCREEN_W * SCREEN_H * 4);
-        *from = SS_FROM_TOP;
+        copy_all(main, top, SCREEN_W * SCREEN_H * 4, from, SS_FROM_TOP);
         if (paused) pause_hint(main, SCREEN_W, SCREEN_H);
         return SCREEN_W;
     }
     switch (sc.kind) {
     case SCENE_LOGOS:
         if (blank(top)) {
-            cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-            *from = SS_FROM_BOTTOM;
+            copy_all(main, bottom, SCREEN_W * SCREEN_H * 4, from, SS_FROM_BOTTOM);
             break;
         }
         /* Square Enix (top rows 85-107) above Mobiclip (bottom rows 50-141), centred together. */
@@ -1769,8 +1813,7 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
             compose_ages(main, top, bottom_shifted, shifted_sprite, wide_w);
             return wide_w;
         }
-        cp(main, bottom, SCREEN_W * SCREEN_H * 4); /* the first frame, drawn before the scene was known */
-        *from = SS_FROM_BOTTOM;
+        copy_all(main, bottom, SCREEN_W * SCREEN_H * 4, from, SS_FROM_BOTTOM); /* the first frame, drawn before the scene was known */
         break;
     case SCENE_ARENA_BATTLE:
         compose_arena_battle(main, top, bottom);
@@ -1785,19 +1828,17 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
         compose_clear(main, top, bottom);
         break;
     case SCENE_ARENA_PREP:
-        cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-        *from = SS_FROM_BOTTOM;
+        copy_all(main, bottom, SCREEN_W * SCREEN_H * 4, from, SS_FROM_BOTTOM);
         break;
     case SCENE_NAMING: {
         int entering = rt_r32(sc.obj + NAMING_STATE) == NAMING_ENTERING;
-        cp(main, entering ? bottom : top, SCREEN_W * SCREEN_H * 4);
-        *from = entering ? SS_FROM_BOTTOM : SS_FROM_TOP;
+        copy_all(main, entering ? bottom : top, SCREEN_W * SCREEN_H * 4, from, entering ? SS_FROM_BOTTOM : SS_FROM_TOP);
         break;
     }
     default:
-        cp(main, top, SCREEN_W * SCREEN_H * 4);
-        *from = SS_FROM_TOP;
+        copy_all(main, top, SCREEN_W * SCREEN_H * 4, from, SS_FROM_TOP);
         break;
     }
+    if (*from == SS_FROM_NONE) origins_ready(); /* drawn without the copies: no pixel traced */
     return SCREEN_W;
 }

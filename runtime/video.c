@@ -260,6 +260,8 @@ static VideoHd hd_frame[2][VIDEO_LINE_MAX * VIDEO_ROWS_MAX], hd_party[VIDEO_LINE
 static VideoHd hd_ui[VIDEO_LINE_MAX * SCREEN_H]; /* the UI layer's (ui_frame) */
 static VideoHd present_hd[2][SCREEN_W * SCREEN_H], present_hd_wide[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static uint32_t present_under[SCREEN_W * SCREEN_H]; /* and the colours its moved letters were put over */
+static int present_from;    /* the picture the main screen is a straight copy of (SS_FROM_*) */
+static SsTaps present_taps; /* the taps the runtime answers itself (ss_compose) */
 static int32_t present_origin[SCREEN_W * SCREEN_H]; /* a main screen put together from both: its pixels' origins (ss_compose) */
 static VideoHd present_hd_main[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], present_hd_party[VIDEO_LINE_MAX * VIDEO_ROWS_MAX],
     present_hd_still[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], present_hd_ui[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
@@ -4236,7 +4238,8 @@ void video_end_frame(void) {
     }
     int main_from;
     present_main_w = ss_compose(present_main, present[0], present[1], present_wide, w, h, present_shifted_on ? present_shifted : NULL,
-                                present_shifted_sprite, &main_from, hd_on ? present_origin : NULL, present_under);
+                                present_shifted_sprite, &main_from, present_origin, present_under, &present_taps);
+    present_from = main_from;
     present_main_h = main_from == SS_FROM_WIDE ? h : SCREEN_H;
     present_party_on = et->party && present_main_w == w; /* the field: main is the wide picture */
     for (int y = 0; present_party_on && y < h; y++) {
@@ -4357,4 +4360,43 @@ void video_state(RtStateIO *s) {
         video_vramcnt_written(); /* VRAM bank mapping follows the restored VRAMCNT */
         camera_known = read_known = 0; /* no camera motion across the load */
     }
+}
+
+int video_main_tap(int x, int y, int *bx, int *by) {
+    enum { N = SCREEN_W * SCREEN_H, REACH = 10 };
+    int got = SS_TAP_NONE;
+    if (!present_lock || x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return got;
+    SDL_LockMutex(present_lock);
+    for (int i = 0; i < present_taps.n; i++) {
+        const SsTap *t = &present_taps.tap[i];
+        if (x >= t->x0 && x < t->x1 && y >= t->y0 && y < t->y1) {
+            got = t->action, *bx = t->bx, *by = t->by;
+            break;
+        }
+    }
+    if (got == SS_TAP_NONE && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
+        if (present_from == SS_FROM_BOTTOM) {
+            got = SS_TAP_TOUCH, *bx = x, *by = y;
+        } else if (present_from == SS_FROM_NONE) {
+            /* The nearest pixel taken from the bottom screen, still that colour (not drawn over), within reach: the
+             * tap moved as that pixel was (a finger on a label's letters, or between them, touches the button). */
+            int best = REACH * REACH + 1;
+            for (int dy = -REACH; dy <= REACH; dy++) {
+                int yy = y + dy;
+                if (yy < 0 || yy >= SCREEN_H) continue;
+                for (int dx = -REACH; dx <= REACH; dx++) {
+                    int xx = x + dx, d = dx * dx + dy * dy;
+                    if (xx < 0 || xx >= SCREEN_W || d >= best) continue;
+                    int32_t o = present_origin[yy * SCREEN_W + xx];
+                    if (o < N || present_main[yy * SCREEN_W + xx] != present[1][o - N]) continue;
+                    best = d;
+                    *bx = SDL_clamp((o - N) % SCREEN_W - dx, 0, SCREEN_W - 1);
+                    *by = SDL_clamp((o - N) / SCREEN_W - dy, 0, SCREEN_H - 1);
+                    got = SS_TAP_TOUCH;
+                }
+            }
+        }
+    }
+    SDL_UnlockMutex(present_lock);
+    return got;
 }
