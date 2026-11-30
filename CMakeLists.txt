@@ -226,6 +226,9 @@ if(NOT ANDROID)
     # The resume state's start-up decision (tools/resume_test.c), built on request.
     add_executable(resume_test EXCLUDE_FROM_ALL tools/resume_test.c runtime/resume_files.c)
     target_link_libraries(resume_test PRIVATE SDL3::SDL3)
+    # The one-screen DS battle UI on captured bottom screens (tools/battle_ui_test.c), built on request.
+    add_executable(battle_ui_test EXCLUDE_FROM_ALL tools/battle_ui_test.c runtime/battle_ui.c)
+    target_link_libraries(battle_ui_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)
     target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
