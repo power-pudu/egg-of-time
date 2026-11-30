@@ -152,6 +152,9 @@ static uint32_t title_held; /* keys held since before the title started: not a p
 #define ARENA_TRAIN_ERA 0x0214783cu   /* the eras */
 #define ARENA_PREP 0x02148838u /* ov013: the scene before an Arena battle ("Preparing arena for battle.") */
 #define ARENA_BATTLE 0x02147f7cu /* ov013: an Arena battle */
+/* ov003: a battle won, 0 from its start (cleared with the battle's state), 1 from its last enemy's fall to its end
+ * (set by 0x02143cf0, before the fanfare and the results' texts). */
+#define BATTLE_WON 0x02119520u
 #define ARENA_RESULT 0x021465c0u /* ov013: after an Arena battle (the prize, "Return to the stables.") */
 #define ARENA_SHOP_BUY 0x2a4e /* the Arena's shop: its Buy button's sprite is shown (byte), on Buy / Sell only */
 
@@ -1746,7 +1749,8 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, ss_main_alone() && play && (!rt_overlay_resident(3) /* a battle */ || classic));
-    SDL_SetAtomicInt(&battle_ui_wanted, ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02);
+    int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON); /* the results ("Earned 6 EXP."): no menu left */
+    SDL_SetAtomicInt(&battle_ui_wanted, ss_main_alone() && play && rt_overlay_resident(3) && !classic && !won && cfg >> 24 == 0x02);
     if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);
