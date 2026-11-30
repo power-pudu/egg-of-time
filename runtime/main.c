@@ -320,6 +320,17 @@ static void save_shot(const char *dir, int n) {
     display_capture(path);
 }
 
+/* The first gamepad connected, opened; NULL if none. The game's loop opens one when it starts: SDL announces the
+ * gamepads connected at launch once, as events the start-up screens' loop (game_build.c) has already taken, so
+ * waiting for SDL_EVENT_GAMEPAD_ADDED left them unread until turned off and on again. */
+static SDL_Gamepad *first_gamepad(void) {
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    SDL_Gamepad *pad = ids && count > 0 ? SDL_OpenGamepad(ids[0]) : NULL;
+    SDL_free(ids);
+    return pad;
+}
+
 int main(int argc, char **argv) {
     open_log();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
@@ -372,7 +383,7 @@ int main(int argc, char **argv) {
         rt_state_request = RT_STATE_LOAD;
     }
     uint32_t auto_prev = 0;
-    SDL_Gamepad *pad = NULL;
+    SDL_Gamepad *pad = first_gamepad();
     uint64_t shown_serial = 0, shown_t = 0, game_period = SDL_NS_PER_SECOND / 60;
     Glide glide_x = {0}, glide_y = {0};
     int running = 1;
@@ -418,7 +429,7 @@ int main(int argc, char **argv) {
                 pad = SDL_OpenGamepad(e.gdevice.which);
             } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) {
                 SDL_CloseGamepad(pad);
-                pad = NULL;
+                pad = first_gamepad(); /* another one still connected, if any */
             }
         }
         uint32_t autok = auto_keys(SDL_GetTicks());
