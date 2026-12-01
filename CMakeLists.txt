@@ -111,6 +111,7 @@ set(RUNTIME_SOURCES
     runtime/ui_panel.c
     runtime/battle_list.c
     runtime/touch_menu.c
+    runtime/screen_fit.c
     runtime/battle_ui.c
     runtime/vpad.c
     runtime/steam_edges.c
@@ -236,6 +237,9 @@ if(NOT ANDROID)
     add_executable(touch_menu_test EXCLUDE_FROM_ALL tools/touch_menu_test.c runtime/touch_menu.c runtime/battle_ui.c
         runtime/ui_panel.c)
     target_link_libraries(touch_menu_test PRIVATE SDL3::SDL3)
+    # The Android layouts' geometry (tools/layout_test.c), built on request.
+    add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c)
+    target_link_libraries(layout_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)
     target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
