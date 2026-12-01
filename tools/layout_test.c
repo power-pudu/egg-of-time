@@ -117,7 +117,7 @@ static void expect_landscape_unchanged(void) {
 
 static void expect_second_display_off(void) {
     static uint32_t px[256 * 192];
-    second_display_submit(px, 256, 192, 0);
+    second_display_submit(px, 256, 192, 0, NULL, 0, (SDL_Rect){0, 0, 0, 0}, 0);
     CHECK(!second_display_on(), "a second display without one");
 }
 

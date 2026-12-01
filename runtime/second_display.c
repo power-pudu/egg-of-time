@@ -23,9 +23,10 @@ static SDL_Mutex *lock;
 static SDL_Condition *wake;
 static SDL_Thread *thread;
 static ANativeWindow *window;
-static uint32_t *pic;          /* the latest picture (under lock) */
-static int pic_w, pic_h, pic_linear, pic_new, quit;
-static size_t pic_have;
+static uint32_t *pic, *hd_pic; /* the latest picture and its HD layer (under lock) */
+static int pic_w, pic_h, pic_linear, pic_new, hd_k, pic_lcd, quit;
+static SDL_Rect hd_at;
+static size_t pic_have, hd_have;
 static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; under lock) */
 static SDL_AtomicInt touch_down, touch_at; /* the finger: down on the picture, and its point (x | y << 16) */
 
@@ -38,18 +39,24 @@ int second_display_touch(int *x, int *y) {
 
 int second_display_on(void) { return SDL_GetAtomicInt(&on); }
 
-void second_display_submit(const uint32_t *px, int w, int h, int linear) {
+/* *buf with room for n pixels (grown when short); 0 if it cannot be. */
+static int room(uint32_t **buf, size_t *have, size_t n) {
+    if (*have >= n) return 1;
+    SDL_free(*buf);
+    *buf = SDL_malloc(n * 4);
+    *have = *buf ? n : 0;
+    return *buf != NULL;
+}
+
+void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
     if (!SDL_GetAtomicInt(&on) || !lock) return;
     SDL_LockMutex(lock);
-    size_t need = (size_t)w * h;
-    if (pic_have < need) {
-        SDL_free(pic);
-        pic = SDL_malloc(need * 4);
-        pic_have = pic ? need : 0;
-    }
-    if (pic) {
-        SDL_memcpy(pic, px, need * 4);
-        pic_w = w, pic_h = h, pic_linear = linear, pic_new = 1;
+    size_t hd_n = hd ? (size_t)hd_rect.w * k * hd_rect.h * k : 0;
+    if (room(&pic, &pic_have, (size_t)w * h)) {
+        SDL_memcpy(pic, px, (size_t)w * h * 4);
+        hd_k = hd && room(&hd_pic, &hd_have, hd_n) ? k : 0;
+        if (hd_k) SDL_memcpy(hd_pic, hd, hd_n * 4), hd_at = hd_rect;
+        pic_w = w, pic_h = h, pic_linear = linear, pic_lcd = lcd, pic_new = 1;
         SDL_SignalCondition(wake);
     }
     SDL_UnlockMutex(lock);
@@ -79,22 +86,37 @@ static int draw_thread(void *unused) {
         SDL_SetAtomicInt(&on, 0); /* the main window shows the layout again */
         goto done;
     }
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, shader(GL_VERTEX_SHADER, "attribute vec2 p; varying vec2 t;"
-                                                  "void main() { t = vec2(p.x, 1.0 - p.y) * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }"));
+    static const char *vs = "attribute vec2 p; varying vec2 t;"
+                            "void main() { t = vec2(p.x, -p.y) * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+    /* LCD: the DS pixel grid (as display.c's lcd_grid): per screen pixel, a scanline factor times a subpixel stripe
+     * factor per channel; multiplied into what is drawn. t: the place in the 256 x 192 picture. */
+    static const char *lcd_fs = "precision mediump float; varying vec2 t;"
+                                "void main() { vec2 f = fract(t * vec2(256.0, 192.0)) * 6.2831853;"
+                                "float row = (16.0 + sin(f.y)) / 17.0;"
+                                "vec3 ph = vec3(1.5707963, 1.5707963 - 2.0943951, 1.5707963 - 4.1887902);"
+                                "gl_FragColor = vec4(row * (4.0 + sin(f.x + ph)) / 5.0, 1.0); }";
+    GLuint prog = glCreateProgram(), grid = glCreateProgram();
+    glAttachShader(prog, shader(GL_VERTEX_SHADER, vs));
     glAttachShader(prog, shader(GL_FRAGMENT_SHADER, "precision mediump float; varying vec2 t; uniform sampler2D s;"
                                                     "void main() { gl_FragColor = texture2D(s, t); }"));
+    glAttachShader(grid, shader(GL_VERTEX_SHADER, vs));
+    glAttachShader(grid, shader(GL_FRAGMENT_SHADER, lcd_fs));
     glBindAttribLocation(prog, 0, "p");
+    glBindAttribLocation(grid, 0, "p");
     glLinkProgram(prog);
-    glUseProgram(prog);
+    glLinkProgram(grid);
     static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
-    GLuint tex;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    GLuint tex[2]; /* the picture, its HD layer */
+    glGenTextures(2, tex);
+    for (int i = 0; i < 2; i++) {
+        glBindTexture(GL_TEXTURE_2D, tex[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); /* the HD layer: smooth, as the main window's */
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
     rt_log("second display: drawing on %d x %d", ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
     for (;;) {
         SDL_LockMutex(lock);
@@ -103,12 +125,15 @@ static int draw_thread(void *unused) {
             SDL_UnlockMutex(lock);
             break;
         }
-        int w = pic_w, h = pic_h, filter = pic_linear ? GL_LINEAR : GL_NEAREST;
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pic); /* ABGR words: R, G, B, A bytes */
-        pic_new = 0;
-        SDL_UnlockMutex(lock);
+        int filter = pic_linear ? GL_LINEAR : GL_NEAREST, k = hd_k, lcd = pic_lcd;
+        SDL_Rect part = hd_at;
+        glBindTexture(GL_TEXTURE_2D, tex[0]); /* ABGR words: R, G, B, A bytes */
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pic_w, pic_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pic);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        if (k) glBindTexture(GL_TEXTURE_2D, tex[1]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, part.w * k, part.h * k, 0, GL_RGBA, GL_UNSIGNED_BYTE, hd_pic);
+        pic_new = 0;
+        SDL_UnlockMutex(lock);
         EGLint sw = 0, sh = 0;
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
@@ -120,11 +145,30 @@ static int draw_thread(void *unused) {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         glViewport((GLint)r.x, (GLint)(sh - r.y - r.h), (GLsizei)r.w, (GLsizei)r.h);
+        glUseProgram(prog);
+        glDisable(GL_BLEND);
+        glBindTexture(GL_TEXTURE_2D, tex[0]);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (k) { /* the HD layer over its part (premultiplied: opaque or clear) */
+            float sx = r.w / 256, sy = r.h / 192;
+            glViewport((GLint)(r.x + part.x * sx), (GLint)(sh - r.y - (part.y + part.h) * sy), (GLsizei)(part.w * sx), (GLsizei)(part.h * sy));
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glBindTexture(GL_TEXTURE_2D, tex[1]);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glViewport((GLint)r.x, (GLint)(sh - r.y - r.h), (GLsizei)r.w, (GLsizei)r.h);
+        }
+        if (lcd) { /* the grid multiplied in */
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_DST_COLOR, GL_ZERO);
+            glUseProgram(grid);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
         eglSwapBuffers(dpy, surf); /* waits for this display only */
     }
-    glDeleteTextures(1, &tex);
+    glDeleteTextures(2, tex);
     glDeleteProgram(prog);
+    glDeleteProgram(grid);
 done:
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
@@ -146,7 +190,8 @@ static void stop(void) {
     ANativeWindow_release(window);
     window = NULL;
     SDL_free(pic);
-    pic = NULL, pic_have = 0, pic_new = 0;
+    SDL_free(hd_pic);
+    pic = hd_pic = NULL, pic_have = hd_have = 0, pic_new = 0;
     rt_log("second display: stopped");
 }
 
@@ -179,6 +224,8 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
 
 #else
 int second_display_on(void) { return 0; }
-void second_display_submit(const uint32_t *px, int w, int h, int linear) { (void)px, (void)w, (void)h, (void)linear; }
+void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
+    (void)px, (void)w, (void)h, (void)linear, (void)hd, (void)k, (void)hd_rect, (void)lcd;
+}
 int second_display_touch(int *x, int *y) { (void)x, (void)y; return 0; }
 #endif

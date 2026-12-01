@@ -578,6 +578,8 @@ static SDL_AtomicInt portrait_on; /* display_portrait */
 static int reupload_second; /* the second display's picture sent again (it came, or a setting changed) */
 static void apply_orientation(void);
 
+static void submit_second(const uint32_t *bottom);
+
 /* Display thread, each frame: a second display that came or went (Android): the main window shows the top screen alone
  * meanwhile, both screens as the DS has them, landscape; then the Layout setting again. 1 while one is on. */
 static int second_display_follow(void) {
@@ -891,6 +893,8 @@ static void compose_hd(const HdJob *job) {
 
 /* The screen's sources, when the view draws it from HD art now (not through a shader; Mods on, or the letters of a
  * Steam translation drawn from TrueType). */
+static int letters_k; /* the HD scale the main window's letters are drawn at (gfxfont_view_scale) */
+
 static const VideoHd *hd_source(const View *v, int tex) {
     if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras()) || !gfxmod_hd_scale() ||
         tex == 6) /* the battle UI: pixels only */
@@ -962,7 +966,7 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
     const VideoHd *src = shown ? hd_source(v, tex) : NULL;
     SDL_FRect dest = dest_rect(v);
     int k = src ? SDL_min(gfxmod_hd_scale(), internal_scale(v, &dest)) : 0;
-    if (k && v == &primary) gfxfont_view_scale(k); /* letters are drawn for the main window's scale */
+    if (k && v == &primary) gfxfont_view_scale(k), letters_k = k; /* letters are drawn for the main window's scale */
     SDL_Rect part; /* only where it has HD art: that is drawn over the screen */
     v->hd_k[tex] = k > 1 && hd_part(src, w, h, &part) && upload_hd(v, tex, src, px, k, part) ? k : 0;
     SDL_UpdateTexture(v->native[tex], &(SDL_Rect){0, 0, w, h}, px, w * 4);
@@ -1395,6 +1399,36 @@ static void battle_ui_frame(const uint32_t *bottom) {
     if (bui_on) upload(&primary, 6, bui_px, 1);
 }
 
+/* The bottom screen to the second display as the main window would show it: the Color setting applied, Smooth's
+ * enlarged copy, HD art and letters (at the main window's letter scale), the LCD grid. Display thread, while
+ * hd_frame is the frame's; the work only while a second display is on. */
+static void submit_second(const uint32_t *bottom) {
+    static uint32_t *hd_out;
+    static size_t hd_have;
+    int filter = SETTING(SET_FILTER), w = SCREEN_W, h = SCREEN_H;
+    const uint32_t *px = color_corrected(bottom, w, h), *base = px;
+    if (filter == FILTER_SMOOTH) { /* as the main window's smooth texture */
+        scale2x(px, w, h, scale2x_tmp);
+        scale2x(scale2x_tmp, w * 2, h * 2, scaled);
+        base = scaled, w *= SMOOTH_SCALE, h *= SMOOTH_SCALE;
+    }
+    const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras()) && gfxmod_hd_scale() ? hd_frame->bottom : NULL;
+    int k = src ? SDL_min(gfxmod_hd_scale(), SDL_max(letters_k, 1)) : 0;
+    SDL_Rect part = {0, 0, 0, 0};
+    const uint32_t *hd = NULL;
+    if (k > 1 && hd_part(src, SCREEN_W, SCREEN_H, &part)) {
+        size_t need = (size_t)part.w * k * part.h * k;
+        if (hd_have < need) SDL_free(hd_out), hd_out = SDL_malloc(need * 4), hd_have = hd_out ? need : 0;
+        if (hd_out) {
+            compose_hd(&(HdJob){src, px, hd_frame->palette, SETTING(SET_COLOR) ? gamma_lut : NULL, hd_out, SCREEN_W, SCREEN_H, k,
+                                part.x, part.x + part.w, part.y, part.y, part.y + part.h});
+            hd = hd_out;
+        }
+    }
+    second_display_submit(base, w, h, filter != FILTER_PIXEL, hd, k, part, filter == FILTER_LCD);
+    reupload_second = 0;
+}
+
 void display_frame(const uint32_t *const screens[3], const uint32_t *party, const uint32_t *still, const uint32_t *ui,
                    int width, int height, int new_frame, float slide_dx, float slide_dy, const VideoHdFrame *hd) {
     /* A main screen of the margin asked for (plus guard) is the field: its guard columns are hidden. */
@@ -1422,9 +1456,9 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     ui_on = ui != NULL;
     party_on = main_guard && party;
     still_on = main_guard && still;
-    int fresh = new_frame || reupload; /* the screens uploaded again this frame */
-    if (new_frame || reupload) {
+    if (new_frame || reupload || (reupload_second && second_display_on())) {
         hd_frame = hd;
+        if (second_display_on()) submit_second(screens[1]);
         int shown[3] = {0};
         View *at[3] = {&primary, &primary, &primary}; /* the window each screen is uploaded to */
         View *views[2] = {&primary, &secondary};
@@ -1449,10 +1483,10 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren);
-    if (second_display_on() && (fresh || reupload_second || movie)) { /* the bottom screen there; black during a movie */
+    if (second_display_on() && movie) { /* black there during a movie */
         static uint32_t black[SCREEN_W * SCREEN_H];
-        second_display_submit(movie ? black : screens[1], SCREEN_W, SCREEN_H, SETTING(SET_FILTER) != FILTER_PIXEL);
-        reupload_second = 0;
+        second_display_submit(black, SCREEN_W, SCREEN_H, 0, NULL, 0, (SDL_Rect){0, 0, 0, 0}, 0);
+        reupload_second = 1;
     }
     if (!movie) draw_screens(&primary);
     if (!movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
