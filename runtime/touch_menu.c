@@ -371,18 +371,21 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
     backdrop(layer, w, h);
 
     /* the rows */
-    int rows[MAX_ROWS], n = view_rows(rows), content = 0;
+    int rows[MAX_ROWS], n = view_rows(rows), content = 0, lit = -1;
     const char *about = "";
     static char about_buf[256];
     for (int i = 0; i < n; i++) {
         SmRow r = sysmenu_row(rows[i], 120);
         if (r.lit) {
+            lit = rows[i];
             SDL_strlcpy(about_buf, r.description ? r.description : "", sizeof about_buf), about = about_buf;
             if (rows[i] != T.last_lit) T.last_lit = rows[i], T.offset = (float)SDL_clamp((int)T.offset, content + row_height(&r) - l->list.h, content);
             if (sysmenu_typing()) T.offset = (float)content; /* the field typed in at the top: the keyboard covers the bottom */
         }
         content += row_height(&r);
     }
+    /* a choice list stays only over its row: keys that moved the cursor or the page close it */
+    if (T.choice >= 0 && (sysmenu_page() != SM_PAGE_SETTINGS || lit != T.choice)) T.choice = -1;
     T.max = SDL_max((float)(content - l->list.h), 0.0f);
     T.offset = SDL_clamp(T.offset, 0.0f, T.max);
     for (int i = 0, y = l->list.y - (int)T.offset; i < n; i++) {
@@ -450,8 +453,8 @@ static void act(const Hit *h) {
         sysmenu_stop_typing();
         return;
     }
-    if (sysmenu_question(q, 3, &yes)) {
-        if (h->h.what == TM_HIT_YES || h->h.what == TM_HIT_NO) sysmenu_answer(h->h.what == TM_HIT_YES);
+    if (sysmenu_question(q, 3, &yes)) { /* Back is No */
+        if (h->h.what == TM_HIT_YES || h->h.what == TM_HIT_NO || h->h.what == TM_HIT_BACK) sysmenu_answer(h->h.what == TM_HIT_YES);
         return;
     }
     if (T.choice >= 0) {
@@ -494,7 +497,9 @@ void tmenu_back(void) {
 }
 
 void tmenu_section_step(int dir) {
-    if (!sysmenu_is_open() || T.choice >= 0) return;
+    const char *q[3];
+    int yes;
+    if (!sysmenu_is_open() || T.choice >= 0 || sysmenu_typing() || sysmenu_question(q, 3, &yes)) return;
     for (int s = T.sec + dir; s >= 0 && s < SM_SEC_COUNT; s += dir)
         if (T.present >> s & 1) {
             open_section(s);
@@ -503,7 +508,9 @@ void tmenu_section_step(int dir) {
 }
 
 void tmenu_finger(int down, int x, float y, uint64_t ms) {
-    if (!sysmenu_is_open()) {
+    if (!sysmenu_is_open()) { /* closed: the next opening starts afresh */
+        if (T.was_open) forget();
+        T.was_open = 0;
         T.ignore = down, T.pressed = 0;
         return;
     }

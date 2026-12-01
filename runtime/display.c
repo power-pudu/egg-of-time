@@ -503,6 +503,17 @@ static int screen_slot(const View *v, int screen, int *x, int *y) {
     return 1;
 }
 
+/* Where the layer over a screen goes (battle UI, System Settings by touch), in native pixels: the main screen alone
+ * whole, else the top screen (or the bottom one, where only it is shown). 0 when the view shows neither. */
+static int layer_rect(const View *v, int *x, int *y, int *w, int *h) {
+    if (main_shown(v)) {
+        content_size(v, w, h);
+        return screen_slot(v, 0, x, y);
+    }
+    *w = SCREEN_W, *h = SCREEN_H;
+    return screen_slot(v, 0, x, y) || screen_slot(v, 1, x, y);
+}
+
 /* The window rectangle the view's layout is shown in. */
 static SDL_FRect dest_rect(const View *v) {
     int cw, ch, ww, wh;
@@ -1009,7 +1020,7 @@ static void draw_ui(const View *v, int x, int y, int n, int cw, int ch) {
 
 /* The battle UI over the main screen's shown part (at x, y, cw x ch native pixels), not slid. */
 static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
-    if (!(bui_on || tm_on) || v != &primary) return;
+    if (!bui_on || v != &primary) return;
     draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, (SDL_FRect){(float)x * n, (float)y * n, (float)cw * n, (float)ch * n});
 }
 
@@ -1063,6 +1074,9 @@ static void draw_screens(View *v) {
         draw_battle_ui(v, x, y, n, cw, ch);
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
+    int lx, ly, lw, lh;
+    if (tm_on && v == &primary && layer_rect(v, &lx, &ly, &lw, &lh)) /* System Settings by touch: over everything */
+        draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, (SDL_FRect){(float)lx * n, (float)ly * n, (float)lw * n, (float)lh * n});
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
@@ -1294,10 +1308,9 @@ int display_init(void) {
 
 /* The battle UI for this frame, from the bottom screen (in a DS-mode battle on one screen). */
 static void battle_ui_frame(const uint32_t *bottom) {
-    int cw, ch;
+    int cw, ch, lx, ly;
     bui_on = tm_on = 0;
-    if (sysmenu_is_open() && tmenu_wanted() && main_shown(&primary)) { /* System Settings by touch, on the same layer */
-        content_size(&primary, &cw, &ch);
+    if (sysmenu_is_open() && tmenu_wanted() && layer_rect(&primary, &lx, &ly, &cw, &ch)) { /* System Settings by touch, on the same layer */
         battle_ui_size(cw, ch, SETTING(SET_ZOOM_UI), &bui_w, &bui_h);
         static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
         if (bui_w != logged_w || bui_h != logged_h) rt_log("menu layer: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
@@ -1612,23 +1625,23 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
 }
 
 int display_menu_point(float wx, float wy, int *lx, float *ly) {
-    int cw, ch, sx, sy;
+    int cw, ch, sx, sy, rw, rh;
     float px, py;
-    if (!tm_on || !screen_slot(&primary, 0, &sx, &sy)) return 0;
+    if (!tm_on || !layer_rect(&primary, &sx, &sy, &rw, &rh)) return 0;
     content_size(&primary, &cw, &ch);
     SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, &px, &py);
     SDL_FRect d = dest_rect(&primary);
     float cx = (px - d.x) * cw / d.w - sx, cy = (py - d.y) * ch / d.h - sy;
-    *lx = (int)SDL_floorf(cx * bui_w / cw), *ly = cy * bui_h / ch;
+    *lx = (int)SDL_floorf(cx * bui_w / rw), *ly = cy * bui_h / rh;
     return 1;
 }
 
 int display_battle_layer_point(int lx, int ly, float *wx, float *wy) {
-    int cw, ch, sx, sy;
-    if (!(bui_on || tm_on) || !screen_slot(&primary, 0, &sx, &sy)) return 0;
+    int cw, ch, sx, sy, rw, rh;
+    if (!(bui_on || tm_on) || !layer_rect(&primary, &sx, &sy, &rw, &rh)) return 0;
     content_size(&primary, &cw, &ch);
     SDL_FRect d = dest_rect(&primary);
-    float cx = (lx + 0.5f) * cw / bui_w + sx, cy = (ly + 0.5f) * ch / bui_h + sy;
+    float cx = (lx + 0.5f) * rw / bui_w + sx, cy = (ly + 0.5f) * rh / bui_h + sy;
     return SDL_RenderCoordinatesToWindow(primary.ren, d.x + cx * d.w / cw, d.y + cy * d.h / ch, wx, wy);
 }
 

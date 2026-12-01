@@ -309,7 +309,7 @@ static uint32_t input(uint32_t keys) {
     if (place == SS_MENU_NONE) {
         if (f1 && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
         if (f1 || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
-            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = quit_asked = 0;
+            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = quit_asked = reset_asked = 0;
             int rows[ROW_COUNT];
             page_rows(rows), cursor = rows[0];
             return 0;
@@ -328,7 +328,7 @@ static uint32_t input(uint32_t keys) {
     if (f1) { /* closes it wherever it is, as from its first page */
         if (typing) typing_end();
         if (controls_capturing()) controls_capture_cancel();
-        confirm = CONFIRM_NONE, released_wait = quit_asked = 0;
+        confirm = CONFIRM_NONE, released_wait = quit_asked = reset_asked = 0;
         act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = 0;
     }
     apply(act, keys, left, now);
@@ -945,6 +945,7 @@ SmRow sysmenu_row(int row, int value_w) {
     SmRow r = {SM_ROW_ACTION, "", "", "", 0, 0, 0, "", NULL, 0, 0};
     if (controls_page) {
         int c = row & 0xFF;
+        if (c > ROW_RESET) return r; /* not a row of this page */
         r.lit = c == ctl_cursor;
         if (c == ROW_RESET) {
             r.title = ui_text("Reset to defaults");
@@ -1040,7 +1041,7 @@ int sysmenu_question(const char **lines, int max, int *yes_chosen) {
         lines[0] = ui_text("Quit to title?"), lines[1] = ui_text("Deletes the resume point.");
         return 2;
     }
-    if (reset_asked) {
+    if (reset_asked && cheevos_page) {
         lines[0] = ui_text("Reset all Egg of Time achievements?");
         return 1;
     }

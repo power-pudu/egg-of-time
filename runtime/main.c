@@ -749,8 +749,11 @@ int main(int argc, char **argv) {
                                                                                                  * a tap hurries them */
         uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys;
         static uint32_t menu_keys_prev;
-        if (menu_touch && (in_keys & ~menu_keys_prev & (KEY_L | KEY_R))) tmenu_section_step(in_keys & KEY_L ? -1 : 1);
-        menu_keys_prev = in_keys;
+        static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */
+        int capturing = controls_capturing();
+        if (menu_touch && !capturing && !was_capturing && (in_keys & ~menu_keys_prev & (KEY_L | KEY_R)))
+            tmenu_section_step(in_keys & KEY_L ? -1 : 1);
+        menu_keys_prev = in_keys, was_capturing = capturing;
         rt_keys = sysmenu_input(in_keys);
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
         int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);

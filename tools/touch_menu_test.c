@@ -24,10 +24,12 @@ static int fails;
 enum { FAKE_ROWS = 12, MAGENTA = 0xFFFF00FF };
 static int fake_open = 1, fake_question, last_press_row = -1, last_pick_row = -1, last_pick_value = -1;
 static uint32_t last_press_keys;
+static int fake_typing, typing_stopped;
 static const char *long_title = "A label far too long to fit in its row, sixty letters or so!";
 
 int sysmenu_is_open(void) { return fake_open; }
-int sysmenu_page(void) { return SM_PAGE_SETTINGS; }
+static int fake_page = SM_PAGE_SETTINGS, answered = -1;
+int sysmenu_page(void) { return fake_page; }
 void sysmenu_go(int page) { (void)page; }
 int sysmenu_rows(int *rows, int max) {
     int n = SDL_min(FAKE_ROWS, max);
@@ -59,10 +61,10 @@ int sysmenu_question(const char **lines, int max, int *yes) {
     lines[0] = "Sure?";
     return 1;
 }
-void sysmenu_answer(int yes) { (void)yes; }
-int sysmenu_section_of(int row) { return row >= 0 ? SM_SEC_PICTURE : SM_SEC_GAME; }
+void sysmenu_answer(int yes) { answered = yes; }
+static int two_sections; /* row 11 in Sound too */
+int sysmenu_section_of(int row) { return two_sections && row == 11 ? SM_SEC_SOUND : row >= 0 ? SM_SEC_PICTURE : SM_SEC_GAME; }
 const char *sysmenu_section_title(int sec) { return sec == SM_SEC_PICTURE ? "Picture" : "Other"; }
-static int fake_typing, typing_stopped;
 int sysmenu_typing(void) { return fake_typing; }
 void sysmenu_stop_typing(void) { fake_typing = 0, typing_stopped++; }
 
@@ -107,9 +109,17 @@ static int overlap(UiRect a, UiRect b) {
     return a.w > 0 && b.w > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/* The menu closed for a frame, as the game does it: no compose while closed, only the finger told. */
+static void close_and_reopen(void) {
+    fake_open = 0;
+    tmenu_finger(0, 0, 0, now_ms);
+    fake_open = 1;
+    frame(340, 192);
+}
+
 static void fresh(void) {
-    fake_open = 0, fake_question = 0;
-    frame(340, 192); /* closed: the screen forgets its state */
+    fake_question = 0, fake_typing = 0, fake_page = SM_PAGE_SETTINGS, answered = -1;
+    close_and_reopen();
     fake_open = 1;
     frame(340, 192);
     last_press_row = last_pick_row = last_pick_value = -1, last_press_keys = 0;
@@ -219,12 +229,13 @@ static void expect_reset_on_close(void) {
     fresh();
     TmLayout l;
     tmenu_layout(340, 192, &l);
+    tap(340, 192, l.list.x + l.list.w - 50, row_mid(&l, 0));
+    CHECK(tmenu_choice_row() == 0, "the list did not open");
+    close_and_reopen();
+    CHECK(tmenu_choice_row() == -1, "reopened: list %d", tmenu_choice_row());
     touch(340, 192, l.list.x + 10, l.list.y + 40, l.list.x + 10, l.list.y - 30, 10, 0);
-    tap(340, 192, l.list.x + l.list.w - 50, row_mid(&l, 0) - (int)tmenu_offset());
-    fake_open = 0;
-    frame(340, 192);
-    fake_open = 1;
-    frame(340, 192);
+    CHECK(tmenu_offset() > 0, "no scroll to forget");
+    close_and_reopen();
     CHECK(tmenu_choice_row() == -1 && tmenu_offset() == 0, "reopened: list %d offset %.1f", tmenu_choice_row(), tmenu_offset());
 }
 
@@ -251,6 +262,44 @@ static void expect_tap_ends_typing(void) {
     CHECK(last_press_row == -1, "the tap that ended the typing pressed row %d", last_press_row);
 }
 
+static void expect_list_closed_off_page(void) {
+    fresh();
+    TmLayout l;
+    tmenu_layout(340, 192, &l);
+    tap(340, 192, l.list.x + l.list.w - 50, row_mid(&l, 0));
+    CHECK(tmenu_choice_row() == 0, "the list did not open");
+    fake_page = SM_PAGE_CONTROLS; /* keys took the menu to another page */
+    frame(340, 192);
+    CHECK(tmenu_choice_row() == -1, "list of row %d left open on another page", tmenu_choice_row());
+    fake_page = SM_PAGE_SETTINGS;
+}
+
+static void expect_question_holds_sections(void) {
+    two_sections = 1;
+    fresh();
+    tmenu_section_step(1); /* to Sound: the section step works at all */
+    CHECK(last_press_row == 11, "L/R stepped to row %d", last_press_row);
+    tmenu_section_step(-1);
+    last_press_row = -1;
+    fake_question = 1;
+    frame(340, 192);
+    tmenu_section_step(1);
+    CHECK(last_press_row == -1, "L/R under a question pressed row %d", last_press_row);
+    fake_question = 0, fake_typing = 1;
+    tmenu_section_step(1);
+    CHECK(last_press_row == -1, "L/R while typing pressed row %d", last_press_row);
+    fake_typing = 0, two_sections = 0;
+}
+
+static void expect_back_answers_no(void) {
+    fresh();
+    fake_question = 1;
+    frame(340, 192);
+    tmenu_back();
+    CHECK(answered == 0, "Back on a question answered %d", answered);
+    fake_question = 0;
+}
+
 int main(void) {
     expect_layout_sizes();
     expect_row_hits();
@@ -261,6 +310,9 @@ int main(void) {
     expect_reset_on_close();
     expect_press_before_open();
     expect_tap_ends_typing();
+    expect_list_closed_off_page();
+    expect_question_holds_sections();
+    expect_back_answers_no();
     if (fails) {
         printf("touch_menu: %d failed\n", fails);
         return 1;
