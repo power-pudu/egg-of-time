@@ -13,6 +13,7 @@
 #include "battle_ui.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <SDL3/SDL.h>
 
@@ -452,6 +453,16 @@ void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h) {
 int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, const BuiList *l, BuiHit *hits, int max_hits,
                       BuiState *state) {
     for (int i = 0; i < w * h; i++) layer[i] = 0;
+    /* While a list is gathered (battle_list.c) the game's chosen entry walks the list, and its tabs light with it
+     * (Dual Tech, say): the layer is composed from the bottom screen as it was when the gathering began. */
+    static uint32_t frozen[W * H];
+    static int have_frozen;
+    if (l && l->busy) {
+        if (!have_frozen) memcpy(frozen, bottom, sizeof frozen), have_frozen = 1;
+        bottom = frozen;
+    } else {
+        have_frozen = 0;
+    }
     BuiButton b[MAX_BUTTONS];
     int n = battle_ui_buttons(bottom, b, MAX_BUTTONS);
     BuiState st = state_of(b, n);
