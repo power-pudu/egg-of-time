@@ -18,7 +18,8 @@ int battle_list_finger(int down, int on_list, float ly, uint64_t ms);
  * touch picks it). */
 void battle_list_pick(int shown);
 int battle_list_touch(int *bx, int *by);
-/* Each game frame, on the game thread at VBlank (sched.c): the list's place the frames above asked for. */
+/* Each game frame, on the game thread at VBlank (sched.c): the list's place the frames above asked for, and the battle's
+ * messages moved to the top screen's top while the one-screen battle UI is on. */
 void battle_list_vblank(void);
 
 #endif

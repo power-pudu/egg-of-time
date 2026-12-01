@@ -1373,6 +1373,9 @@ int display_init(void) {
     if (SETTING(SET_WINDOW) != WINDOW_WINDOWED) last_full = SETTING(SET_WINDOW);
     if (!force_windowed) apply_window_mode(win, SETTING(SET_WINDOW));
     if (!create_textures(&primary, 7)) return 0;
+#ifdef __ANDROID__
+    SETTING(SET_SECOND) = 0; /* not listed there (display_setting_shown) */
+#endif
     if (SETTING(SET_SECOND)) {
         if (!open_second()) SETTING(SET_SECOND) = 0;
         resize_window();
@@ -1593,6 +1596,7 @@ int display_setting_shown(int id) {
     case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
 #ifdef __ANDROID__
     case SET_WINDOW: return 0; /* always full screen (apply_window_mode) */
+    case SET_SECOND: return 0; /* one window: a second display takes the bottom screen by itself (second_display.c) */
 #endif
     case SET_LANGUAGE: return !RT_JAPAN;
     case SET_LANGUAGE_JP: return RT_JAPAN;

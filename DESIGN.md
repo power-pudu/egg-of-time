@@ -719,6 +719,7 @@ original bytes, and caches the result per region until the region is written.
     "Press SELECT to open System Settings" at the bottom of the main screen.
   - Window mode: windowed; borderless windowed (SDL fullscreen at the desktop mode, the default); fullscreen
     (exclusive, at the closest mode to the desktop's). Android: not listed, always borderless (system bars hidden).
+    Second screen window: not listed on Android (a second display takes the bottom screen by itself), always off.
   - Framerate paces only the host loop's presentation (`display_frame_ns`, `SDL_DelayPrecise`): the game thread
     keeps its emulated 60 Hz clock. Measured with `EGG_LOG_FPS=1`: 30/60/90/144 exact, unlimited ~1000-2000 with
     V-Sync off, the display's rate with it on; the game stays at 60 in every case.
@@ -910,6 +911,10 @@ original bytes, and caches the result per region until the region is written.
   load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
   touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
   in portrait).
+- **Battle messages over the one-screen battle UI** (`battle_list.c` `place_messages`): the top screen's battle
+  messages sit at its bottom, under the UI's party panels and commands. While the UI is on, the byte the game's Y
+  button turns over (0x02075e30, Japan 0x02075e50: 0 bottom, 1 top) is set to the top, written at VBlank; Y still
+  turns it over, and once the UI is off the byte gets back the value found when it came on.
 - **One-screen DS-mode battles** (`runtime/battle_ui.c`; Android, or `EGG_VPAD=1` on the PC): the DS battle menu
   lives on the bottom screen, which one screen hides. While `ss_battle_ui_wanted` (main screen alone, play, a battle,
   Game Mode DS; set by `ss_compose`), `video.c` draws the whole bottom screen every other frame (its menu at 30 fps;
