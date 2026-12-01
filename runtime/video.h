@@ -47,6 +47,8 @@ void video_set_zoom(int rows, int margin);
 /* Widescreen: in the field, the margins show the room's map repeated beyond a room narrower than the view
  * (1), or black (0, the default; any thread). */
 void video_set_fill_sides(int on);
+/* Frame skip (display.c's SET_FRAMESKIP): 0 off, 1 auto, 2-4 skip 1-3 of every 2-4 frames. */
+void video_set_frameskip(int mode);
 /* Widescreen: the Steam release's room edges beside the rooms that have them (steam_edges.c), as far as they go. */
 void video_set_steam_edges(int on);
 /* Game thread: the top screen's first line of the field's text box in the frame just drawn (SCREEN_H: no box). */

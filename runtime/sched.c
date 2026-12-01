@@ -52,6 +52,11 @@ uint64_t sched_now(void) {
 }
 
 void rt_set_speed(int s) { SDL_SetAtomicInt(&speed_wanted, s); }
+
+int sched_video_lag(void) {
+    uint64_t line = sched_now() / RT_LINE_CYCLES;
+    return line > line_done ? (int)SDL_min(line - line_done, (uint64_t)VIDEO_MAX_LAG) : 0;
+}
 int sched_speed(void) { return speed; }
 
 /* ---- interrupt controller ---- */

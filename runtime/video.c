@@ -4124,14 +4124,33 @@ static int own_rows(const Engine *e, int line) {
     return row_line(e, line) == line;
 }
 
+/* Frame skip: a skipped frame runs the game (its lines' events, its interrupts) but draws nothing and presents
+ * nothing; the window keeps the last picture, the camera's step to the next drawn frame spans both. Auto skips a
+ * frame begun SKIP_LAG lines or more behind the host clock (a phone that cannot draw 60 frames a second: drawn, the
+ * game ran slower than the clock, its time dropped), up to SKIP_RUN in a row; a fixed count, n of every n + 1. */
+enum { SKIP_LAG = 96, SKIP_RUN = 3 };
+static SDL_AtomicInt frameskip_mode;
+static int skip_frame, skip_run; /* this frame is skipped; frames skipped in a row */
+
+void video_set_frameskip(int mode) { SDL_SetAtomicInt(&frameskip_mode, mode); }
+
+static int frame_skipped(void) {
+    int mode = SDL_GetAtomicInt(&frameskip_mode);
+    int skip = mode == 1 ? skip_run < SKIP_RUN && sched_video_lag() >= SKIP_LAG : mode >= 2 && skip_run < mode - 1;
+    skip_run = skip ? skip_run + 1 : 0;
+    return skip;
+}
+
 static void side_line(void *ctx) {
     prof_lane = 1;
     draw_engine_rows(&engines[1], *(const int *)ctx);
 }
 
 void video_render_line(int line) {
+    if (line == 0) gx_frame_start(), skip_frame = frame_skipped();
+    if (skip_frame) return;
     if (line == 0) sampler_start();
-    if (line == 0) hd_on = gfxmod_hd_scale() > 0, gx_frame_start();
+    if (line == 0) hd_on = gfxmod_hd_scale() > 0;
     if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {
         draw_engine_rows(&engines[0], line);
         strips_side_wait();
@@ -4204,6 +4223,7 @@ static void ui_to_edges(int w, int rows, int shown) {
 }
 
 void video_end_frame(void) {
+    if (skip_frame) return; /* frame skip: nothing drawn, nothing new shown */
     static int log_frames;
     if ((render_check || render_profile) && ++log_frames == 60) {
         log_frames = 0;

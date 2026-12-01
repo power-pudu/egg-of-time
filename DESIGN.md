@@ -686,6 +686,12 @@ original bytes, and caches the result per region until the region is written.
   - Framerate paces only the host loop's presentation (`display_frame_ns`, `SDL_DelayPrecise`): the game thread
     keeps its emulated 60 Hz clock. Measured with `EGG_LOG_FPS=1`: 30/60/90/144 exact, unlimited ~1000-2000 with
     V-Sync off, the display's rate with it on; the game stays at 60 in every case.
+  - Frame skip (`video_set_frameskip`, `frame_skipped` in `video.c`): a skipped frame runs the game, its lines'
+    events and interrupts, but draws and presents nothing. Without it a phone too slow to draw 60 frames a second
+    ran the game slower than the clock (`sched_now` drops time beyond `VIDEO_MAX_LAG`): the J7 at 36-47 game frames a
+    second, slow motion. Auto (the Android default; Off on a PC) skips a frame begun 96 lines or more behind the host
+    clock (`sched_video_lag`), up to 3 in a row; 1-3 skip that many of every 2-4. `EGG_LOG_FPS` logs drawn frames
+    beside the game's: the J7's fair scene at 1586 MHz, Auto, 30 drawn and 60 game.
   - On a CPU of several core types (Windows), the game thread is kept on the fastest (`keep_on_fast_cores` in
     `main.c`: an affinity to the highest `EfficiencyClass` of `GetSystemCpuSetInformation`). Drawing the lines takes
     most of a core with HD art and zoom out, and the thread sleeps between them, so Windows took it for light work and

@@ -88,6 +88,8 @@ static const char *const zoom_ui_labels[] = {"Smaller", "Original size"};
 static const int zoom_totals[] = {0, 214, 226, VIDEO_ROWS_MAX}; /* rows of the picture (192 at the original scale; 214: 89.7%) */
 static const char *const fps_names[] = {"30", "60", "90", "120", "144", "unlimited"};
 static const char *const fps_labels[] = {"30", "60", "90", "120", "144", "Unlimited"};
+static const char *const frameskip_names[] = {"off", "auto", "1", "2", "3"};
+static const char *const frameskip_labels[] = {"Off", "Auto", "1", "2", "3"};
 static const int fps_values[] = {30, 60, 90, 120, 144, 0};
 static const char *const onoff_names[] = {"off", "on"};
 static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": the parchment (as when it was on / off) */
@@ -146,6 +148,13 @@ static Setting settings[SET_COUNT] = {
     [SET_MINIMAP_BG] = {"minimapbg", "Minimap background", 3, MINIMAP_BG_OFF, minimap_bg_names, minimap_bg_labels},
     [SET_FRAMERATE] = {"framerate", "Framerate", 6, 1, fps_names, fps_labels},
     [SET_VSYNC] = {"vsync", "V-Sync", 2, 1, onoff_names, onoff_labels},
+    /* Frames the game runs without drawing them (video.c): Auto when it falls behind the clock (phones: the game at
+     * full speed, fewer pictures), else 1 to 3 of every 2 to 4. */
+#ifdef __ANDROID__
+    [SET_FRAMESKIP] = {"frameskip", "Frame skip", 5, 1, frameskip_names, frameskip_labels},
+#else
+    [SET_FRAMESKIP] = {"frameskip", "Frame skip", 5, 0, frameskip_names, frameskip_labels},
+#endif
     [SET_FILTER] = {"filter", "Graphics filter", 4, FILTER_SHARP, filter_names, filter_labels},
     [SET_SHADER] = {"shader", "Shader", 1, 0, off_names, NULL}, /* the list: list_shaders */
     [SET_COLOR] = {"color", "Color", 4, 1, color_names, color_labels},
@@ -1308,6 +1317,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     zoom_view(asked_guard, &asked_zoom_rows, &asked_zoom_margin);
     video_set_zoom(asked_zoom_rows, asked_zoom_margin);
     video_set_fill_sides(SETTING(SET_FILL));
+    video_set_frameskip(SETTING(SET_FRAMESKIP));
     video_set_steam_edges(SETTING(SET_STEAM));
     video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary));
     int bottom_seen = 0, sx, sy;
@@ -1514,6 +1524,7 @@ void display_setting_set(int id, int v) {
         reupload = 1;
         break;
     case SET_VSYNC: SDL_SetRenderVSync(primary.ren, v); break;
+    case SET_FRAMESKIP: video_set_frameskip(v); break;
     case SET_FILTER:
     case SET_COLOR: reupload = 1; break;
     }

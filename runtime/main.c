@@ -512,7 +512,7 @@ int main(int argc, char **argv) {
     uint64_t present_period = SDL_NS_PER_SECOND / 60, presented_t = 0;
     /* EGG_LOG_FPS=1: log window frames and game frames (VBlanks) per second. */
     int log_fps = getenv("EGG_LOG_FPS") != NULL, presented = 0;
-    Uint64 fps_at = SDL_GetTicks() + 1000, game_frames = rt_frame_count;
+    Uint64 fps_at = SDL_GetTicks() + 1000, game_frames = rt_frame_count, drawn_from = 0; /* drawn: frames not skipped */
     /* Holding Exit game's key or button for EXIT_HOLD_MS quits. The message waits, as that button can also be pressed
      * (the gamepad's SELECT). */
     enum { EXIT_HOLD_MS = 3000, EXIT_MESSAGE_MS = 500 };
@@ -770,7 +770,9 @@ int main(int argc, char **argv) {
                       hd.on && !sysmenu_is_open() ? &hd : NULL);
         presented++;
         if (log_fps && SDL_GetTicks() >= fps_at) {
-            rt_log("fps: window %d, game %llu", presented, (unsigned long long)(rt_frame_count - game_frames));
+            rt_log("fps: window %d, drawn %llu, game %llu", presented, (unsigned long long)(shown_serial - drawn_from),
+                   (unsigned long long)(rt_frame_count - game_frames));
+            drawn_from = shown_serial;
             presented = 0;
             game_frames = rt_frame_count;
             fps_at += 1000;
