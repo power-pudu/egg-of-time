@@ -29,6 +29,7 @@
 #include "steam_presence.h"
 #include "steam_text.h"
 #include "system_menu.h"
+#include "touch_menu.h"
 #include "ui_text.h"
 #include "video.h"
 #include "vpad.h"
@@ -558,6 +559,11 @@ int main(int argc, char **argv) {
             vpad_event(&e);
             if (e.type == SDL_EVENT_QUIT) running = 0;
             else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
+            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && sysmenu_is_open() &&
+                     tmenu_wanted()) {
+                tmenu_back(); /* the phone's Back: back a page, or the menu closed */
+                continue;
+            }
             else if (sysmenu_text_event(&e)) continue; /* System Settings > RetroAchievements: typing */
             else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                      e.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -662,6 +668,16 @@ int main(int argc, char **argv) {
         float bwx = mx, bwy = my;
         if (battle_ui && auto_on && alayer && display_battle_layer_point(ax, ay, &bwx, &bwy)) down = 1;
         Uint64 now_ms = SDL_GetTicks();
+        /* System Settings by touch (touch_menu.c): every touch is the menu's while it is open, none the game's; told
+         * also while it is closed, so the press that opens it is not taken as a tap. */
+        int menu_touch = sysmenu_is_open() && tmenu_wanted(), mlx = 0;
+        float mly = 0;
+        if (menu_touch && auto_on && alayer) tmenu_finger(1, ax, (float)ay, now_ms);
+        else tmenu_finger(down && (!menu_touch || display_menu_point(mx, my, &mlx, &mly)), mlx, mly, now_ms);
+#ifdef __ANDROID__
+        static int back_trapped = -1; /* the phone's Back reaches the menu (tmenu_back) while it is open */
+        if (back_trapped != menu_touch) SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, menu_touch ? "1" : "0"), back_trapped = menu_touch;
+#endif
         if (battle_ui && down) {
             int lit, bx, by;
             float row;
@@ -699,14 +715,16 @@ int main(int argc, char **argv) {
             touching = 1, tx_ = bui_tx, ty_ = bui_ty;
         bui_pressed = battle_ui && down;
         if (!battle_ui) bui_tap = bui_tapped = bui_wait = 0, bui_touch_until = 0;
-        if (!battle_ui && down && display_touch(mx, my, &tx_, &ty_)) {
+        if (menu_touch) {
+            /* the menu's: not the game's */
+        } else if (!battle_ui && down && display_touch(mx, my, &tx_, &ty_)) {
             touching = 1;
         } else if (!battle_ui && down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
             int got = video_main_tap(tx_, ty_, &tx_, &ty_);
             touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
         }
         int tx, ty;
-        if (!battle_ui && auto_touch(SDL_GetTicks(), &tx, &ty)) {
+        if (!battle_ui && !menu_touch && auto_touch(SDL_GetTicks(), &tx, &ty)) {
             touching = 1, tx_ = tx, ty_ = ty;
             if (ss_main_alone() && !sysmenu_is_open()) {
                 int got = video_main_tap(tx, ty, &tx_, &ty_);
@@ -725,7 +743,11 @@ int main(int argc, char **argv) {
         uint32_t bui_keys = bui_action == BUI_HIT_RUN ? KEY_L | KEY_R : bui_action == BUI_HIT_BACK ? KEY_B : 0;
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
-        rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys);
+        uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys;
+        static uint32_t menu_keys_prev;
+        if (menu_touch && (in_keys & ~menu_keys_prev & (KEY_L | KEY_R))) tmenu_section_step(in_keys & KEY_L ? -1 : 1);
+        menu_keys_prev = in_keys;
+        rt_keys = sysmenu_input(in_keys);
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
         int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);
         rt_set_speed(ff ? 2 : 1);
@@ -759,7 +781,9 @@ int main(int argc, char **argv) {
         now_ns = beat(&present_beat, now_ns, present_period);
         float lag_x = display_camera_smoothing() ? glide_lag(&glide_x, now_ns) : 0;
         float lag_y = display_camera_smoothing() ? glide_lag(&glide_y, now_ns) : 0;
-        if (sysmenu_is_open()) {
+        if (sysmenu_is_open() && tmenu_wanted()) {
+            new_frame = 1; /* the layer over the game redrawn (display.c) */
+        } else if (sysmenu_is_open()) {
             main_w = SCREEN_W, main_h = SCREEN_H;
             party_on = still_on = ui_on = 0;
             sysmenu_draw(main_px);

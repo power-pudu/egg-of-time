@@ -31,6 +31,9 @@ int tmenu_compose(uint32_t *layer, int w, int h);
 /* The finger, each frame: down at layer point (x, y); ms: now. A press that moved under BUI_DRAG_START rows is a tap,
  * acted on when let go; more drags the rows (or the choice list). A press begun before the menu opened is ignored. */
 void tmenu_finger(int down, int x, float y, uint64_t ms);
+/* The phone's Back (as Back tapped); L or R: the previous or next section (dir -1, +1). */
+void tmenu_back(void);
+void tmenu_section_step(int dir);
 /* The menu is drawn by this screen: on Android, or with EGG_TOUCH_MENU=1 (tests). */
 int tmenu_wanted(void);
 

@@ -50,6 +50,7 @@
 #include "ui_text.h"
 #include "battle_list.h"
 #include "battle_ui.h"
+#include "touch_menu.h"
 #include "video.h"
 #include "vpad.h"
 
@@ -222,6 +223,7 @@ static int ui_on;                                      /* the UI layer is shown 
  * hits, made from the bottom screen with each new frame. Main thread. */
 static uint32_t bui_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static int bui_on, bui_w = SCREEN_W, bui_h = SCREEN_H, bui_n;
+static int tm_on; /* the layer holds System Settings' touch screen (touch_menu.c) instead */
 static BuiHit bui_hits[32];
 static BuiState bui_state;
 static const uint32_t *bui_bottom; /* the bottom screen the hits are of (main.c's copy, kept between frames) */
@@ -1004,7 +1006,7 @@ static void draw_ui(const View *v, int x, int y, int n, int cw, int ch) {
 
 /* The battle UI over the main screen's shown part (at x, y, cw x ch native pixels), not slid. */
 static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
-    if (!bui_on || v != &primary) return;
+    if (!(bui_on || tm_on) || v != &primary) return;
     draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, (SDL_FRect){(float)x * n, (float)y * n, (float)cw * n, (float)ch * n});
 }
 
@@ -1290,7 +1292,16 @@ int display_init(void) {
 /* The battle UI for this frame, from the bottom screen (in a DS-mode battle on one screen). */
 static void battle_ui_frame(const uint32_t *bottom) {
     int cw, ch;
-    bui_on = 0;
+    bui_on = tm_on = 0;
+    if (sysmenu_is_open() && tmenu_wanted() && main_shown(&primary)) { /* System Settings by touch, on the same layer */
+        content_size(&primary, &cw, &ch);
+        battle_ui_size(cw, ch, SETTING(SET_ZOOM_UI), &bui_w, &bui_h);
+        static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
+        if (bui_w != logged_w || bui_h != logged_h) rt_log("menu layer: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
+        tm_on = bui_w <= VIDEO_LINE_MAX && bui_h <= VIDEO_ROWS_MAX && tmenu_compose(bui_px, bui_w, bui_h);
+        if (tm_on) upload(&primary, 6, bui_px, 1);
+        return;
+    }
     if (!ss_battle_ui_wanted() || !main_shown(&primary)) return;
     content_size(&primary, &cw, &ch);
     battle_ui_size(cw, ch, SETTING(SET_ZOOM_UI), &bui_w, &bui_h); /* Original size: as when not zoomed out */
@@ -1597,9 +1608,21 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
     return BUI_HIT_NONE;
 }
 
+int display_menu_point(float wx, float wy, int *lx, float *ly) {
+    int cw, ch, sx, sy;
+    float px, py;
+    if (!tm_on || !screen_slot(&primary, 0, &sx, &sy)) return 0;
+    content_size(&primary, &cw, &ch);
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, &px, &py);
+    SDL_FRect d = dest_rect(&primary);
+    float cx = (px - d.x) * cw / d.w - sx, cy = (py - d.y) * ch / d.h - sy;
+    *lx = (int)SDL_floorf(cx * bui_w / cw), *ly = cy * bui_h / ch;
+    return 1;
+}
+
 int display_battle_layer_point(int lx, int ly, float *wx, float *wy) {
     int cw, ch, sx, sy;
-    if (!bui_on || !screen_slot(&primary, 0, &sx, &sy)) return 0;
+    if (!(bui_on || tm_on) || !screen_slot(&primary, 0, &sx, &sy)) return 0;
     content_size(&primary, &cw, &ch);
     SDL_FRect d = dest_rect(&primary);
     float cx = (lx + 0.5f) * cw / bui_w + sx, cy = (ly + 0.5f) * ch / bui_h + sy;

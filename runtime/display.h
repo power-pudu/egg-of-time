@@ -39,6 +39,9 @@ int display_battle_lit_at(int bx, int by);
 /* The battle menu's state the battle UI shows (a BuiState; BUI_NONE when not shown). */
 int display_battle_state(void);
 int display_battle_layer_point(int lx, int ly, float *wx, float *wy);
+/* System Settings drawn by touch_menu.c on that layer: the layer point of a window point (ly: rows, with the part);
+ * 0 when it is not shown. */
+int display_menu_point(float wx, float wy, int *lx, float *ly);
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);
 /* The same box, centred at the bottom of the window (a hint: "Tap again to skip"); ms 0 takes it away. */

@@ -35,7 +35,7 @@ enum {
     CHOICES_INLINE = 5, /* more values than this: the choice list */
     MAX_ROWS = 320,
     MAX_HITS = 160,
-    SCRATCH_W = 1024,
+    SCRATCH_W = 2048,
     SCRATCH_H = 48,
 };
 
@@ -363,7 +363,7 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
         return 0;
     }
     T.was_open = 1;
-    w = SDL_min(w, SCRATCH_W);
+    if (w > SCRATCH_W) return 0;
     tmenu_layout(w, h, &T.lay);
     TmLayout *l = &T.lay;
     T.nhits = 0;
@@ -481,6 +481,20 @@ static void act(const Hit *h) {
         }
         break;
     }
+}
+
+void tmenu_back(void) {
+    Hit h = {{0, 0, 0, 0}, {TM_HIT_BACK, 0}, 0, 0};
+    if (sysmenu_is_open()) act(&h);
+}
+
+void tmenu_section_step(int dir) {
+    if (!sysmenu_is_open() || T.choice >= 0) return;
+    for (int s = T.sec + dir; s >= 0 && s < SM_SEC_COUNT; s += dir)
+        if (T.present >> s & 1) {
+            open_section(s);
+            return;
+        }
 }
 
 void tmenu_finger(int down, int x, float y, uint64_t ms) {
