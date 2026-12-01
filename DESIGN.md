@@ -920,6 +920,9 @@ original bytes, and caches the result per region until the region is written.
   value found when it came on. A ready member's card (its HP/MP panel) commands that member: one touch on its top
   command (bright, or dimmed while another member is commanded), as the DS does (BUI_HIT_SWITCH; no second touch,
   which would pick the command). The DS itself ignores touches on the cards.
+  Attack, Combo and Item of the member being commanded take no touch: the game's cursor byte for that member's column
+  (0x0211af72 + member, Japan 0x0211af92: 0 Attack, 1 Combo, 2 Item) is written at VBlank, then A is held as a touch
+  would be (again while the commands stay, up to SECOND_TRIES), so the next menu opens without the chosen-first step.
 - **One-screen DS-mode battles** (`runtime/battle_ui.c`; Android, or `EGG_VPAD=1` on the PC): the DS battle menu
   lives on the bottom screen, which one screen hides. While `ss_battle_ui_wanted` (main screen alone, play, a battle,
   Game Mode DS; set by `ss_compose`), `video.c` draws the whole bottom screen every other frame (its menu at 30 fps;

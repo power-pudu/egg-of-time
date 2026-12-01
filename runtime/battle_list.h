@@ -23,5 +23,9 @@ int battle_list_touch(int *bx, int *by);
 void battle_list_vblank(void);
 /* The member being commanded (0-2, their place in the party, as the game keeps it in a battle), else -1. */
 int battle_list_acting(void);
+/* A command of the member being commanded (0 Attack, 1 Combo or Tech, 2 Item) put under the game's cursor, at the next
+ * VBlank; battle_list_command_written then says once that it is (for A to pick it). */
+void battle_list_command(int row);
+int battle_list_command_written(void);
 
 #endif

@@ -101,6 +101,13 @@ static void place_messages(void) {
     } else if (!on && before >= 0) rt_w8(MESSAGE_PLACE, (uint32_t)before), before = -1;
 }
 
+/* ov000: the command chosen in each member's column (+ its place in the party: 0 Attack, 1 Combo or Tech, 2 Item) */
+#define COMMAND_CUR GAME_ADDR(0x0211af72u, 0x0211af92u)
+static SDL_AtomicInt command_write, command_written; /* 1 + the command to write; 1 once written */
+
+void battle_list_command(int row) { SDL_SetAtomicInt(&command_written, 0), SDL_SetAtomicInt(&command_write, 1 + row); }
+int battle_list_command_written(void) { return SDL_CompareAndSwapAtomicInt(&command_written, 1, 0); }
+
 int battle_list_acting(void) {
     if (!rt_overlay_resident(0)) return -1;
     int slot = (int)rt_r8(LIST_SLOT);
@@ -109,6 +116,12 @@ int battle_list_acting(void) {
 
 void battle_list_vblank(void) {
     place_messages();
+    int c = SDL_GetAtomicInt(&command_write);
+    if (c && SDL_CompareAndSwapAtomicInt(&command_write, c, 0)) {
+        int slot = battle_list_acting();
+        if (slot >= 0) rt_w8(COMMAND_CUR + (uint32_t)slot, (uint32_t)(c - 1));
+        SDL_SetAtomicInt(&command_written, 1);
+    }
     int w = SDL_GetAtomicInt(&place_write);
     if (!w || !SDL_CompareAndSwapAtomicInt(&place_write, w, 0) || !rt_overlay_resident(0)) return;
     rt_w8(top_addr(), (uint32_t)(w >> 8 & 0xFF));

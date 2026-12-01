@@ -532,9 +532,12 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
             if (b[i].lit || nc == 0) acting_x = b[i].x; /* the chosen command's member opens the list */
             nc++;
         }
+        int lit_col = -1; /* the member being commanded: its chosen command's column */
+        for (int k = 0; k < nc; k++) if (c[k]->lit) lit_col = col[k];
         for (int k = 0; k < nc; k++) {
-            int x = w - MARGIN - (ncol - col[k]) * (bw + GAP) + GAP, y = h - MARGIN - (rows - row[k]) * (bh + GAP) + GAP;
+            int x = w - MARGIN - (ncol - col[k]) * (bw + GAP) + GAP, y = h - MARGIN - (rows - row[k]) * (bh + GAP) + GAP, had = o.n;
             button(&o, (Rect){x, y, bw, bh}, c[k], &cc[k], 1);
+            if (o.n > had && col[k] == lit_col) o.hits[had].action = BUI_HIT_COMMAND, o.hits[had].bx = (short)row[k], o.hits[had].by = 0;
         }
     } else if (st != BUI_IDLE) {
         list(&o, b, n, back, l && (st == BUI_TECHS || st == BUI_ITEMS) ? l : NULL);

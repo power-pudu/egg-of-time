@@ -546,7 +546,8 @@ int main(int argc, char **argv) {
     /* Held TAP_MS and HOLD_FRAMES game frames: the game takes a menu's touch after 8 of its frames (the J7: 6 do
      * nothing). */
     enum { SECOND_FRAMES = 20, SECOND_TRIES = 6, HOLD_FRAMES = 10 };
-    int bui_pressed = 0, bui_tap = 0, bui_tapped = 0, bui_wait = 0, bui_tries = 0, bui_bx = 0, bui_by = 0, bui_state = 0, bui_once = 0; /* the state pressed in */
+    int bui_pressed = 0, bui_tap = 0, bui_tapped = 0, bui_wait = 0, bui_tries = 0, bui_bx = 0, bui_by = 0, bui_state = 0, bui_once = 0, bui_cmd = -1, bui_cmd_wait = 0, bui_a_tries = 0;
+    Uint64 bui_a_from = 0, bui_a_until = 0, bui_a_ms = 0; /* a command picked with A: held from that frame, till then */ /* the state pressed in */
     int bui_entry = -1, bui_on_list = 0; /* the list's entry pressed (-1: a button); the press began on the list */
     int bui_tx = 0, bui_ty = 0; /* the touch the runtime holds until bui_touch_until: the tap or its second */
     uint64_t bui_release = 0, bui_touch_from = 0; /* shown_serial when the tap's touch ended; began */
@@ -690,6 +691,8 @@ int main(int argc, char **argv) {
             if (!bui_pressed) { /* a press: a tap, unless it moves; it ends a fling and a second touch to come */
                 bui_tap = act == BUI_HIT_TOUCH || act == BUI_HIT_ENTRY || act == BUI_HIT_SWITCH, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
                 bui_once = act == BUI_HIT_SWITCH; /* a card: one touch, no second (it would pick the command) */
+                bui_cmd = act == BUI_HIT_COMMAND ? bx : -1;
+                if (act == BUI_HIT_COMMAND) bui_tap = 1, bui_state = display_battle_state();
                 bui_on_list = act == BUI_HIT_ENTRY, bui_entry = bui_on_list ? bx : -1;
                 if (act == BUI_HIT_TOUCH || act == BUI_HIT_SWITCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
             }
@@ -700,6 +703,9 @@ int main(int argc, char **argv) {
             if (bui_pressed && bui_tap && bui_entry >= 0) { /* an entry: chosen first (battle_list_touch) */
                 battle_list_pick(bui_entry);
                 bui_tap = 0;
+            } else if (bui_pressed && bui_tap && bui_cmd >= 0) { /* a command: the game's cursor on it, then A */
+                battle_list_command(bui_cmd);
+                bui_cmd_wait = 1, bui_a_tries = 0, bui_tap = 0;
             } else if (bui_pressed && bui_tap) { /* released without moving: the tap's touch */
                 bui_tx = bui_bx, bui_ty = bui_by, bui_touch_until = now_ms + TAP_MS, bui_touch_from = shown_serial;
                 bui_tap = 0, bui_tapped = 1;
@@ -712,6 +718,15 @@ int main(int argc, char **argv) {
                 bui_wait = 0;
             }
         }
+        if (battle_ui && bui_cmd_wait && battle_list_command_written()) /* written: A, held as a touch would be */
+            bui_cmd_wait = 0, bui_a_from = shown_serial, bui_a_until = now_ms + TAP_MS, bui_a_ms = 1;
+        else if (battle_ui && bui_a_ms && now_ms >= bui_a_until && shown_serial >= bui_a_from + HOLD_FRAMES + SECOND_FRAMES) {
+            /* not taken (the game drops input while a monster acts): A again, while the commands stay */
+            if (display_battle_state() == bui_state && bui_a_tries++ < SECOND_TRIES)
+                bui_a_from = shown_serial, bui_a_until = now_ms + TAP_MS;
+            else bui_a_ms = 0;
+        }
+        if (!battle_ui) bui_cmd_wait = 0, bui_a_ms = 0;
         int lbx, lby;
         if (battle_ui && battle_list_touch(&lbx, &lby)) { /* the entry tapped is chosen: its touch */
             bui_bx = bui_tx = lbx, bui_by = bui_ty = lby, bui_state = display_battle_state(), bui_tries = bui_wait = 0;
@@ -749,6 +764,7 @@ int main(int argc, char **argv) {
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
 
         uint32_t bui_keys = bui_action == BUI_HIT_RUN ? KEY_L | KEY_R : bui_action == BUI_HIT_BACK ? KEY_B : 0;
+        if (bui_a_ms && (now_ms < bui_a_until || shown_serial < bui_a_from + HOLD_FRAMES)) bui_keys |= KEY_A;
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
         uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys;
