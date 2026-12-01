@@ -50,6 +50,7 @@ static struct {
     int away; /* frames the game has shown something else than its list (its purchase box): drawn by the game */
     int final; /* the count is the list's: its end shown (no down arrow) */
     int phase, count, orig_top, orig_cur, want_top, want_cur, has_lit_rim, target; /* target: the cursor's goal */
+    int step_frame; /* when the step under way began (its retries do not move it) */
     int frame, want_frame, changed, still_from, settle;
     uint32_t sum, want_sum;
 } S;
@@ -143,6 +144,7 @@ static int agrees(const uint32_t *bottom, int top, int lit) {
 static void step(int cur) {
     int dir = S.target > cur ? 1 : -1;
     SDL_SetAtomicInt(&press, dir > 0 ? KEY_DOWN : KEY_UP);
+    S.step_frame = S.frame;
     S.want_top = -1, S.want_cur = cur + dir, S.want_frame = S.frame, S.want_sum = S.sum, S.changed = -1;
 }
 
@@ -152,7 +154,7 @@ static void publish(void) {
 
 void shop_list_leave(void) {
     if (S.phase == OFF) return;
-    S.phase = OFF;
+    S.phase = OFF, S.target = -1;
     publish();
     SDL_SetAtomicInt(&pick, 0);
 }
@@ -180,11 +182,16 @@ void shop_list_frame(uint32_t obj, const uint32_t **top_screen, const uint32_t *
     uint32_t sum = rows_sum(bottom);
     if (sum != S.sum) S.sum = sum, S.still_from = S.frame;
     if (S.phase == OFF || obj != S.obj) start(obj, count, top, cur, *top_screen, bottom);
-    if (S.phase == FAILED) return;
+    if (S.phase == FAILED) { /* until a list without arrows (another tab) */
+        if (!shop_list_arrow(bottom, 26) && !shop_list_arrow(bottom, 150)) shop_list_leave();
+        return;
+    }
     if (S.phase == GATHER || S.phase == RESTORE) *top_screen = S.still_top, *bottom_screen = S.still_bottom;
 
     int away = S.target < 0 && lit_row(bottom) != cur - top; /* not stepping, and no chosen frame where it would be */
     S.away = away ? SDL_min(S.away + 1, AWAY_FRAMES) : 0;
+    if (S.phase == READY && S.target < 0 && !away && agrees(bottom, top, cur - top) == 0) S.away = AWAY_FRAMES; /* rows
+                                                                     * not the copies' (another tab): the game's own */
     if (S.phase == READY) publish();
     /* The place written shown: the chosen one framed where it says, the rows changed since (or long the same), then
      * still a while. */
@@ -197,8 +204,8 @@ void shop_list_frame(uint32_t obj, const uint32_t **top_screen, const uint32_t *
     if (placed && !ag) placed = 0; /* the game still draws the rows: one copied shows otherwise */
     if (!placed && getenv("EGG_SHOP_DEBUG") && S.frame % 6 == 0) SDL_Log("SHOPWAIT f%d ph%d want%d/%d top%d cur%d lit%d ch%d still%d ag%d tg%d", S.frame, S.phase, S.want_top, S.want_cur, top, cur, lit, S.changed, S.still_from, agrees(bottom, top, lit), S.target);
     if (!placed) {
-        if (cur != S.want_cur && S.phase != READY && S.frame > S.want_frame + FAIL_FRAMES) { /* never moved */
-            S.phase = FAILED;
+        if (S.target >= 0 && S.frame > S.step_frame + FAIL_FRAMES) { /* a step never shown: the game's own list */
+            S.phase = FAILED, S.target = -1;
             publish();
         } else if (cur != S.want_cur && S.frame > S.want_frame + RETRY_FRAMES && S.want_cur == cur + (S.target > cur ? 1 : -1)) {
             SDL_SetAtomicInt(&press, S.target > cur ? KEY_DOWN : KEY_UP); /* the press not taken: again */
@@ -210,6 +217,10 @@ void shop_list_frame(uint32_t obj, const uint32_t **top_screen, const uint32_t *
         } else if (S.phase == READY && cur != S.want_cur && S.target < 0) { /* the game moved (its pad) */
             S.want_top = -1, S.want_cur = cur, S.want_frame = S.frame, S.want_sum = S.sum ^ 1, S.changed = S.frame;
         }
+        return;
+    }
+    if (!shop_list_arrow(bottom, 26) && !shop_list_arrow(bottom, 150)) { /* four items at most (another tab) */
+        shop_list_leave();
         return;
     }
     S.want_top = top;
