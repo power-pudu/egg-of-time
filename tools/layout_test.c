@@ -60,6 +60,7 @@ int display_setting_get(int id) { (void)id; return extras_on; }
 int display_portrait(void) { return 0; }
 float display_pad_strip(void) { return -1; }
 float display_pad_size(void) { return 1; }
+float display_battle_top(void) { return 0; }
 float display_pad_opacity(void) { return 1; }
 int display_second_display(void) { return 0; }
 int ss_pad_wanted(void) { return 1; }
@@ -111,21 +112,25 @@ static void expect_biggest_pad_fits(void) {
     extras_on = 0;
 }
 
-/* A DS-mode battle on one screen: only Quick save, Quick load and Fast forward, in a column in the top-right corner
- * (the battle UI has Run and the messages top left, the party bottom left, the commands bottom right). */
+/* A DS-mode battle on one screen: only Quick save, Quick load and Fast forward; save and load apart at the top centre,
+ * under the messages' bar; Fast forward in the top-right corner. */
 static void expect_battle_extras(void) {
     float w = 2340, h = 1080, u = 180;
     extras_on = 1;
-    vpad_lay_out_battle(w, h, u);
+    vpad_lay_out_battle(w, h, u, 0.15f * h);
     SDL_FRect r[12];
     int id[12], n = boxes(r, id);
     CHECK(n == 3 && id[0] == 8 && id[1] == 9 && id[2] == 11, "%d buttons shown (want save, load, fast forward)", n);
     for (int i = 0; i < n; i++) {
-        CHECK(inside(r[i], w * 0.8f, 0, w, h / 2), "button %d at %.0f %.0f %.0f %.0f", id[i], RECT(r[i]));
-        for (int j = i + 1; j < n; j++) CHECK(!SDL_HasRectIntersectionFloat(&r[i], &r[j]), "buttons %d and %d overlap", id[i], id[j]);
+        if (id[i] == 11) CHECK(inside(r[i], w * 0.8f, 0, w, h / 2), "fast forward at %.0f %.0f %.0f %.0f", RECT(r[i]));
+        else CHECK(inside(r[i], w / 2 - 2 * u, 0.15f * h, w / 2 + 2 * u, h / 2), "button %d at %.0f %.0f %.0f %.0f", id[i], RECT(r[i]));
+        for (int j = i + 1; j < n; j++) {
+            CHECK(!SDL_HasRectIntersectionFloat(&r[i], &r[j]), "buttons %d and %d overlap", id[i], id[j]);
+            CHECK(id[j] == 11 || r[j].x - (r[i].x + r[i].w) >= 0.5f * u, "save and load %.0f apart", r[j].x - (r[i].x + r[i].w));
+        }
     }
     extras_on = 0;
-    vpad_lay_out_battle(w, h, u);
+    vpad_lay_out_battle(w, h, u, 0.15f * h);
     CHECK(boxes(r, id) == 0, "buttons shown with the extras off");
 }
 

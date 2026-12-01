@@ -1589,6 +1589,10 @@ float display_pad_strip(void) {
     SDL_FRect d = dest_rect(&primary);
     return d.y + d.h;
 }
+float display_battle_top(void) { /* Run and the messages' bar: the battle UI layer's top 32 rows (a margin, 24, a gap) */
+    SDL_FRect d = dest_rect(&primary);
+    return d.y + d.h * 32.0f / (float)(bui_h > 0 ? bui_h : 192);
+}
 float display_pad_size(void) { return 0.5f + 0.1f * (float)SETTING(SET_PAD_SIZE); }
 float display_pad_opacity(void) { return 0.1f + 0.1f * (float)SETTING(SET_PAD_OPACITY); }
 
