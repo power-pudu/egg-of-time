@@ -13,9 +13,12 @@ const BuiList *battle_list_frame(const uint32_t *bottom);
 /* The finger, each frame (main.c, the same thread): down at layer row ly; on_list: its press began on an entry. A
  * fling goes on between presses. Returns 1 while the finger drags the list (a drag picks nothing). */
 int battle_list_finger(int down, int on_list, float ly, uint64_t ms);
-/* A tapped entry: the game is made to choose it; battle_list_touch then gives, once, where the bottom screen is to
- * be touched to pick it (the chosen button: one touch picks it). */
-void battle_list_pick(int entry);
+/* A tapped entry (its number among those shown: BuiHit bx): the game is made to choose it (a shaded one: nothing);
+ * battle_list_touch then gives, once, where the bottom screen is to be touched to pick it (the chosen button: one
+ * touch picks it). */
+void battle_list_pick(int shown);
 int battle_list_touch(int *bx, int *by);
+/* Each game frame, on the game thread at VBlank (sched.c): the list's place the frames above asked for. */
+void battle_list_vblank(void);
 
 #endif

@@ -43,11 +43,12 @@ void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h);
  * a list). */
 int battle_ui_entries(const uint32_t *bottom, BuiState *s, BuiButton *out, int max, int *down, int *up);
 
-/* A scrolling list (battle_list.c keeps it): every entry of the game's list as the game drew it, ew x eh pixels
- * each (the bottom screen's, ABGR) at px + i * ew * eh, have[i] once drawn. The layer shows BUI_LIST_ROWS rows of it
- * (fewer if the list has fewer), offset layer rows past its first; no arrows. busy: the entries are being gathered
- * (the help bar, which follows the game's chosen entry meanwhile, is not shown). slot: the acting member's panel
- * (0-2; -1: the last commands'). */
+/* A scrolling list (battle_list.c keeps it): count entries shown, the i-th entry map[i] of the game's list (map
+ * NULL: the i-th), as the game drew it, ew x eh pixels each (the bottom screen's, ABGR) at px + e * ew * eh, have[e]
+ * once drawn. The layer shows BUI_LIST_ROWS rows of it (room left free if it has fewer), offset layer rows past its
+ * first; no arrows. lit: the shown entry chosen (-1 none). busy: the entries are being gathered (the help bar, which
+ * follows the game's chosen entry meanwhile, is not shown). slot: the acting member's panel (0-2; -1: the last
+ * commands'). */
 enum { BUI_LIST_ROWS = 4 };
 typedef struct BuiList {
     const uint32_t *px;
@@ -55,6 +56,7 @@ typedef struct BuiList {
     int count, cols, ew, eh, lit, slot;
     float offset;
     char busy;
+    const int *map;
 } BuiList;
 /* How far the list scrolls: its rows past the shown ones, in layer rows. */
 float battle_ui_list_max(const BuiList *l);

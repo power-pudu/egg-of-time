@@ -6,6 +6,7 @@
  * on time), everything up to "now" is raised. A host timer requests a poll every millisecond. */
 #include <SDL3/SDL.h>
 
+#include "battle_list.h"
 #include "cheats.h"
 #include "cheevos.h"
 #include "local_achievements.h"
@@ -113,6 +114,7 @@ static void video_line_start(uint64_t abs_line) {
         st_frame();
         la_frame();
         cheats_frame();
+        battle_list_vblank();
         uint32_t keys = ss_game_keys(rt_keys);
         /* PAD_Read ORs this into KEYINPUT: X = bit 10, Y = bit 11, debug = bit 13 (1 = released);
          * bit 15 = lid closed. */

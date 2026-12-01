@@ -890,9 +890,15 @@ original bytes, and caches the result per region until the region is written.
   0x0211af7e / 0x0211af75 + the acting member's slot at 0x0211af6b, their count at 0x0211b0a2 + slot; items 0x0211af7c
   / 0x0211af7b), and written they show at once. So when a list opens, the first entry shown is written further and
   further on, each entry the bottom screen then shows (not the chosen one: its frame glows) is copied whole, and the
-  place is put back; an entry is taken once the entries shown changed since the place did and then held still 4
-  game frames (the J7 draws a new place several frames late). The items' end is their empty cells (the game's arrows
-  do not follow a written place). The layer shows 4 rows of the copies at a fixed height, no arrows: a press that
+  place is put back. The bytes are written on the game thread at VBlank (`battle_list_vblank`, sched.c): written
+  mid-frame, the J7's busy game drew names from one place and portraits from the other. The game draws a new place
+  in pieces (names, the chosen one, then portraits and shading), 2 frames after the write on a PC, 11 and more on the
+  J7, the pieces as far apart; so the entries shown (the chosen one's white letters included) are taken once they
+  changed since the place did and then held still as many frames as the game took to begin (at least 4), and only
+  once an entry copied already, shown again (the gathering puts the chosen one on the row before the first missing),
+  matches its copy. Shaded techs (unusable now, a partner down) are copied too and a tap on one does nothing. The
+  tech tabs filter: the layer shows only the techs of the chosen one's kind, counted from the portraits on each
+  (one, two, three members). The items' end is their empty cells (the game's arrows do not follow a written place). The layer shows 4 rows of the copies at a fixed height, no arrows: a press that
   moves 6 rows drags them (`battle_ui_scroll`), let go moving they fling on and slow down; a tapped entry is written
   as the chosen one, and once shown chosen it is touched. The game's own moves (a tab) bring its chosen entry into
   view. When the bytes disagree with the screen (the chosen entry shown elsewhere), the game's rows and arrows stay.

@@ -284,7 +284,7 @@ static int acting_x = 8;
 /* A scrolling list's rows: all of them, their pitch, those shown (fixed for a list), the view's height. */
 static int list_rows(const BuiList *l) { return (l->count + l->cols - 1) / l->cols; }
 static int list_pitch(const BuiList *l) { return l->eh + GAP; }
-static int list_shown(const BuiList *l) { return SDL_min(list_rows(l), BUI_LIST_ROWS); } /* fixed for a list */
+static int list_shown(const BuiList *l) { (void)l; return BUI_LIST_ROWS; } /* fixed: a tab with fewer leaves room */
 static int list_view_h(const BuiList *l) { return list_shown(l) * list_pitch(l) - GAP; }
 
 /* The header or tabs (Combo: three) in a row above the list at gy, from gx, inside the right margin. */
@@ -309,12 +309,13 @@ static void scroll_list(Out *o, const BuiList *l, const Rect *br, const BuiButto
         int ex = vx + i % l->cols * (l->ew + GAP), ey = vy + i / l->cols * pitch - off;
         int y0 = SDL_max(ey, vy), y1 = SDL_min(ey + l->eh, vy + vh);
         if (y1 <= y0) continue;
-        const uint32_t *e = l->px + (size_t)i * (size_t)(l->ew * l->eh);
-        if (!l->have[i]) ui_panel_in(o->l, o->w, (UiRect){ex, y0, l->ew, y1 - y0}, &UI_BAR); /* not drawn yet */
+        int ei = l->map ? l->map[i] : i;
+        const uint32_t *e = l->px + (size_t)ei * (size_t)(l->ew * l->eh);
+        if (!l->have[ei]) ui_panel_in(o->l, o->w, (UiRect){ex, y0, l->ew, y1 - y0}, &UI_BAR); /* not drawn yet */
         for (int y = y0; y < y1 && y < o->h; y++) {
             for (int x = 0; x < l->ew && ex + x < o->w; x++) {
                 int fx = x < 2 || x >= l->ew - 2 || y - ey < 2 || ey + l->eh - y <= 2; /* the chosen one's frame */
-                uint32_t p = i == l->lit && fx ? UI_TEAL : l->have[i] ? e[(y - ey) * l->ew + x] : 0;
+                uint32_t p = i == l->lit && fx ? UI_TEAL : l->have[ei] ? e[(y - ey) * l->ew + x] : 0;
                 if (p) o->l[y * o->w + ex + x] = p;
             }
         }
@@ -394,7 +395,7 @@ int battle_ui_entries(const uint32_t *bottom, BuiState *s, BuiButton *out, int m
     return k;
 }
 
-float battle_ui_list_max(const BuiList *l) { return (float)((list_rows(l) - list_shown(l)) * list_pitch(l)); }
+float battle_ui_list_max(const BuiList *l) { return (float)(SDL_max(list_rows(l) - list_shown(l), 0) * list_pitch(l)); }
 
 float battle_ui_list_reveal(const BuiList *l, int i, float offset) {
     float top = (float)(i / l->cols * list_pitch(l)), bottom = top + (float)l->eh;

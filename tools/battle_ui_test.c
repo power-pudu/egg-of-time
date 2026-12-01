@@ -341,6 +341,13 @@ static void expect_list_view(void) {
                t0, b0, t1, b1, a0, a1, max), failed = 1;
     list_view(&l, max, &t1, &b1, &lit1, &a1);
     if (!lit1) printf("battle_ui FAIL: list view: the chosen entry not framed\n"), failed = 1;
+    static const int some[] = {1, 3, 5}; /* a tab's few: the view keeps its height, those only touchable */
+    BuiList f = l;
+    f.map = some, f.count = 3, f.lit = 1;
+    int k2 = list_view(&f, 0, &t1, &b1, &lit1, &a1);
+    if (k2 != 3 || t1 != t0 || battle_ui_list_max(&f) != 0 || !lit1)
+        printf("battle_ui FAIL: list view: a tab's 3 entries: %d shown from row %d (want %d), max %.0f\n", k2, t1, t0,
+               battle_ui_list_max(&f)), failed = 1;
     if (battle_ui_list_reveal(&l, 9, 0) != max || battle_ui_list_reveal(&l, 0, max) != 0 || battle_ui_list_reveal(&l, 7, max) != max)
         printf("battle_ui FAIL: list view: revealing entries\n"), failed = 1;
 }
