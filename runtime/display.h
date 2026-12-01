@@ -100,8 +100,6 @@ int display_portrait(void);
 float display_pad_strip(void);
 /* The virtual pad's button size and opacity settings, as factors (1: 100%). */
 float display_pad_size(void);
-/* Display thread: the window y (render pixels) under the one-screen battle UI's top row (Run, the messages' bar). */
-float display_battle_top(void);
 float display_pad_opacity(void);
 /* Any thread: a second display (Android) shows the bottom screen. */
 int display_second_display(void);

@@ -99,16 +99,14 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
     }
 }
 
-void vpad_lay_out_battle(float w, float h, float u, float top) {
+void vpad_lay_out_battle(float w, float h, float u) {
     (void)h;
     for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0;
-    /* Quick save and load: apart, centred at the top, under the battle messages' bar; Fast forward in the top-right
-     * corner. */
-    float y = top + 0.15f * u + 0.275f * u;
-    int save = display_setting_get(SET_PAD_SAVE) != 0, load = display_setting_get(SET_PAD_LOAD) != 0;
-    if (save) shapes[B_SAVE] = (Shape){load ? w / 2 - 1.0f * u : w / 2, y, 1.3f * u, 0.55f * u, 1};
-    if (load) shapes[B_LOAD] = (Shape){save ? w / 2 + 1.0f * u : w / 2, y, 1.3f * u, 0.55f * u, 1};
-    if (display_setting_get(SET_PAD_FF)) shapes[B_FF] = (Shape){w - 0.3f * u - 0.65f * u, 0.3f * u + 0.275f * u, 1.3f * u, 0.55f * u, 1};
+    for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
+        if (b == B_MENU || !display_setting_get(extra_setting[b])) continue;
+        shapes[b] = (Shape){w - 0.3f * u - 0.65f * u, 0.3f * u + 0.275f * u + (float)k * 0.7f * u, 1.3f * u, 0.55f * u, 1};
+        k++;
+    }
 }
 
 int vpad_shape(int b, SDL_FRect *r) {
@@ -271,7 +269,7 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), strip_y < 0 ? out_h / 6 : out_w / 7.5f); /* upright: 7.5 across */
     /* Buttons size: bigger only while the pad still fits (A/B/X/Y below L/R; upright, SELECT/START beside them) */
     unit = SDL_min(unit * display_pad_size(), strip_y < 0 ? out_h / 4.8f : out_w / 6.5f);
-    if (in_battle()) vpad_lay_out_battle(out_w, out_h, unit, display_battle_top());
+    if (in_battle()) vpad_lay_out_battle(out_w, out_h, unit);
     else vpad_lay_out(out_w, out_h, unit, strip_y);
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;

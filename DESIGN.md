@@ -909,8 +909,7 @@ original bytes, and caches the result per region until the region is written.
   scales every part's alpha. A press holds at least 60 ms, as the main screen's taps do. Four extra
   buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick
   load (F7), System Settings (F1) and Fast forward (held). In a one-screen DS-mode battle (the battle UI's) the pad shows only Quick save,
-  Quick load and Fast forward (`vpad_lay_out_battle`: save and load apart at the top centre, under the messages'
-  bar (`display_battle_top`); Fast forward in the top-right corner); a finger elsewhere is the
+  Quick load and Fast forward (`vpad_lay_out_battle`: a column in the top-right corner); a finger elsewhere is the
   battle UI's. A key or gamepad press hides the pad until the screen is
   touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
   in portrait).
