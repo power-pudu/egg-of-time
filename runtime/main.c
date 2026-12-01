@@ -772,6 +772,35 @@ int main(int argc, char **argv) {
             pulse_until = now_ms + PULSE_MS, pulse_next = now_ms + PULSE_GAP_MS;
         }
         if (now_ms < pulse_until) tap_keys |= pulse_key;
+        /* A list (SS_TAP_LIST): a press touches nothing until it is a tap (lifted having moved under LIST_SLOP rows:
+         * the item touched where it began) or a drag (Down or Up pressed a step every SS_LIST_STEP rows: the finger up,
+         * the next items; the cursor moves, the list scrolls at its ends). */
+        enum { LIST_SLOP = 6, LIST_PULSE_MS = 170, LIST_GAP_MS = 300, LIST_KEY_MS = 50, LIST_KEY_GAP_MS = 100 }; /* a touch held
+                                                                                                 * ~10 game frames: the game takes one after 8 */
+        static int list_on, list_x, list_y, list_last, list_moved, list_steps, list_tx, list_ty;
+        static Uint64 list_until, list_next;
+        if (tap_got == SS_TAP_LIST) {
+            touching = 0;
+            if (!list_on) {
+                list_on = 1, list_x = tx_, list_y = list_last = ty_, list_moved = 0;
+            } else {
+                list_moved |= SDL_abs(ty_ - list_y) > LIST_SLOP;
+                for (; list_last - ty_ >= SS_LIST_STEP; list_last -= SS_LIST_STEP) list_steps++;
+                for (; ty_ - list_last >= SS_LIST_STEP; list_last += SS_LIST_STEP) list_steps--;
+            }
+        } else if (list_on) {
+            if (!list_moved) list_tx = list_x, list_ty = list_y, list_until = now_ms + LIST_PULSE_MS, list_next = now_ms + LIST_GAP_MS;
+            list_on = 0;
+        }
+        static Uint64 list_key_until;
+        static uint32_t list_key;
+        if (list_steps && now_ms >= list_next) {
+            list_key = list_steps > 0 ? KEY_DOWN : KEY_UP;
+            list_steps += list_steps > 0 ? -1 : 1;
+            list_key_until = now_ms + LIST_KEY_MS, list_next = now_ms + LIST_KEY_GAP_MS;
+        }
+        if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
+        if (now_ms < list_key_until) tap_keys |= list_key;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {
             rt_touch_x = tx_;

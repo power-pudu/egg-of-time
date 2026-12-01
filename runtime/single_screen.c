@@ -1520,12 +1520,14 @@ static void compose_bestiary(uint32_t *main, const uint32_t *top, const uint32_t
 #define SHOP_B_W 31
 #define SHOP_B_Y 168
 #define SHOP_B_H 23
-#define SHOP_UP_X 178    /* the list's up arrow: x 180-203, rows 26-37 of the bottom screen (its down arrow: rows */
-#define SHOP_UP_W 28     /* 150-161, on the main screen 136-147), with a pixel or two around... */
-#define SHOP_UP_Y 25
+#define SHOP_UP_X 178      /* the list's arrows: x 180-203, the up one rows 26-37 of the bottom screen, the down one */
+#define SHOP_UP_W 28       /* rows 150-161 (on the main screen 136-147), with a pixel or two around */
 #define SHOP_UP_H 14
-#define SHOP_UP_TO_X 148 /* ...on the main screen left of the down arrow */
-#define SHOP_UP_TO_Y 135
+#define SHOP_DOWN_TO_Y 135
+#define SHOP_LIST_X0 136   /* the list on the main screen (its items x 136-247 from row 26) */
+#define SHOP_LIST_X1 248
+#define SHOP_LIST_Y0 24
+#define SHOP_LIST_Y1 134
 #define SHOP_B_TO_Y 134 /* ...on the main screen in the empty rows 134-156 under the list (the grid from 157) */
 #define SHOP_GRID_Y 154
 #define SHOP_LINE_H 11
@@ -1626,10 +1628,12 @@ static void compose_shop(uint32_t *main, const uint32_t *top, const uint32_t *bo
         cp(&main[y * SCREEN_W + SHOP_UP_X + SHOP_UP_W], &row[SHOP_UP_X + SHOP_UP_W], (SCREEN_W - SHOP_UP_X - SHOP_UP_W) * 4);
     }
     compose_shop_panel(main, bottom);
-    /* Under the list, in its empty rows: the list's up arrow (above the list on the DS, where the shift leaves it out)
-     * left of its down arrow, and the help bar's B button (the way out: the grid takes the bar's place). */
-    for (int y = 0; y < SHOP_UP_H; y++)
-        cp(&main[(SHOP_UP_TO_Y + y) * SCREEN_W + SHOP_UP_TO_X], &bottom[(SHOP_UP_Y + y) * SCREEN_W + SHOP_UP_X], SHOP_UP_W * 4);
+    /* The list scrolls by a drag (main.c, SS_TAP_LIST: Down and Up pressed), not its arrows: its down arrow under it
+     * painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out). Then
+     * the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
+    for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H; y++)
+        cp(&main[y * SCREEN_W + SHOP_UP_X], &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
+    add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
     for (int y = 0; y < SHOP_B_H; y++)
         cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
     int line = shop_changed(top, 21) || !shop_changed(top, 31) ? 21 : 31;
