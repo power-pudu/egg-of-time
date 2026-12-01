@@ -704,25 +704,25 @@ static const Text texts[] = {
      "아무 버튼이나 누르세요", "请按任意键", "請按任意鍵"},
     {"TOUCH", "TACTILE", "タッチ", "TOUCH", "TOUCH", "TÁCTIL", "터치", "触摸", "觸控"},
     {"Touch", "Tactile", "タッチ", "Touch", "Touch", "Táctil", "터치", "触摸", "觸控"},
-    {"Touch mode rebuilds the touch screen for one screen, with big battle buttons that are easy to tap.\n"
-     "With a second screen, it plays like the original DS mode.",
-     "Le mode Tactile refait l'écran tactile pour un seul écran, avec de grands boutons de combat faciles à toucher.\n"
-     "Avec un second écran, il joue comme le mode DS d'origine.",
-     "タッチモードは タッチスクリーンを 1画面用に 作り直し、戦闘では 押しやすい 大きなボタンを 使います。\n"
-     "2画面の 端末では もとの DSモードと 同じです。",
-     "Der Touch-Modus baut den Touchscreen für einen Bildschirm neu, mit großen, leicht tippbaren Kampftasten.\n"
-     "Mit zweitem Bildschirm spielt er wie der originale DS-Modus.",
-     "La modalità Touch rifà il touch screen per un solo schermo, con grandi pulsanti di battaglia facili da toccare.\n"
-     "Con un secondo schermo, funziona come la modalità DS originale.",
-     "El modo Táctil rehace la pantalla táctil para una sola pantalla, con botones de combate grandes y fáciles de tocar.\n"
-     "Con una segunda pantalla, funciona como el modo DS original.",
-     "터치 모드는 터치스크린을 한 화면용으로 다시 만들어, 전투에서 누르기 쉬운 큰 버튼을 씁니다.\n"
-     "두 번째 화면이 있으면 원래의 DS 모드와 같습니다.",
-     "触摸模式为单屏重做触摸屏，战斗中使用易于点按的大按钮。\n"
-     "有第二块屏幕时，与原版DS模式相同。",
-     "觸控模式為單螢幕重做觸控螢幕，戰鬥中使用易於點按的大按鈕。\n"
-     "有第二個螢幕時，與原版DS模式相同。"},
-    {"Touch to Start","Touchez pour commencer", "タッチしてスタート",
+    {"Touch mode rebuilds the touch screen for a single screen, with modernized battle buttons for easy use.\n"
+     "If your device has a second screen, it works like the original DS mode, with the Touch Screen on it.",
+     "Le mode Tactile reconstruit l'écran tactile pour un seul écran, avec des boutons de combat modernisés et faciles à utiliser.\n"
+     "Si votre appareil a un second écran, il fonctionne comme le mode DS d'origine, avec l'écran tactile dessus.",
+     "タッチモードは タッチスクリーンを 1画面用に 作り直し、戦闘の ボタンを 使いやすく 新しくします。\n"
+     "2画面の 端末では もとの DSモードと 同じく、タッチスクリーンを 2つ目の 画面に 表示します。",
+     "Der Touch-Modus baut den Touchscreen für einen Bildschirm neu, mit modernen, leicht bedienbaren Kampftasten.\n"
+     "Hat dein Gerät einen zweiten Bildschirm, funktioniert er wie der originale DS-Modus, mit dem Touchscreen darauf.",
+     "La modalità Touch ricostruisce il touch screen per un solo schermo, con pulsanti di battaglia moderni e facili da usare.\n"
+     "Se il dispositivo ha un secondo schermo, funziona come la modalità DS originale, con il touch screen su di esso.",
+     "El modo Táctil reconstruye la pantalla táctil para una sola pantalla, con botones de combate modernizados y fáciles de usar.\n"
+     "Si tu dispositivo tiene una segunda pantalla, funciona como el modo DS original, con la pantalla táctil en ella.",
+     "터치 모드는 터치스크린을 한 화면용으로 다시 만들고, 전투 버튼을 쓰기 쉽게 바꿉니다.\n"
+     "기기에 두 번째 화면이 있으면 원래의 DS 모드처럼 터치스크린을 그 화면에 보여줍니다.",
+     "触摸模式为单屏重建触摸屏功能，战斗按钮更现代、更易用。\n"
+     "若设备有第二块屏幕，则与原版DS模式相同，触摸屏显示在该屏幕上。",
+     "觸控模式為單螢幕重建觸控螢幕功能，戰鬥按鈕更現代、更易用。\n"
+     "若裝置有第二個螢幕，則與原版DS模式相同，觸控螢幕顯示在該螢幕上。"},
+    {"Touch to Start", "Touchez pour commencer", "タッチしてスタート",
      "Zum Starten berühren", "Tocca per iniziare", "Toca para empezar",
      "터치하여 시작", "触摸开始", "觸碰開始"},
     {"Press SELECT to open System Settings", "Appuyez sur SELECT pour les options syst\xC3\xA8me", "SELECT: システム設定",

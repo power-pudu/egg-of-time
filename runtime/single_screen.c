@@ -589,7 +589,7 @@ static void relabel_select(uint32_t *main, int y) {
 #define TOUCH_DESC_X1 246
 #define TOUCH_DESC_Y0 87
 #define TOUCH_DESC_Y1 178 /* the last row, outlines only */
-#define TOUCH_MODE_TEXT "Touch mode rebuilds the touch screen for one screen, with big battle buttons that are easy to tap.\nWith a second screen, it plays like the original DS mode."
+#define TOUCH_MODE_TEXT "Touch mode rebuilds the touch screen for a single screen, with modernized battle buttons for easy use.\nIf your device has a second screen, it works like the original DS mode, with the Touch Screen on it."
 
 /* A letter's pixel or its black outline, on the steel and granite (whose own pixels are 57-165; outlines fade to 53). */
 static int ink(uint32_t p) {
@@ -598,7 +598,7 @@ static int ink(uint32_t p) {
 }
 static int bright(uint32_t p) { return (p & 0xFF) >= 190 && ((p >> 8) & 0xFF) >= 190 && ((p >> 16) & 0xFF) >= 110; }
 
-/* Lines of `s` no wider than w, '\n' a blank line between paragraphs, centred on cx from row y, 10 rows apart. */
+/* Lines of `s` no wider than w, '\n' a blank line between paragraphs, centred on cx from row y, 9 rows apart. */
 static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) {
     char line[256];
     while (*s) {
@@ -616,7 +616,7 @@ static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) 
         if (*p && *p != '\n' && cut) n = cut, p = s + cut; /* back to the last word's end */
         line[n] = 0;
         ui_draw_text(screen, line, cx - ui_text_width(line) / 2, y, 0xFFFFFFFFu);
-        y += 10;
+        y += 9;
         while (*p == ' ') p++;
         if (*p == '\n') p++, y += 10;
         s = p;
@@ -650,7 +650,7 @@ static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
             if (y >= TOUCH_DESC_Y1 - 2 || ink(top[y * SCREEN_W + x])) /* the last text row's shading: all of it */
                 top[y * SCREEN_W + x] = top[(y + 8) * SCREEN_W + x];
     draw_wrapped(top, ui_text_in(ui_game_language(), TOUCH_MODE_TEXT),
-                 (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 4, TOUCH_DESC_X1 - TOUCH_DESC_X0);
+                 (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 1, TOUCH_DESC_X1 - TOUCH_DESC_X0);
 }
 
 /* With the Game Mode row (ss_classic_only off, Android):Game Mode, Battle Mode and Movies with the description under
