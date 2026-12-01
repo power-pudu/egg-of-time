@@ -568,7 +568,92 @@ static void relabel_select(uint32_t *main, int y) {
     ui_draw_text(main, ui_text_in(ui_game_language(), "System settings"), SELECT_LABEL_X0 + 2, y + 6, 0xFFFFFFFFu);
 }
 
-/* With the Game Mode row (ss_classic_only off, Android): Game Mode, Battle Mode and Movies with the description under
+/* Game Settings' DS mode named "Touch" on phones (the virtual pad), where it is the one-screen battle UI (battle_ui.c)
+ * and, with a second display, the DS's own: the button's label (bottom screen x 141-188, rows 29-36, label x 160-167
+ * on the DS), and while the Game Mode row shows DS's description (its heading "DS" at top x 178-187, rows 69-74, about
+ * 10 columns wide; "Classic" is wider), the heading and the description box (text x 119-245, rows 87-177). The game's
+ * letters are painted over with the backdrop beside them (button: its plain texture left of the label); the heading's and the
+ * box's letters and outlines alone, with the backdrop 12 columns left, the granite 8 rows below (its rows 179-186 are
+ * free of text). */
+#define TOUCH_BTN_X0 141
+#define TOUCH_BTN_X1 189
+#define TOUCH_BTN_Y0 29
+#define TOUCH_BTN_Y1 37
+#define TOUCH_BTN_FILL 143 /* x 143-157: plain button left of the label */
+#define TOUCH_HEAD_Y0 66
+#define TOUCH_HEAD_Y1 78
+#define TOUCH_HEAD_X0 150
+#define TOUCH_HEAD_X1 250
+#define TOUCH_HEAD_CX 183
+#define TOUCH_DESC_X0 119
+#define TOUCH_DESC_X1 246
+#define TOUCH_DESC_Y0 87
+#define TOUCH_DESC_Y1 178 /* the last row, outlines only */
+#define TOUCH_MODE_TEXT "Touch mode rebuilds the touch screen for one screen, with big battle buttons that are easy to tap.\nWith a second screen, it plays like the original DS mode."
+
+/* A letter's pixel or its black outline, on the steel and granite (whose own pixels are 57-165; outlines fade to 53). */
+static int ink(uint32_t p) {
+    int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
+    return SDL_max(r, SDL_max(g, b)) < 54 || SDL_min(r, g) >= 180;
+}
+static int bright(uint32_t p) { return (p & 0xFF) >= 190 && ((p >> 8) & 0xFF) >= 190 && ((p >> 16) & 0xFF) >= 110; }
+
+/* Lines of `s` no wider than w, '\n' a blank line between paragraphs, centred on cx from row y, 10 rows apart. */
+static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) {
+    char line[256];
+    while (*s) {
+        int n = 0, cut = 0;
+        const char *p = s;
+        while (*p && *p != '\n') { /* the longest run of whole words that fits (a word wider than w: cut by letter) */
+            int len = 1;
+            while ((p[len] & 0xC0) == 0x80) len++;
+            if (n + len >= (int)sizeof line) break;
+            SDL_memcpy(line + n, p, (size_t)len), line[n + len] = 0;
+            if (ui_text_width(line) > w) break;
+            n += len, p += len;
+            if (*p == ' ' || *p == '\n' || !*p) cut = n;
+        }
+        if (*p && *p != '\n' && cut) n = cut, p = s + cut; /* back to the last word's end */
+        line[n] = 0;
+        ui_draw_text(screen, line, cx - ui_text_width(line) / 2, y, 0xFFFFFFFFu);
+        y += 10;
+        while (*p == ' ') p++;
+        if (*p == '\n') p++, y += 10;
+        s = p;
+    }
+}
+
+static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
+    uint32_t color = 0xFFFFFFFFu; /* the label's own colour: yellow while chosen */
+    for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
+        for (int x = TOUCH_BTN_X0; x < TOUCH_BTN_X1; x++)
+            if (bright(bottom[y * SCREEN_W + x])) color = bottom[y * SCREEN_W + x] | 0xFF000000u;
+    for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
+        for (int x = TOUCH_BTN_X0 + 16; x < TOUCH_BTN_X1 - 2; x++)
+            bottom[y * SCREEN_W + x] = bottom[y * SCREEN_W + TOUCH_BTN_FILL + (x - TOUCH_BTN_X0) % 15];
+    const char *label = ui_text_in(ui_game_language(), "TOUCH");
+    ui_draw_text(bottom, label, (TOUCH_BTN_X0 + TOUCH_BTN_X1) / 2 - ui_text_width(label) / 2, TOUCH_BTN_Y0, color);
+
+    if (!mode_shown) return;
+    int x0 = SCREEN_W, x1 = -1; /* the heading's letters: DS's (narrow), or "Touch" drawn last frame */
+    for (int y = TOUCH_HEAD_Y0; y < TOUCH_HEAD_Y1; y++)
+        for (int x = TOUCH_HEAD_X0; x < TOUCH_HEAD_X1; x++)
+            if (bright(top[y * SCREEN_W + x])) x0 = SDL_min(x0, x), x1 = SDL_max(x1, x);
+    const char *head = ui_text_in(ui_game_language(), "Touch");
+    if (x1 < 0 || x1 - x0 + 1 > SDL_max(14, ui_text_width(head) + 2)) return; /* another mode's, or none */
+    for (int y = TOUCH_HEAD_Y0; y < TOUCH_HEAD_Y1; y++)
+        for (int x = TOUCH_HEAD_X0; x < TOUCH_HEAD_X1; x++)
+            if (bright(top[y * SCREEN_W + x])) top[y * SCREEN_W + x] = top[y * SCREEN_W + x - 12]; /* letters on the dark backdrop; filled already */
+    ui_draw_text(top, head, TOUCH_HEAD_CX - ui_text_width(head) / 2, TOUCH_HEAD_Y0 + 3, 0xFFFFFFFFu);
+    for (int y = TOUCH_DESC_Y1; y >= TOUCH_DESC_Y0; y--) /* from the bottom: the rows 8 below are granite again */
+        for (int x = TOUCH_DESC_X0; x < TOUCH_DESC_X1; x++)
+            if (y >= TOUCH_DESC_Y1 - 2 || ink(top[y * SCREEN_W + x])) /* the last text row's shading: all of it */
+                top[y * SCREEN_W + x] = top[(y + 8) * SCREEN_W + x];
+    draw_wrapped(top, ui_text_in(ui_game_language(), TOUCH_MODE_TEXT),
+                 (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 4, TOUCH_DESC_X1 - TOUCH_DESC_X0);
+}
+
+/* With the Game Mode row (ss_classic_only off, Android):Game Mode, Battle Mode and Movies with the description under
  * the highlighted one, the header left out and the description one row shorter (27 + 27 + 27 + 65 + 20 + 26). Game
  * Mode's description is a taller box (top rows 84-185, its text 94-177 in English) beside a picture of a DS-mode
  * battle: shown from row 89 to 179, without the footer (27 + 91 + 27 + 27 + 20). */
@@ -1724,7 +1809,7 @@ static void copy_all(uint32_t *main, const uint32_t *src, size_t bytes, int *fro
     *from = which;
 }
 
-int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
+int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
                const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
                SsTaps *taps) {
     o_main = main, o_map = NULL, o_pending = origin, o_under = under, o_top = top, o_bottom = bottom, o_taps = taps;
@@ -1739,6 +1824,8 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     /* SELECT relabelled "System settings" (off, it stays the game's "Defaults") */
     int settings = ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);
     if (settings && (uint32_t)SDL_GetAtomicInt(&select_drawn) != sc.obj) relabel_select(bottom, sc.kind == SCENE_OPTIONS ? OPTIONS_SELECT_Y : SET_BUTTONS.y0);
+    if (settings && sc.kind == SCENE_SETTINGS && vpad_enabled() && !ss_classic_only())
+        relabel_touch(top, bottom, rt_r8(sc.obj + SETTINGS_ROW_SHOWN) == 0);
     SDL_SetAtomicInt(&menu_place, settings     ? SS_MENU_GAME_SETTINGS
                                   : paused     ? SS_MENU_PAUSE
                                   : title_menu ? SS_MENU_TITLE

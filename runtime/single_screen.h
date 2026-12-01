@@ -72,6 +72,6 @@ enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
 enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU };
 typedef struct SsTap { short x0, y0, x1, y1, action, bx, by; } SsTap;
 typedef struct SsTaps { int n; SsTap tap[4]; } SsTaps;
-int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
+int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
                const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
                SsTaps *taps);

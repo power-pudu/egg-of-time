@@ -702,7 +702,27 @@ static const Text texts[] = {
     {"Press any button to start", "Appuyez sur une touche pour commencer", "ボタンを押してください",
      "Drücke eine Taste zum Starten", "Premi un tasto per iniziare", "Pulsa un botón para empezar",
      "아무 버튼이나 누르세요", "请按任意键", "請按任意鍵"},
-    {"Touch to Start", "Touchez pour commencer", "タッチしてスタート",
+    {"TOUCH", "TACTILE", "タッチ", "TOUCH", "TOUCH", "TÁCTIL", "터치", "触摸", "觸控"},
+    {"Touch", "Tactile", "タッチ", "Touch", "Touch", "Táctil", "터치", "触摸", "觸控"},
+    {"Touch mode rebuilds the touch screen for one screen, with big battle buttons that are easy to tap.\n"
+     "With a second screen, it plays like the original DS mode.",
+     "Le mode Tactile refait l'écran tactile pour un seul écran, avec de grands boutons de combat faciles à toucher.\n"
+     "Avec un second écran, il joue comme le mode DS d'origine.",
+     "タッチモードは タッチスクリーンを 1画面用に 作り直し、戦闘では 押しやすい 大きなボタンを 使います。\n"
+     "2画面の 端末では もとの DSモードと 同じです。",
+     "Der Touch-Modus baut den Touchscreen für einen Bildschirm neu, mit großen, leicht tippbaren Kampftasten.\n"
+     "Mit zweitem Bildschirm spielt er wie der originale DS-Modus.",
+     "La modalità Touch rifà il touch screen per un solo schermo, con grandi pulsanti di battaglia facili da toccare.\n"
+     "Con un secondo schermo, funziona come la modalità DS originale.",
+     "El modo Táctil rehace la pantalla táctil para una sola pantalla, con botones de combate grandes y fáciles de tocar.\n"
+     "Con una segunda pantalla, funciona como el modo DS original.",
+     "터치 모드는 터치스크린을 한 화면용으로 다시 만들어, 전투에서 누르기 쉬운 큰 버튼을 씁니다.\n"
+     "두 번째 화면이 있으면 원래의 DS 모드와 같습니다.",
+     "触摸模式为单屏重做触摸屏，战斗中使用易于点按的大按钮。\n"
+     "有第二块屏幕时，与原版DS模式相同。",
+     "觸控模式為單螢幕重做觸控螢幕，戰鬥中使用易於點按的大按鈕。\n"
+     "有第二個螢幕時，與原版DS模式相同。"},
+    {"Touch to Start","Touchez pour commencer", "タッチしてスタート",
      "Zum Starten berühren", "Tocca per iniziare", "Toca para empezar",
      "터치하여 시작", "触摸开始", "觸碰開始"},
     {"Press SELECT to open System Settings", "Appuyez sur SELECT pour les options syst\xC3\xA8me", "SELECT: システム設定",
