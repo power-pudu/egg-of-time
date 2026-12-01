@@ -110,6 +110,7 @@ set(RUNTIME_SOURCES
     runtime/android_files.c
     runtime/ui_panel.c
     runtime/battle_list.c
+    runtime/touch_menu.c
     runtime/battle_ui.c
     runtime/vpad.c
     runtime/steam_edges.c
@@ -231,6 +232,10 @@ if(NOT ANDROID)
     # The one-screen DS battle UI on captured bottom screens (tools/battle_ui_test.c), built on request.
     add_executable(battle_ui_test EXCLUDE_FROM_ALL tools/battle_ui_test.c runtime/battle_ui.c runtime/ui_panel.c)
     target_link_libraries(battle_ui_test PRIVATE SDL3::SDL3)
+    # The steel System Settings screen on a fake menu (tools/touch_menu_test.c), built on request.
+    add_executable(touch_menu_test EXCLUDE_FROM_ALL tools/touch_menu_test.c runtime/touch_menu.c runtime/battle_ui.c
+        runtime/ui_panel.c)
+    target_link_libraries(touch_menu_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)
     target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
