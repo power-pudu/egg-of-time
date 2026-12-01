@@ -18,3 +18,8 @@ uint32_t vpad_keys(void);
 uint32_t vpad_actions(void);
 /* Draws the pad over the window's picture (output pixels; scale: the display's content scale), when shown. */
 void vpad_draw(SDL_Renderer *ren, float scale);
+/* Where the buttons go in a w x h window (output pixels), a button u wide: over the picture (strip_y < 0), else in
+ * Portrait's strip from strip_y down (a strip too short for the pad: the pad moved up over the picture). */
+void vpad_lay_out(float w, float h, float u, float strip_y);
+/* Tests: button b's box as last laid out; 0 when it is not shown. */
+int vpad_shape(int b, SDL_FRect *r);

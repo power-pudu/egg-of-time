@@ -1749,7 +1749,7 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
                sc.kind == SCENE_EPOCH_RIDE;
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
-    SDL_SetAtomicInt(&pad_wanted, ss_main_alone() && play && (!rt_overlay_resident(3) /* a battle */ || classic));
+    SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
     int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON); /* the results ("Earned 6 EXP."): no menu left */
     int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
     SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);

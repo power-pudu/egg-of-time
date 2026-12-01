@@ -238,7 +238,7 @@ if(NOT ANDROID)
         runtime/ui_panel.c)
     target_link_libraries(touch_menu_test PRIVATE SDL3::SDL3)
     # The Android layouts' geometry (tools/layout_test.c), built on request.
-    add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c)
+    add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c runtime/vpad.c)
     target_link_libraries(layout_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)

@@ -1507,6 +1507,8 @@ int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
 
+int display_second_display(void) { return 0; } /* the second display: not yet */
+
 float display_pad_strip(void) {
     if (!SDL_GetAtomicInt(&portrait_on)) return -1;
     SDL_FRect d = dest_rect(&primary);

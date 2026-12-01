@@ -29,6 +29,7 @@ static const int extra_setting[B_COUNT] = {[B_SAVE] = SET_PAD_SAVE, [B_LOAD] = S
 typedef struct Shape { float x, y, w, h; int shown; } Shape; /* centre and size; w == h: a circle, else a pill */
 static Shape shapes[B_COUNT];
 static float out_w, out_h, unit; /* the window's output pixels as last drawn, the button size */
+static float strip = -1;        /* Portrait: where the pad's strip starts (output pixels); -1 over the picture */
 
 enum { ROLE_NONE, ROLE_STICK, ROLE_BUTTON, ROLE_HELD }; /* HELD: nothing under it, kept so its lifting is known */
 typedef struct Finger { SDL_FingerID id; int role, button; float x, y; } Finger;
@@ -53,8 +54,31 @@ int vpad_enabled(void) {
 
 static int shown(void) { return vpad_enabled() && !device_used && ss_pad_wanted() && !sysmenu_is_open(); }
 
-/* Where everything goes in a w x h window, a button `u` wide. */
-static void lay_out(float w, float h, float u) {
+#define STRIP_NEED 4.8f /* units: the pad's height in Portrait's strip (L/R over A/B/X/Y) */
+
+void vpad_lay_out(float w, float h, float u, float strip_y) {
+    strip = strip_y < 0 ? -1 : SDL_clamp(SDL_min(strip_y, h - STRIP_NEED * u), 0, h); /* too short: up over the picture */
+    if (strip >= 0) { /* Portrait: in the strip below the screens */
+        float cx = w - 2.0f * u, cy = h - 2.0f * u, s = 1.05f * u, top = strip + 0.3f * u + 0.4f * u;
+        shapes[B_A] = (Shape){cx + s, cy, u, u, 1};
+        shapes[B_B] = (Shape){cx, cy + s, u, u, 1};
+        shapes[B_X] = (Shape){cx, cy - s, u, u, 1};
+        shapes[B_Y] = (Shape){cx - s, cy, u, u, 1};
+        shapes[B_L] = (Shape){0.3f * u + 0.9f * u, top, 1.8f * u, 0.8f * u, 1}; /* the strip's top corners */
+        shapes[B_R] = (Shape){w - 0.3f * u - 0.9f * u, top, 1.8f * u, 0.8f * u, 1};
+        float mid = (cx - s - 0.6f * u) / 2; /* SELECT, START: across the room left of A/B/X/Y, at the bottom */
+        shapes[B_SELECT] = (Shape){mid - 0.75f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
+        shapes[B_START] = (Shape){mid + 0.75f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
+        int n = 0;
+        for (int b = B_SAVE; b < B_COUNT; b++) n += display_setting_get(extra_setting[b]) != 0;
+        float room = w - 2 * (2.1f * u + 0.15f * u), step = n ? SDL_min(1.45f * u, room / (float)n) : 0; /* between L and R */
+        for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
+            int on = display_setting_get(extra_setting[b]) != 0;
+            shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, 0.55f * u, on};
+            k += on;
+        }
+        return;
+    }
     float cx = w - 2.0f * u, cy = h - 2.0f * u, s = 1.05f * u;
     shapes[B_A] = (Shape){cx + s, cy, u, u, 1};
     shapes[B_B] = (Shape){cx, cy + s, u, u, 1};
@@ -71,6 +95,12 @@ static void lay_out(float w, float h, float u) {
         shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * 1.45f * u, 0.45f * u, 1.3f * u, 0.55f * u, on};
         k += on;
     }
+}
+
+int vpad_shape(int b, SDL_FRect *r) {
+    const Shape *s = &shapes[b];
+    *r = (SDL_FRect){s->x - s->w / 2, s->y - s->h / 2, s->w, s->h};
+    return s->shown;
 }
 
 /* The button under a point (a little beyond its edge counts), or -1. */
@@ -119,7 +149,7 @@ void vpad_event(const SDL_Event *e) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) steering |= fingers[i].role == ROLE_STICK;
         *f = (Finger){e->tfinger.fingerID, ROLE_NONE, -1, x, y};
         if (b >= 0) f->role = ROLE_BUTTON, f->button = b, pressed_until[b] = SDL_GetTicks() + PRESS_MS;
-        else if (x < out_w / 2 && !steering) f->role = ROLE_STICK, stick_x = x, stick_y = y;
+        else if (x < out_w / 2 && y >= strip && !steering) f->role = ROLE_STICK, stick_x = x, stick_y = y; /* Portrait: the strip's */
         else f->role = ROLE_HELD;
         return;
     }
@@ -222,8 +252,9 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     int w, h;
     if (!vpad_enabled() || !SDL_GetRenderOutputSize(ren, &w, &h)) return;
     out_w = (float)w, out_h = (float)h;
-    unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), out_h / 6);
-    lay_out(out_w, out_h, unit);
+    float strip_y = display_pad_strip();
+    unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), strip_y < 0 ? out_h / 6 : out_w / 7.5f); /* upright: 7.5 across */
+    vpad_lay_out(out_w, out_h, unit, strip_y);
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
         return;

@@ -98,6 +98,8 @@ int display_main_only(void);
 int display_portrait(void);
 /* Display thread: the window y (render pixels) where the strip below Portrait's screens starts; -1 when not Portrait. */
 float display_pad_strip(void);
+/* Any thread: a second display (Android) shows the bottom screen. */
+int display_second_display(void);
 /* The chosen shader's path under mods/shaders (e.g. "glsl/crt/crt-geom.glslp"); NULL when Shader is Off. */
 const char *display_shader_path(void);
 const char *display_setting_label(int id, int value); /* may use a buffer shared by every call */

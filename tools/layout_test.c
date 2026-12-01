@@ -3,7 +3,9 @@
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
+#include "../runtime/display.h"
 #include "../runtime/screen_fit.h"
+#include "../runtime/vpad.h"
 
 static int fails;
 #define CHECK(c, ...)                                                                                                  \
@@ -50,12 +52,78 @@ static void expect_point(void) {
     CHECK(!fit_point(r, 256, 192, 239, 500, &x, &y), "a point left of the picture is in it");
 }
 
+
+/* ---- what vpad.c uses, stubbed: extra buttons on or off ---- */
+static int extras_on;
+int display_setting_get(int id) { (void)id; return extras_on; }
+int display_portrait(void) { return 0; }
+float display_pad_strip(void) { return -1; }
+int display_second_display(void) { return 0; }
+int ss_pad_wanted(void) { return 1; }
+int sysmenu_is_open(void) { return 0; }
+int ui_text_width(const char *s) { return 6 * (int)SDL_strlen(s); }
+void ui_draw_text_flat(uint32_t *screen, const char *s, int x, int y, uint32_t color) { (void)screen, (void)s, (void)x, (void)y, (void)color; }
+
+static int boxes(SDL_FRect *r, int *ids) {
+    int n = 0;
+    for (int b = 0; b < 12; b++)
+        if (vpad_shape(b, &r[n])) ids[n++] = b;
+    return n;
+}
+
+static int inside(SDL_FRect r, float x0, float y0, float x1, float y1) {
+    return r.x >= x0 - 0.01f && r.y >= y0 - 0.01f && r.x + r.w <= x1 + 0.01f && r.y + r.h <= y1 + 0.01f;
+}
+
+static void expect_strip_inside(void) {
+    for (extras_on = 0; extras_on < 2; extras_on++) {
+        vpad_lay_out(1080, 2340, 144, 1620);
+        SDL_FRect r[12];
+        int id[12], n = boxes(r, id);
+        CHECK(n >= 8, "%d buttons", n);
+        for (int i = 0; i < n; i++)
+            CHECK(inside(r[i], 0, 1620, 1080, 2340), "extras %d: button %d at %.0f %.0f %.0f %.0f", extras_on, id[i], RECT(r[i]));
+    }
+    extras_on = 0;
+}
+
+static void expect_strip_no_overlap(void) {
+    for (extras_on = 0; extras_on < 2; extras_on++) {
+        vpad_lay_out(1080, 2340, 144, 1620);
+        SDL_FRect r[12];
+        int id[12], n = boxes(r, id);
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++)
+                CHECK(!SDL_HasRectIntersectionFloat(&r[i], &r[j]), "extras %d: buttons %d and %d overlap", extras_on, id[i], id[j]);
+    }
+    extras_on = 0;
+}
+
+static void expect_strip_short(void) {
+    vpad_lay_out(1080, 1700, 144, 1620);
+    SDL_FRect r[12];
+    int id[12], n = boxes(r, id);
+    for (int i = 0; i < n; i++) CHECK(inside(r[i], 0, 0, 1080, 1700), "button %d at %.0f %.0f %.0f %.0f", id[i], RECT(r[i]));
+}
+
+static void expect_landscape_unchanged(void) {
+    float w = 2340, h = 1080, u = 152;
+    vpad_lay_out(w, h, u, -1);
+    SDL_FRect a;
+    CHECK(vpad_shape(0, &a) && SDL_fabsf(a.x + a.w / 2 - (w - 2 * u + 1.05f * u)) < 0.01f && SDL_fabsf(a.y + a.h / 2 - (h - 2 * u)) < 0.01f,
+          "A at %.1f %.1f", a.x + a.w / 2, a.y + a.h / 2);
+}
+
 int main(void) {
     expect_portrait_tall();
     expect_portrait_short();
     expect_portrait_integer();
     expect_aspect();
     expect_point();
+    expect_strip_inside();
+    expect_strip_no_overlap();
+    expect_strip_short();
+    expect_landscape_unchanged();
     printf(fails ? "layout: %d failed\n" : "layout: all passed\n", fails);
     return fails != 0;
 }
