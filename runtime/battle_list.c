@@ -87,15 +87,18 @@ static SDL_AtomicInt place_write;
 static void queue_place(int top, int cur) { SDL_SetAtomicInt(&place_write, PLACE_PENDING | (top & 0xFF) << 8 | (cur & 0xFF)); }
 
 /* Where the battle's messages are shown on the top screen: 0 at its bottom, 1 at its top (the game's Y button turns it
- * over). At its bottom the one-screen battle UI's corners hide them, so while that UI is on they go to the top, as Y
- * would put them (Y still turns them over); once it is off, they go back where they were. */
+ * over, and the game moves it by itself when fighters stand under it). At its bottom the one-screen battle UI's
+ * corners hide them, so while that UI is on they are held at the top, every frame; once it is off, they go back
+ * where they were. */
 #define MESSAGE_PLACE GAME_ADDR(0x02075e30u, 0x02075e50u)
 
 static void place_messages(void) {
     static int before = -1; /* the place found when the battle UI came on; -1 while it is off */
     int on = ss_battle_ui_wanted() && rt_overlay_resident(3);
-    if (on && before < 0) before = (int)rt_r8(MESSAGE_PLACE), rt_w8(MESSAGE_PLACE, 1);
-    else if (!on && before >= 0) rt_w8(MESSAGE_PLACE, (uint32_t)before), before = -1;
+    if (on) {
+        if (before < 0) before = (int)rt_r8(MESSAGE_PLACE);
+        rt_w8(MESSAGE_PLACE, 1);
+    } else if (!on && before >= 0) rt_w8(MESSAGE_PLACE, (uint32_t)before), before = -1;
 }
 
 void battle_list_vblank(void) {

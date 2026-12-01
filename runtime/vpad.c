@@ -52,7 +52,9 @@ int vpad_enabled(void) {
 #endif
 }
 
-static int shown(void) { return vpad_enabled() && !device_used && ss_pad_wanted() && !sysmenu_is_open(); }
+/* A DS-mode battle on one screen: the battle UI takes the screen, the pad keeps its Save/Load/Fast forward buttons. */
+static int in_battle(void) { return !ss_pad_wanted() && ss_battle_ui_wanted(); }
+static int shown(void) { return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open(); }
 
 #define STRIP_NEED 4.8f /* units: the pad's height in Portrait's strip (L/R over A/B/X/Y) */
 
@@ -94,6 +96,16 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
         int on = display_setting_get(extra_setting[b]) != 0;
         shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * 1.45f * u, 0.45f * u, 1.3f * u, 0.55f * u, on};
         k += on;
+    }
+}
+
+void vpad_lay_out_battle(float w, float h, float u) {
+    (void)h;
+    for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0;
+    for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
+        if (b == B_MENU || !display_setting_get(extra_setting[b])) continue;
+        shapes[b] = (Shape){w - 0.3f * u - 0.65f * u, 0.3f * u + 0.275f * u + (float)k * 0.7f * u, 1.3f * u, 0.55f * u, 1};
+        k++;
     }
 }
 
@@ -149,6 +161,7 @@ void vpad_event(const SDL_Event *e) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) steering |= fingers[i].role == ROLE_STICK;
         *f = (Finger){e->tfinger.fingerID, ROLE_NONE, -1, x, y};
         if (b >= 0) f->role = ROLE_BUTTON, f->button = b, pressed_until[b] = SDL_GetTicks() + PRESS_MS;
+        else if (in_battle()) f->role = ROLE_HELD; /* the battle UI's: no stick */
         else if (x < out_w / 2 && y >= strip && !steering) f->role = ROLE_STICK, stick_x = x, stick_y = y; /* Portrait: the strip's */
         else f->role = ROLE_HELD;
         return;
@@ -256,7 +269,8 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), strip_y < 0 ? out_h / 6 : out_w / 7.5f); /* upright: 7.5 across */
     /* Buttons size: bigger only while the pad still fits (A/B/X/Y below L/R; upright, SELECT/START beside them) */
     unit = SDL_min(unit * display_pad_size(), strip_y < 0 ? out_h / 4.8f : out_w / 6.5f);
-    vpad_lay_out(out_w, out_h, unit, strip_y);
+    if (in_battle()) vpad_lay_out_battle(out_w, out_h, unit);
+    else vpad_lay_out(out_w, out_h, unit, strip_y);
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
         return;

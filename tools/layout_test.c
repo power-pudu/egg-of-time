@@ -63,6 +63,7 @@ float display_pad_size(void) { return 1; }
 float display_pad_opacity(void) { return 1; }
 int display_second_display(void) { return 0; }
 int ss_pad_wanted(void) { return 1; }
+int ss_battle_ui_wanted(void) { return 0; }
 int sysmenu_is_open(void) { return 0; }
 int ui_text_width(const char *s) { return 6 * (int)SDL_strlen(s); }
 void ui_draw_text_flat(uint32_t *screen, const char *s, int x, int y, uint32_t color) { (void)screen, (void)s, (void)x, (void)y, (void)color; }
@@ -108,6 +109,24 @@ static void expect_biggest_pad_fits(void) {
             }
         }
     extras_on = 0;
+}
+
+/* A DS-mode battle on one screen: only Quick save, Quick load and Fast forward, in a column in the top-right corner
+ * (the battle UI has Run and the messages top left, the party bottom left, the commands bottom right). */
+static void expect_battle_extras(void) {
+    float w = 2340, h = 1080, u = 180;
+    extras_on = 1;
+    vpad_lay_out_battle(w, h, u);
+    SDL_FRect r[12];
+    int id[12], n = boxes(r, id);
+    CHECK(n == 3 && id[0] == 8 && id[1] == 9 && id[2] == 11, "%d buttons shown (want save, load, fast forward)", n);
+    for (int i = 0; i < n; i++) {
+        CHECK(inside(r[i], w * 0.8f, 0, w, h / 2), "button %d at %.0f %.0f %.0f %.0f", id[i], RECT(r[i]));
+        for (int j = i + 1; j < n; j++) CHECK(!SDL_HasRectIntersectionFloat(&r[i], &r[j]), "buttons %d and %d overlap", id[i], id[j]);
+    }
+    extras_on = 0;
+    vpad_lay_out_battle(w, h, u);
+    CHECK(boxes(r, id) == 0, "buttons shown with the extras off");
 }
 
 static void expect_strip_no_overlap(void) {
@@ -200,6 +219,7 @@ int main(void) {
     expect_strip_inside();
     expect_strip_no_overlap();
     expect_biggest_pad_fits();
+    expect_battle_extras();
     expect_strip_short();
     expect_landscape_unchanged();
     expect_second_display_off();

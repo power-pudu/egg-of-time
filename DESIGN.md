@@ -908,13 +908,17 @@ original bytes, and caches the result per region until the region is written.
   height; upright, a 6.5th of the width; the extra buttons never taller than wide); Buttons opacity (10% to 100%)
   scales every part's alpha. A press holds at least 60 ms, as the main screen's taps do. Four extra
   buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick
-  load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
+  load (F7), System Settings (F1) and Fast forward (held). In a one-screen DS-mode battle (the battle UI's) the pad shows only Quick save,
+  Quick load and Fast forward (`vpad_lay_out_battle`: a column in the top-right corner); a finger elsewhere is the
+  battle UI's. A key or gamepad press hides the pad until the screen is
   touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
   in portrait).
 - **Battle messages over the one-screen battle UI** (`battle_list.c` `place_messages`): the top screen's battle
   messages sit at its bottom, under the UI's party panels and commands. While the UI is on, the byte the game's Y
-  button turns over (0x02075e30, Japan 0x02075e50: 0 bottom, 1 top) is set to the top, written at VBlank; Y still
-  turns it over, and once the UI is off the byte gets back the value found when it came on.
+  button turns over (0x02075e30, Japan 0x02075e50: 0 bottom, 1 top; the game also moves it when fighters stand under
+  it) is held at the top, written every VBlank (Y does nothing then), and once the UI is off the byte gets back the
+  value found when it came on. A card of the party (its HP/MP panel) is tapped as on the DS bottom screen: a ready
+  member's card commands that member.
 - **One-screen DS-mode battles** (`runtime/battle_ui.c`; Android, or `EGG_VPAD=1` on the PC): the DS battle menu
   lives on the bottom screen, which one screen hides. While `ss_battle_ui_wanted` (main screen alone, play, a battle,
   Game Mode DS; set by `ss_compose`), `video.c` draws the whole bottom screen every other frame (its menu at 30 fps;

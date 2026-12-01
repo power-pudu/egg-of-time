@@ -21,5 +21,8 @@ void vpad_draw(SDL_Renderer *ren, float scale);
 /* Where the buttons go in a w x h window (output pixels), a button u wide: over the picture (strip_y < 0), else in
  * Portrait's strip from strip_y down (a strip too short for the pad: the pad moved up over the picture). */
 void vpad_lay_out(float w, float h, float u, float strip_y);
+/* In a DS-mode battle on one screen (the battle UI's): only the extra buttons Quick save, Quick load and Fast forward, each
+ * when its setting is on, in a column in the top-right corner. */
+void vpad_lay_out_battle(float w, float h, float u);
 /* Tests: button b's box as last laid out; 0 when it is not shown. */
 int vpad_shape(int b, SDL_FRect *r);
