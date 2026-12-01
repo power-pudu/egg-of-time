@@ -12,6 +12,7 @@
 #endif
 
 #include "battle_list.h"
+#include "shop_list.h"
 #include "battle_ui.h"
 #include "cheevos.h"
 #include "controls.h"
@@ -660,6 +661,8 @@ int main(int argc, char **argv) {
         int down = !in_movie && ((mb & SDL_BUTTON_LMASK) || SDL_GetTicks() < tap_until);
         if (!(mb & SDL_BUTTON_LMASK) && down) mx = tap_wx, my = tap_wy;
         int tx_, ty_, touching = 0, tap_select = 0, tap_got = SS_TAP_NONE;
+        int auto_finger = 0; /* a test's touch (EGG_AUTOKEYS) on the main screen shown alone */
+        static int finger_main_y; /* the finger's row of the main screen shown alone (kept while it is off it) */
         /* The one-screen DS battle UI (battle_ui.c): its buttons touch the hidden bottom screen's; Run holds L+R,
          * Back presses B; elsewhere a tap does nothing. Test taps: EGG_TOUCH_POS "b<x>,<y>", a point of its layer. */
         int battle_ui = display_battle_ui_shown() && !sysmenu_is_open(), bui_action = BUI_HIT_NONE, ax, ay, alayer;
@@ -738,6 +741,7 @@ int main(int argc, char **argv) {
         } else if (!battle_ui && down && display_touch(mx, my, &tx_, &ty_)) {
             touching = 1;
         } else if (!battle_ui && down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
+            finger_main_y = ty_;
             tap_got = video_main_tap(tx_, ty_, &tx_, &ty_);
             touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
         } else if (!battle_ui && second_display_touch(&tx_, &ty_)) { /* the bottom screen on a second display (Android) */
@@ -747,6 +751,7 @@ int main(int argc, char **argv) {
         if (!battle_ui && !menu_touch && auto_touch(SDL_GetTicks(), &tx, &ty)) {
             touching = 1, tx_ = tx, ty_ = ty;
             if (ss_main_alone() && !sysmenu_is_open()) {
+                finger_main_y = ty, auto_finger = 1;
                 tap_got = video_main_tap(tx, ty, &tx_, &ty_);
                 touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
             }
@@ -772,34 +777,56 @@ int main(int argc, char **argv) {
             pulse_until = now_ms + PULSE_MS, pulse_next = now_ms + PULSE_GAP_MS;
         }
         if (now_ms < pulse_until) tap_keys |= pulse_key;
-        /* A list (SS_TAP_LIST): a press touches nothing until it is a tap (lifted having moved under LIST_SLOP rows:
-         * the item touched where it began) or a drag (Down or Up pressed a step every SS_LIST_STEP rows: the finger up,
-         * the next items; the cursor moves, the list scrolls at its ends). */
-        enum { LIST_SLOP = 6, LIST_PULSE_MS = 170, LIST_GAP_MS = 300, LIST_KEY_MS = 50, LIST_KEY_GAP_MS = 100 }; /* a touch held
-                                                                                                 * ~10 game frames: the game takes one after 8 */
-        static int list_on, list_x, list_y, list_last, list_moved, list_steps, list_tx, list_ty;
-        static Uint64 list_until, list_next;
-        if (tap_got == SS_TAP_LIST) {
-            touching = 0;
-            if (!list_on) {
-                list_on = 1, list_x = tx_, list_y = list_last = ty_, list_moved = 0;
-            } else {
-                list_moved |= SDL_abs(ty_ - list_y) > LIST_SLOP;
-                for (; list_last - ty_ >= SS_LIST_STEP; list_last -= SS_LIST_STEP) list_steps++;
-                for (; ty_ - list_last >= SS_LIST_STEP; list_last += SS_LIST_STEP) list_steps--;
-            }
-        } else if (list_on) {
-            if (!list_moved) list_tx = list_x, list_ty = list_y, list_until = now_ms + LIST_PULSE_MS, list_next = now_ms + LIST_GAP_MS;
-            list_on = 0;
+        /* A shop's list (SS_TAP_LIST, shop_list.c): a press on it scrolls it under the finger (anywhere, until it is
+         * lifted), or is a tap (lifted having moved under BUI_DRAG_START rows): the chosen item touched (as the game
+         * takes a finger on it), another made the chosen one. While the list does not scroll (its items being gathered,
+         * or four at most) a tap touches the item where it began. */
+        enum { LIST_PULSE_MS = 170 }; /* a touch held ~10 game frames: the game takes one after 8 */
+        static int list_on, list_moved, list_bx, list_by, list_my, list_tx, list_ty, list_cur_seen = -1;
+        static float list_off;
+        static BuiScroll list_scroll;
+        static Uint64 list_until;
+        int l_count = 0, l_top = 0, l_cur = 0, l_ready = shop_list_place(&l_count, &l_top, &l_cur);
+        float l_max = (float)((l_count - SHOP_LIST_SHOWN) * SHOP_LIST_PITCH);
+        if (!l_ready) {
+            list_scroll = (BuiScroll){0}, list_cur_seen = -1;
+        } else if (l_cur != list_cur_seen) { /* the game's own view at first, then the chosen item kept in view */
+            float a = (float)(l_cur * SHOP_LIST_PITCH), b = a + SHOP_LIST_PITCH;
+            if (list_cur_seen < 0) list_off = (float)(l_top * SHOP_LIST_PITCH);
+            else if (a < list_off) list_off = a;
+            else if (b > list_off + SHOP_LIST_SHOWN * SHOP_LIST_PITCH) list_off = b - SHOP_LIST_SHOWN * SHOP_LIST_PITCH;
+            list_cur_seen = l_cur;
         }
+        if (tap_got == SS_TAP_LIST && !list_on) list_on = 1, list_moved = 0, list_bx = tx_, list_by = ty_, list_my = finger_main_y;
+        if (list_on) {
+            tap_got = SS_TAP_NONE, touching = 0, tap_select = 0;
+            list_moved |= SDL_abs(finger_main_y - list_my) >= BUI_DRAG_START;
+            int l_down = down || auto_finger;
+            if (l_ready) battle_ui_scroll(&list_scroll, &list_off, l_max, l_down, (float)finger_main_y, now_ms);
+            if (!l_down) {
+                int i = (list_my - SHOP_LIST_TOP + (int)list_off) / SHOP_LIST_PITCH;
+                if (list_moved) {
+                    /* a drag: nothing touched */
+                } else if (!l_ready) {
+                    list_tx = list_bx, list_ty = list_by, list_until = now_ms + LIST_PULSE_MS;
+                } else if (i == l_cur) {
+                    list_tx = SHOP_LIST_X + SHOP_LIST_W / 2, list_until = now_ms + LIST_PULSE_MS;
+                    list_ty = SHOP_LIST_TOP + SHOP_LIST_SHIFT + (l_cur - l_top) * SHOP_LIST_PITCH + SHOP_LIST_PITCH / 2;
+                } else if (i >= 0 && i < l_count) {
+                    shop_list_pick(i);
+                }
+                list_on = 0;
+            }
+        } else if (l_ready) {
+            battle_ui_scroll(&list_scroll, &list_off, l_max, 0, 0, now_ms); /* a fling goes on */
+        }
+        if (l_ready) list_off = SDL_clamp(list_off, 0.0f, l_max), shop_list_set_offset(list_off);
+        if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
+        enum { LIST_KEY_MS = 50 }; /* the list's steps (shop_list_press): a key held ~3 game frames */
         static Uint64 list_key_until;
         static uint32_t list_key;
-        if (list_steps && now_ms >= list_next) {
-            list_key = list_steps > 0 ? KEY_DOWN : KEY_UP;
-            list_steps += list_steps > 0 ? -1 : 1;
-            list_key_until = now_ms + LIST_KEY_MS, list_next = now_ms + LIST_KEY_GAP_MS;
-        }
-        if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
+        uint32_t lk = shop_list_press();
+        if (lk) list_key = lk, list_key_until = now_ms + LIST_KEY_MS;
         if (now_ms < list_key_until) tap_keys |= list_key;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {

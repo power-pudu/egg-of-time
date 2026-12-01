@@ -117,6 +117,7 @@ set(RUNTIME_SOURCES
     runtime/android_files.c
     runtime/ui_panel.c
     runtime/battle_list.c
+    runtime/shop_list.c
     runtime/touch_menu.c
     runtime/screen_fit.c
     runtime/second_display.c

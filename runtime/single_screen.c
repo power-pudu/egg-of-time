@@ -107,6 +107,7 @@
 #include "dispatch.h"
 #include "display.h"
 #include "rt.h"
+#include "shop_list.h"
 #include "ui_text.h"
 #include "single_screen.h"
 #include "system_menu.h"
@@ -1617,7 +1618,9 @@ static int shop_changed(const uint32_t *top, int line) {
     return 0;
 }
 
-static void compose_shop(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    const uint32_t *live = bottom;
+    shop_list_frame(sc.obj, &top, &bottom); /* still screens while it gathers the list's items */
     cp(main, bottom, 24 * SCREEN_W * 4);
     cp(&main[24 * SCREEN_W], &bottom[(24 + SHOP_SHIFT) * SCREEN_W], (SHOP_GRID_Y - 24) * SCREEN_W * 4);
     for (int y = SHOP_GRID_Y; y < SCREEN_H; y++) { /* the backdrop the shift left out (rows 24-37, the up arrow's
@@ -1628,11 +1631,12 @@ static void compose_shop(uint32_t *main, const uint32_t *top, const uint32_t *bo
         cp(&main[y * SCREEN_W + SHOP_UP_X + SHOP_UP_W], &row[SHOP_UP_X + SHOP_UP_W], (SCREEN_W - SHOP_UP_X - SHOP_UP_W) * 4);
     }
     compose_shop_panel(main, bottom);
-    /* The list scrolls by a drag (main.c, SS_TAP_LIST: Down and Up pressed), not its arrows: its down arrow under it
-     * painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out). Then
-     * the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
-    for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H; y++)
+    /* The list scrolls under the finger (shop_list.c; main.c, SS_TAP_LIST), not by its arrows: its down arrow under
+     * it painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out).
+     * Then the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
+    for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H && shop_list_arrow(bottom, 150); y++)
         cp(&main[y * SCREEN_W + SHOP_UP_X], &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
+    shop_list_draw(main, live);
     add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
     for (int y = 0; y < SHOP_B_H; y++)
         cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
@@ -1906,6 +1910,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     o_main = main, o_map = NULL, o_pending = origin, o_under = under, o_top = top, o_bottom = bottom, o_taps = taps;
     if (taps) taps->n = 0;
     Scene sc = current();
+    if (sc.kind != SCENE_SHOP) shop_list_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1; /* the page opens with its member's portrait */
@@ -1983,7 +1988,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         compose_save(main, top, bottom);
         break;
     case SCENE_SHOP:
-        compose_shop(main, top, bottom);
+        compose_shop(sc, main, top, bottom);
         break;
     case SCENE_BESTIARY:
         compose_bestiary(main, top, bottom);

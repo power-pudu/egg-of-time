@@ -71,10 +71,9 @@ enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
  * button": the DS's "Touch to Start" is on the bottom screen, not shown). Rectangles in main screen pixels. */
 /* SS_TAP_KEYS holds the keys in bx while touched (the age selector's arrows, Warp and B); SS_TAP_DRAG reports the
  * finger (bx, by: the main screen point), a drag turning the age selector's ring (main.c: one Up or Down per step). */
-/* SS_TAP_LIST: a list (a shop's): (bx, by) the bottom screen's point (the main screen's, by rows lower); main.c
- * touches it on a tap without a drag, and presses Down or Up a step every SS_LIST_STEP rows dragged. */
+/* SS_TAP_LIST: a shop's list (bx, by) the bottom screen's point (the main screen's, by rows lower); main.c scrolls
+ * it under the finger (shop_list.c), or on a tap touches or chooses the item. */
 enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU, SS_TAP_KEYS, SS_TAP_DRAG, SS_TAP_LIST };
-#define SS_LIST_STEP 24
 typedef struct SsTap { short x0, y0, x1, y1, action, bx, by; } SsTap;
 typedef struct SsTaps { int n; SsTap tap[8]; } SsTaps;
 int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
