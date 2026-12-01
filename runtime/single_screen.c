@@ -1516,6 +1516,17 @@ static void compose_bestiary(uint32_t *main, const uint32_t *top, const uint32_t
  * members who can use the item in rows 122-151: the lines go 8 rows apart, and under them a box of the panel's own
  * rows shows the description in up to two lines, broken between words. */
 #define SHOP_SHIFT 14
+#define SHOP_B_X 224    /* the help bar's B button: x 224-254, rows 168-190 of the bottom screen... */
+#define SHOP_B_W 31
+#define SHOP_B_Y 168
+#define SHOP_B_H 23
+#define SHOP_UP_X 178    /* the list's up arrow: x 180-203, rows 26-37 of the bottom screen (its down arrow: rows */
+#define SHOP_UP_W 28     /* 150-161, on the main screen 136-147), with a pixel or two around... */
+#define SHOP_UP_Y 25
+#define SHOP_UP_H 14
+#define SHOP_UP_TO_X 148 /* ...on the main screen left of the down arrow */
+#define SHOP_UP_TO_Y 135
+#define SHOP_B_TO_Y 134 /* ...on the main screen in the empty rows 134-156 under the list (the grid from 157) */
 #define SHOP_GRID_Y 154
 #define SHOP_LINE_H 11
 static const struct { uint8_t x, w; } SHOP_SPANS[] = {{40, 9}, {66, 15}, {91, 7}, {104, 16}};
@@ -1607,9 +1618,20 @@ static int shop_changed(const uint32_t *top, int line) {
 static void compose_shop(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     cp(main, bottom, 24 * SCREEN_W * 4);
     cp(&main[24 * SCREEN_W], &bottom[(24 + SHOP_SHIFT) * SCREEN_W], (SHOP_GRID_Y - 24) * SCREEN_W * 4);
-    for (int y = SHOP_GRID_Y; y < SCREEN_H; y += SHOP_SHIFT) /* the backdrop the shift left out */
-        cp(&main[y * SCREEN_W], &bottom[24 * SCREEN_W], (size_t)SDL_min(SHOP_SHIFT, SCREEN_H - y) * SCREEN_W * 4);
+    for (int y = SHOP_GRID_Y; y < SCREEN_H; y++) { /* the backdrop the shift left out (rows 24-37, the up arrow's
+                                                      * columns from left of it) */
+        const uint32_t *row = &bottom[(24 + (y - SHOP_GRID_Y) % SHOP_SHIFT) * SCREEN_W];
+        cp(&main[y * SCREEN_W], row, SHOP_UP_X * 4);
+        cp(&main[y * SCREEN_W + SHOP_UP_X], &row[SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
+        cp(&main[y * SCREEN_W + SHOP_UP_X + SHOP_UP_W], &row[SHOP_UP_X + SHOP_UP_W], (SCREEN_W - SHOP_UP_X - SHOP_UP_W) * 4);
+    }
     compose_shop_panel(main, bottom);
+    /* Under the list, in its empty rows: the list's up arrow (above the list on the DS, where the shift leaves it out)
+     * left of its down arrow, and the help bar's B button (the way out: the grid takes the bar's place). */
+    for (int y = 0; y < SHOP_UP_H; y++)
+        cp(&main[(SHOP_UP_TO_Y + y) * SCREEN_W + SHOP_UP_TO_X], &bottom[(SHOP_UP_Y + y) * SCREEN_W + SHOP_UP_X], SHOP_UP_W * 4);
+    for (int y = 0; y < SHOP_B_H; y++)
+        cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
     int line = shop_changed(top, 21) || !shop_changed(top, 31) ? 21 : 31;
     for (int m = 0, n = 0; m < 8; m++) { /* the party (three at most), then the others */
         int sx = 128 * (m >> 2), sy = 24 + 40 * (m & 3);
