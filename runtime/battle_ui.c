@@ -186,10 +186,11 @@ static int white_count(const uint32_t *s, const BuiButton *b) {
         for (int x = b->x + INSET; x < b->x + b->w - INSET && x < W; x++) count += white(s[y * W + x]);
     return count;
 }
-/* Not the steel's greys (its fill, rims and bevel lines): white letters, coloured letters, portraits, icons. */
+/* Not the steel's greys (its fill, rims and bevel lines): white letters, coloured letters, portraits, icons. The
+ * steel's greys lean blue; a portrait's frame and background are a cream (222, 222, 206) that leans yellow. */
 static int strong(uint32_t p) {
     int r = channel(p, 0), g = channel(p, 8), b = channel(p, 16);
-    return white(p) || !(abs(r - g) <= 16 && abs(g - b) <= 24 && r >= 24);
+    return white(p) || !(abs(r - g) <= 16 && abs(g - b) <= 24 && r >= 24) || (r >= 180 && b + 8 <= r);
 }
 static int dark(uint32_t p) { return channel(p, 0) < 24 && channel(p, 8) < 24 && channel(p, 16) < 24; }
 /* Dark pixels count as the letters' outline beside one (not the buttons' black edges). */
