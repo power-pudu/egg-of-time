@@ -917,8 +917,9 @@ original bytes, and caches the result per region until the region is written.
   messages sit at its bottom, under the UI's party panels and commands. While the UI is on, the byte the game's Y
   button turns over (0x02075e30, Japan 0x02075e50: 0 bottom, 1 top; the game also moves it when fighters stand under
   it) is held at the top, written every VBlank (Y does nothing then), and once the UI is off the byte gets back the
-  value found when it came on. A card of the party (its HP/MP panel) is tapped as on the DS bottom screen: a ready
-  member's card commands that member.
+  value found when it came on. A ready member's card (its HP/MP panel) commands that member: one touch on its top
+  command (bright, or dimmed while another member is commanded), as the DS does (BUI_HIT_SWITCH; no second touch,
+  which would pick the command). The DS itself ignores touches on the cards.
 - **One-screen DS-mode battles** (`runtime/battle_ui.c`; Android, or `EGG_VPAD=1` on the PC): the DS battle menu
   lives on the bottom screen, which one screen hides. While `ss_battle_ui_wanted` (main screen alone, play, a battle,
   Game Mode DS; set by `ss_compose`), `video.c` draws the whole bottom screen every other frame (its menu at 30 fps;

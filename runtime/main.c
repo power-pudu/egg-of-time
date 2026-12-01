@@ -546,7 +546,7 @@ int main(int argc, char **argv) {
     /* Held TAP_MS and HOLD_FRAMES game frames: the game takes a menu's touch after 8 of its frames (the J7: 6 do
      * nothing). */
     enum { SECOND_FRAMES = 20, SECOND_TRIES = 6, HOLD_FRAMES = 10 };
-    int bui_pressed = 0, bui_tap = 0, bui_tapped = 0, bui_wait = 0, bui_tries = 0, bui_bx = 0, bui_by = 0, bui_state = 0; /* the state pressed in */
+    int bui_pressed = 0, bui_tap = 0, bui_tapped = 0, bui_wait = 0, bui_tries = 0, bui_bx = 0, bui_by = 0, bui_state = 0, bui_once = 0; /* the state pressed in */
     int bui_entry = -1, bui_on_list = 0; /* the list's entry pressed (-1: a button); the press began on the list */
     int bui_tx = 0, bui_ty = 0; /* the touch the runtime holds until bui_touch_until: the tap or its second */
     uint64_t bui_release = 0, bui_touch_from = 0; /* shown_serial when the tap's touch ended; began */
@@ -688,9 +688,10 @@ int main(int argc, char **argv) {
             float row;
             int act = display_battle_tap(bwx, bwy, &bx, &by, &lit, &row);
             if (!bui_pressed) { /* a press: a tap, unless it moves; it ends a fling and a second touch to come */
-                bui_tap = act == BUI_HIT_TOUCH || act == BUI_HIT_ENTRY, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
+                bui_tap = act == BUI_HIT_TOUCH || act == BUI_HIT_ENTRY || act == BUI_HIT_SWITCH, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
+                bui_once = act == BUI_HIT_SWITCH; /* a card: one touch, no second (it would pick the command) */
                 bui_on_list = act == BUI_HIT_ENTRY, bui_entry = bui_on_list ? bx : -1;
-                if (act == BUI_HIT_TOUCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
+                if (act == BUI_HIT_TOUCH || act == BUI_HIT_SWITCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
             }
             if (battle_list_finger(1, bui_on_list, row, now_ms)) bui_tap = 0;
             else if (act == BUI_HIT_RUN || act == BUI_HIT_BACK) bui_action = act;
@@ -703,7 +704,7 @@ int main(int argc, char **argv) {
                 bui_tx = bui_bx, bui_ty = bui_by, bui_touch_until = now_ms + TAP_MS, bui_touch_from = shown_serial;
                 bui_tap = 0, bui_tapped = 1;
             } else if (bui_tapped && now_ms >= bui_touch_until && shown_serial >= bui_touch_from + HOLD_FRAMES) {
-                bui_wait = 1, bui_release = shown_serial, bui_tapped = 0; /* the second touch soon */
+                bui_wait = !bui_once, bui_release = shown_serial, bui_tapped = 0; /* the second touch soon */
             } else if (bui_wait && shown_serial >= bui_release + SECOND_FRAMES) {
                 if (display_battle_state() == bui_state && display_battle_lit_at(bui_bx, bui_by) && bui_tries++ < SECOND_TRIES)
                     bui_tx = bui_bx, bui_ty = bui_by, bui_touch_until = now_ms + TAP_MS, bui_touch_from = shown_serial,

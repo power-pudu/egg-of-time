@@ -483,7 +483,11 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
             const BuiButton *p = &b[panels[k]];
             Rect r = {MARGIN, h - MARGIN - (np - k) * (PANEL_H + GAP) + GAP, p->w, PANEL_H};
             copy_rect(&o, p->x, 0, p->w, PANEL_H, r.x, r.y);
-            add_hit(&o, r, BUI_HIT_TOUCH, p->x + p->w / 2, PANEL_H / 2, 0); /* a ready member's card: commands it */
+            /* a ready member's card (its column of commands under it, bright or dimmed): commands that member */
+            const BuiButton *top = NULL;
+            for (int i = 0; st == BUI_COMMANDS && i < n; i++)
+                if (is_command(&b[i]) && abs(b[i].x - p->x) <= 20 && (!top || b[i].y < top->y)) top = &b[i];
+            if (top && !top->lit) add_hit(&o, r, BUI_HIT_SWITCH, top->x + top->w / 2, top->y + top->h / 2, 0);
         }
     } else { /* a list open: the acting member's panel under Run */
         for (int k = 0; k < np; k++) {

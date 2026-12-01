@@ -21,8 +21,9 @@ BuiState battle_ui_state(const uint32_t *bottom);
 int battle_ui_lit(const uint32_t *bottom, BuiState s);
 
 /* A place of the layer that answers a tap: a DS touch at (bx, by) of the bottom screen, or Run (L+R held) / Back (B). */
-enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK, BUI_HIT_ENTRY };
-/* ENTRY: an entry of a scrolling list (BuiList), bx its number. lit: the chosen one; arrow: a list's scroll arrow
+enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK, BUI_HIT_ENTRY, BUI_HIT_SWITCH };
+/* SWITCH: a ready member's card: one touch at (bx, by), that member's top command (as on the DS, it makes the member
+ * the one commanded; a second touch would pick the command). ENTRY: an entry of a scrolling list (BuiList), bx its number. lit: the chosen one; arrow: a list's scroll arrow
  * (no BuiList), +1 down (its next rows), -1 up, else 0. */
 typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; char lit, arrow; } BuiHit;
 struct BuiList;
