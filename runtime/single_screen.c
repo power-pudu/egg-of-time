@@ -570,8 +570,8 @@ static void relabel_select(uint32_t *main, int y) {
 
 /* Game Settings' DS mode named "Touch" on phones (the virtual pad), where it is the one-screen battle UI (battle_ui.c)
  * and, with a second display, the DS's own: the button's label (bottom screen x 141-188, rows 29-36, label x 160-167
- * on the DS), and while the Game Mode row shows DS's description (its heading "DS" at top x 178-187, rows 69-74, about
- * 10 columns wide; "Classic" is wider), the heading and the description box (text x 119-245, rows 87-177). The game's
+ * on the DS), and while the Game Mode row shows DS's description, the heading ("DS" at top x 178-187, rows 69-74) and
+ * the description box (text x 119-245, rows 87-177); Classic's description is reworded too (cursor menus). The game's
  * letters are painted over with the backdrop beside them (button: its plain texture left of the label); the heading's and the
  * box's letters and outlines alone, with the backdrop 12 columns left, the granite 8 rows below (its rows 179-186 are
  * free of text). */
@@ -588,13 +588,14 @@ static void relabel_select(uint32_t *main, int y) {
 #define TOUCH_DESC_X0 119
 #define TOUCH_DESC_X1 246
 #define TOUCH_DESC_Y0 87
-#define TOUCH_DESC_Y1 178 /* the last row, outlines only */
+#define TOUCH_DESC_Y1 185 /* the last row inside the box (Classic's text runs lower) */
 #define TOUCH_MODE_TEXT "Touch mode rebuilds the touch screen for a single screen, with modernized battle buttons for easy use.\nIf your device has a second screen, it works like the original DS mode, with the Touch Screen on it."
-
-/* A letter's pixel or its black outline, on the steel and granite (whose own pixels are 57-165; outlines fade to 53). */
+#define CLASSIC_MODE_TEXT "Classic mode utilizes the classic cursor menus. Move between options with the digital gamepad."
+#define CURSOR_GREEN 0xFFADC618u /* the Game Mode row's cursor frame, (24, 198, 173) */
+/* A letter's pixel or its black outline, on the steel and granite (whose own pixels are 57-123; outlines fade to 53, letters to 132). */
 static int ink(uint32_t p) {
     int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
-    return SDL_max(r, SDL_max(g, b)) < 54 || SDL_min(r, g) >= 180;
+    return SDL_max(r, SDL_max(g, b)) < 54 || SDL_min(r, g) >= 125;
 }
 static int bright(uint32_t p) { return (p & 0xFF) >= 190 && ((p >> 8) & 0xFF) >= 190 && ((p >> 16) & 0xFF) >= 110; }
 
@@ -618,7 +619,7 @@ static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) 
         ui_draw_text(screen, line, cx - ui_text_width(line) / 2, y, 0xFFFFFFFFu);
         y += 9;
         while (*p == ' ') p++;
-        if (*p == '\n') p++, y += 10;
+        if (*p == '\n') p++, y += 5;
         s = p;
     }
 }
@@ -635,22 +636,31 @@ static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
     ui_draw_text(bottom, label, (TOUCH_BTN_X0 + TOUCH_BTN_X1) / 2 - ui_text_width(label) / 2, TOUCH_BTN_Y0, color);
 
     if (!mode_shown) return;
-    int x0 = SCREEN_W, x1 = -1; /* the heading's letters: DS's (narrow), or "Touch" drawn last frame */
-    for (int y = TOUCH_HEAD_Y0; y < TOUCH_HEAD_Y1; y++)
-        for (int x = TOUCH_HEAD_X0; x < TOUCH_HEAD_X1; x++)
-            if (bright(top[y * SCREEN_W + x])) x0 = SDL_min(x0, x), x1 = SDL_max(x1, x);
-    const char *head = ui_text_in(ui_game_language(), "Touch");
-    if (x1 < 0 || x1 - x0 + 1 > SDL_max(14, ui_text_width(head) + 2)) return; /* another mode's, or none */
-    for (int y = TOUCH_HEAD_Y0; y < TOUCH_HEAD_Y1; y++)
-        for (int x = TOUCH_HEAD_X0; x < TOUCH_HEAD_X1; x++)
-            if (bright(top[y * SCREEN_W + x])) top[y * SCREEN_W + x] = top[y * SCREEN_W + x - 12]; /* letters on the dark backdrop; filled already */
-    ui_draw_text(top, head, TOUCH_HEAD_CX - ui_text_width(head) / 2, TOUCH_HEAD_Y0 + 3, 0xFFFFFFFFu);
-    for (int y = TOUCH_DESC_Y1; y >= TOUCH_DESC_Y0; y--) /* from the bottom: the rows 8 below are granite again */
-        for (int x = TOUCH_DESC_X0; x < TOUCH_DESC_X1; x++)
-            if (y >= TOUCH_DESC_Y1 - 2 || ink(top[y * SCREEN_W + x])) /* the last text row's shading: all of it */
-                top[y * SCREEN_W + x] = top[(y + 8) * SCREEN_W + x];
-    draw_wrapped(top, ui_text_in(ui_game_language(), TOUCH_MODE_TEXT),
-                 (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 1, TOUCH_DESC_X1 - TOUCH_DESC_X0);
+    /* The mode described is the one in the cursor's green frame (its left edge, row 30: DS's x 136, Classic's 192). */
+    int touch = bottom[30 * SCREEN_W + 137] == CURSOR_GREEN, classic = bottom[30 * SCREEN_W + 193] == CURSOR_GREEN;
+    if (!touch && !classic) return;
+    if (touch) {
+        const char *head = ui_text_in(ui_game_language(), "Touch");
+        for (int y = TOUCH_HEAD_Y0; y < TOUCH_HEAD_Y1; y++)
+            for (int x = TOUCH_HEAD_X0; x < TOUCH_HEAD_X1; x++)
+                if (bright(top[y * SCREEN_W + x])) top[y * SCREEN_W + x] = top[y * SCREEN_W + x - 12]; /* letters on the dark backdrop; filled already */
+        ui_draw_text(top, head, TOUCH_HEAD_CX - ui_text_width(head) / 2, TOUCH_HEAD_Y0 + 3, 0xFFFFFFFFu);
+    }
+    for (int y = TOUCH_DESC_Y0; y <= TOUCH_DESC_Y1; y++) { /* each letter pixel: the nearest granite in its row */
+        uint32_t row[SCREEN_W];
+        SDL_memcpy(row, &top[y * SCREEN_W], sizeof row);
+        for (int x = TOUCH_DESC_X0; x < TOUCH_DESC_X1; x++) {
+            if (!ink(row[x])) continue;
+            for (int d = 1; d < TOUCH_DESC_X1 - TOUCH_DESC_X0; d++) {
+                int l = x - d, r = x + d;
+                if (l >= TOUCH_DESC_X0 && !ink(row[l])) { top[y * SCREEN_W + x] = row[l]; break; }
+                if (r < TOUCH_DESC_X1 && !ink(row[r])) { top[y * SCREEN_W + x] = row[r]; break; }
+            }
+        }
+    }
+    /* From row 96: one screen shows the box from row 89 (SET_DESC_MODE), its edge over the rows below */
+    draw_wrapped(top, ui_text_in(ui_game_language(), touch ? TOUCH_MODE_TEXT : CLASSIC_MODE_TEXT),
+                 (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 9, TOUCH_DESC_X1 - TOUCH_DESC_X0);
 }
 
 /* With the Game Mode row (ss_classic_only off, Android):Game Mode, Battle Mode and Movies with the description under

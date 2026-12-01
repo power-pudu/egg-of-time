@@ -4292,6 +4292,7 @@ void video_end_frame(void) {
             memcpy(&present_hd[1][y * SCREEN_W], &hb[y * VIDEO_LINE_MAX + mb], SCREEN_W * sizeof *hb);
             for (int x = 0; x < SCREEN_W; x++) { /* no sources under the runtime's texts (ss_compose) */
                 if (present[1][y * SCREEN_W + x] != fb[y * VIDEO_LINE_MAX + mb + x]) present_hd[1][y * SCREEN_W + x] = (VideoHd){0};
+                if (present[0][y * SCREEN_W + x] != ft[(y + rows) * VIDEO_LINE_MAX + m + x]) present_hd[0][y * SCREEN_W + x] = (VideoHd){0};
             }
         }
         for (int y = 0; y < h; y++) {
