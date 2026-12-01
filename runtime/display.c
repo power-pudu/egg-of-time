@@ -51,6 +51,8 @@
 #include "battle_list.h"
 #include "battle_ui.h"
 #include "touch_menu.h"
+#include "screen_fit.h"
+#include "android_files.h"
 #include "video.h"
 #include "vpad.h"
 
@@ -60,12 +62,17 @@
 #define RES_MAX 11
 #define SCALE_MAX 8 /* HD art, at most (gfx_mod.c) */
 
-enum { LAYOUT_TOP, LAYOUT_STACKED, LAYOUT_SIDE, LAYOUT_COUNT };
+enum { LAYOUT_TOP, LAYOUT_STACKED, LAYOUT_SIDE, LAYOUT_PORTRAIT, LAYOUT_COUNT };
+#ifdef __ANDROID__
+#define LAYOUT_CHOICES LAYOUT_COUNT
+#else
+#define LAYOUT_CHOICES LAYOUT_PORTRAIT /* Portrait turns a phone upright: Android's alone */
+#endif
 enum { WINDOW_WINDOWED, WINDOW_BORDERLESS, WINDOW_FULLSCREEN };
 enum { FILTER_PIXEL, FILTER_SHARP, FILTER_SMOOTH, FILTER_LCD };
 enum { ASPECT_ORIGINAL, ASPECT_5_3, ASPECT_16_9 };
-static const char *const layout_names[LAYOUT_COUNT] = {"top", "stacked", "side"};
-static const char *const layout_labels[LAYOUT_COUNT] = {"Top screen only", "Screens stacked", "Screens side by side"};
+static const char *const layout_names[LAYOUT_COUNT] = {"top", "stacked", "side", "portrait"};
+static const char *const layout_labels[LAYOUT_COUNT] = {"Top screen only", "Screens stacked", "Screens side by side", "Portrait"};
 
 /* ---- settings ---- */
 
@@ -409,6 +416,7 @@ static void load_settings(void) {
         }
     }
     fclose(f);
+    if (SETTING(SET_LAYOUT) >= LAYOUT_CHOICES) SETTING(SET_LAYOUT) = LAYOUT_STACKED; /* Portrait off Android */
 }
 
 static void save_settings(void) {
@@ -436,10 +444,13 @@ static int view_swapped(const View *v) { return swapped ^ (v == &secondary); }
 /* Top-only shows the main screen. */
 static int main_shown(const View *v) { return view_layout(v) == LAYOUT_TOP && !view_swapped(v); }
 
+/* Stacked, or Portrait (stacked upright): the top screen over the bottom one. */
+static int stacked(int l) { return l == LAYOUT_STACKED || l == LAYOUT_PORTRAIT; }
+
 static void content_size(const View *v, int *w, int *h) {
     int l = view_layout(v);
     *w = l == LAYOUT_SIDE ? SCREEN_W * 2 : main_shown(v) ? main_w - 2 * main_guard : SCREEN_W;
-    *h = l == LAYOUT_STACKED ? SCREEN_H * 2 : main_shown(v) ? main_h - 2 * main_guard_rows : SCREEN_H;
+    *h = stacked(l) ? SCREEN_H * 2 : main_shown(v) ? main_h - 2 * main_guard_rows : SCREEN_H;
 }
 
 /* The view runs the chosen shader (the main window only: the second window uses the graphics filter). */
@@ -499,7 +510,7 @@ static int screen_slot(const View *v, int screen, int *x, int *y) {
     int slot = screen ^ view_swapped(v), l = view_layout(v); /* position: 0 first (top/left), 1 second */
     if (!v->win || (l == LAYOUT_TOP && slot != 0)) return 0;
     *x = slot && l == LAYOUT_SIDE ? SCREEN_W : 0;
-    *y = slot && l == LAYOUT_STACKED ? SCREEN_H : 0;
+    *y = slot && stacked(l) ? SCREEN_H : 0;
     return 1;
 }
 
@@ -533,8 +544,10 @@ static SDL_FRect dest_rect(const View *v) {
     int cw, ch, ww, wh;
     content_size(v, &cw, &ch);
     SDL_GetRenderOutputSize(v->ren, &ww, &wh);
+    int integer = SETTING(SET_FILTER) == FILTER_PIXEL && !view_shader(v);
+    if (view_layout(v) == LAYOUT_PORTRAIT) return fit_portrait((float)ww, (float)wh, integer); /* at the top: the pad below */
     float h = SDL_min((float)wh, (float)ww * ch / cw);
-    if (SETTING(SET_FILTER) == FILTER_PIXEL && !view_shader(v) && h >= ch) {
+    if (integer && h >= ch) {
         h = SDL_floorf(h / ch) * ch; /* integer scaling */
     }
     float w = h * cw / ch;
@@ -556,6 +569,18 @@ static void resize_window(void) {
         if (main_shown(&primary)) cw = cw * SCREEN_H / ch, ch = SCREEN_H; /* the same window zoomed out */
         SDL_SetWindowSize(primary.win, cw * WINDOW_SCALE, ch * WINDOW_SCALE);
     }
+}
+
+static SDL_AtomicInt portrait_on; /* display_portrait */
+
+/* The app upright for Portrait, else landscape (either way up); logs the layout the main window shows. */
+static void apply_orientation(void) {
+    int l = view_layout(&primary), portrait = l == LAYOUT_PORTRAIT;
+    static int logged = -1;
+    if (l != logged) rt_log("layout: %s", layout_names[l]), logged = l;
+    SDL_SetAtomicInt(&portrait_on, portrait);
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, portrait ? "Portrait PortraitUpsideDown" : "LandscapeLeft LandscapeRight");
+    android_set_portrait(portrait);
 }
 
 static void apply_window_mode(SDL_Window *win, int mode) {
@@ -1318,6 +1343,7 @@ int display_init(void) {
         if (!open_second()) SETTING(SET_SECOND) = 0;
         resize_window();
     }
+    apply_orientation();
     return 1;
 }
 
@@ -1444,7 +1470,7 @@ int display_key(SDL_Scancode sc) {
             show_message("%s", "Layout: one screen per window");
             return 1;
         }
-        display_setting_set(SET_LAYOUT, (SETTING(SET_LAYOUT) + 1) % LAYOUT_COUNT);
+        display_setting_set(SET_LAYOUT, (SETTING(SET_LAYOUT) + 1) % LAYOUT_CHOICES);
         show_message("Layout: %s", layout_labels[SETTING(SET_LAYOUT)]);
         return 1;
     case SDL_SCANCODE_F3:
@@ -1472,12 +1498,20 @@ const char *display_setting_title(int id) { return settings[id].title; }
 static int is_language(int id) { return id == SET_LANGUAGE || id == SET_LANGUAGE_JP; }
 static int steam_languages(void) { return se_available() ? se_language_count() : 0; }
 
-int display_setting_count(int id) { return settings[id].count + (is_language(id) ? steam_languages() : 0); }
+int display_setting_count(int id) { return id == SET_LAYOUT ? LAYOUT_CHOICES : settings[id].count + (is_language(id) ? steam_languages() : 0); }
 int display_setting_get(int id) {
     if (is_language(id) && *display_steam_text_language()) return settings[id].count + SETTING(SET_STEAM_LANG);
     return settings[id].value;
 }
 int display_main_only(void) { return main_shown(&primary); }
+
+int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
+
+float display_pad_strip(void) {
+    if (!SDL_GetAtomicInt(&portrait_on)) return -1;
+    SDL_FRect d = dest_rect(&primary);
+    return d.y + d.h;
+}
 int display_setting_shown(int id) {
     switch (id) {
     case SET_LAYOUT: return !secondary.win; /* one screen per window */
@@ -1561,7 +1595,7 @@ void display_setting_set(int id, int v) {
         apply_window_mode(primary.win, v);
         apply_second_mode();
         break;
-    case SET_LAYOUT: resize_window(); break;
+    case SET_LAYOUT: resize_window(), apply_orientation(); break;
     case SET_SECOND:
         if (v && !secondary.win && !open_second()) settings[id].value = 0;
         if (!v && secondary.win) close_second();

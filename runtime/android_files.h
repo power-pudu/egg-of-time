@@ -20,4 +20,7 @@ void android_files_log(void);
  * extra_keys: as game_build_choose's. 0 if the player closed the window. */
 int android_storage_screen(uint32_t (*extra_keys)(Uint64 now));
 
+/* The activity turned upright (Portrait) or to landscape, either way up; nothing off Android. */
+void android_set_portrait(int on);
+
 #endif

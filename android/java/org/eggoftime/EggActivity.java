@@ -3,6 +3,7 @@ package org.eggoftime;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -33,6 +34,14 @@ public class EggActivity extends SDLActivity {
         Activity a = SDL.getContext();
         return a != null && a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
             && a.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /* The Portrait layout: the activity upright, else landscape (either way up, the manifest's sensorLandscape). */
+    public static void setPortrait(boolean portrait) {
+        final Activity a = SDL.getContext();
+        if (a == null) return;
+        final int o = portrait ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        a.runOnUiThread(() -> a.setRequestedOrientation(o));
     }
 
     /* Android 11 and later: opens the system's "All files access" switch for this app (the app goes to the background

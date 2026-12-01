@@ -308,4 +308,15 @@ int android_storage_screen(uint32_t (*extra_keys)(Uint64 now)) {
     }
     return show_note(extra_keys);
 }
+
+void android_set_portrait(int on) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass cls = NULL;
+    jmethodID m = env ? method(env, &cls, "setPortrait", "(Z)V") : NULL;
+    if (m) (*env)->CallStaticVoidMethod(env, cls, m, (jboolean)(on != 0));
+    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+}
+#else
+void android_set_portrait(int on) { (void)on; }
 #endif
