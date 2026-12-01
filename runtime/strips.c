@@ -191,7 +191,10 @@ void strips_run(int pool, StripFn fn, void *ctx, int x0, int x1) {
     int want = SDL_min(2 * threads, STRIPS_CHUNKS_MAX); /* two a thread: a slow one holds up half its share */
     int cols = SDL_max(CHUNK_COLS, (x1 - x0 + want - 1) / want);
     int run = ++p->run;
-    atomic_store(&p->next.v, next_of(run, CLOSED));
+    /* Closed by an exchange: a read-modify-write, so the field writes below cannot be seen before it (after a plain
+     * store they could on ARM: a thread then saw the last run still open with this run's n, took a chunk past its
+     * end and ran this run's fn with the last run's ctx; the S24 crashed in bg_batch_strip). */
+    atomic_exchange(&p->next.v, next_of(run, CLOSED));
     p->fn = fn, p->ctx = ctx, p->x0 = x0, p->x1 = x1, p->cols = (cols + 7) & ~7;
     p->n = (x1 - x0 + p->cols - 1) / p->cols;
     atomic_store(&p->done.v, 0);
