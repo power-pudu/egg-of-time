@@ -8,6 +8,13 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
+# 64-bit Android phones may use 16 KB memory pages: every library and program of the APK (SDL's too, so before
+# SDL's own folder) is laid out for them. The game library the phone builds needs nothing: TinyCC lays it out on
+# 64 KB pages, and runtime/elf_load.c maps it by the phone's own page size.
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+    add_link_options(LINKER:-z,max-page-size=16384)
+endif()
+
 # SDL3: an installed package (Windows SDK zip, Homebrew, distro), else built from the pinned source release
 # (Ubuntu 24.04 and other distros without SDL3 packages; needs the X11/Wayland/ALSA/PulseAudio development
 # packages for a usable window and sound).
