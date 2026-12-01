@@ -1,21 +1,25 @@
 /* A shop's item list as a phone list: shown on one screen (single_screen.c's compose_shop), it scrolls whole under
- * the finger, with no arrows.
+ * the finger, with no arrows, drawn from the shop's own items.
  *
- * The game draws only the four items its list shows, as steel buttons on the bottom screen (x 136-247, rows 40-63,
- * 68-91, ... ), the chosen one in a coloured frame, and an arrow above or under them while more items are that way.
- * It draws its rows only as its own cursor moves (its place written would not redraw them). So when a list longer than
- * four opens (or changes: another tab, Buy or Sell), the gathering walks it with the game's Down and Up (pressed by
- * main.c): to the first item, to the last (no arrow under the rows), then back where the cursor was. Every item shown
- * is copied as the game drew it (the chosen one's frame put back to the steel's own edge, the same on every button),
- * once the rows are still and one copied already shows as copied. Meanwhile the screens are held still (the moving
- * cursor changes the price and the members' stats). The list then shows the copies at the finger's scroll, the chosen
- * one in the frame the game draws around it. A tapped item is stepped to in the same way.
+ * The shop's scene holds its lists: Buy or Sell (a byte), the tab (a byte), and per tab the items' count and their
+ * ids (Buy: words, the id in the low half; Sell: pointers to the inventory's entries, the id first). An id's high
+ * nibble is its kind; main 0x02040204 turns it into the item's number, the string of the item names' text file
+ * (msg/big/sfc_item.msg, as the ROM's file table holds it: a Steam translation's when one is served; the slot of the
+ * language the game runs in), whose codes are the message font's glyphs (msg/big/msgcmn.fnt, 2 bits a pixel: 1 and
+ * 2 the letter, 3 its shadow).
+ *
+ * The game draws four items as steel buttons on the bottom screen (x 136-247, rows 40-63, 68-91, ...), the chosen
+ * one in a coloured frame, each name a sprite of text over the steel. The list is drawn the same way: the steel of
+ * the buttons the game shows (at each pixel, a button's whose name does not cover it), and the names drawn with the
+ * font at the place and in the colours the game's own show (found once, by matching them). A tapped item is
+ * brought into the game's rows (rt_ct_shop_input) and touched there, as a finger chooses it; a tap on the chosen
+ * one is the game's (its purchase box).
  *
  * While the game shows something else where its list is (its purchase box: no chosen frame there), the game's own
- * picture is shown and taps are its own. A list that changes under a still cursor is gathered again.
+ * picture is shown and taps are its own.
  *
  * Game thread: the compose (ss_compose), between the game's frames. Main thread: the finger (shop_list_place,
- * shop_list_set_offset, shop_list_pick, shop_list_press), through atomics. */
+ * shop_list_set_offset, shop_list_pick), through atomics. */
 #include "shop_list.h"
 
 #include <stdlib.h>
@@ -23,45 +27,64 @@
 
 #include <SDL3/SDL.h>
 
+#include "gfx_rom.h"
+#include "dispatch.h"
+#include "recomp.h"
 #include "rt.h"
-#include "video.h"
+#include "ui_text.h"
 
 /* The shop's scene (ov012) */
-#define SHOP_CUR 0x7350u   /* the chosen item */
-#define SHOP_TOP 0x7354u   /* the first item shown */
+#define SHOP_MODE 0x5945u       /* byte: 1 Buy, 3 Sell (else no list) */
+#define SHOP_TAB 0x5946u        /* byte: the tab (0 Consumables...) */
+#define SHOP_BUY_IDS 0x5c38u    /* + tab * 0x50 + i * 4: an item's id (low half) */
+#define SHOP_BUY_COUNT 0x5d78u  /* + tab * 4 */
+#define SHOP_SELL_IDS 0x5d88u   /* + tab * 0x56c + i * 4: a pointer to the item's id */
+#define SHOP_SELL_COUNT 0x7338u /* + tab * 4 */
+#define SHOP_ROW 0x734cu        /* the chosen item's row among those shown (0-3) */
+#define SHOP_CUR 0x7350u        /* the chosen item */
+#define SHOP_TOP 0x7354u        /* the first item shown */
+#define SHOP_ROWS_DRAW 0x0212a9d4u /* ov012 (thumb): the four rows drawn from the first shown */
+#define SHOP_CHOSEN 0x0212ac24u    /* ov012 (thumb): the chosen item's panel and the members' stats drawn */
+#define ITEM_BASE 0x0205fb2cu   /* main: u16 by kind (id >> 12), its first item's number (main 0x02040204) */
 
-/* An item's copy: its button and the two rows of backdrop above and below it (copies laid one under the other meet
- * as the game's rows do). Its button's edge: EDGE pixels (the chosen one's frame). The bottom screen's first button
- * row. */
-enum { MAX_ITEMS = 200, ITEM_W = SHOP_LIST_W, ITEM_H = SHOP_LIST_PITCH, GAP = 2, BUTTON_H = 24, EDGE = 4, FIRST_Y = 38 };
+/* An item's button with the two rows of backdrop above and below it (buttons laid one under the other meet as the
+ * game's rows do); its edge: EDGE pixels (the chosen one's frame). The bottom screen's first button row. Frames the
+ * chosen frame may be missing before the list is the game's (its purchase box). */
+enum { MAX_ITEMS = 256, ITEM_W = SHOP_LIST_W, ITEM_H = SHOP_LIST_PITCH, GAP = 2, BUTTON_H = 24, EDGE = 4, FIRST_Y = 38,
+       NAME_GLYPHS = 48, AWAY_FRAMES = 8 };
 
-/* Game frames a place stays the same before its items are taken (at least; more if the game took longer to begin
- * drawing it), a place that shows nothing new taken after SAME_FRAMES, given up after FAIL_FRAMES. */
-enum { SETTLE = 4, SETTLE_MAX = 24, SAME_FRAMES = 40, RETRY_FRAMES = 30, FAIL_FRAMES = 180, AWAY_FRAMES = 8 };
-
-enum { OFF, GATHER, RESTORE, READY, FAILED };
+/* A text file of item names and the font its codes are glyphs of. */
+typedef struct Source {
+    GfxBlob font_blob;
+    GfxFont font;
+    const uint8_t *msg;
+    uint32_t msg_size;
+    int slots, strings, ok;
+} Source;
+static const char *const SOURCES[][2] = {{"msg/big/msgcmn.fnt", "msg/big/item.msg"},
+                                         {"msg/small/msgcmn.fnt", "msg/small/sfc_item.msg"}};
+enum { SOURCE_COUNT = 2 };
 
 static struct {
-    uint32_t px[MAX_ITEMS * ITEM_W * ITEM_H];
-    uint32_t lit_rim[ITEM_W * ITEM_H]; /* the chosen one's frame, as last seen */
-    uint32_t still_top[256 * 192], still_bottom[256 * 192];
-    unsigned char have[MAX_ITEMS];
-    uint32_t obj;
-    int away; /* frames the game has shown something else than its list (its purchase box): drawn by the game */
-    int final; /* the count is the list's: its end shown (no down arrow) */
-    int phase, count, orig_top, orig_cur, want_top, want_cur, has_lit_rim, target; /* target: the cursor's goal */
-    int step_frame; /* when the step under way began (its retries do not move it) */
-    int frame, want_frame, changed, still_from, settle;
-    uint32_t sum, want_sum;
+    int ready; /* the fonts and the texts read: 1, -1 none there */
+    Source src[SOURCE_COUNT];
+    const Source *use; /* the one the game's names match */
+    /* found from the game's buttons */
+    int matched, dx, dy, delta; /* the names' place in a button; the string: the item's number + delta */
+    uint32_t colour[4];         /* by pixel value */
+    uint32_t steel[ITEM_W * ITEM_H], lit_rim[ITEM_W * ITEM_H];
+    int has_lit_rim;
+    /* the list */
+    int on, count, top, cur, away;
+    uint16_t ids[MAX_ITEMS];
 } S;
 
-static SDL_AtomicInt pub;      /* READY: 1 << 24 | count << 16 | top << 8 | cur; else 0 */
-static SDL_AtomicInt pick;     /* 1 + an item to choose */
-static SDL_AtomicInt offset8;  /* the scroll, in 1/256 rows */
-static SDL_AtomicInt press;    /* a key for main.c to press once (KEY_DOWN, KEY_UP), 0 once taken */
+static SDL_AtomicInt pub;     /* on: 1 << 24 | count << 16 | top << 8 | cur; else 0 */
+static SDL_AtomicInt pick;    /* 1 + an item to choose */
+static SDL_AtomicInt offset8; /* the scroll, in 1/256 rows */
+static SDL_AtomicInt touch_row; /* 1 + a row of the game's to touch (an item picked), 0 none */
 
 static const uint32_t *band(const uint32_t *bottom, int k) { return &bottom[(FIRST_Y + k * ITEM_H) * 256 + SHOP_LIST_X]; }
-static uint32_t *copy_of(int i) { return &S.px[(size_t)i * ITEM_W * ITEM_H]; }
 
 static int saturated(uint32_t p) {
     int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
@@ -79,7 +102,8 @@ static int lit_row(const uint32_t *bottom) {
     return lit;
 }
 
-/* The list's arrow above (row 26) or under it (row 150), x 180-203: coloured pixels. */
+static int in_edge(int x, int y) { return x < EDGE || x >= ITEM_W - EDGE || y < GAP + EDGE || y >= GAP + BUTTON_H - EDGE; }
+
 int shop_list_arrow(const uint32_t *bottom, int y0) {
     int n = 0;
     for (int y = y0; y < y0 + 12; y++)
@@ -87,179 +111,199 @@ int shop_list_arrow(const uint32_t *bottom, int y0) {
     return n >= 20;
 }
 
-static int in_edge(int x, int y) { return x < EDGE || x >= ITEM_W - EDGE || y < GAP + EDGE || y >= GAP + BUTTON_H - EDGE; }
+/* ---- the game's text and font ---- */
 
-/* The rows shown, summed (FNV-1a), but the chosen one's frame (it glows). */
-static uint32_t rows_sum(const uint32_t *bottom) {
-    uint32_t h = 2166136261u;
-    for (int y = FIRST_Y; y < FIRST_Y + SHOP_LIST_SHOWN * ITEM_H; y++)
-        for (int x = SHOP_LIST_X; x < SHOP_LIST_X + ITEM_W; x++)
-            if (!saturated(bottom[y * 256 + x])) h = (h ^ bottom[y * 256 + x]) * 16777619u;
-    return h;
+static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+static int open_source(Source *o, const char *font, const char *msg) {
+    const GfxFile *ff = gfx_find(font), *mf = gfx_find(msg);
+    if (!ff || !mf) return 0;
+    o->font_blob = gfx_open(ff);
+    const uint8_t *m = rt_rom.data + mf->offset; /* a text file: as it is (the file table: the language served) */
+    if (!gfx_read_font(&o->font_blob, &o->font) || mf->size < 16 || memcmp(m, "\0\0\0\0TEXT", 8)) return 0;
+    o->msg = m, o->msg_size = mf->size, o->slots = m[8], o->strings = m[9] | m[10] << 8 | m[11] << 16;
+    return o->ok = o->slots && 16 + 4ull * (uint64_t)o->slots * (uint64_t)o->strings <= o->msg_size;
 }
 
-/* Another button's edge for a copy of the chosen one i (all buttons are the same steel but their name): one copied
- * already (pitch ITEM_W), else NULL. */
-static const uint32_t *plain_edge(int i) {
-    for (int j = 0; j < S.count; j++)
-        if (S.have[j] && j != i) return copy_of(j);
-    return NULL;
+static int load(void) {
+    if (S.ready) return S.ready > 0;
+    S.ready = -1;
+    if (!gfx_find(SOURCES[0][0])) gfx_list_files();
+    for (int i = 0; i < SOURCE_COUNT; i++)
+        if (open_source(&S.src[i], SOURCES[i][0], SOURCES[i][1])) S.ready = 1;
+    return S.ready > 0;
 }
 
-static void capture(const uint32_t *bottom, int top, int lit) {
-    for (int k = 0; k < SHOP_LIST_SHOWN && top + k < S.count; k++) {
-        int i = top + k;
-        uint32_t *d = copy_of(i);
-        const uint32_t *s = band(bottom, k);
-        for (int y = 0; y < ITEM_H; y++) memcpy(&d[y * ITEM_W], &s[y * 256], ITEM_W * 4);
-        if (k == lit) {
-            for (int y = 0; y < ITEM_H; y++) memcpy(&S.lit_rim[y * ITEM_W], &s[y * 256], ITEM_W * 4);
-            S.has_lit_rim = 1;
-            const uint32_t *e = plain_edge(i), *o = band(bottom, (lit + 1) % SHOP_LIST_SHOWN); /* no copy yet: a
-                                                                                                 * button shown unlit */
-            for (int y = 0; y < ITEM_H; y++)
-                for (int x = 0; x < ITEM_W; x++)
-                    if (in_edge(x, y)) d[y * ITEM_W + x] = e ? e[y * ITEM_W + x] : o[y * 256 + x];
+/* The text file's slot for the language the game runs in (USA and Europe: English 1, French 3; Japan: 0). */
+static int lang_slot(const Source *o) {
+    if (o->slots < 4) return 0;
+    return rt_language() == LANGUAGE_ID_FRENCH ? 3 : 1;
+}
+
+/* The glyphs of item string s (at most NAME_GLYPHS); their count. */
+static int name_glyphs(const Source *o, int s, int *g) {
+    if (s < 0 || s >= o->strings) return 0;
+    uint32_t i = (uint32_t)(s * o->slots + lang_slot(o)), total = (uint32_t)(o->slots * o->strings);
+    uint32_t a = le32(o->msg + 16 + 4 * i), b = i + 1 < total ? le32(o->msg + 20 + 4 * i) : o->msg_size;
+    if (a > b || b > o->msg_size) return 0;
+    int n = 0;
+    for (uint32_t p = a; p < b && n < NAME_GLYPHS;) { /* UTF-8 over the game's codes; the last byte ends it */
+        const uint8_t *m = o->msg;
+        uint32_t c = m[p];
+        if (c < 0x80 || c >= 0xF0) p++;
+        else if (c < 0xE0 && p + 1 < b) c = (c & 0x1F) << 6 | (m[p + 1] & 0x3F), p += 2;
+        else if (p + 2 < b) c = (c & 0x0F) << 12 | (uint32_t)(m[p + 1] & 0x3F) << 6 | (m[p + 2] & 0x3F), p += 3;
+        else p++;
+        if (p >= b) break; /* the end code */
+        if ((int)c < o->font.count) g[n++] = (int)c; /* control codes (none in names) left out */
+    }
+    return n;
+}
+
+static int item_string(uint16_t id) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)(id >> 12)) + (id & 0xFFF); }
+
+/* Item id's name as pixel values (0-3) in a button-sized mask, from (dx, dy). */
+static void name_mask(const Source *o, uint16_t id, int delta, int dx, int dy, uint8_t *mask) {
+    memset(mask, 0, ITEM_W * ITEM_H);
+    int g[NAME_GLYPHS], n = name_glyphs(o, item_string(id) + delta, g), x = dx;
+    for (int k = 0; k < n; k++) {
+        const uint8_t *r = gfx_font_glyph(&o->font, g[k]);
+        if (!r) continue;
+        for (int y = 0; y < o->font.height; y++)
+            for (int gx = 0; gx < r[1] * 8 / o->font.bpp; gx++) {
+                int v = gfx_font_px(&o->font, r, gx, y), px = x + gx, py = dy + y;
+                if (v && px >= EDGE && px < ITEM_W - EDGE && py >= GAP + EDGE && py < GAP + BUTTON_H - EDGE)
+                    mask[py * ITEM_W + px] = (uint8_t)v;
+            }
+        x += r[0];
+    }
+}
+
+/* ---- matching the game's buttons ---- */
+
+/* The place and colours of the names in the buttons shown (items top.. in rows 0-3, lit the chosen one's), and the
+ * steel under them: 0 if the names shown are not found. */
+static int match(const uint32_t *bottom, int top, int lit) {
+    static uint8_t masks[SHOP_LIST_SHOWN][ITEM_W * ITEM_H];
+    int rows = SDL_min(SHOP_LIST_SHOWN, S.count - top), best = 0, bdx = 0, bdy = 0, bdelta = 0;
+    const Source *bsrc = NULL;
+    for (int si = 0; si < SOURCE_COUNT; si++)
+    for (int delta = -1; delta <= 0 && S.src[si].ok; delta++)
+        for (int dy = GAP; dy <= GAP + BUTTON_H - S.src[si].font.height; dy++)
+            for (int dx = EDGE; dx <= 40; dx++) {
+                int total = 0, same = 0;
+                uint32_t want[4] = {0};
+                for (int k = 0; k < rows; k++) {
+                    name_mask(&S.src[si], S.ids[top + k], delta, dx, dy, masks[0]);
+                    const uint32_t *s = band(bottom, k);
+                    for (int i = 0; i < ITEM_W * ITEM_H; i++) {
+                        int v = masks[0][i];
+                        if (!v) continue;
+                        uint32_t p = s[i / ITEM_W * 256 + i % ITEM_W];
+                        if (!want[v]) want[v] = p;
+                        total++, same += p == want[v];
+                    }
+                }
+                if (total >= 40 && same * 100 >= total * 97 && same > best) best = same, bdx = dx, bdy = dy, bdelta = delta, bsrc = &S.src[si];
+            }
+    if (!best) return 0;
+    S.dx = bdx, S.dy = bdy, S.delta = bdelta, S.use = bsrc;
+    memset(S.colour, 0, sizeof S.colour);
+    for (int k = 0; k < rows; k++) name_mask(bsrc, S.ids[top + k], bdelta, bdx, bdy, masks[k]);
+    for (int k = 0; k < rows; k++)
+        for (int i = 0; i < ITEM_W * ITEM_H; i++)
+            if (masks[k][i] && !S.colour[masks[k][i]]) S.colour[masks[k][i]] = band(bottom, k)[i / ITEM_W * 256 + i % ITEM_W];
+    for (int y = 0; y < ITEM_H; y++) /* the steel: a button's showing no letter there (the edge: an unlit one's) */
+        for (int x = 0; x < ITEM_W; x++) {
+            int got = 0;
+            for (int k = 0; k < rows && !got; k++) {
+                if (masks[k][y * ITEM_W + x] || (k == lit && in_edge(x, y))) continue;
+                S.steel[y * ITEM_W + x] = band(bottom, k)[y * 256 + x], got = 1;
+            }
+            if (!got) S.steel[y * ITEM_W + x] = x ? S.steel[y * ITEM_W + x - 1] : 0; /* letters on all: beside */
         }
-        S.have[i] = 1;
-    }
+    return 1;
 }
 
-/* The unlit items shown against their copies: 0 when one differs (another list, or one still being drawn), 1 when
- * one at least is the same, -1 with none to tell by. */
-static int agrees(const uint32_t *bottom, int top, int lit) {
-    int same = -1;
-    for (int k = 0; k < SHOP_LIST_SHOWN && top + k < S.count; k++) {
-        if (k == lit || !S.have[top + k]) continue;
-        const uint32_t *d = copy_of(top + k), *s = band(bottom, k);
-        for (int y = GAP + EDGE; y < GAP + BUTTON_H - EDGE; y++)
-            if (memcmp(&d[y * ITEM_W + EDGE], &s[y * 256 + EDGE], (ITEM_W - 2 * EDGE) * 4)) return 0;
-        same = 1;
-    }
-    return same;
-}
-
-/* One step of the game's cursor towards S.target (its Down or Up, pressed by main.c): the game scrolls its list and
- * draws its rows itself (its place written would not redraw them). */
-static void step(int cur) {
-    int dir = S.target > cur ? 1 : -1;
-    SDL_SetAtomicInt(&press, dir > 0 ? KEY_DOWN : KEY_UP);
-    S.step_frame = S.frame;
-    S.want_top = -1, S.want_cur = cur + dir, S.want_frame = S.frame, S.want_sum = S.sum, S.changed = -1;
-}
+/* ---- the list ---- */
 
 static void publish(void) {
-    SDL_SetAtomicInt(&pub, S.phase == READY && S.away < AWAY_FRAMES ? 1 << 24 | S.count << 16 | (S.want_top & 0xFF) << 8 | (S.want_cur & 0xFF) : 0);
+    int on = S.on && S.matched && S.away < AWAY_FRAMES;
+    SDL_SetAtomicInt(&pub, on ? 1 << 24 | SDL_min(S.count, 255) << 16 | (S.top & 0xFF) << 8 | (S.cur & 0xFF) : 0);
 }
 
 void shop_list_leave(void) {
-    if (S.phase == OFF) return;
-    S.phase = OFF, S.target = -1;
+    if (!S.on) return;
+    S.on = 0;
     publish();
     SDL_SetAtomicInt(&pick, 0);
 }
 
-static void start(uint32_t obj, int count, int top, int cur, const uint32_t *t, const uint32_t *b) {
-    memcpy(S.still_top, t, sizeof S.still_top);
-    memcpy(S.still_bottom, b, sizeof S.still_bottom);
-    memset(S.have, 0, sizeof S.have);
-    S.obj = obj, S.count = count, S.orig_top = top, S.orig_cur = cur, S.has_lit_rim = 0;
-    S.phase = GATHER, S.target = 0, S.final = 0; /* walked to the first, the end, then back */
-    S.want_top = top, S.want_cur = cur, S.want_frame = S.frame, S.want_sum = S.sum ^ 1, S.changed = S.frame, S.settle = SETTLE;
-    publish();
-}
-
-void shop_list_frame(uint32_t obj, const uint32_t **top_screen, const uint32_t **bottom_screen) {
-    const uint32_t *bottom = *bottom_screen;
-    int top = (int)rt_r32(obj + SHOP_TOP), cur = (int)rt_r32(obj + SHOP_CUR), count = top + SHOP_LIST_SHOWN;
-    S.frame++;
-    if (top < 0 || count > MAX_ITEMS || cur < top || cur >= count
-        || (S.phase == OFF && !shop_list_arrow(bottom, 26) && !shop_list_arrow(bottom, 150))) { /* no list to scroll (four items at most;
-                                                                              * or not one read right) */
-        shop_list_leave();
-        return;
-    }
-    uint32_t sum = rows_sum(bottom);
-    if (sum != S.sum) S.sum = sum, S.still_from = S.frame;
-    if (S.phase == OFF || obj != S.obj) start(obj, count, top, cur, *top_screen, bottom);
-    if (S.phase == FAILED) { /* until a list without arrows (another tab) */
-        if (!shop_list_arrow(bottom, 26) && !shop_list_arrow(bottom, 150)) shop_list_leave();
-        return;
-    }
-    if (S.phase == GATHER || S.phase == RESTORE) *top_screen = S.still_top, *bottom_screen = S.still_bottom;
-
-    int away = S.target < 0 && lit_row(bottom) != cur - top; /* not stepping, and no chosen frame where it would be */
-    S.away = away ? SDL_min(S.away + 1, AWAY_FRAMES) : 0;
-    if (S.phase == READY && S.target < 0 && !away && agrees(bottom, top, cur - top) == 0) S.away = AWAY_FRAMES; /* rows
-                                                                     * not the copies' (another tab): the game's own */
-    if (S.phase == READY) publish();
-    /* The place written shown: the chosen one framed where it says, the rows changed since (or long the same), then
-     * still a while. */
-    int lit = lit_row(bottom);
-    if (S.changed < 0 && S.sum != S.want_sum) S.changed = S.frame, S.settle = SDL_clamp(S.frame - S.want_frame, SETTLE, SETTLE_MAX);
-    int placed = (S.want_top < 0 || top == S.want_top) && cur == S.want_cur && lit == cur - top
-              && (S.changed >= 0 || S.frame >= S.want_frame + SAME_FRAMES)
-              && S.frame >= S.still_from + (S.changed >= 0 ? S.settle : SETTLE);
-    int ag = placed ? agrees(bottom, top, lit) : 0;
-    if (placed && !ag) placed = 0; /* the game still draws the rows: one copied shows otherwise */
-    if (!placed && getenv("EGG_SHOP_DEBUG") && S.frame % 6 == 0) SDL_Log("SHOPWAIT f%d ph%d want%d/%d top%d cur%d lit%d ch%d still%d ag%d tg%d", S.frame, S.phase, S.want_top, S.want_cur, top, cur, lit, S.changed, S.still_from, agrees(bottom, top, lit), S.target);
-    if (!placed) {
-        if (S.target >= 0 && S.frame > S.step_frame + FAIL_FRAMES) { /* a step never shown: the game's own list */
-            S.phase = FAILED, S.target = -1;
-            publish();
-        } else if (cur != S.want_cur && S.frame > S.want_frame + RETRY_FRAMES && S.want_cur == cur + (S.target > cur ? 1 : -1)) {
-            SDL_SetAtomicInt(&press, S.target > cur ? KEY_DOWN : KEY_UP); /* the press not taken: again */
-            S.want_frame = S.frame;
-        } else if (S.phase == READY && cur == S.want_cur && lit == cur - top && S.frame >= S.still_from + SAME_FRAMES
-                   && agrees(bottom, top, lit) == 0) { /* long so: another list (a tab, Buy or Sell) */
-            start(obj, count, top, cur, *top_screen, bottom);
-            *top_screen = S.still_top, *bottom_screen = S.still_bottom;
-        } else if (S.phase == READY && cur != S.want_cur && S.target < 0) { /* the game moved (its pad) */
-            S.want_top = -1, S.want_cur = cur, S.want_frame = S.frame, S.want_sum = S.sum ^ 1, S.changed = S.frame;
+/* The list the shop shows, read: 0 if none (another page) or not read right. */
+static int read_list(uint32_t obj) {
+    int mode = (int)rt_r8(obj + SHOP_MODE), tab = (int)(int8_t)rt_r8(obj + SHOP_TAB);
+    if ((mode != 1 && mode != 3) || tab < 0 || tab > 4) return 0;
+    int count = (int)rt_r32(obj + (mode == 1 ? SHOP_BUY_COUNT : SHOP_SELL_COUNT) + 4u * (uint32_t)tab);
+    if (count <= 0 || count > (mode == 1 ? 0x50 / 4 : MAX_ITEMS)) return 0;
+    for (int i = 0; i < count; i++) {
+        uint32_t id;
+        if (mode == 1) {
+            id = rt_r32(obj + SHOP_BUY_IDS + 0x50u * (uint32_t)tab + 4u * (uint32_t)i) & 0xFFFF;
+        } else {
+            uint32_t p = rt_r32(obj + SHOP_SELL_IDS + 0x56cu * (uint32_t)tab + 4u * (uint32_t)i);
+            if (p >> 24 != 0x02) return 0;
+            id = rt_r16(p);
         }
-        return;
+        S.ids[i] = (uint16_t)id;
     }
-    if (!shop_list_arrow(bottom, 26) && !shop_list_arrow(bottom, 150)) { /* four items at most (another tab) */
+    S.count = count;
+    return 1;
+}
+
+void shop_list_frame(uint32_t obj, const uint32_t *bottom) {
+    int top = (int)rt_r32(obj + SHOP_TOP), cur = (int)rt_r32(obj + SHOP_CUR);
+    if (!load() || !read_list(obj) || S.count <= SHOP_LIST_SHOWN || top < 0 || top > S.count - SHOP_LIST_SHOWN
+        || cur < top || cur >= top + SHOP_LIST_SHOWN) { /* four items at most: the game's own */
+        if (getenv("EGG_SHOP_DEBUG")) {
+            static int n;
+            if (n++ % 60 == 0) SDL_Log("SHOPDBG off: ready %d mode %d tab %d count %d top %d cur %d", S.ready, rt_r8(obj + SHOP_MODE), (int8_t)rt_r8(obj + SHOP_TAB), S.count, top, cur);
+        }
         shop_list_leave();
         return;
     }
-    S.want_top = top;
-    if (getenv("EGG_SHOP_DEBUG")) SDL_Log("SHOPDBG f%d ph%d count%d top%d cur%d lit%d settle%d", S.frame, S.phase, S.count, top, cur, lit, S.settle);
-    if (!S.final) S.count = SDL_max(S.count, top + SHOP_LIST_SHOWN), S.final = !shop_list_arrow(bottom, 150);
-    capture(bottom, top, lit);
-    if (S.phase == READY && S.target == cur) S.target = -1;
-    if (S.phase == GATHER) {
-        int need = 0;
-        while (need < S.count && S.have[need]) need++;
-        S.target = !S.have[0] ? 0 : !S.final ? cur + 1 : need;
-        if (S.final && need == S.count) S.phase = RESTORE, S.target = S.orig_cur;
+    S.on = 1, S.top = top, S.cur = cur;
+    int lit = lit_row(bottom);
+    S.away = lit == cur - top ? 0 : SDL_min(S.away + 1, AWAY_FRAMES);
+    if (!S.matched && lit == cur - top) S.matched = match(bottom, top, lit);
+    if (lit == cur - top) { /* the chosen one's frame as the game draws it now (it glows) */
+        for (int y = 0; y < ITEM_H; y++) memcpy(&S.lit_rim[y * ITEM_W], &band(bottom, lit)[y * 256], ITEM_W * 4);
+        S.has_lit_rim = 1;
     }
-    if (S.phase == RESTORE && cur == S.target) S.phase = READY, S.target = -1;
-    if (S.phase == READY) {
-        int p = SDL_GetAtomicInt(&pick);
-        if (p && SDL_CompareAndSwapAtomicInt(&pick, p, 0) && p - 1 < S.count && p - 1 != cur) S.target = p - 1;
+    if (getenv("EGG_SHOP_DEBUG")) {
+        static int last = -1;
+        int key = S.matched << 16 | S.count << 8 | cur;
+        if (key != last) SDL_Log("SHOPDBG count %d top %d cur %d lit %d matched %d dx %d dy %d delta %d", S.count, top, cur, lit, S.matched, S.dx, S.dy, S.delta), last = key;
     }
     publish();
-    if (S.target >= 0 && S.target != cur) step(cur);
 }
 
-uint32_t shop_list_press(void) { return (uint32_t)SDL_SetAtomicInt(&press, 0); }
-
-void shop_list_draw(uint32_t *main, const uint32_t *bottom) {
-    if (S.phase != READY || S.away >= AWAY_FRAMES) return;
+void shop_list_draw(uint32_t *main) {
+    if (!S.on || !S.matched || S.away >= AWAY_FRAMES) return;
+    static uint8_t mask[ITEM_W * ITEM_H];
+    static int mask_item = -1, mask_id = -1;
     float max = (float)((S.count - SHOP_LIST_SHOWN) * ITEM_H);
     int off = (int)SDL_clamp(SDL_GetAtomicInt(&offset8) / 256.0f, 0.0f, max);
-    /* the chosen one's frame: the game's own (its glow) while it shows it chosen, else as last seen */
-    int k = S.want_cur - S.want_top, live = lit_row(bottom) == k && (int)rt_r32(S.obj + SHOP_CUR) == S.want_cur;
     for (int y = SHOP_LIST_TOP; y < SHOP_LIST_BOTTOM; y++) {
         int c = y - SHOP_LIST_TOP + off, i = c / ITEM_H, r = c % ITEM_H;
-        if (i >= S.count || !S.have[i]) continue;
+        if (i >= S.count) continue;
+        if (i != mask_item || S.ids[i] != mask_id) name_mask(S.use, S.ids[i], S.delta, S.dx, S.dy, mask), mask_item = i, mask_id = S.ids[i];
         uint32_t *d = &main[y * 256 + SHOP_LIST_X];
-        memcpy(d, &copy_of(i)[r * ITEM_W], ITEM_W * 4);
-        if (i != S.want_cur || (!live && !S.has_lit_rim)) continue;
-        const uint32_t *rim = live ? &band(bottom, k)[r * 256] : &S.lit_rim[r * ITEM_W];
-        for (int x = 0; x < ITEM_W; x++)
-            if (in_edge(x, r)) d[x] = rim[x];
+        const uint32_t *steel = &S.steel[r * ITEM_W], *rim = &S.lit_rim[r * ITEM_W];
+        int chosen = i == S.cur && S.has_lit_rim && r >= GAP && r < GAP + BUTTON_H; /* the gaps: steel's backdrop (the glow reaches them) */
+        for (int x = 0; x < ITEM_W; x++) {
+            int v = mask[r * ITEM_W + x];
+            d[x] = v ? S.colour[v] : chosen && in_edge(x, r) ? rim[x] : steel[x];
+        }
     }
 }
 
@@ -273,3 +317,33 @@ int shop_list_place(int *count, int *top, int *cur) {
 void shop_list_set_offset(float offset) { SDL_SetAtomicInt(&offset8, (int)(offset * 256.0f)); }
 
 void shop_list_pick(int entry) { SDL_SetAtomicInt(&pick, 1 + entry); }
+
+int shop_list_touch(int *bx, int *by) {
+    int r = SDL_SetAtomicInt(&touch_row, 0);
+    if (!r) return 0;
+    *bx = SHOP_LIST_X + ITEM_W / 2, *by = FIRST_Y + (r - 1) * ITEM_H + ITEM_H / 2;
+    return 1;
+}
+
+/* ov012 0x0212877c, the shop's input each frame (r0 the scene): a tapped item outside the game's four rows is
+ * brought into them first (the first shown written, the rows and the panel drawn by the game's own routines), then
+ * touched there by main.c, which the game takes as a finger choosing it (its help bar too). */
+RT_API void rt_ct_shop_input(CPU *cpu);
+void rt_ct_shop_input(CPU *cpu) {
+    uint32_t obj = R[0];
+    int p = SDL_GetAtomicInt(&pick);
+    if (p && SDL_CompareAndSwapAtomicInt(&pick, p, 0) && S.on && p - 1 < S.count) {
+        int i = p - 1, top = (int)rt_r32(obj + SHOP_TOP), t = SDL_clamp(top, i - SHOP_LIST_SHOWN + 1, i);
+        if (t != top) { /* brought into the game's rows: its place written, its rows and panel drawn by the game */
+            int cur = SDL_clamp((int)rt_r32(obj + SHOP_CUR), t, t + SHOP_LIST_SHOWN - 1);
+            rt_w32(obj + SHOP_TOP, (uint32_t)t);
+            rt_w32(obj + SHOP_CUR, (uint32_t)cur);
+            rt_w32(obj + SHOP_ROW, (uint32_t)(cur - t));
+            rt_call_game(cpu, SHOP_ROWS_DRAW | 1, obj, 0, 0);
+            rt_call_game(cpu, SHOP_CHOSEN | 1, obj, 0, 0);
+            R[0] = obj;
+        }
+        SDL_SetAtomicInt(&touch_row, 1 + i - t); /* then touched there, as a finger chooses it */
+    }
+    rt_call_wrapped(cpu, "ov012", 0x0212877cu);
+}

@@ -73,3 +73,7 @@ main 0203d4fc rt_font_advance wrap jp=0203d52c
 
 # The SELECT button labelled System settings where it opens the runtime menu (runtime/patches.c).
 main 020380b8 rt_ct_text_step wrap jp=020380d8
+
+# A shop's input, each frame: an item tapped in the one-screen list (runtime/shop_list.c) is made the chosen one
+# first, the game's rows and item panel drawn for it by the game's own routines.
+ov012 0212877c rt_ct_shop_input wrap

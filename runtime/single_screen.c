@@ -1619,8 +1619,7 @@ static int shop_changed(const uint32_t *top, int line) {
 }
 
 static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
-    const uint32_t *live = bottom;
-    shop_list_frame(sc.obj, &top, &bottom); /* still screens while it gathers the list's items */
+    shop_list_frame(sc.obj, bottom);
     cp(main, bottom, 24 * SCREEN_W * 4);
     cp(&main[24 * SCREEN_W], &bottom[(24 + SHOP_SHIFT) * SCREEN_W], (SHOP_GRID_Y - 24) * SCREEN_W * 4);
     for (int y = SHOP_GRID_Y; y < SCREEN_H; y++) { /* the backdrop the shift left out (rows 24-37, the up arrow's
@@ -1636,7 +1635,7 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
      * Then the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
     for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H && shop_list_arrow(bottom, 150); y++)
         cp(&main[y * SCREEN_W + SHOP_UP_X], &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
-    shop_list_draw(main, live);
+    shop_list_draw(main);
     add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
     for (int y = 0; y < SHOP_B_H; y++)
         cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);

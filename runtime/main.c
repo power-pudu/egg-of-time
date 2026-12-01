@@ -779,8 +779,8 @@ int main(int argc, char **argv) {
         if (now_ms < pulse_until) tap_keys |= pulse_key;
         /* A shop's list (SS_TAP_LIST, shop_list.c): a press on it scrolls it under the finger (anywhere, until it is
          * lifted), or is a tap (lifted having moved under BUI_DRAG_START rows): the chosen item touched (as the game
-         * takes a finger on it), another made the chosen one. While the list does not scroll (its items being gathered,
-         * or four at most) a tap touches the item where it began. */
+         * takes a finger on it), another made the chosen one. While the list does not scroll (four items at most, or
+         * the game shows its purchase box) a tap touches where it began. */
         enum { LIST_PULSE_MS = 170 }; /* a touch held ~10 game frames: the game takes one after 8 */
         static int list_on, list_moved, list_bx, list_by, list_my, list_tx, list_ty, list_cur_seen = -1;
         static float list_off;
@@ -821,13 +821,8 @@ int main(int argc, char **argv) {
             battle_ui_scroll(&list_scroll, &list_off, l_max, 0, 0, now_ms); /* a fling goes on */
         }
         if (l_ready) list_off = SDL_clamp(list_off, 0.0f, l_max), shop_list_set_offset(list_off);
+        if (shop_list_touch(&list_tx, &list_ty)) list_until = now_ms + LIST_PULSE_MS; /* an item picked: its touch */
         if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
-        enum { LIST_KEY_MS = 50 }; /* the list's steps (shop_list_press): a key held ~3 game frames */
-        static Uint64 list_key_until;
-        static uint32_t list_key;
-        uint32_t lk = shop_list_press();
-        if (lk) list_key = lk, list_key_until = now_ms + LIST_KEY_MS;
-        if (now_ms < list_key_until) tap_keys |= list_key;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {
             rt_touch_x = tx_;
