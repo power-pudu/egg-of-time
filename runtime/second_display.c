@@ -10,6 +10,78 @@
 
 int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py) { return fit_point(pic, 256, 192, x, y, px, py); }
 
+/* ---- the hand-off: two frames, the writer's and the drawer's, swapped under the lock ---- */
+static SDL_Mutex *lock;
+static SDL_Condition *wake;
+static SdFrame frames[2];
+static int writer_at, fresh, open_;
+
+int sd_open(void) {
+    if (!lock) lock = SDL_CreateMutex(), wake = SDL_CreateCondition();
+    if (!lock || !wake) return 0;
+    SDL_LockMutex(lock);
+    open_ = 1, fresh = 0;
+    SDL_UnlockMutex(lock);
+    return 1;
+}
+
+/* *buf with room for n pixels (grown when short); 0 if it cannot be. */
+static int room(uint32_t **buf, size_t *have, size_t n) {
+    if (*have >= n) return 1;
+    SDL_free(*buf);
+    *buf = SDL_malloc(n * 4);
+    *have = *buf ? n : 0;
+    return *buf != NULL;
+}
+
+void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
+    if (!lock) return;
+    SDL_LockMutex(lock); /* held while copying: the drawer only swaps under it, it never draws under it */
+    SdFrame *f = &frames[writer_at];
+    size_t hd_n = hd ? (size_t)hd_rect.w * k * hd_rect.h * k : 0;
+    if (open_ && room(&f->pic, &f->pic_have, (size_t)w * h)) {
+        SDL_memcpy(f->pic, px, (size_t)w * h * 4);
+        f->k = hd && room(&f->hd, &f->hd_have, hd_n) ? k : 0;
+        if (f->k) SDL_memcpy(f->hd, hd, hd_n * 4), f->hd_rect = hd_rect;
+        f->w = w, f->h = h, f->linear = linear, f->lcd = lcd;
+        fresh = 1;
+        SDL_SignalCondition(wake);
+    }
+    SDL_UnlockMutex(lock);
+}
+
+const SdFrame *sd_take(void) {
+    if (!lock) return NULL;
+    SDL_LockMutex(lock);
+    while (open_ && !fresh) SDL_WaitCondition(wake, lock);
+    const SdFrame *f = NULL;
+    if (open_) {
+        f = &frames[writer_at];
+        writer_at ^= 1, fresh = 0; /* the writer goes on in the other frame */
+    }
+    SDL_UnlockMutex(lock);
+    return f;
+}
+
+void sd_close(void) {
+    if (!lock) return;
+    SDL_LockMutex(lock);
+    open_ = 0;
+    SDL_SignalCondition(wake);
+    SDL_UnlockMutex(lock);
+}
+
+void sd_free(void) {
+    if (!lock) return;
+    SDL_LockMutex(lock);
+    for (int i = 0; i < 2; i++) {
+        SDL_free(frames[i].pic), SDL_free(frames[i].hd);
+        frames[i] = (SdFrame){0};
+    }
+    fresh = 0;
+    SDL_UnlockMutex(lock);
+}
+
 #ifdef __ANDROID__
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -19,15 +91,10 @@ int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py) { return fit
 #include "rt.h"
 
 static SDL_AtomicInt on;
-static SDL_Mutex *lock;
-static SDL_Condition *wake;
 static SDL_Thread *thread;
 static ANativeWindow *window;
-static uint32_t *pic, *hd_pic; /* the latest picture and its HD layer (under lock) */
-static int pic_w, pic_h, pic_linear, pic_new, hd_k, pic_lcd, quit;
-static SDL_Rect hd_at;
-static size_t pic_have, hd_have;
-static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; under lock) */
+static SDL_Mutex *drawn_lock;
+static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; drawn_lock) */
 static SDL_AtomicInt touch_down, touch_at; /* the finger: down on the picture, and its point (x | y << 16) */
 
 int second_display_touch(int *x, int *y) {
@@ -39,27 +106,8 @@ int second_display_touch(int *x, int *y) {
 
 int second_display_on(void) { return SDL_GetAtomicInt(&on); }
 
-/* *buf with room for n pixels (grown when short); 0 if it cannot be. */
-static int room(uint32_t **buf, size_t *have, size_t n) {
-    if (*have >= n) return 1;
-    SDL_free(*buf);
-    *buf = SDL_malloc(n * 4);
-    *have = *buf ? n : 0;
-    return *buf != NULL;
-}
-
 void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
-    if (!SDL_GetAtomicInt(&on) || !lock) return;
-    SDL_LockMutex(lock);
-    size_t hd_n = hd ? (size_t)hd_rect.w * k * hd_rect.h * k : 0;
-    if (room(&pic, &pic_have, (size_t)w * h)) {
-        SDL_memcpy(pic, px, (size_t)w * h * 4);
-        hd_k = hd && room(&hd_pic, &hd_have, hd_n) ? k : 0;
-        if (hd_k) SDL_memcpy(hd_pic, hd, hd_n * 4), hd_at = hd_rect;
-        pic_w = w, pic_h = h, pic_linear = linear, pic_lcd = lcd, pic_new = 1;
-        SDL_SignalCondition(wake);
-    }
-    SDL_UnlockMutex(lock);
+    if (SDL_GetAtomicInt(&on)) sd_put(px, w, h, linear, hd, k, hd_rect, lcd);
 }
 
 static GLuint shader(GLenum type, const char *src) {
@@ -83,7 +131,7 @@ static int draw_thread(void *unused) {
         (surf = eglCreateWindowSurface(dpy, cfg, window, NULL)) == EGL_NO_SURFACE ||
         (ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctx_attr)) == EGL_NO_CONTEXT || !eglMakeCurrent(dpy, surf, surf, ctx)) {
         rt_log("second display: EGL failed (0x%x)", eglGetError());
-        SDL_SetAtomicInt(&on, 0); /* the main window shows the layout again */
+        SDL_SetAtomicInt(&on, 0); /* the main window shows the layout again (on was set before this thread started) */
         goto done;
     }
     static const char *vs = "attribute vec2 p; varying vec2 t;"
@@ -118,29 +166,22 @@ static int draw_thread(void *unused) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
     rt_log("second display: drawing on %d x %d", ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
-    for (;;) {
-        SDL_LockMutex(lock);
-        while (!pic_new && !quit) SDL_WaitCondition(wake, lock);
-        if (quit) {
-            SDL_UnlockMutex(lock);
-            break;
-        }
-        int filter = pic_linear ? GL_LINEAR : GL_NEAREST, k = hd_k, lcd = pic_lcd;
-        SDL_Rect part = hd_at;
+    const SdFrame *f;
+    while ((f = sd_take())) { /* this thread's frame until the next take: uploaded without the lock */
+        int filter = f->linear ? GL_LINEAR : GL_NEAREST, k = f->k, lcd = f->lcd;
+        SDL_Rect part = f->hd_rect;
         glBindTexture(GL_TEXTURE_2D, tex[0]); /* ABGR words: R, G, B, A bytes */
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pic_w, pic_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pic);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, f->w, f->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->pic);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-        if (k) glBindTexture(GL_TEXTURE_2D, tex[1]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, part.w * k, part.h * k, 0, GL_RGBA, GL_UNSIGNED_BYTE, hd_pic);
-        pic_new = 0;
-        SDL_UnlockMutex(lock);
+        if (k) glBindTexture(GL_TEXTURE_2D, tex[1]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, part.w * k, part.h * k, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->hd);
         EGLint sw = 0, sh = 0;
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
         SDL_FRect r = fit_aspect((float)sw, (float)sh, 256, 192, filter == GL_NEAREST);
-        SDL_LockMutex(lock);
+        SDL_LockMutex(drawn_lock);
         drawn_at = r; /* for the touches */
-        SDL_UnlockMutex(lock);
+        SDL_UnlockMutex(drawn_lock);
         glViewport(0, 0, sw, sh);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -180,28 +221,25 @@ static void stop(void) {
     if (!thread) return;
     SDL_SetAtomicInt(&on, 0);
     SDL_SetAtomicInt(&touch_down, 0);
-    SDL_LockMutex(lock);
+    SDL_LockMutex(drawn_lock);
     drawn_at = (SDL_FRect){0, 0, 0, 0};
-    quit = 1;
-    SDL_SignalCondition(wake);
-    SDL_UnlockMutex(lock);
+    SDL_UnlockMutex(drawn_lock);
+    sd_close(); /* the drawer's sd_take returns NULL; a submit under way finishes first (the lock) */
     SDL_WaitThread(thread, NULL); /* before the surface goes: Android's surfaceDestroyed waits for this */
     thread = NULL;
     ANativeWindow_release(window);
     window = NULL;
-    SDL_free(pic);
-    SDL_free(hd_pic);
-    pic = hd_pic = NULL, pic_have = hd_have = 0, pic_new = 0;
+    sd_free();
     rt_log("second display: stopped");
 }
 
 JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondTouch(JNIEnv *env, jclass cls, jboolean down, jfloat x, jfloat y) {
     (void)env, (void)cls;
     int px = 0, py = 0, in = 0;
-    if (down && lock) {
-        SDL_LockMutex(lock);
+    if (down && drawn_lock) {
+        SDL_LockMutex(drawn_lock);
         in = sd_map_touch(drawn_at, x, y, &px, &py);
-        SDL_UnlockMutex(lock);
+        SDL_UnlockMutex(drawn_lock);
     }
     if (in) SDL_SetAtomicInt(&touch_at, px | py << 16);
     SDL_SetAtomicInt(&touch_down, in);
@@ -211,15 +249,15 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
     (void)cls;
     stop();
     if (!surface) return;
-    if (!lock) lock = SDL_CreateMutex(), wake = SDL_CreateCondition();
-    if (!lock || !wake || !(window = ANativeWindow_fromSurface(env, surface))) return;
-    quit = 0;
+    if (!drawn_lock) drawn_lock = SDL_CreateMutex();
+    if (!drawn_lock || !sd_open() || !(window = ANativeWindow_fromSurface(env, surface))) return;
+    SDL_SetAtomicInt(&on, 1); /* before the thread: a failed EGL start turns it off for good */
     if (!(thread = SDL_CreateThread(draw_thread, "second display", NULL))) {
+        SDL_SetAtomicInt(&on, 0);
+        sd_close();
         ANativeWindow_release(window);
         window = NULL;
-        return;
     }
-    SDL_SetAtomicInt(&on, 1);
 }
 
 #else

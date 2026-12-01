@@ -77,6 +77,8 @@ public class EggActivity extends SDLActivity {
         }
         if (d == null || presentation != null) return;
         Presentation p = new Presentation(this, d);
+        p.setCancelable(false); /* Back on the second screen does not take the bottom screen away */
+        p.setOnDismissListener(x -> { if (presentation == p) presentation = null; });
         SurfaceView view = new SurfaceView(p.getContext());
         view.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder h) { passSurface(h.getSurface()); }

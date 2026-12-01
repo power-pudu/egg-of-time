@@ -128,6 +128,47 @@ static void expect_second_touch_maps(void) {
     CHECK(!sd_map_touch(pic, 100, 540, &x, &y), "a touch on the bar is a touch");
 }
 
+/* The second display's frame hand-off (second_display.c, every platform): the drawer keeps the frame it took while the
+ * next one is written, and closing frees nothing a writer is in. */
+static void expect_handoff_double_buffered(void) {
+    static uint32_t a[4] = {1, 1, 1, 1}, b[4] = {2, 2, 2, 2};
+    SDL_Rect none = {0, 0, 0, 0};
+    CHECK(sd_open(), "the hand-off did not open");
+    sd_put(a, 2, 2, 0, NULL, 0, none, 0);
+    const SdFrame *f = sd_take();
+    CHECK(f && f->pic[0] == 1, "took %d", f ? (int)f->pic[0] : -1);
+    sd_put(b, 2, 2, 0, NULL, 0, none, 0);
+    CHECK(f && f->pic[0] == 1, "a put wrote into the frame being drawn: %d", f ? (int)f->pic[0] : -1);
+    f = sd_take();
+    CHECK(f && f->pic[0] == 2, "took %d after the second put", f ? (int)f->pic[0] : -1);
+    sd_close();
+    CHECK(!sd_take(), "a frame taken after closing");
+    sd_put(a, 2, 2, 0, NULL, 0, none, 0); /* ignored */
+    sd_free();
+}
+
+static SDL_AtomicInt writing;
+static int writer(void *unused) {
+    (void)unused;
+    static uint32_t big[1024 * 768];
+    while (SDL_GetAtomicInt(&writing)) sd_put(big, 1024, 768, 1, big, 2, (SDL_Rect){0, 0, 256, 192}, 0);
+    return 0;
+}
+
+static void expect_close_under_load(void) {
+    SDL_SetAtomicInt(&writing, 1);
+    SDL_Thread *t = SDL_CreateThread(writer, "writer", NULL);
+    for (int i = 0; i < 300; i++) {
+        sd_open();
+        if (i & 1) sd_take();
+        sd_close();
+        sd_free();
+    }
+    SDL_SetAtomicInt(&writing, 0);
+    SDL_WaitThread(t, NULL);
+    CHECK(1, "");
+}
+
 int main(void) {
     expect_portrait_tall();
     expect_portrait_short();
@@ -140,6 +181,8 @@ int main(void) {
     expect_landscape_unchanged();
     expect_second_display_off();
     expect_second_touch_maps();
+    expect_handoff_double_buffered();
+    expect_close_under_load();
     printf(fails ? "layout: %d failed\n" : "layout: all passed\n", fails);
     return fails != 0;
 }
