@@ -670,9 +670,10 @@ original bytes, and caches the result per region until the region is written.
   there: light bars, dark buttons, lit label and teal frame on the cursor row, striped backdrop, B sign),
   so it looks the same from the pause; text in the runtime's small font (`runtime/ui_font.c`).
   - On Android (or with `EGG_TOUCH_MENU=1`) the same menu is drawn for fingers instead (`runtime/touch_menu.c`,
-    over the game on the battle UI's layer, `display_menu_point` mapping touches): a header with Back, the sections
+    on the battle UI's layer over the screen's rows the whole window wide, phones being wider than the picture,
+    `display_menu_point` mapping touches): a header with Back, the sections
     on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Touch pad, Tools;
-    and the pages Steam version, Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
+    and the pages Steam version (not on Android or macOS: the Steam release is for Windows), Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
     like the battle lists, a footer with the chosen row's description. Settings of up to 5 values step with the arrows
     at their value (or a tap on the row), more open a list of their values, Off/On ones are switches; the questions
     (language restart, dumps, quit, reset achievements) are Yes / No panels, the only thing touchable meanwhile. It
