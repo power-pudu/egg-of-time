@@ -298,6 +298,8 @@ static void cheevos_input(uint32_t act) {
     }
 }
 
+static void apply(uint32_t act, uint32_t keys, int left, Uint64 now);
+
 static uint32_t input(uint32_t keys) {
     uint32_t pressed = keys & ~prev_keys;
     Uint64 now = SDL_GetTicks();
@@ -329,19 +331,37 @@ static uint32_t input(uint32_t keys) {
         confirm = CONFIRM_NONE, released_wait = quit_asked = 0;
         act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = 0;
     }
+    apply(act, keys, left, now);
+    return 0;
+}
+
+/* A setting's value set (Left/Right, or a choice picked on the touch screen); a language other than the game's
+ * asks whether to restart now. */
+static void set_value(int i, int v) {
+    display_setting_set(i, v);
+    rt_menu_cursor_sound(); /* as the cursor moving: the option's value moves along */
+    if ((i == SET_LANGUAGE || i == SET_LANGUAGE_JP) && display_language() != rt_language()) { /* a Steam language is
+                                                                                                 * served at once (st_frame) */
+        confirm = CONFIRM_LANGUAGE;
+        yes = 0;
+    }
+}
+
+/* The keys act pressed (keys: those held) on the page shown, the menu open; left: the game moved on (it closes). */
+static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
     if (typing) {
-        if (!left) return 0;
+        if (!left) return;
         typing_end();
     }
     if (controls_capturing()) {
         if (!left) {
             released_wait = 1;
-            return 0;
+            return;
         }
         controls_capture_cancel();
     }
     if (released_wait) {
-        if (keys && !left) return 0;
+        if (keys && !left) return;
         released_wait = 0;
         act = 0;
     }
@@ -362,19 +382,19 @@ static uint32_t input(uint32_t keys) {
                 display_message(ui_text("Language: applies at the next start"), 2500);
             }
         }
-        return 0;
+        return;
     }
     if (controls_page && !left) {
         controls_input(act);
-        return 0;
+        return;
     }
     if (cheevos_page && !left) {
         cheevos_input(act);
-        return 0;
+        return;
     }
     if ((cheats_page || steam_page) && (act & (KEY_B | KEY_SELECT)) && !left) {
         cheats_page = steam_page = 0, cursor = settings_cursor, top = settings_top;
-        return 0;
+        return;
     }
     if (quit_asked && act && !left) { /* the answer to "Quit to title?": A quits, any other key keeps playing */
         quit_asked = 0;
@@ -383,15 +403,15 @@ static uint32_t input(uint32_t keys) {
             place = SS_MENU_NONE;
             blocked = keys;
         }
-        return 0;
+        return;
     }
     if ((act & (KEY_B | KEY_SELECT)) || left) {
         if (place == SS_MENU_PAUSE && !left) resume_until = now + RESUME_MS;
         place = SS_MENU_NONE;
         blocked = keys;
-        return 0;
+        return;
     }
-    if (dumping()) return 0; /* the progress covers the rows */
+    if (dumping()) return; /* the progress covers the rows */
     if (act & KEY_UP) cursor_step(-1);
     if (act & KEY_DOWN) cursor_step(1);
     if (cursor == ROW_STEAM) {
@@ -412,15 +432,8 @@ static uint32_t input(uint32_t keys) {
         if (act & KEY_A) quit_asked = 1;
     } else if (act & (KEY_LEFT | KEY_RIGHT)) {
         int n = display_setting_count(cursor);
-        display_setting_set(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
-        rt_menu_cursor_sound(); /* as the cursor moving: the option's value moves along */
-        if ((cursor == SET_LANGUAGE || cursor == SET_LANGUAGE_JP) &&
-            display_language() != rt_language()) { /* a Steam language is served at once (st_frame) */
-            confirm = CONFIRM_LANGUAGE;
-            yes = 0;
-        }
+        set_value(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
     }
-    return 0;
 }
 
 /* Where the cursor is, on whichever page: when it moves, the game's cursor sound plays (rt_menu_cursor_sound), as it
@@ -544,6 +557,15 @@ static const char *row_value(int i, int w) {
     dump_progress(&done, &total, &share);
     SDL_snprintf(buf, sizeof buf, "%d%%", (int)(share * 100));
     return buf;
+}
+
+/* The open question's three lines (confirm: the language's restart, a dump). */
+static void confirm_lines(const char **out) {
+    static const char *const language[] = {"Restart the game now?", "The new language needs a restart.", "Unsaved progress will be lost."};
+    static const char *const dump[] = {"Dump all game graphics?", "Every sprite and background, to", "mods/graphics/dump. May take a while."};
+    static const char *const audio[] = {"Dump all game audio?", "Every sound effect and sample, to", "mods/sounds/dump. May take a while."};
+    const char *const *l = confirm == CONFIRM_DUMP ? dump : confirm == CONFIRM_DUMP_AUDIO ? audio : language;
+    for (int i = 0; i < 3; i++) out[i] = ui_text(l[i]);
 }
 
 /* A bar panel in the middle of the screen with centred lines of text from its top. */
@@ -849,13 +871,9 @@ void sysmenu_draw(uint32_t *s) {
     ui_panel(s, (UiRect){224, 166, 32, 26}, &UI_BAR);
     b_sign(s, 240, 179);
     if (confirm) {
-        const char *const language[] = {ui_text("Restart the game now?"), ui_text("The new language needs a restart."),
-                                        ui_text("Unsaved progress will be lost.")};
-        const char *const dump[] = {ui_text("Dump all game graphics?"), ui_text("Every sprite and background, to"),
-                                    ui_text("mods/graphics/dump. May take a while.")};
-        const char *const audio[] = {ui_text("Dump all game audio?"), ui_text("Every sound effect and sample, to"),
-                                     ui_text("mods/sounds/dump. May take a while.")};
-        dialog(s, (UiRect){28, 52, 200, 86}, confirm == CONFIRM_DUMP ? dump : confirm == CONFIRM_DUMP_AUDIO ? audio : language, 3);
+        const char *lines[3];
+        confirm_lines(lines);
+        dialog(s, (UiRect){28, 52, 200, 86}, lines, 3);
         for (int i = 0; i < 2; i++) {
             UiRect b = {64 + 72 * i, 106, 56, 20};
             int sel = (i == 0) == yes;
@@ -874,3 +892,195 @@ void sysmenu_draw_select_button(uint32_t *s, int x1, int y1) {
     ui_panel(s, r, &UI_BUTTON);
     ui_draw_text(s, "SELECT", r.x + (r.w - ui_text_width("SELECT")) / 2, r.y + 3, UI_WHITE);
 }
+
+/* ---- the rows, for a second screen (touch_menu.c): the same pages, values and actions as the keys' ---- */
+
+int sysmenu_page(void) {
+    return controls_page ? SM_PAGE_CONTROLS : cheevos_page ? SM_PAGE_ACHIEVEMENTS : cheats_page ? SM_PAGE_CHEATS
+           : steam_page  ? SM_PAGE_STEAM
+                         : SM_PAGE_SETTINGS;
+}
+
+/* Keys pressed once on the page shown, as from a pad, with the cursor sound when the cursor moves. */
+static void press(uint32_t keys) {
+    if (place == SS_MENU_NONE) return;
+    int was = cursor_at();
+    released_wait = 0; /* it waits for a key bound just now to be let go: not for a finger */
+    apply(keys, 0, 0, SDL_GetTicks());
+    int now = cursor_at();
+    if (now >= 0 && was != now && (was >> 16) == (now >> 16)) rt_menu_cursor_sound();
+    SDL_SetAtomicInt(&open_now, place != SS_MENU_NONE);
+}
+
+void sysmenu_go(int page) {
+    if (place == SS_MENU_NONE || page == sysmenu_page()) return;
+    if (typing) typing_end();
+    if (controls_capturing()) controls_capture_cancel();
+    confirm = CONFIRM_NONE, quit_asked = reset_asked = 0;
+    if (sysmenu_page() != SM_PAGE_SETTINGS) press(KEY_B); /* back to the settings */
+    static const int row_of[] = {[SM_PAGE_STEAM] = ROW_STEAM, [SM_PAGE_CHEATS] = ROW_CHEATS, [SM_PAGE_CONTROLS] = ROW_CONTROLS,
+                                 [SM_PAGE_ACHIEVEMENTS] = ROW_CHEEVOS};
+    if (page != SM_PAGE_SETTINGS) cursor = row_of[page], press(KEY_A);
+}
+
+int sysmenu_rows(int *rows, int max) {
+    int all[ROW_COUNT + 256], n = 0;
+    if (controls_page) {
+        for (int r = 0; r <= ROW_RESET; r++) all[n++] = r;
+    } else if (cheevos_page) {
+        int ch[CH_ROWS], fixed;
+        const CheevosItem *items;
+        const LaItem *local;
+        int total = ch_total(ch, &fixed, &items, &local);
+        for (int r = 0; r < total && n < (int)SDL_arraysize(all); r++) all[n++] = r;
+    } else {
+        n = page_rows(all);
+    }
+    n = SDL_min(n, max);
+    SDL_memcpy(rows, all, (size_t)n * sizeof *rows);
+    return n;
+}
+
+SmRow sysmenu_row(int row, int value_w) {
+    SmRow r = {SM_ROW_ACTION, "", "", "", 0, 0, 0, "", NULL, 0, 0};
+    if (controls_page) {
+        int c = row & 0xFF;
+        r.lit = c == ctl_cursor;
+        if (c == ROW_RESET) {
+            r.title = ui_text("Reset to defaults");
+            r.description = ui_text("A: restore the default controls.");
+            return r;
+        }
+        int capturing = controls_capturing() && r.lit;
+        r.kind = SM_ROW_BINDING, r.title = ui_text(controls_name(c));
+        r.value = capturing && !ctl_pad ? ui_text("Press...") : controls_key_label(c);
+        r.value2 = capturing && ctl_pad ? ui_text("Press...") : ui_text(controls_pad_label(c));
+        r.current = ctl_pad;
+        return r;
+    }
+    if (cheevos_page) {
+        int ch[CH_ROWS], fixed;
+        const CheevosItem *items;
+        const LaItem *local;
+        int n = ch_total(ch, &fixed, &items, &local);
+        r.lit = row == ch_cursor;
+        if (r.lit) r.description = cheevos_footer();
+        if (row < 0 || row >= n) return r;
+        if (row >= fixed) {
+            Achievement a = ch_item(items, local, row - fixed);
+            static char right[32];
+            if (a.progress[0]) SDL_snprintf(right, sizeof right, "%s", a.progress);
+            else SDL_snprintf(right, sizeof right, "%u %s", a.points, a.points == 1 ? "pt" : "pts");
+            r.kind = SM_ROW_ACHIEVEMENT, r.title = a.title, r.value = right, r.value2 = a.description;
+            r.badge = a.badge, r.unlocked = a.unlocked, r.grey = a.grey;
+            return r;
+        }
+        switch (ch[row]) {
+        case CH_RA: r.kind = SM_ROW_HEADING, r.title = "RetroAchievements"; break;
+        case CH_LOCAL: {
+            static char head[96];
+            SDL_snprintf(head, sizeof head, ui_text("Egg of Time achievements: %d of %d"), la_unlocked_count(), LA_COUNT);
+            r.kind = SM_ROW_HEADING, r.title = head;
+            break;
+        }
+        case CH_NAME:
+        case CH_PASSWORD:
+            r.kind = SM_ROW_FIELD;
+            r.title = ui_text(ch[row] == CH_PASSWORD ? "Password" : cheevos_state() == CHEEVOS_LOGGED_IN ? "Player" : "Name");
+            r.value = field_value(ch[row], value_w);
+            r.current = typing == ch[row];
+            break;
+        default:
+            r.title = ui_text(ch[row] == CH_RESET ? "Reset Egg of Time achievements"
+                              : ch[row] == CH_LOGOUT ? "Log out"
+                              : cheevos_state() == CHEEVOS_LOGGING_IN ? "Logging in..."
+                                                                      : "Log in");
+        }
+        return r;
+    }
+    r.lit = row == cursor;
+    r.title = row_title(row);
+    r.value = row_value(row, value_w);
+    r.description = ui_text(descriptions[row]);
+    if (row == SET_SHADER && display_shader_path()) r.description = display_shader_path();
+    if (row < SET_COUNT) {
+        r.count = display_setting_count(row), r.current = display_setting_get(row);
+        char off[32];
+        SDL_strlcpy(off, display_setting_label(row, 0), sizeof off); /* the label's buffer is shared */
+        int two = r.count == 2 && (!SDL_strcmp(off, "Off") || !SDL_strcmp(off, "No"));
+        r.kind = two ? SM_ROW_SWITCH : SM_ROW_CHOICE;
+    }
+    return r;
+}
+
+const char *sysmenu_choice_label(int row, int value) { return ui_text(display_setting_label(row, value)); }
+
+void sysmenu_press(int row, uint32_t keys) {
+    if (place == SS_MENU_NONE) return;
+    if (controls_page) ctl_cursor = row & 0xFF, ctl_pad = (row >> 8) & 1;
+    else if (cheevos_page) ch_cursor = row;
+    else cursor = row;
+    press(keys);
+}
+
+void sysmenu_pick(int row, int value) {
+    if (place == SS_MENU_NONE || controls_page || cheevos_page || row < 0 || row >= SET_COUNT) return;
+    cursor = row;
+    set_value(row, value);
+}
+
+int sysmenu_question(const char **lines, int max, int *yes_chosen) {
+    if (place == SS_MENU_NONE || max < 3) return 0;
+    *yes_chosen = yes;
+    if (confirm) {
+        confirm_lines(lines);
+        return 3;
+    }
+    if (quit_asked) {
+        lines[0] = ui_text("Quit to title?"), lines[1] = ui_text("Deletes the resume point.");
+        return 2;
+    }
+    if (reset_asked) {
+        lines[0] = ui_text("Reset all Egg of Time achievements?");
+        return 1;
+    }
+    return 0;
+}
+
+void sysmenu_answer(int yes_chosen) {
+    if (confirm) yes = yes_chosen, press(KEY_A);
+    else if (quit_asked || reset_asked) press(yes_chosen ? KEY_A : KEY_B);
+}
+
+/* The touch screen's sections: the settings page's rows by what they change; the other pages, each its own. */
+int sysmenu_section_of(int row) {
+    switch (sysmenu_page()) {
+    case SM_PAGE_STEAM: return SM_SEC_STEAM;
+    case SM_PAGE_CHEATS: return SM_SEC_CHEATS;
+    case SM_PAGE_CONTROLS: return SM_SEC_CONTROLS;
+    case SM_PAGE_ACHIEVEMENTS: return SM_SEC_ACHIEVEMENTS;
+    }
+    switch (row) {
+    case SET_WINDOW: case SET_LAYOUT: case SET_SECOND: case SET_ASPECT: case SET_ZOOM: case SET_ZOOM_UI: case SET_FILL:
+    case SET_MINIMAP: case SET_MINIMAP_SIZE: case SET_MINIMAP_BG: return SM_SEC_SCREENS;
+    case SET_RESOLUTION: case SET_FRAMERATE: case SET_VSYNC: case SET_FRAMESKIP: case SET_FILTER: case SET_SHADER:
+    case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;
+    case SET_MODS: case SET_FF_MUSIC: case SET_FF_SOUND: return SM_SEC_SOUND;
+    case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
+    case ROW_STEAM: return SM_SEC_STEAM;
+    case ROW_CHEATS: return SM_SEC_CHEATS;
+    case ROW_CONTROLS: return SM_SEC_CONTROLS;
+    case ROW_CHEEVOS: return SM_SEC_ACHIEVEMENTS;
+    case ROW_DUMP: case ROW_DUMP_AUDIO: return SM_SEC_TOOLS;
+    default: return SM_SEC_GAME; /* Language, the intro's skips, Quit to title, and any setting not placed */
+    }
+}
+
+const char *sysmenu_section_title(int sec) {
+    static const char *const titles[SM_SEC_COUNT] = {"Game", "Screens", "Picture", "Sound", "Touch pad", "Steam version",
+                                                     "Cheats", "Controls", "Achievements", "Tools"};
+    return sec >= 0 && sec < SM_SEC_COUNT ? ui_text(titles[sec]) : "";
+}
+
+int sysmenu_typing(void) { return typing != 0; }
+void sysmenu_stop_typing(void) { typing_end(); }
