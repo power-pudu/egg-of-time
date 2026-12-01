@@ -658,6 +658,28 @@ original bytes, and caches the result per region until the region is written.
   main window quits (SDL itself quits only on the last window). Touch maps through the window under the
   pointer. While it is open, `SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS` is 0, so exclusive fullscreen survives
   the focus moving between the windows.
+- **Portrait** (Android only; the fourth Layout value, `LAYOUT_PORTRAIT`): both screens stacked upright, drawn as
+  Stacked but at the window's top (`runtime/screen_fit.c` `fit_portrait`: the full width when the window is at least
+  1.5 times as tall as wide, else as tall as it, centred; the Pixel filter keeps a whole-number scale), the activity
+  turned upright through `EggActivity.setPortrait` (`android_set_portrait`) and SDL's orientation hint, both set at start
+  and on every change (`apply_orientation`, which logs `layout: <name>`). Off Android it is not offered and an ini
+  with it reads as Stacked. The bottom screen is touched as in Stacked; the virtual pad shows where it does on one
+  screen (`ss_pad_wanted`: the field, the world map, Classic battles) and is laid out in the strip below the screens
+  (`vpad_lay_out` with `display_pad_strip`: L/R in the strip's top corners, the extra buttons between them, A/B/X/Y on
+  the right, SELECT/START bottom left; the stick only from the strip). A strip shorter than the pad (16:9 phones such
+  as the J7) moves the pad up over the bottom screen. `tools/layout_test.c` checks the geometry and the strip.
+- **Second display** (Android, `runtime/second_display.c`): a display Android lists as a presentation display (a
+  dual-screen device's second screen, a cast screen, Developer options' simulated displays) gets the bottom screen at
+  once, with no setting. `EggActivity` shows a `Presentation` with a `SurfaceView` there and passes its surface
+  (`nativeSecondSurface`) and its first finger (`nativeSecondTouch`, the DS touch through `second_display_touch`);
+  a thread of the runtime owns an EGL/OpenGL ES 2 context on that surface and draws each new picture the display
+  thread submits (`second_display_submit`, copied under a mutex, the latest wins: the display thread never waits),
+  fitted with black bars. The picture is the bottom screen as the main window would show it (`submit_second`: Color,
+  Smooth's enlarged copy, HD art and letters at the main window's letter scale, drawn premultiplied over it, the LCD
+  grid as a shader); shaders do not apply. Meanwhile the main window is as with the PC's second window (`screen_elsewhere`:
+  top screen alone, single screen mode off, the Layout row hidden, swap ignored) in landscape, with the pad; the display
+  or its surface gone (removed, the app in the background), the thread stops and the Layout setting is back. Nothing
+  of it starts without such a display. Unlike the PC's second window the main screen keeps no wide field.
 - **System Settings menu** (`runtime/system_menu.c`, settings in `runtime/display.c`): SELECT opens it on Game
   Settings, in the title screen's menu (phase 7; a small SELECT button sits bottom right, above the copyright)
   or while the field is paused

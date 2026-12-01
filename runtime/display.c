@@ -1527,7 +1527,7 @@ static int key_alone(SDL_Scancode sc) {
 int display_key(SDL_Scancode sc) {
     switch (sc) {
     case SDL_SCANCODE_F2:
-        if (secondary.win) {
+        if (screen_elsewhere()) {
             show_message("%s", "Layout: one screen per window");
             return 1;
         }
