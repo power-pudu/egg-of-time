@@ -379,6 +379,7 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
         if (r.lit) {
             SDL_strlcpy(about_buf, r.description ? r.description : "", sizeof about_buf), about = about_buf;
             if (rows[i] != T.last_lit) T.last_lit = rows[i], T.offset = (float)SDL_clamp((int)T.offset, content + row_height(&r) - l->list.h, content);
+            if (sysmenu_typing()) T.offset = (float)content; /* the field typed in at the top: the keyboard covers the bottom */
         }
         content += row_height(&r);
     }
@@ -445,6 +446,10 @@ static void open_section(int s) {
 static void act(const Hit *h) {
     const char *q[3];
     int yes;
+    if (sysmenu_typing() && h->h.what != TM_HIT_BACK) { /* a tap elsewhere ends the typing (and hides the keyboard) */
+        sysmenu_stop_typing();
+        return;
+    }
     if (sysmenu_question(q, 3, &yes)) {
         if (h->h.what == TM_HIT_YES || h->h.what == TM_HIT_NO) sysmenu_answer(h->h.what == TM_HIT_YES);
         return;

@@ -62,8 +62,9 @@ int sysmenu_question(const char **lines, int max, int *yes) {
 void sysmenu_answer(int yes) { (void)yes; }
 int sysmenu_section_of(int row) { return row >= 0 ? SM_SEC_PICTURE : SM_SEC_GAME; }
 const char *sysmenu_section_title(int sec) { return sec == SM_SEC_PICTURE ? "Picture" : "Other"; }
-int sysmenu_typing(void) { return 0; }
-void sysmenu_stop_typing(void) {}
+static int fake_typing, typing_stopped;
+int sysmenu_typing(void) { return fake_typing; }
+void sysmenu_stop_typing(void) { fake_typing = 0, typing_stopped++; }
 
 const char *ui_text(const char *en) { return en; }
 
@@ -240,6 +241,16 @@ static void expect_press_before_open(void) {
     CHECK(last_press_row == -1, "the opening finger pressed row %d", last_press_row);
 }
 
+static void expect_tap_ends_typing(void) {
+    fresh();
+    TmLayout l;
+    tmenu_layout(340, 192, &l);
+    fake_typing = 1, typing_stopped = 0;
+    tap(340, 192, l.list.x + 10, row_mid(&l, 3));
+    CHECK(typing_stopped == 1 && !fake_typing, "typing stopped %d times", typing_stopped);
+    CHECK(last_press_row == -1, "the tap that ended the typing pressed row %d", last_press_row);
+}
+
 int main(void) {
     expect_layout_sizes();
     expect_row_hits();
@@ -249,6 +260,7 @@ int main(void) {
     expect_labels_fit();
     expect_reset_on_close();
     expect_press_before_open();
+    expect_tap_ends_typing();
     if (fails) {
         printf("touch_menu: %d failed\n", fails);
         return 1;

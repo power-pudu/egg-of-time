@@ -278,6 +278,7 @@ static void show_message(const char *fmt, const char *arg) {
 }
 
 void display_text_input(int on) {
+    rt_log("text input %s", on ? "on" : "off");
     if (on) SDL_StartTextInput(primary.win);
     else SDL_StopTextInput(primary.win);
 }
