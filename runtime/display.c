@@ -1714,6 +1714,9 @@ int display_screen_point(float wx, float wy, int screen, int *x, int *y) {
     SDL_RenderCoordinatesFromWindow(v->ren, wx, wy, &px, &py);
     SDL_FRect d = dest_rect(v);
     float cx = (px - d.x) * cw / d.w - sx, cy = (py - d.y) * ch / d.h - sy; /* native pixels in the screen */
+    if (screen == 0 && main_shown(v)) { /* a wide main screen: pixels of the 4:3 view in its middle */
+        cx -= (float)(cw - SCREEN_W) / 2, cy -= (float)(ch - SCREEN_H) / 2;
+    }
     if (cx < 0 || cy < 0 || cx >= SCREEN_W || cy >= SCREEN_H) return 0;
     *x = (int)cx;
     *y = (int)cy;

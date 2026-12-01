@@ -1679,12 +1679,12 @@ static uint32_t map_pixel(const uint32_t *p, int edge) {
 #define AGES_ARROW_UP_Y 50
 #define AGES_ARROW_DOWN_Y 96
 #define AGES_ARROW_H 30
-#define AGES_WARP_X0 84   /* the Warp button's columns and rows on the bottom screen... */
-#define AGES_WARP_X1 112
-#define AGES_B_X0 144     /* ...and B's */
-#define AGES_B_X1 172
-#define AGES_BUTTON_Y0 134
-#define AGES_BUTTON_Y1 160
+#define AGES_WARP_X0 70   /* the Warp button (x 73-101, rows 152-170 on the bottom screen) and B (x 153-181), with a */
+#define AGES_WARP_X1 105  /* few pixels around */
+#define AGES_B_X0 150
+#define AGES_B_X1 185
+#define AGES_BUTTON_Y0 148
+#define AGES_BUTTON_Y1 176
 
 /* A steel arrow button (as the runtime's others: grey edge, dark face, white arrow), up or down, at (x, y) of the
  * main screen (w columns). */
