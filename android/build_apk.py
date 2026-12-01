@@ -131,8 +131,9 @@ def main():
         run(tool(build_tools, "d8"), "--release", "--min-api", "26", "--lib", android_jar, "--output", dex,
             *glob.glob(os.path.join(classes, "**", "*.class"), recursive=True))
 
-        base = os.path.join(work, "base.apk")
-        run(tool(build_tools, "aapt2"), "link", "-o", base, "--manifest", os.path.join(HERE, "AndroidManifest.xml"), "-I", android_jar)
+        base, res = os.path.join(work, "base.apk"), os.path.join(work, "res.zip")
+        run(tool(build_tools, "aapt2"), "compile", "--dir", os.path.join(HERE, "res"), "-o", res)  # the launcher icon
+        run(tool(build_tools, "aapt2"), "link", "-o", base, "--manifest", os.path.join(HERE, "AndroidManifest.xml"), "-I", android_jar, res)
         with zipfile.ZipFile(base, "a", zipfile.ZIP_DEFLATED) as z:
             z.write(os.path.join(dex, "classes.dex"), "classes.dex")
             for build in a.builds:

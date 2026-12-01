@@ -19,6 +19,7 @@
 
     <application
         android:label="Egg of Time"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true"
