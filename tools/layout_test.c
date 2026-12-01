@@ -59,6 +59,8 @@ static int extras_on;
 int display_setting_get(int id) { (void)id; return extras_on; }
 int display_portrait(void) { return 0; }
 float display_pad_strip(void) { return -1; }
+float display_pad_size(void) { return 1; }
+float display_pad_opacity(void) { return 1; }
 int display_second_display(void) { return 0; }
 int ss_pad_wanted(void) { return 1; }
 int sysmenu_is_open(void) { return 0; }
@@ -85,6 +87,26 @@ static void expect_strip_inside(void) {
         for (int i = 0; i < n; i++)
             CHECK(inside(r[i], 0, 1620, 1080, 2340), "extras %d: button %d at %.0f %.0f %.0f %.0f", extras_on, id[i], RECT(r[i]));
     }
+    extras_on = 0;
+}
+
+/* Buttons size at its biggest (vpad_draw's limits: w / 6.5 upright, h / 4.8 across): every button inside the window,
+ * none overlapping, the extra buttons never taller than wide. */
+static void expect_biggest_pad_fits(void) {
+    const float sizes[2][4] = {{1080, 2340, 1080 / 6.5f, 1620}, {2340, 1080, 1080 / 4.8f, -1}};
+    for (int k = 0; k < 2; k++)
+        for (extras_on = 0; extras_on < 2; extras_on++) {
+            float w = sizes[k][0], h = sizes[k][1];
+            vpad_lay_out(w, h, sizes[k][2], sizes[k][3]);
+            SDL_FRect r[12];
+            int id[12], n = boxes(r, id);
+            for (int i = 0; i < n; i++) {
+                CHECK(inside(r[i], 0, 0, w, h), "%s, extras %d: button %d outside", k ? "across" : "upright", extras_on, id[i]);
+                CHECK(id[i] < 8 || r[i].h <= r[i].w + 0.01f, "%s: extra button %d is %.0f x %.0f", k ? "across" : "upright", id[i], r[i].w, r[i].h);
+                for (int j = i + 1; j < n; j++)
+                    CHECK(!SDL_HasRectIntersectionFloat(&r[i], &r[j]), "%s, extras %d: buttons %d and %d overlap", k ? "across" : "upright", extras_on, id[i], id[j]);
+            }
+        }
     extras_on = 0;
 }
 
@@ -177,6 +199,7 @@ int main(void) {
     expect_point();
     expect_strip_inside();
     expect_strip_no_overlap();
+    expect_biggest_pad_fits();
     expect_strip_short();
     expect_landscape_unchanged();
     expect_second_display_off();

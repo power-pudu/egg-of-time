@@ -110,6 +110,8 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_FF_SOUND] = "Music only mutes sound effects.",
     [SET_SKIP_LOGOS] = "Starts at the intro movie, without the logos.",
     [SET_SKIP_MOVIE] = "Starts at the title screen, without the movie.",
+    [SET_PAD_SIZE] = "How big the touch buttons are.",
+    [SET_PAD_OPACITY] = "How solid the touch buttons are drawn.",
     [SET_PAD_SAVE] = "A touch button that saves a state, as F5.",
     [SET_PAD_LOAD] = "A touch button that loads the state, as F7.",
     [SET_PAD_MENU] = "A touch button that opens this menu.",
@@ -1067,7 +1069,7 @@ int sysmenu_section_of(int row) {
     case SET_RESOLUTION: case SET_FRAMERATE: case SET_VSYNC: case SET_FRAMESKIP: case SET_FILTER: case SET_SHADER:
     case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;
     case SET_MODS: case SET_FF_MUSIC: case SET_FF_SOUND: return SM_SEC_SOUND;
-    case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
+    case SET_PAD_SIZE: case SET_PAD_OPACITY: case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
     case ROW_STEAM: return SM_SEC_STEAM;
     case ROW_CHEATS: return SM_SEC_CHEATS;
     case ROW_CONTROLS: return SM_SEC_CONTROLS;

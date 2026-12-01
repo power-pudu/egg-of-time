@@ -633,7 +633,7 @@ original bytes, and caches the result per region until the region is written.
   size). `runtime/display.c`
   draws it into the internal target after the picture, not into the main screen: the picture slides with camera
   smoothing and the map must not, and with enough internal resolution no pixel of the map is lost (nearest at a whole
-  multiple of its pixels, else linear). Minimap background (Off by default) keeps the map's parchment, or (Shadow) puts the map alone on a black
+  multiple of its pixels, else linear). Minimap background (Shadow by default) keeps the map's parchment, or (Shadow) puts the map alone on a black
   rounded square at 55% around its pixels, 6 of the panel's pixels beyond them (`minimap_shadow`); Off and Shadow:
   `runtime/minimap.c` cuts it out with what the renderer says is on top at each pixel (`video_bottom_top`): the game has
   the parchment baked into BG3, so it goes by BG1 and by BG3's pixels in the plain parchment's colour (`minimap_000`). `ss_compose` decides whether it may show: the field or world map, no battle
@@ -718,7 +718,7 @@ original bytes, and caches the result per region until the region is written.
     waiting for START, with the byte at `*(0x0207b520) + 0x407` set to 0xff; single screen mode then writes
     "Press SELECT to open System Settings" at the bottom of the main screen.
   - Window mode: windowed; borderless windowed (SDL fullscreen at the desktop mode, the default); fullscreen
-    (exclusive, at the closest mode to the desktop's).
+    (exclusive, at the closest mode to the desktop's). Android: not listed, always borderless (system bars hidden).
   - Framerate paces only the host loop's presentation (`display_frame_ns`, `SDL_DelayPrecise`): the game thread
     keeps its emulated 60 Hz clock. Measured with `EGG_LOG_FPS=1`: 30/60/90/144 exact, unlimited ~1000-2000 with
     V-Sync off, the display's rate with it on; the game stays at 60 in every case.
@@ -903,7 +903,9 @@ original bytes, and caches the result per region until the region is written.
   in menus, the title, movies or DS-mode battles). A floating stick (8 ways, a dead zone of 0.3 of its radius) where
   a finger lands on the left half; A/B/X/Y as a diamond at the bottom right, L and R in the top corners,
   SELECT/START at the bottom centre; each finger is followed on its own (multi-touch). Its unit is 58 dp (the display's content scale),
-  at most a sixth of the window's height. A press holds at least 60 ms, as the main screen's taps do. Four extra
+  at most a sixth of the window's height. Buttons size (50% to 150%) scales it, up to what still fits (a 4.8th of the
+  height; upright, a 6.5th of the width; the extra buttons never taller than wide); Buttons opacity (10% to 100%)
+  scales every part's alpha. A press holds at least 60 ms, as the main screen's taps do. Four extra
   buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick
   load (F7), System Settings (F1) and Fast forward (held). A key or gamepad press hides the pad until the screen is
   touched again. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened

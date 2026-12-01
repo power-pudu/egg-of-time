@@ -61,7 +61,7 @@ void display_capture(const char *path);
  * are listed on the menu's Connect Steam version page, and the cheats (cheats.c), from SET_CHEATS on, on its Cheats
  * page. */
 enum { SET_LANGUAGE, SET_LANGUAGE_JP, SET_WINDOW, SET_LAYOUT, SET_SECOND, SET_RESOLUTION, SET_ASPECT, SET_ZOOM, SET_ZOOM_UI, SET_FILL, SET_MINIMAP, SET_MINIMAP_SIZE, SET_MINIMAP_BG, SET_FRAMERATE, SET_VSYNC, SET_FRAMESKIP, SET_FILTER, SET_SHADER, SET_COLOR, SET_MODS, SET_FONT_BIG, SET_FONT_SMALL, SET_FF_MUSIC, SET_FF_SOUND, SET_SKIP_LOGOS, SET_SKIP_MOVIE,
-       SET_PAD_SAVE, SET_PAD_LOAD, SET_PAD_MENU, SET_PAD_FF,
+       SET_PAD_SIZE, SET_PAD_OPACITY, SET_PAD_SAVE, SET_PAD_LOAD, SET_PAD_MENU, SET_PAD_FF,
        SET_STEAM, SET_STEAM_ACHIEVEMENTS, SET_STEAM_MOVIES, SET_STEAM_MUSIC, SET_STEAM_SOUNDS, SET_STEAM_TEXT, SET_STEAM_LANG,
        SET_CHEAT_EXP, SET_CHEAT_TP, SET_CHEAT_HP, SET_CHEAT_MP, SET_CHEAT_GOLD,
        SET_COUNT };
@@ -98,6 +98,9 @@ int display_main_only(void);
 int display_portrait(void);
 /* Display thread: the window y (render pixels) where the strip below Portrait's screens starts; -1 when not Portrait. */
 float display_pad_strip(void);
+/* The virtual pad's button size and opacity settings, as factors (1: 100%). */
+float display_pad_size(void);
+float display_pad_opacity(void);
 /* Any thread: a second display (Android) shows the bottom screen. */
 int display_second_display(void);
 /* The chosen shader's path under mods/shaders (e.g. "glsl/crt/crt-geom.glslp"); NULL when Shader is Off. */

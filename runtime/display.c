@@ -127,6 +127,11 @@ static const float minimap_scales[] = {1.0f / 2, 3.0f / 8, 1.0f / 4}; /* of the 
 static const char *const multiplier_names[] = {"off", "2", "4", "8", "10"};
 static const char *const multiplier_labels[] = {"Disabled", "x2", "x4", "x8", "x10"};
 static const char *const off_names[] = {"off"};
+/* The virtual pad's size (50% to 150%) and opacity (10% to 100%), in steps of 10% (vpad.c: display_pad_size, _opacity). */
+static const char *const pad_size_names[] = {"50", "60", "70", "80", "90", "100", "110", "120", "130", "140", "150"};
+static const char *const pad_size_labels[] = {"50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%"};
+static const char *const pad_opacity_names[] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"};
+static const char *const pad_opacity_labels[] = {"10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"};
 static const char *const font_size_names[] = {"default", "3", "3.5", "4", "4.5", "5", "5.5", "6", "6.5", "7", "7.5", "8", "8.5", "9", "9.5", "10", "10.5", "11", "11.5", "12", "12.5", "13", "13.5", "14"};
 static const char *const font_size_labels[] = {"Default", "3 px", "3.5 px", "4 px", "4.5 px", "5 px", "5.5 px", "6 px", "6.5 px", "7 px", "7.5 px", "8 px", "8.5 px", "9 px", "9.5 px", "10 px", "10.5 px", "11 px", "11.5 px", "12 px", "12.5 px", "13 px", "13.5 px", "14 px"};
 static const char **shader_names; /* "off", then shader_key() of each listed shader */
@@ -154,7 +159,7 @@ static Setting settings[SET_COUNT] = {
     [SET_MINIMAP] = {"minimap", "Minimap", 2, 1, onoff_names, onoff_labels},
     [SET_MINIMAP_SIZE] = {"minimapsize", "Minimap size", 3, 1, minimap_size_names, minimap_size_labels},
     /* Off: the map alone (minimap.c); Shadow: the map alone on a translucent black rounded square. */
-    [SET_MINIMAP_BG] = {"minimapbg", "Minimap background", 3, MINIMAP_BG_OFF, minimap_bg_names, minimap_bg_labels},
+    [SET_MINIMAP_BG] = {"minimapbg", "Minimap background", 3, MINIMAP_BG_SHADOW, minimap_bg_names, minimap_bg_labels},
     [SET_FRAMERATE] = {"framerate", "Framerate", 6, 1, fps_names, fps_labels},
     [SET_VSYNC] = {"vsync", "V-Sync", 2, 1, onoff_names, onoff_labels},
     /* Frames the game runs without drawing them (video.c): Auto when it falls behind the clock (phones: the game at
@@ -179,6 +184,8 @@ static Setting settings[SET_COUNT] = {
     [SET_SKIP_LOGOS] = {"skiplogos", "Skip intro logos", 2, 0, onoff_names, onoff_labels},
     [SET_SKIP_MOVIE] = {"skipintro", "Skip intro movie", 2, 0, onoff_names, onoff_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
+    [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
+    [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
     [SET_PAD_SAVE] = {"padsave", "Pad: Quick save", 2, 0, onoff_names, onoff_labels},
     [SET_PAD_LOAD] = {"padload", "Pad: Quick load", 2, 0, onoff_names, onoff_labels},
     [SET_PAD_MENU] = {"padmenu", "Pad: System Settings", 2, 0, onoff_names, onoff_labels},
@@ -606,6 +613,9 @@ static void apply_orientation(void) {
 }
 
 static void apply_window_mode(SDL_Window *win, int mode) {
+#ifdef __ANDROID__
+    mode = WINDOW_BORDERLESS; /* phones: always the whole screen, the system bars hidden (the row is not listed) */
+#endif
     if (mode == WINDOW_WINDOWED) {
         SDL_SetWindowFullscreen(win, false);
         return;
@@ -1575,9 +1585,15 @@ float display_pad_strip(void) {
     SDL_FRect d = dest_rect(&primary);
     return d.y + d.h;
 }
+float display_pad_size(void) { return 0.5f + 0.1f * (float)SETTING(SET_PAD_SIZE); }
+float display_pad_opacity(void) { return 0.1f + 0.1f * (float)SETTING(SET_PAD_OPACITY); }
+
 int display_setting_shown(int id) {
     switch (id) {
     case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
+#ifdef __ANDROID__
+    case SET_WINDOW: return 0; /* always full screen (apply_window_mode) */
+#endif
     case SET_LANGUAGE: return !RT_JAPAN;
     case SET_LANGUAGE_JP: return RT_JAPAN;
     case SET_ZOOM_UI: return SETTING(SET_ZOOM) != 0;
@@ -1597,6 +1613,8 @@ int display_setting_shown(int id) {
     case SET_FONT_SMALL: return SETTING(SET_MODS) && gfxfont_has_ttf(1);
     case SET_RESOLUTION:
     case SET_FILTER: return !SETTING(SET_SHADER); /* a shader replaces them */
+    case SET_PAD_SIZE:
+    case SET_PAD_OPACITY:
     case SET_PAD_SAVE:
     case SET_PAD_LOAD:
     case SET_PAD_MENU:

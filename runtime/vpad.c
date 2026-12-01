@@ -74,7 +74,7 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
         float room = w - 2 * (2.1f * u + 0.15f * u), step = n ? SDL_min(1.45f * u, room / (float)n) : 0; /* between L and R */
         for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
             int on = display_setting_get(extra_setting[b]) != 0;
-            shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, 0.55f * u, on};
+            shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, SDL_min(0.55f * u, step - 0.15f * u), on}; /* never taller than wide (big buttons: little room) */
             k += on;
         }
         return;
@@ -254,6 +254,8 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     out_w = (float)w, out_h = (float)h;
     float strip_y = display_pad_strip();
     unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), strip_y < 0 ? out_h / 6 : out_w / 7.5f); /* upright: 7.5 across */
+    /* Buttons size: bigger only while the pad still fits (A/B/X/Y below L/R; upright, SELECT/START beside them) */
+    unit = SDL_min(unit * display_pad_size(), strip_y < 0 ? out_h / 4.8f : out_w / 6.5f);
     vpad_lay_out(out_w, out_h, unit, strip_y);
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
@@ -261,7 +263,8 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     }
     if (!label_tex) make_labels(ren);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    const SDL_FColor rim = {1, 1, 1, 0.45f}, body = {0.1f, 0.1f, 0.12f, 0.45f}, lit = {0.85f, 0.85f, 0.9f, 0.6f};
+    float o = display_pad_opacity();
+    const SDL_FColor rim = {1, 1, 1, 0.45f * o}, body = {0.1f, 0.1f, 0.12f, 0.45f * o}, lit = {0.85f, 0.85f, 0.9f, 0.6f * o};
     for (int b = 0; b < B_COUNT; b++) {
         const Shape *s = &shapes[b];
         if (!s->shown) continue;
@@ -275,14 +278,14 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
         while (label_w[b] * k > s->w * 0.85f && k > 1) k -= 1;
         SDL_FRect src = {0, (float)(b * LABEL_ROW), (float)label_w[b], UI_FONT_H};
         SDL_FRect dst = {SDL_roundf(s->x - label_w[b] * k / 2), SDL_roundf(s->y - UI_FONT_H * k / 2), label_w[b] * k, UI_FONT_H * k};
-        SDL_SetTextureAlphaModFloat(label_tex, 0.85f);
+        SDL_SetTextureAlphaModFloat(label_tex, 0.85f * o);
         SDL_RenderTexture(ren, label_tex, &src, &dst);
     }
     for (size_t i = 0; i < SDL_arraysize(fingers); i++) { /* the stick, while a thumb steers */
         if (fingers[i].role != ROLE_STICK) continue;
         float r = stick_radius(), dx = fingers[i].x - stick_x, dy = fingers[i].y - stick_y, d = SDL_sqrtf(dx * dx + dy * dy);
         if (d > r) dx *= r / d, dy *= r / d;
-        fill(ren, &(Shape){stick_x, stick_y, 2 * r, 2 * r, 1}, 0, (SDL_FColor){0.1f, 0.1f, 0.12f, 0.35f});
-        fill(ren, &(Shape){stick_x + dx, stick_y + dy, unit, unit, 1}, 0, (SDL_FColor){0.85f, 0.85f, 0.9f, 0.55f});
+        fill(ren, &(Shape){stick_x, stick_y, 2 * r, 2 * r, 1}, 0, (SDL_FColor){0.1f, 0.1f, 0.12f, 0.35f * o});
+        fill(ren, &(Shape){stick_x + dx, stick_y + dy, unit, unit, 1}, 0, (SDL_FColor){0.85f, 0.85f, 0.9f, 0.55f * o});
     }
 }
