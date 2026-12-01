@@ -246,7 +246,10 @@ const BuiList *battle_list_frame(const uint32_t *bottom) {
         if (!keep) memset(L.have, 0, sizeof L.have), memset(L.dis, 0, sizeof L.dis);
         memset(L.got, 0, sizeof L.got);
         L.l = (BuiList){L.px, L.have, 0, s == BUI_TECHS ? 1 : 2, keep ? L.last_ew : 0, keep ? L.last_eh : 0, -1, slot, 0, 1, L.map};
-        L.count = keep ? count : 0;
+        /* the entries' size and (items) a count from the rows shown at once: the layer's list from the first frame,
+         * its rows empty steel until copied, never the game's rows meanwhile */
+        if (!L.l.ew) L.l.ew = SDL_min(e[0].w, ENTRY_W), L.l.eh = SDL_min(e[0].h, ENTRY_H);
+        L.count = keep ? count : n;
         L.orig_top = (int)rt_r8(top_addr()), L.orig_cur = (int)rt_r8(cur_addr());
         L.safe_top = L.orig_top, L.final = 0, L.waiting = 0, L.mismatch = 0;
         L.top_seen = L.cur_seen = -1, L.write_serial = 0, L.last_lit = -1, L.shown = 0, L.settle = SETTLE;
