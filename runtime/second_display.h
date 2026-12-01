@@ -6,10 +6,16 @@
 
 #include <stdint.h>
 
+#include <SDL3/SDL_rect.h>
+
 /* Any thread: a second display's surface is held (the bottom screen goes there). */
 int second_display_on(void);
 /* Display thread: the picture to show next, w x h ABGR pixels (the bottom screen, or a larger copy of it); linear:
  * smoothed when scaled up, else nearest. Copied; never waits for the second display's drawing (the latest wins). */
 void second_display_submit(const uint32_t *px, int w, int h, int linear);
+/* Any thread: 1 while a finger is down on the second display's picture, with the bottom screen's point under it. */
+int second_display_touch(int *x, int *y);
+/* The bottom screen's point (256 x 192) at (x, y) of a display whose picture is at pic; 0 off the picture. */
+int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py);
 
 #endif

@@ -36,6 +36,7 @@ public class EggActivity extends SDLActivity {
     private Presentation presentation;
 
     static native void nativeSecondSurface(android.view.Surface surface);
+    static native void nativeSecondTouch(boolean down, float x, float y);
 
     private static void passSurface(android.view.Surface surface) {
         try {
@@ -81,6 +82,14 @@ public class EggActivity extends SDLActivity {
             @Override public void surfaceCreated(SurfaceHolder h) { passSurface(h.getSurface()); }
             @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {}
             @Override public void surfaceDestroyed(SurfaceHolder h) { passSurface(null); }
+        });
+        view.setOnTouchListener((v, e) -> { /* the first finger: the DS touch screen's */
+            int a = e.getActionMasked();
+            try {
+                nativeSecondTouch(a != android.view.MotionEvent.ACTION_UP && a != android.view.MotionEvent.ACTION_CANCEL, e.getX(0), e.getY(0));
+            } catch (UnsatisfiedLinkError err) {
+            }
+            return true;
         });
         p.setContentView(view);
         try {

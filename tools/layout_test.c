@@ -121,6 +121,13 @@ static void expect_second_display_off(void) {
     CHECK(!second_display_on(), "a second display without one");
 }
 
+static void expect_second_touch_maps(void) {
+    SDL_FRect pic = {240, 0, 1440, 1080};
+    int x = -1, y = -1;
+    CHECK(sd_map_touch(pic, 960, 540, &x, &y) && x == 128 && y == 96, "middle: %d, %d", x, y);
+    CHECK(!sd_map_touch(pic, 100, 540, &x, &y), "a touch on the bar is a touch");
+}
+
 int main(void) {
     expect_portrait_tall();
     expect_portrait_short();
@@ -132,6 +139,7 @@ int main(void) {
     expect_strip_short();
     expect_landscape_unchanged();
     expect_second_display_off();
+    expect_second_touch_maps();
     printf(fails ? "layout: %d failed\n" : "layout: all passed\n", fails);
     return fails != 0;
 }

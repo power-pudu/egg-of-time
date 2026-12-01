@@ -33,6 +33,7 @@
 #include "ui_text.h"
 #include "video.h"
 #include "vpad.h"
+#include "second_display.h"
 
 static SDL_AtomicInt game_finished;
 
@@ -726,6 +727,8 @@ int main(int argc, char **argv) {
         } else if (!battle_ui && down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
             int got = video_main_tap(tx_, ty_, &tx_, &ty_);
             touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
+        } else if (!battle_ui && second_display_touch(&tx_, &ty_)) { /* the bottom screen on a second display (Android) */
+            touching = 1;
         }
         int tx, ty;
         if (!battle_ui && !menu_touch && auto_touch(SDL_GetTicks(), &tx, &ty)) {

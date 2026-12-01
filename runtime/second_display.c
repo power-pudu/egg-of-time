@@ -6,6 +6,10 @@
 
 #include <SDL3/SDL.h>
 
+#include "screen_fit.h"
+
+int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py) { return fit_point(pic, 256, 192, x, y, px, py); }
+
 #ifdef __ANDROID__
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -13,7 +17,6 @@
 #include <jni.h>
 
 #include "rt.h"
-#include "screen_fit.h"
 
 static SDL_AtomicInt on;
 static SDL_Mutex *lock;
@@ -23,6 +26,15 @@ static ANativeWindow *window;
 static uint32_t *pic;          /* the latest picture (under lock) */
 static int pic_w, pic_h, pic_linear, pic_new, quit;
 static size_t pic_have;
+static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; under lock) */
+static SDL_AtomicInt touch_down, touch_at; /* the finger: down on the picture, and its point (x | y << 16) */
+
+int second_display_touch(int *x, int *y) {
+    if (!SDL_GetAtomicInt(&on) || !SDL_GetAtomicInt(&touch_down)) return 0;
+    int at = SDL_GetAtomicInt(&touch_at);
+    *x = at & 0xFFFF, *y = at >> 16;
+    return 1;
+}
 
 int second_display_on(void) { return SDL_GetAtomicInt(&on); }
 
@@ -101,6 +113,9 @@ static int draw_thread(void *unused) {
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
         SDL_FRect r = fit_aspect((float)sw, (float)sh, 256, 192, filter == GL_NEAREST);
+        SDL_LockMutex(lock);
+        drawn_at = r; /* for the touches */
+        SDL_UnlockMutex(lock);
         glViewport(0, 0, sw, sh);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -120,7 +135,9 @@ done:
 static void stop(void) {
     if (!thread) return;
     SDL_SetAtomicInt(&on, 0);
+    SDL_SetAtomicInt(&touch_down, 0);
     SDL_LockMutex(lock);
+    drawn_at = (SDL_FRect){0, 0, 0, 0};
     quit = 1;
     SDL_SignalCondition(wake);
     SDL_UnlockMutex(lock);
@@ -131,6 +148,18 @@ static void stop(void) {
     SDL_free(pic);
     pic = NULL, pic_have = 0, pic_new = 0;
     rt_log("second display: stopped");
+}
+
+JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondTouch(JNIEnv *env, jclass cls, jboolean down, jfloat x, jfloat y) {
+    (void)env, (void)cls;
+    int px = 0, py = 0, in = 0;
+    if (down && lock) {
+        SDL_LockMutex(lock);
+        in = sd_map_touch(drawn_at, x, y, &px, &py);
+        SDL_UnlockMutex(lock);
+    }
+    if (in) SDL_SetAtomicInt(&touch_at, px | py << 16);
+    SDL_SetAtomicInt(&touch_down, in);
 }
 
 JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv *env, jclass cls, jobject surface) {
@@ -151,4 +180,5 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
 #else
 int second_display_on(void) { return 0; }
 void second_display_submit(const uint32_t *px, int w, int h, int linear) { (void)px, (void)w, (void)h, (void)linear; }
+int second_display_touch(int *x, int *y) { (void)x, (void)y; return 0; }
 #endif
