@@ -703,6 +703,7 @@ static const Text texts[] = {
      "Drücke eine Taste zum Starten", "Premi un tasto per iniziare", "Pulsa un botón para empezar",
      "아무 버튼이나 누르세요", "请按任意键", "請按任意鍵"},
     {"TOUCH", "TACTILE", "タッチ", "TOUCH", "TOUCH", "TÁCTIL", "터치", "触摸", "觸控"},
+    {"CLASSIC", "CLASSIQUE", "クラシック", "KLASSIK", "CLASSICA", "CLÁSICO", "클래식", "经典", "經典"},
     {"Touch", "Tactile", "タッチ", "Touch", "Touch", "Táctil", "터치", "触摸", "觸控"},
     {"Touch mode rebuilds the touch screen for a single screen, with modernized battle buttons for easy use.\n"
      "If your device has a second screen, it works like the original DS mode, with the Touch Screen on it.",
