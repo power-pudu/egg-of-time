@@ -834,6 +834,9 @@ static const Text texts[] = {
      "Ein Touch-Knopf, gehalten zum Vorspulen.", "Un tasto touch da tenere premuto per l'avanti veloce.", "Un bot\xC3\xB3n t\xC3\xA1" "ctil que se mantiene para el avance r\xC3\xA1pido.",
      "누르고 있으면 빨리 감기 되는 터치 버튼.", "按住 快进的 触摸按钮。", "按住 快轉的 觸控按鈕。"},
     /* Skipping a cutscene by touch (main.c) */
+    {"Tap LOAD again to load the state", "Touchez LOAD encore pour charger l'état", "もう一度 LOADを タップで ステートを ロード",
+     "Erneut auf LOAD tippen, um den Stand zu laden", "Tocca di nuovo LOAD per caricare lo stato", "Toca LOAD de nuevo para cargar el estado",
+     "LOAD를 한 번 더 탭하면 상태를 불러옵니다", "再点一次 LOAD 即可读取状态", "再點一次 LOAD 即可讀取狀態"},
     {"Tap again to skip", "Touchez encore pour passer", "もう一度 タップで スキップ",
      "Erneut tippen zum \xC3\x9C" "berspringen", "Tocca di nuovo per saltare", "Toca de nuevo para saltar",
      "한 번 더 탭하면 건너뜁니다", "再点一次 即可跳过", "再點一次 即可跳過"},
