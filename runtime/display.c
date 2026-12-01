@@ -277,6 +277,8 @@ static void show_message(const char *fmt, const char *arg) {
     message_changed(MESSAGE_MS);
 }
 
+int display_screen_keyboard_shown(void) { return primary.win && SDL_ScreenKeyboardShown(primary.win); }
+
 void display_text_input(int on) {
     rt_log("text input %s", on ? "on" : "off");
     if (on) SDL_StartTextInput(primary.win);

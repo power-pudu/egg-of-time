@@ -669,6 +669,19 @@ original bytes, and caches the result per region until the region is written.
   apply to it, in the look of Game Settings re-created by the runtime (bevel profiles and colours measured
   there: light bars, dark buttons, lit label and teal frame on the cursor row, striped backdrop, B sign),
   so it looks the same from the pause; text in the runtime's small font (`runtime/ui_font.c`).
+  - On Android (or with `EGG_TOUCH_MENU=1`) the same menu is drawn for fingers instead (`runtime/touch_menu.c`,
+    over the game on the battle UI's layer, `display_menu_point` mapping touches): a header with Back, the sections
+    on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Touch pad, Tools;
+    and the pages Steam version, Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
+    like the battle lists, a footer with the chosen row's description. Settings of up to 5 values step with the arrows
+    at their value (or a tap on the row), more open a list of their values, Off/On ones are switches; the questions
+    (language restart, dumps, quit, reset achievements) are Yes / No panels, the only thing touchable meanwhile. It
+    changes nothing itself: `system_menu.c`'s row API (`sysmenu_rows`, `sysmenu_row`, `sysmenu_press`,
+    `sysmenu_pick`, `sysmenu_go`, `sysmenu_question` / `sysmenu_answer`) applies a touch as the keys' path does, so the
+    keys still move its cursor, the frame follows, and new settings show up in both. The phone's Back is Back (trapped
+    only while the menu is open); L/R change section; a press begun before the menu opened is not a tap. A text field
+    tapped opens the phone's keyboard and stays at the top; a tap elsewhere, or the keyboard closing, ends the typing.
+    `tools/touch_menu_test.c` checks its layout and touches on a fake menu.
   - Controls (last row, A): the button mapping (`runtime/controls.c`), one keyboard key and one gamepad input
     (button or trigger) per DS button, for fast forward and for Save state and Load state, saved in `controls.ini` (SDL key and gamepad button
     names). A on a cell takes the next key or gamepad press from the event loop (`controls_capture`, before the

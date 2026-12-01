@@ -677,6 +677,10 @@ int main(int argc, char **argv) {
 #ifdef __ANDROID__
         static int back_trapped = -1; /* the phone's Back reaches the menu (tmenu_back) while it is open */
         if (back_trapped != menu_touch) SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, menu_touch ? "1" : "0"), back_trapped = menu_touch;
+        static int keyboard_was; /* the phone's Back hides the keyboard itself, unseen here: the typing ends with it */
+        int keyboard = display_screen_keyboard_shown();
+        if (keyboard_was && !keyboard && sysmenu_typing()) sysmenu_stop_typing();
+        keyboard_was = keyboard;
 #endif
         if (battle_ui && down) {
             int lit, bx, by;
