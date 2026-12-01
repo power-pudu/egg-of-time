@@ -1622,19 +1622,33 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
     shop_list_frame(sc.obj, bottom);
     cp(main, bottom, 24 * SCREEN_W * 4);
     cp(&main[24 * SCREEN_W], &bottom[(24 + SHOP_SHIFT) * SCREEN_W], (SHOP_GRID_Y - 24) * SCREEN_W * 4);
-    for (int y = SHOP_GRID_Y; y < SCREEN_H; y++) { /* the backdrop the shift left out (rows 24-37, the up arrow's
-                                                      * columns from left of it) */
-        const uint32_t *row = &bottom[(24 + (y - SHOP_GRID_Y) % SHOP_SHIFT) * SCREEN_W];
-        cp(&main[y * SCREEN_W], row, SHOP_UP_X * 4);
-        cp(&main[y * SCREEN_W + SHOP_UP_X], &row[SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
-        cp(&main[y * SCREEN_W + SHOP_UP_X + SHOP_UP_W], &row[SHOP_UP_X + SHOP_UP_W], (SCREEN_W - SHOP_UP_X - SHOP_UP_W) * 4);
+    /* The backdrop the shift left out (rows 24-37), under the grid; the up arrow's columns there as a frame without
+     * the arrow showed them (kept), else from left of them. */
+    static uint32_t under_arrow[SHOP_SHIFT][SHOP_UP_W], under_down[SHOP_UP_H][SHOP_UP_W]; /* the down arrow's columns
+                                                                                         * as a frame without it showed them */
+    static int have_under, have_down;
+    int up = shop_list_arrow(bottom, 26);
+    if (!up) {
+        for (int y = 0; y < SHOP_SHIFT; y++) cp(under_arrow[y], &bottom[(24 + y) * SCREEN_W + SHOP_UP_X], SHOP_UP_W * 4);
+        have_under = 1;
+    }
+    for (int y = SHOP_GRID_Y; y < SCREEN_H; y++) {
+        int r = (y - SHOP_GRID_Y) % SHOP_SHIFT;
+        const uint32_t *row = &bottom[(24 + r) * SCREEN_W];
+        cp(&main[y * SCREEN_W], row, SCREEN_W * 4);
+        if (up) cp(&main[y * SCREEN_W + SHOP_UP_X], have_under ? under_arrow[r] : have_down ? under_down[r] : &row[SHOP_UP_X - SHOP_UP_W],
+                   SHOP_UP_W * 4); /* none yet: the same columns under the list */
     }
     compose_shop_panel(main, bottom);
     /* The list scrolls under the finger (shop_list.c; main.c, SS_TAP_LIST), not by its arrows: its down arrow under
      * it painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out).
      * Then the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
-    for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H && shop_list_arrow(bottom, 150); y++)
-        cp(&main[y * SCREEN_W + SHOP_UP_X], &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4);
+    int down = shop_list_arrow(bottom, 150);
+    for (int y = 0; y < SHOP_UP_H && !down; y++)
+        cp(under_down[y], &main[(SHOP_DOWN_TO_Y + y) * SCREEN_W + SHOP_UP_X], SHOP_UP_W * 4), have_down = 1;
+    for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H && down; y++)
+        cp(&main[y * SCREEN_W + SHOP_UP_X], have_down ? under_down[y - SHOP_DOWN_TO_Y] : have_under ? under_arrow[(y - SHOP_DOWN_TO_Y) % SHOP_SHIFT]
+           : &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4); /* none yet: the same columns above the list */
     shop_list_draw(main);
     add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
     for (int y = 0; y < SHOP_B_H; y++)
