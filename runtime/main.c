@@ -723,6 +723,8 @@ int main(int argc, char **argv) {
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
 
         uint32_t bui_keys = bui_action == BUI_HIT_RUN ? KEY_L | KEY_R : bui_action == BUI_HIT_BACK ? KEY_B : 0;
+        if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
+                                                                                                 * a tap hurries them */
         rt_keys = sysmenu_input(controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys);
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
         int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);

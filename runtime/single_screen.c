@@ -1683,9 +1683,10 @@ int ss_bottom_shift(int *rows) {
 static SDL_AtomicInt menu_place, minimap_rows;
 
 int ss_menu_place(void) { return SDL_GetAtomicInt(&menu_place); }
-static SDL_AtomicInt pad_wanted, battle_ui_wanted;
+static SDL_AtomicInt pad_wanted, battle_ui_wanted, battle_results;
 int ss_pad_wanted(void) { return SDL_GetAtomicInt(&pad_wanted); }
 int ss_battle_ui_wanted(void) { return SDL_GetAtomicInt(&battle_ui_wanted); }
+int ss_battle_results(void) { return SDL_GetAtomicInt(&battle_results); }
 static SDL_AtomicInt select_drawn;
 void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (int)current().obj : 0); } /* for this scene */
 int ss_select_opens_menu(void) {
@@ -1750,7 +1751,9 @@ int ss_compose(uint32_t *main, const uint32_t *top, uint32_t *bottom, const uint
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, ss_main_alone() && play && (!rt_overlay_resident(3) /* a battle */ || classic));
     int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON); /* the results ("Earned 6 EXP."): no menu left */
-    SDL_SetAtomicInt(&battle_ui_wanted, ss_main_alone() && play && rt_overlay_resident(3) && !classic && !won && cfg >> 24 == 0x02);
+    int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
+    SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);
+    SDL_SetAtomicInt(&battle_results, ds_battle && won);
     if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);

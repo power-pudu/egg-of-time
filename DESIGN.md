@@ -903,7 +903,8 @@ original bytes, and caches the result per region until the region is written.
   as the chosen one, and once shown chosen it is touched. The game's own moves (a tab) bring its chosen entry into
   view. When the bytes disagree with the screen (the chosen entry shown elsewhere), the game's rows and arrows stay.
   The battle UI ends as the last enemy falls (ov003's
-  won flag at 0x02119520): the results' texts are not covered. `tools/battle_ui_test.c` checks it on bottom
+  won flag at 0x02119520): the results' texts are not covered, and a tap anywhere is the A button
+  (`ss_battle_results`), hurrying them. `tools/battle_ui_test.c` checks it on bottom
   screens captured locally (never committed).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
