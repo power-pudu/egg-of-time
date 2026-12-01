@@ -21,5 +21,7 @@ int battle_list_touch(int *bx, int *by);
 /* Each game frame, on the game thread at VBlank (sched.c): the list's place the frames above asked for, and the battle's
  * messages moved to the top screen's top while the one-screen battle UI is on. */
 void battle_list_vblank(void);
+/* The member being commanded (0-2, their place in the party, as the game keeps it in a battle), else -1. */
+int battle_list_acting(void);
 
 #endif

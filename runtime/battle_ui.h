@@ -37,6 +37,8 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
                       int max_hits, BuiState *state);
 /* The layer's size over a picture showing cw x ch pixels: those, or with zoom_ui (Zoomed out text at Original size)
  * 192 rows and the picture's ratio; never under the DS screen's 256 x 192. */
+/* The member being commanded (0-2; -1: not known), for the panel shown while a list or the targets are open. */
+void battle_ui_set_acting(int slot);
 void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h);
 
 /* The list the bottom screen shows (techs: its rows; items: its cells, empty ones too, left to right then down), in

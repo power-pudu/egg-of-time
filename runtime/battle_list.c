@@ -101,6 +101,12 @@ static void place_messages(void) {
     } else if (!on && before >= 0) rt_w8(MESSAGE_PLACE, (uint32_t)before), before = -1;
 }
 
+int battle_list_acting(void) {
+    if (!rt_overlay_resident(0)) return -1;
+    int slot = (int)rt_r8(LIST_SLOT);
+    return slot <= 2 ? slot : -1;
+}
+
 void battle_list_vblank(void) {
     place_messages();
     int w = SDL_GetAtomicInt(&place_write);

@@ -281,7 +281,9 @@ static void button(Out *o, Rect r, const BuiButton *src, const Content *c, int h
 
 /* The acting member's panel (its column, from the last commands shown): shown while a list is open. Compose runs on
  * one thread (the presenting one). */
-static int acting_x = 8;
+static int acting_x = 8, acting_slot = -1;
+
+void battle_ui_set_acting(int slot) { acting_slot = slot; }
 
 /* A scrolling list's rows: all of them, their pitch, those shown (fixed for a list), the view's height. */
 static int list_rows(const BuiList *l) { return (l->count + l->cols - 1) / l->cols; }
@@ -504,7 +506,8 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
     } else { /* a list open: the acting member's panel under Run */
         for (int k = 0; k < np; k++) {
             const BuiButton *p = &b[panels[k]];
-            if (np > 1 && (l && l->slot >= 0 ? k != l->slot : abs(p->x - acting_x) > 20)) continue;
+            int slot = l && l->slot >= 0 ? l->slot : acting_slot; /* the game's, else the last commands' column */
+            if (np > 1 && (slot >= 0 ? k != slot : abs(p->x - acting_x) > 20)) continue;
             copy_rect(&o, p->x, 0, p->w, PANEL_H, MARGIN, rr.y + rr.h + GAP);
             break;
         }

@@ -1405,6 +1405,7 @@ static void battle_ui_frame(const uint32_t *bottom) {
     if (bui_w > VIDEO_LINE_MAX || bui_h > VIDEO_ROWS_MAX) return;
     static int logged_w, logged_h; /* tests: where its points are (EGG_TOUCH_POS "b<x>,<y>") */
     if (bui_w != logged_w || bui_h != logged_h) rt_log("battle UI: %d x %d", bui_w, bui_h), logged_w = bui_w, logged_h = bui_h;
+    battle_ui_set_acting(battle_list_acting());
     bui_n = battle_ui_compose(bui_px, bui_w, bui_h, bottom, battle_list_frame(bottom), bui_hits, (int)SDL_arraysize(bui_hits),
                               &bui_state);
     bui_on = bui_n > 0;
