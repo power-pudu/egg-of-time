@@ -702,6 +702,9 @@ static const Text texts[] = {
     {"Press any button to start", "Appuyez sur une touche pour commencer", "ボタンを押してください",
      "Drücke eine Taste zum Starten", "Premi un tasto per iniziare", "Pulsa un botón para empezar",
      "아무 버튼이나 누르세요", "请按任意键", "請按任意鍵"},
+    {"Touch to Start", "Touchez pour commencer", "タッチしてスタート",
+     "Zum Starten berühren", "Tocca per iniziare", "Toca para empezar",
+     "터치하여 시작", "触摸开始", "觸碰開始"},
     {"Press SELECT to open System Settings", "Appuyez sur SELECT pour les options syst\xC3\xA8me", "SELECT: システム設定",
      "SELECT: Systemeinstellungen", "SELECT: impostazioni di sistema", "SELECT: ajustes del sistema",
      "SELECT: 시스템 설정", "SELECT: 系统设置", "SELECT: 系統設定"},    /* Resuming where the player was (resume.c) */

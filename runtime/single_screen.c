@@ -497,7 +497,8 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
         int f = (mb >> 14) == 2 ? (mb & 31) : 0;
         if (f > 16) f = 16;
         uint32_t v = 255u * (uint32_t)(16 - f) / 16;
-        const char *prompt = ui_text_in(ui_game_language(), "Press any button to start");
+        /* A phone (the virtual pad) without a gamepad connected: the DS's own words, a tap starts. */
+        const char *prompt = ui_text_in(ui_game_language(), vpad_enabled() && !SDL_HasGamepad() ? "Touch to Start" : "Press any button to start");
         ui_draw_text(main, prompt, FREE_CX - ui_text_width(prompt) / 2, FREE_CY - 4, BLACK | v << 16 | v << 8 | v);
         return;
     }
