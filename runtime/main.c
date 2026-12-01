@@ -659,7 +659,7 @@ int main(int argc, char **argv) {
         }
         int down = !in_movie && ((mb & SDL_BUTTON_LMASK) || SDL_GetTicks() < tap_until);
         if (!(mb & SDL_BUTTON_LMASK) && down) mx = tap_wx, my = tap_wy;
-        int tx_, ty_, touching = 0, tap_select = 0;
+        int tx_, ty_, touching = 0, tap_select = 0, tap_got = SS_TAP_NONE;
         /* The one-screen DS battle UI (battle_ui.c): its buttons touch the hidden bottom screen's; Run holds L+R,
          * Back presses B; elsewhere a tap does nothing. Test taps: EGG_TOUCH_POS "b<x>,<y>", a point of its layer. */
         int battle_ui = display_battle_ui_shown() && !sysmenu_is_open(), bui_action = BUI_HIT_NONE, ax, ay, alayer;
@@ -738,8 +738,8 @@ int main(int argc, char **argv) {
         } else if (!battle_ui && down && display_touch(mx, my, &tx_, &ty_)) {
             touching = 1;
         } else if (!battle_ui && down && ss_main_alone() && !sysmenu_is_open() && display_screen_point(mx, my, 0, &tx_, &ty_)) {
-            int got = video_main_tap(tx_, ty_, &tx_, &ty_);
-            touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
+            tap_got = video_main_tap(tx_, ty_, &tx_, &ty_);
+            touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
         } else if (!battle_ui && second_display_touch(&tx_, &ty_)) { /* the bottom screen on a second display (Android) */
             touching = 1;
         }
@@ -747,10 +747,31 @@ int main(int argc, char **argv) {
         if (!battle_ui && !menu_touch && auto_touch(SDL_GetTicks(), &tx, &ty)) {
             touching = 1, tx_ = tx, ty_ = ty;
             if (ss_main_alone() && !sysmenu_is_open()) {
-                int got = video_main_tap(tx, ty, &tx_, &ty_);
-                touching = got == SS_TAP_TOUCH, tap_select = got == SS_TAP_MENU;
+                tap_got = video_main_tap(tx, ty, &tx_, &ty_);
+                touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
             }
         }
+        /* The runtime's key buttons, held while touched; a drag (the age selector's ring): one Up or Down pulse per
+         * DRAG_STEP rows moved, pulses apart so the game sees each press. */
+        enum { DRAG_STEP = 14, PULSE_MS = 70, PULSE_GAP_MS = 650 }; /* the game takes no press while it loads the age (~0.5 s) */
+        static int drag_on, drag_y, drag_pending;
+        static Uint64 pulse_until, pulse_next;
+        static uint32_t pulse_key;
+        uint32_t tap_keys = tap_got == SS_TAP_KEYS ? (uint32_t)(uint16_t)tx_ : 0;
+        if (tap_got != SS_TAP_DRAG) {
+            drag_on = 0;
+        } else if (!drag_on) {
+            drag_on = 1, drag_y = ty_;
+        } else {
+            for (; ty_ - drag_y >= DRAG_STEP; drag_y += DRAG_STEP) drag_pending++;
+            for (; drag_y - ty_ >= DRAG_STEP; drag_y -= DRAG_STEP) drag_pending--;
+        }
+        if (drag_pending && now_ms >= pulse_next) {
+            pulse_key = drag_pending > 0 ? KEY_DOWN : KEY_UP;
+            drag_pending += drag_pending > 0 ? -1 : 1;
+            pulse_until = now_ms + PULSE_MS, pulse_next = now_ms + PULSE_GAP_MS;
+        }
+        if (now_ms < pulse_until) tap_keys |= pulse_key;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {
             rt_touch_x = tx_;
@@ -764,7 +785,7 @@ int main(int argc, char **argv) {
         if (bui_a_ms && (now_ms < bui_a_until || shown_serial < bui_a_from + HOLD_FRAMES)) bui_keys |= KEY_A;
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
-        uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | vpad_keys() | bui_keys;
+        uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | tap_keys | vpad_keys() | bui_keys;
         static uint32_t menu_keys_prev;
         static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */
         int capturing = controls_capturing();

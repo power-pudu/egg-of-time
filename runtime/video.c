@@ -4397,6 +4397,7 @@ int video_main_tap(int x, int y, int *bx, int *by) {
         const SsTap *t = &present_taps.tap[i];
         if (x >= t->x0 && x < t->x1 && y >= t->y0 && y < t->y1) {
             got = t->action, *bx = t->bx, *by = t->by;
+            if (got == SS_TAP_DRAG) *bx = x, *by = y;
             break;
         }
     }

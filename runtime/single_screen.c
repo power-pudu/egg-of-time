@@ -1671,6 +1671,51 @@ static uint32_t map_pixel(const uint32_t *p, int edge) {
     return out;
 }
 
+/* Touch on the age selector (the DS turns the ring with the stylus on the hidden bottom screen): Up and Down arrows
+ * beside the map (the previous and next age), a drag over the ring turning it a step every few rows, and the game's
+ * own Warp and B buttons (in place below the selector) as A and B. Taps in the 256 columns of the 4:3 view. */
+#define AGES_ARROW_X 222 /* right of the map (its columns 112-213): the age's name swings left of the ring */
+#define AGES_ARROW_W 30
+#define AGES_ARROW_UP_Y 50
+#define AGES_ARROW_DOWN_Y 96
+#define AGES_ARROW_H 30
+#define AGES_WARP_X0 84   /* the Warp button's columns and rows on the bottom screen... */
+#define AGES_WARP_X1 112
+#define AGES_B_X0 144     /* ...and B's */
+#define AGES_B_X1 172
+#define AGES_BUTTON_Y0 134
+#define AGES_BUTTON_Y1 160
+
+/* A steel arrow button (as the runtime's others: grey edge, dark face, white arrow), up or down, at (x, y) of the
+ * main screen (w columns). */
+static void ages_arrow(uint32_t *main, int w, int x, int y, int up) {
+    for (int r = 0; r < AGES_ARROW_H; r++) {
+        for (int c = 0; c < AGES_ARROW_W; c++) {
+            int edge = r < 2 || c < 2 || r >= AGES_ARROW_H - 2 || c >= AGES_ARROW_W - 2;
+            int corner = (r < 2 || r >= AGES_ARROW_H - 2) && (c < 2 || c >= AGES_ARROW_W - 2);
+            if (corner) continue;
+            uint32_t v = edge ? 0x8C : (uint32_t)(0x3A + r * 0x18 / AGES_ARROW_H);
+            main[(y + r) * w + x + c] = 0xFF000000u | (v + 8) << 16 | (v + 4) << 8 | v;
+        }
+    }
+    for (int r = 0; r < 9; r++) { /* the arrow: 9 rows, widening to 17 columns */
+        int ry = up ? r : 8 - r, cx = x + AGES_ARROW_W / 2;
+        for (int c = -r; c <= r; c++) main[(y + 11 + ry) * w + cx + c] = 0xFFFFFFFFu;
+    }
+}
+
+static void ages_touch(uint32_t *main, int wide_w) {
+    int ox = (wide_w - SCREEN_W) / 2; /* the 4:3 view's first column in main */
+    ages_arrow(main, wide_w, ox + AGES_ARROW_X, AGES_ARROW_UP_Y, 1);
+    ages_arrow(main, wide_w, ox + AGES_ARROW_X, AGES_ARROW_DOWN_Y, 0);
+    add_tap(AGES_ARROW_X, AGES_ARROW_UP_Y, AGES_ARROW_X + AGES_ARROW_W, AGES_ARROW_UP_Y + AGES_ARROW_H, SS_TAP_KEYS, KEY_UP, 0);
+    add_tap(AGES_ARROW_X, AGES_ARROW_DOWN_Y, AGES_ARROW_X + AGES_ARROW_W, AGES_ARROW_DOWN_Y + AGES_ARROW_H, SS_TAP_KEYS, KEY_DOWN, 0);
+    add_tap(AGES_WARP_X0, AGES_BUTTON_Y0, AGES_WARP_X1, AGES_BUTTON_Y1, SS_TAP_KEYS, KEY_A, 0);
+    add_tap(AGES_B_X0, AGES_BUTTON_Y0, AGES_B_X1, AGES_BUTTON_Y1, SS_TAP_KEYS, KEY_B, 0);
+    add_tap(0, AGES_RING_Y - 8, AGES_RING_X - AGES_SHIFT + AGES_RING_W + 8, AGES_RING_Y + AGES_RING_H + 8,
+            SS_TAP_DRAG, 0, 0);
+}
+
 static void compose_ages(uint32_t *main, const uint32_t *top, const uint32_t *shifted, const uint8_t *sprite,
                          int wide_w) {
     cp(main, shifted, (size_t)wide_w * SCREEN_H * 4);
@@ -1684,6 +1729,7 @@ static void compose_ages(uint32_t *main, const uint32_t *top, const uint32_t *sh
             if (c && !sprite[at]) main[at] = c; /* else the swirl, or a sprite */
         }
     }
+    ages_touch(main, wide_w);
 }
 
 /* Whether a screen is one plain colour. */

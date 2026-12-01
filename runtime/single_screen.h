@@ -69,9 +69,11 @@ enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
  * SS_TAP_MENU opens System Settings (the runtime's SELECT buttons, and the game's SELECT button relabelled, whose
  * own touch would be "Defaults"); SS_TAP_TOUCH touches the bottom screen at (bx, by) (the title's "Press any
  * button": the DS's "Touch to Start" is on the bottom screen, not shown). Rectangles in main screen pixels. */
-enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU };
+/* SS_TAP_KEYS holds the keys in bx while touched (the age selector's arrows, Warp and B); SS_TAP_DRAG reports the
+ * finger (bx, by: the main screen point), a drag turning the age selector's ring (main.c: one Up or Down per step). */
+enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU, SS_TAP_KEYS, SS_TAP_DRAG };
 typedef struct SsTap { short x0, y0, x1, y1, action, bx, by; } SsTap;
-typedef struct SsTaps { int n; SsTap tap[4]; } SsTaps;
+typedef struct SsTaps { int n; SsTap tap[8]; } SsTaps;
 int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
                const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
                SsTaps *taps);
