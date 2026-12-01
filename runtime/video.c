@@ -4402,6 +4402,10 @@ int video_main_tap(int x, int y, int *bx, int *by) {
     if (got == SS_TAP_NONE && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
         if (present_from == SS_FROM_BOTTOM) {
             got = SS_TAP_TOUCH, *bx = x, *by = y;
+        } else if (present_from == SS_FROM_TOP && !ss_pad_wanted()) {
+            /* Nothing of the bottom screen shown, and no pad: the game waits on a touch anywhere ("Touch the Touch
+             * Screen or press the A Button", whose last page takes no A): the tap touches the bottom screen's centre. */
+            got = SS_TAP_TOUCH, *bx = SCREEN_W / 2, *by = SCREEN_H / 2;
         } else if (present_from == SS_FROM_NONE) {
             /* The nearest pixel taken from the bottom screen, still that colour (not drawn over), within reach: the
              * tap moved as that pixel was (a finger on a label's letters, or between them, touches the button). */
