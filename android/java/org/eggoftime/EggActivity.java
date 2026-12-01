@@ -2,13 +2,20 @@ package org.eggoftime;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Presentation;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.view.Display;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.WindowManager;
 
 import org.libsdl.app.SDL;
 import org.libsdl.app.SDLActivity;
@@ -20,6 +27,67 @@ public class EggActivity extends SDLActivity {
     @Override
     protected String[] getLibraries() {
         return new String[] {"SDL3", "main"};
+    }
+
+    /* A second display (a dual-screen device's second screen; also Developer options' simulated displays): the DS
+     * bottom screen goes there, drawn by the runtime (runtime/second_display.c) on this Presentation's surface. */
+    private DisplayManager displays;
+    private DisplayManager.DisplayListener displayListener;
+    private Presentation presentation;
+
+    static native void nativeSecondSurface(android.view.Surface surface);
+
+    private static void passSurface(android.view.Surface surface) {
+        try {
+            nativeSecondSurface(surface);
+        } catch (UnsatisfiedLinkError e) { /* the runtime did not load: SDL shows its own error */
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        displays = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (displays == null) return;
+        displayListener = new DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int id) { followDisplays(); }
+            @Override public void onDisplayRemoved(int id) { followDisplays(); }
+            @Override public void onDisplayChanged(int id) { followDisplays(); }
+        };
+        displays.registerDisplayListener(displayListener, null);
+        followDisplays();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (displays != null && displayListener != null) displays.unregisterDisplayListener(displayListener);
+        if (presentation != null) presentation.dismiss();
+        presentation = null;
+        super.onDestroy();
+    }
+
+    /* The first presentation display gets the Presentation; none, or another one: the old one goes. */
+    private void followDisplays() {
+        Display[] ds = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+        Display d = ds.length > 0 ? ds[0] : null;
+        if (presentation != null && (d == null || presentation.getDisplay().getDisplayId() != d.getDisplayId())) {
+            presentation.dismiss(); /* its surface is destroyed: the runtime stops drawing there */
+            presentation = null;
+        }
+        if (d == null || presentation != null) return;
+        Presentation p = new Presentation(this, d);
+        SurfaceView view = new SurfaceView(p.getContext());
+        view.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { passSurface(h.getSurface()); }
+            @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {}
+            @Override public void surfaceDestroyed(SurfaceHolder h) { passSurface(null); }
+        });
+        p.setContentView(view);
+        try {
+            p.show();
+            presentation = p;
+        } catch (WindowManager.InvalidDisplayException e) { /* gone meanwhile */
+        }
     }
 
     /* The player's folder at the top of the shared storage. */

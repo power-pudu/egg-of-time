@@ -112,6 +112,7 @@ set(RUNTIME_SOURCES
     runtime/battle_list.c
     runtime/touch_menu.c
     runtime/screen_fit.c
+    runtime/second_display.c
     runtime/battle_ui.c
     runtime/vpad.c
     runtime/steam_edges.c
@@ -163,7 +164,7 @@ if(ANDROID)
         runtime/recomp_gen.c runtime/elf_load.c)
     add_library(eggoftime SHARED ${RUNTIME_SOURCES})
     set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "main")
-    target_link_libraries(eggoftime PRIVATE log android)
+    target_link_libraries(eggoftime PRIVATE log android EGL GLESv2)
     # The phone builds the game library itself (runtime/game_build.c) with TinyCC, run as a program: libtcc.so,
     # an executable named like a library so that the APK installs it in the one folder Android lets an app run
     # programs from. libtcc1.a is TCC's runtime library for the code it compiles. TinyCC is LGPL: it stays a
@@ -238,7 +239,7 @@ if(NOT ANDROID)
         runtime/ui_panel.c)
     target_link_libraries(touch_menu_test PRIVATE SDL3::SDL3)
     # The Android layouts' geometry (tools/layout_test.c), built on request.
-    add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c runtime/vpad.c)
+    add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c runtime/vpad.c runtime/second_display.c)
     target_link_libraries(layout_test PRIVATE SDL3::SDL3)
 endif()
 if(EGG_RETROACHIEVEMENTS)

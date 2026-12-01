@@ -52,6 +52,7 @@
 #include "battle_ui.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
+#include "second_display.h"
 #include "android_files.h"
 #include "video.h"
 #include "vpad.h"
@@ -438,8 +439,10 @@ static void save_settings(void) {
 
 /* The view's layout: with the second screen window, each window shows one screen, the second window the one the
  * main window does not. */
-static int view_layout(const View *v) { return v == &primary && !secondary.win ? SETTING(SET_LAYOUT) : LAYOUT_TOP; }
-static int view_swapped(const View *v) { return swapped ^ (v == &secondary); }
+/* The other screen elsewhere: in the PC's second window, or on an Android second display. */
+static int screen_elsewhere(void) { return secondary.win || second_display_on(); }
+static int view_layout(const View *v) { return v == &primary && !screen_elsewhere() ? SETTING(SET_LAYOUT) : LAYOUT_TOP; }
+static int view_swapped(const View *v) { return !second_display_on() && (swapped ^ (v == &secondary)); } /* a second display keeps the bottom screen */
 
 /* Top-only shows the main screen. */
 static int main_shown(const View *v) { return view_layout(v) == LAYOUT_TOP && !view_swapped(v); }
@@ -572,6 +575,23 @@ static void resize_window(void) {
 }
 
 static SDL_AtomicInt portrait_on; /* display_portrait */
+static int reupload_second; /* the second display's picture sent again (it came, or a setting changed) */
+static void apply_orientation(void);
+
+/* Display thread, each frame: a second display that came or went (Android): the main window shows the top screen alone
+ * meanwhile, both screens as the DS has them, landscape; then the Layout setting again. 1 while one is on. */
+static int second_display_follow(void) {
+    static int was;
+    int now = second_display_on();
+    if (now != was) {
+        was = now;
+        ss_set_enabled(!now);
+        apply_orientation();
+        reupload = reupload_second = 1;
+        rt_log("second display: %s", now ? "on" : "off");
+    }
+    return now;
+}
 
 /* The app upright for Portrait, else landscape (either way up); logs the layout the main window shows. */
 static void apply_orientation(void) {
@@ -1393,6 +1413,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary));
     int bottom_seen = 0, sx, sy;
     for (int i = 0; i < 2; i++) bottom_seen |= screen_slot(i ? &secondary : &primary, 1, &sx, &sy);
+    bottom_seen |= second_display_follow();
     video_set_bottom_shown(bottom_seen);
     video_set_camera_smoothing(asked_guard != 0);
     video_set_ui_edges(ui_tall());
@@ -1401,6 +1422,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     ui_on = ui != NULL;
     party_on = main_guard && party;
     still_on = main_guard && still;
+    int fresh = new_frame || reupload; /* the screens uploaded again this frame */
     if (new_frame || reupload) {
         hd_frame = hd;
         int shown[3] = {0};
@@ -1427,6 +1449,11 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren);
+    if (second_display_on() && (fresh || reupload_second || movie)) { /* the bottom screen there; black during a movie */
+        static uint32_t black[SCREEN_W * SCREEN_H];
+        second_display_submit(movie ? black : screens[1], SCREEN_W, SCREEN_H, SETTING(SET_FILTER) != FILTER_PIXEL);
+        reupload_second = 0;
+    }
     if (!movie) draw_screens(&primary);
     if (!movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
     draw_message();
@@ -1507,7 +1534,7 @@ int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
 
-int display_second_display(void) { return 0; } /* the second display: not yet */
+int display_second_display(void) { return second_display_on(); }
 
 float display_pad_strip(void) {
     if (!SDL_GetAtomicInt(&portrait_on)) return -1;
@@ -1516,7 +1543,7 @@ float display_pad_strip(void) {
 }
 int display_setting_shown(int id) {
     switch (id) {
-    case SET_LAYOUT: return !secondary.win; /* one screen per window */
+    case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
     case SET_LANGUAGE: return !RT_JAPAN;
     case SET_LANGUAGE_JP: return RT_JAPAN;
     case SET_ZOOM_UI: return SETTING(SET_ZOOM) != 0;

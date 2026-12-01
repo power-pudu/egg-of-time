@@ -5,6 +5,7 @@
 
 #include "../runtime/display.h"
 #include "../runtime/screen_fit.h"
+#include "../runtime/second_display.h"
 #include "../runtime/vpad.h"
 
 static int fails;
@@ -114,6 +115,12 @@ static void expect_landscape_unchanged(void) {
           "A at %.1f %.1f", a.x + a.w / 2, a.y + a.h / 2);
 }
 
+static void expect_second_display_off(void) {
+    static uint32_t px[256 * 192];
+    second_display_submit(px, 256, 192, 0);
+    CHECK(!second_display_on(), "a second display without one");
+}
+
 int main(void) {
     expect_portrait_tall();
     expect_portrait_short();
@@ -124,6 +131,7 @@ int main(void) {
     expect_strip_no_overlap();
     expect_strip_short();
     expect_landscape_unchanged();
+    expect_second_display_off();
     printf(fails ? "layout: %d failed\n" : "layout: all passed\n", fails);
     return fails != 0;
 }
