@@ -52,6 +52,10 @@ void sysmenu_pick(int row, int value); /* a setting set to value, as Left/Right 
 /* An open question's lines (max >= 3; yes: Yes is chosen); 0: none. sysmenu_answer answers it. */
 int sysmenu_question(const char **lines, int max, int *yes);
 void sysmenu_answer(int yes);
+/* The virtual pad's Quick load: the menu opens on "Load the quick save?" alone (Yes loads, No keeps playing). Any
+ * thread. sysmenu_asking_load: that question is open. */
+void sysmenu_ask_load(void);
+int sysmenu_asking_load(void);
 int sysmenu_section_of(int row);
 const char *sysmenu_section_title(int sec);
 int sysmenu_typing(void);

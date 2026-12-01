@@ -531,8 +531,6 @@ int main(int argc, char **argv) {
      * touch (the skip, for the game's player and the replacements alike), held SKIP_TOUCH_MS at the bottom screen's
      * centre. START still skips at once. */
     enum { SKIP_HINT_MS = 2500, SKIP_TOUCH_MS = 100 };
-    /* The pad's Quick load: a first tap only asks ("Tap LOAD again") for LOAD_ASK_MS; a second one in that time loads. */
-    enum { LOAD_ASK_MS = 2500 };
     Uint64 skip_hint_until = 0, skip_touch_until = 0;
     /* The battle UI: the game's battle menu often takes a first touch as choosing a button (framing it teal) and a
      * second as picking it (a button not chosen yet, and after Back even the chosen one). A tap is both: once released,
@@ -612,19 +610,7 @@ int main(int argc, char **argv) {
         uint32_t autok = auto_keys(SDL_GetTicks());
         uint32_t pad_act = vpad_actions(); /* the virtual pad's extra buttons: as F5, F7, F1, fast forward */
         if (pad_act & ~pad_prev & VPAD_SAVE) rt_state_request = RT_STATE_SAVE;
-        if (pad_act & ~pad_prev & VPAD_LOAD) { /* asked first (a thumb may land on it): loads on a second tap in time */
-            static Uint64 load_ask_until;
-            Uint64 now_load = SDL_GetTicks();
-            if (now_load < load_ask_until) {
-                rt_state_load_path[0] = 0;
-                rt_state_request = RT_STATE_LOAD;
-                load_ask_until = 0;
-                display_hint("", 0);
-            } else {
-                load_ask_until = now_load + LOAD_ASK_MS;
-                display_hint(ui_text("Tap LOAD again to load the state"), LOAD_ASK_MS);
-            }
-        }
+        if (pad_act & ~pad_prev & VPAD_LOAD) sysmenu_ask_load(); /* asked first, Yes or No (a thumb may land on it) */
         if (pad_act & ~pad_prev & VPAD_MENU) sysmenu_f1();
         pad_prev = pad_act;
         if (autok & ~auto_prev & AUTO_SAVE) rt_state_request = RT_STATE_SAVE;

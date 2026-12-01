@@ -61,6 +61,7 @@ int sysmenu_question(const char **lines, int max, int *yes) {
     lines[0] = "Sure?";
     return 1;
 }
+int sysmenu_asking_load(void) { return 0; }
 void sysmenu_answer(int yes) { answered = yes; }
 static int two_sections; /* row 11 in Sound too */
 int sysmenu_section_of(int row) { return two_sections && row == 11 ? SM_SEC_SOUND : row >= 0 ? SM_SEC_PICTURE : SM_SEC_GAME; }

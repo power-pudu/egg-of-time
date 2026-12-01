@@ -205,6 +205,10 @@ static void controls_input(uint32_t act) {
 enum { CH_NAME = 1, CH_PASSWORD, CH_LOGIN, CH_LOGOUT, CH_LOCAL, CH_RESET, CH_RA };
 #define CH_ROWS 6
 static int reset_asked; /* A on Reset asked to confirm: A again resets, anything else does not */
+/* The virtual pad's Quick load (sysmenu_ask_load): the menu opened on "Load the quick save?" alone; A (Yes) loads,
+ * B (No) keeps playing, both close it. */
+static int load_asked;
+static volatile int load_ask_pending;
 static int ch_rows(int *rows) {
     int n = 0;
     rows[n++] = CH_RA;
@@ -306,12 +310,14 @@ static uint32_t input(uint32_t keys) {
     uint32_t pressed = keys & ~prev_keys;
     Uint64 now = SDL_GetTicks();
     prev_keys = keys;
-    int f1 = f1_pressed;
-    f1_pressed = 0;
+    int f1 = f1_pressed, ask = load_ask_pending;
+    f1_pressed = load_ask_pending = 0;
     if (place == SS_MENU_NONE) {
-        if (f1 && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
-        if (f1 || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
+        if ((f1 || ask) && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
+        if (f1 || ask || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
             cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = quit_asked = reset_asked = 0;
+            load_asked = ask && !f1, yes = 0;
+            blocked = keys;
             int rows[ROW_COUNT];
             page_rows(rows), cursor = rows[0];
             return 0;
@@ -330,7 +336,7 @@ static uint32_t input(uint32_t keys) {
     if (f1) { /* closes it wherever it is, as from its first page */
         if (typing) typing_end();
         if (controls_capturing()) controls_capture_cancel();
-        confirm = CONFIRM_NONE, released_wait = quit_asked = reset_asked = 0;
+        confirm = CONFIRM_NONE, released_wait = quit_asked = reset_asked = load_asked = 0;
         act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = 0;
     }
     apply(act, keys, left, now);
@@ -396,6 +402,12 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
     }
     if ((cheats_page || steam_page) && (act & (KEY_B | KEY_SELECT)) && !left) {
         cheats_page = steam_page = 0, cursor = settings_cursor, top = settings_top;
+        return;
+    }
+    if (load_asked) { /* the answer to "Load the quick save?": A loads, B keeps playing; both close the menu */
+        if (!left && !(act & (KEY_A | KEY_B))) return;
+        if ((act & KEY_A) && !left) rt_state_load_path[0] = 0, rt_state_request = RT_STATE_LOAD;
+        load_asked = 0, place = SS_MENU_NONE, blocked = keys;
         return;
     }
     if (quit_asked && act && !left) { /* the answer to "Quit to title?": A quits, any other key keeps playing */
@@ -473,6 +485,8 @@ uint32_t sysmenu_input(uint32_t keys) {
 
 int sysmenu_is_open(void) { return SDL_GetAtomicInt(&open_now); }
 void sysmenu_f1(void) { f1_pressed = 1; }
+void sysmenu_ask_load(void) { load_ask_pending = 1; }
+int sysmenu_asking_load(void) { return SDL_GetAtomicInt(&open_now) && load_asked; }
 
 /* ---- drawing ---- */
 
@@ -1039,6 +1053,10 @@ int sysmenu_question(const char **lines, int max, int *yes_chosen) {
         confirm_lines(lines);
         return 3;
     }
+    if (load_asked) {
+        lines[0] = ui_text("Load the quick save?"), lines[1] = ui_text("Play since it was saved is lost.");
+        return 2;
+    }
     if (quit_asked) {
         lines[0] = ui_text("Quit to title?"), lines[1] = ui_text("Deletes the resume point.");
         return 2;
@@ -1052,7 +1070,7 @@ int sysmenu_question(const char **lines, int max, int *yes_chosen) {
 
 void sysmenu_answer(int yes_chosen) {
     if (confirm) yes = yes_chosen, press(KEY_A);
-    else if (quit_asked || reset_asked) press(yes_chosen ? KEY_A : KEY_B);
+    else if (quit_asked || reset_asked || load_asked) press(yes_chosen ? KEY_A : KEY_B);
 }
 
 /* The touch screen's sections: the settings page's rows by what they change; the other pages, each its own. */

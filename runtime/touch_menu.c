@@ -369,6 +369,13 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
     T.nhits = 0;
     follow_menu();
     backdrop(layer, w, h);
+    if (sysmenu_asking_load()) { /* the pad's Quick load: its question alone, over the whole screen */
+        const char *q[3];
+        int yes, nq = sysmenu_question(q, 3, &yes);
+        T.choice = -1;
+        draw_question(layer, w, h, q, nq, yes);
+        return 1;
+    }
 
     /* the rows */
     int rows[MAX_ROWS], n = view_rows(rows), content = 0, lit = -1;
