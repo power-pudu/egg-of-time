@@ -14,7 +14,7 @@ overrides.txt and extra_code.txt, the headers the generated code includes (TinyC
 runtime/recomp.h and dispatch.h), libtcc1.a by ABI, TinyCC's licence, and kit.id, a hash of all of it, of the
 translator's sources (runtime/rom_extract.c, recomp_*.c) and of libtcc.so (a new one makes the phone build the game
 again).
-Signed with the debug keystore (~/.android/debug.keystore, made if missing)."""
+Signed with the debug keystore (~/.android/debug.keystore, made if missing), or with --release the release key."""
 import argparse
 import glob
 import hashlib
@@ -122,6 +122,8 @@ def main():
     ap.add_argument("--sdl", help="SDL3 source folder (default: the first build's)")
     ap.add_argument("--out", default="EggOfTime.apk")
     ap.add_argument("--version", help="release version X.Y.Z (default: the manifest's, dev)")
+    ap.add_argument("--release", action="store_true",
+                    help="sign with the release key (~/.android/eggoftime-release.jks, its password in eggoftime-release.pass)")
     ap.add_argument("builds", nargs="+")
     a = ap.parse_args()
 
@@ -164,6 +166,15 @@ def main():
         aligned = os.path.join(work, "aligned.apk")
         run(tool(build_tools, "zipalign"), "-p", "-f", "4", base, aligned)
 
+        if a.release:  # every release signed with this one key: Android installs an update only over the same key
+            keystore = os.path.join(os.path.expanduser("~"), ".android", "eggoftime-release.jks")
+            password = keystore[:-len(".jks")] + ".pass"
+            if not os.path.exists(keystore) or not os.path.exists(password):
+                sys.exit("no release key: %s and %s (never make a new one: published APKs would not update)" % (keystore, password))
+            run(tool(build_tools, "apksigner"), "sign", "--ks", keystore, "--ks-key-alias", "eggoftime", "--ks-pass", "file:" + password,
+                "--out", a.out, aligned)
+            print("built", a.out, "(release key)")
+            return
         keystore = os.path.join(os.path.expanduser("~"), ".android", "debug.keystore")
         if not os.path.exists(keystore):
             os.makedirs(os.path.dirname(keystore), exist_ok=True)
