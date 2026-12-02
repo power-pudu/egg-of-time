@@ -474,8 +474,8 @@ static int view_shader(const View *v) { return v == &primary && SETTING(SET_SHAD
 static int camera_smoothing(void) { return fps_values[SETTING(SET_FRAMERATE)] != 60 && fps_values[SETTING(SET_FRAMERATE)] != 30; }
 
 /* The main window shows the main screen of a layout that can be wide: single screen mode's, or the top screen
- * beside the second window (its field is as wide as in single screen mode). */
-static int wide_view(void) { return (ss_enabled() || secondary.win) && main_shown(&primary); }
+ * beside the second window or a second display (its field is as wide as in single screen mode). */
+static int wide_view(void) { return (ss_enabled() || screen_elsewhere()) && main_shown(&primary); }
 
 #define WIDE_MARGIN_MAX (96 + VIDEO_SLIDE_MAX) /* 21:9 at 192 rows, with camera smoothing's hidden columns */
 
