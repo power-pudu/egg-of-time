@@ -109,10 +109,19 @@ def kit_id(kit, ids):
     return digest.hexdigest()
 
 
+def version_args(version):
+    """aapt2's version name and code for a release (X.Y.Z: code X*10000 + Y*100 + Z, so updates install over it)."""
+    if not version:
+        return []
+    x, y, z = (int(n) for n in version.lstrip("v").split("."))
+    return ["--version-name", version.lstrip("v"), "--version-code", str(x * 10000 + y * 100 + z), "--replace-version"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sdl", help="SDL3 source folder (default: the first build's)")
     ap.add_argument("--out", default="EggOfTime.apk")
+    ap.add_argument("--version", help="release version X.Y.Z (default: the manifest's, dev)")
     ap.add_argument("builds", nargs="+")
     a = ap.parse_args()
 
@@ -133,7 +142,8 @@ def main():
 
         base, res = os.path.join(work, "base.apk"), os.path.join(work, "res.zip")
         run(tool(build_tools, "aapt2"), "compile", "--dir", os.path.join(HERE, "res"), "-o", res)  # the launcher icon
-        run(tool(build_tools, "aapt2"), "link", "-o", base, "--manifest", os.path.join(HERE, "AndroidManifest.xml"), "-I", android_jar, res)
+        run(tool(build_tools, "aapt2"), "link", "-o", base, "--manifest", os.path.join(HERE, "AndroidManifest.xml"), "-I", android_jar, res,
+            *version_args(a.version))
         with zipfile.ZipFile(base, "a", zipfile.ZIP_DEFLATED) as z:
             z.write(os.path.join(dex, "classes.dex"), "classes.dex")
             for build in a.builds:
