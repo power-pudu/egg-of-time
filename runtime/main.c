@@ -12,7 +12,7 @@
 #endif
 
 #include "battle_list.h"
-#include "shop_list.h"
+#include "game_list.h"
 #include "battle_ui.h"
 #include "cheevos.h"
 #include "controls.h"
@@ -777,7 +777,7 @@ int main(int argc, char **argv) {
             pulse_until = now_ms + PULSE_MS, pulse_next = now_ms + PULSE_GAP_MS;
         }
         if (now_ms < pulse_until) tap_keys |= pulse_key;
-        /* A shop's list (SS_TAP_LIST, shop_list.c): a press on it scrolls it under the finger (anywhere, until it is
+        /* A list of the game's items (SS_TAP_LIST, game_list.c: a shop's, the equipment's): a press on it scrolls it under the finger (anywhere, until it is
          * lifted), or is a tap (lifted having moved under BUI_DRAG_START rows): the chosen item touched (as the game
          * takes a finger on it), another made the chosen one. While the list does not scroll (four items at most, or
          * the game shows its purchase box) a tap touches where it began. */
@@ -786,15 +786,17 @@ int main(int argc, char **argv) {
         static float list_off;
         static BuiScroll list_scroll;
         static Uint64 list_until;
-        int l_count = 0, l_top = 0, l_cur = 0, l_ready = shop_list_place(&l_count, &l_top, &l_cur);
-        float l_max = (float)((l_count - SHOP_LIST_SHOWN) * SHOP_LIST_PITCH);
+        GlPlace lp = {0};
+        int l_ready = gl_place(&lp), l_count = lp.count, l_top = lp.top, l_cur = lp.cur;
+        float l_max = (float)SDL_max(l_count * GL_PITCH - lp.view, 0);
         if (!l_ready) {
             list_scroll = (BuiScroll){0}, list_cur_seen = -1;
-        } else if (l_cur != list_cur_seen) { /* the game's own view at first, then the chosen item kept in view */
-            float a = (float)(l_cur * SHOP_LIST_PITCH), b = a + SHOP_LIST_PITCH;
-            if (list_cur_seen < 0) list_off = (float)(l_top * SHOP_LIST_PITCH);
-            else if (a < list_off) list_off = a;
-            else if (b > list_off + SHOP_LIST_SHOWN * SHOP_LIST_PITCH) list_off = b - SHOP_LIST_SHOWN * SHOP_LIST_PITCH;
+        } else if (l_cur != list_cur_seen) { /* the game's own view at first; the chosen item kept in view (the view
+                                              * may show fewer rows than the game's) */
+            float a = (float)(l_cur * GL_PITCH), b = a + GL_PITCH;
+            if (list_cur_seen < 0) list_off = (float)(l_top * GL_PITCH);
+            if (a < list_off) list_off = a;
+            else if (b > list_off + lp.view) list_off = b - lp.view;
             list_cur_seen = l_cur;
         }
         if (tap_got == SS_TAP_LIST && !list_on) list_on = 1, list_moved = 0, list_bx = tx_, list_by = ty_, list_my = finger_main_y;
@@ -804,24 +806,24 @@ int main(int argc, char **argv) {
             int l_down = down || auto_finger;
             if (l_ready) battle_ui_scroll(&list_scroll, &list_off, l_max, l_down, (float)finger_main_y, now_ms);
             if (!l_down) {
-                int i = (list_my - SHOP_LIST_TOP + (int)list_off) / SHOP_LIST_PITCH;
+                int i = (list_my - lp.my0 + (int)list_off) / GL_PITCH;
                 if (list_moved) {
                     /* a drag: nothing touched */
                 } else if (!l_ready) {
                     list_tx = list_bx, list_ty = list_by, list_until = now_ms + LIST_PULSE_MS;
                 } else if (i == l_cur) {
-                    list_tx = SHOP_LIST_X + SHOP_LIST_W / 2, list_until = now_ms + LIST_PULSE_MS;
-                    list_ty = SHOP_LIST_TOP + SHOP_LIST_SHIFT + (l_cur - l_top) * SHOP_LIST_PITCH + SHOP_LIST_PITCH / 2;
+                    list_tx = lp.touch_x, list_until = now_ms + LIST_PULSE_MS;
+                    list_ty = lp.first_y + (l_cur - l_top) * GL_PITCH + GL_PITCH / 2;
                 } else if (i >= 0 && i < l_count) {
-                    shop_list_pick(i);
+                    gl_pick(i);
                 }
                 list_on = 0;
             }
         } else if (l_ready) {
             battle_ui_scroll(&list_scroll, &list_off, l_max, 0, 0, now_ms); /* a fling goes on */
         }
-        if (l_ready) list_off = SDL_clamp(list_off, 0.0f, l_max), shop_list_set_offset(list_off);
-        if (shop_list_touch(&list_tx, &list_ty)) list_until = now_ms + LIST_PULSE_MS; /* an item picked: its touch */
+        if (l_ready) list_off = SDL_clamp(list_off, 0.0f, l_max), gl_set_offset(list_off);
+        if (gl_touch(&list_tx, &list_ty)) list_until = now_ms + LIST_PULSE_MS; /* an item picked: its touch */
         if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (touching) {

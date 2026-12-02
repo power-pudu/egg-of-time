@@ -108,6 +108,7 @@
 #include "display.h"
 #include "rt.h"
 #include "shop_list.h"
+#include "equip_list.h"
 #include "ui_text.h"
 #include "single_screen.h"
 #include "system_menu.h"
@@ -950,6 +951,7 @@ static void compose_equip(Scene sc, uint32_t *main, const uint32_t *top, const u
     if (rt_r32(page + EQUIP_STATE) != EQUIP_PICKING && !equip_list_shown(bottom)) {
         for (int i = 0; i < 4; i++) equip_slot(main, bottom, i, (i & 1) * 128, EQ_GRID + (i >> 1) * EQ_ROW);
         equip_row = 0;
+        equip_list_leave();
         return;
     }
     /* Choosing: the slot at the left; the list's two rows around the cursor at the right (its own columns). The
@@ -962,6 +964,9 @@ static void compose_equip(Scene sc, uint32_t *main, const uint32_t *top, const u
     }
     int first = equip_row & ~1;
     blit(main, 128, EQ_GRID, bottom, 128, 36 + EQ_ROW * first, 128, 2 * EQ_ROW);
+    /* More than two items: the whole list, scrolled under the finger (equip_list.c; main.c, SS_TAP_LIST). */
+    if (equip_list_frame(page, bottom)) equip_list_draw(main);
+    add_tap(EQUIP_LIST_X, EQUIP_LIST_TOP, SCREEN_W, EQUIP_LIST_BOTTOM, SS_TAP_LIST, 0, 36 + EQ_ROW * first - EQ_GRID);
 }
 
 /* Field menu, Inventory and Techs pages (see the top). Top screen: a member every 56 rows from row 24, name (x 54-97) and
@@ -1926,7 +1931,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (sc.kind != SCENE_SHOP) shop_list_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
-    if (sc.kind != SCENE_EQUIP) equip_portrait = -1; /* the page opens with its member's portrait */
+    if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
     if (sc.kind != SCENE_ARENA_BATTLE) arena_item = -1, SDL_SetAtomicInt(&arena_choosing, 0);
     int paused = EGG_SINGLE_SCREEN && sc.kind == SCENE_FIELD && field_paused();
     int title_menu = sc.kind == SCENE_TITLE && rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU;

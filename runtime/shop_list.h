@@ -19,14 +19,4 @@ int shop_list_arrow(const uint32_t *bottom, int y0);
 /* Each frame that shows no shop. */
 void shop_list_leave(void);
 
-/* The main thread (main.c). 1 while the list scrolls: its items, the first the game shows and
- * the chosen one. */
-int shop_list_place(int *count, int *top, int *cur);
-/* The list's scroll, in rows past its first item's place. */
-void shop_list_set_offset(float offset);
-/* An item tapped (not the chosen one): brought into the game's rows; shop_list_touch then gives, once, where the
- * bottom screen is to be touched to choose it (as a finger would). */
-void shop_list_pick(int entry);
-int shop_list_touch(int *bx, int *by);
-
 #endif
