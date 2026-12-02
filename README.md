@@ -1,6 +1,7 @@
 # Egg of Time
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/powerpudu)
+[![Get it on RecompStore](https://recompstore.com/assets/press/badge-dark.svg)](https://recompstore.com/)
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/943-chrono-trigger/)
 
 **A native PC port of *Chrono Trigger* for Nintendo DS**, for Windows, Linux and macOS.
@@ -173,7 +174,7 @@ The DS shows the game on two screens. Egg of Time shows it on one by default:
 - **Zoom out** (System Settings; Off by default, 85% or 77%, which is 80% above 60 fps): shows more of the world while exploring, in battle and
   on the world map, in single screen mode. Text boxes and battle menus keep their size and place. Very wide aspect
   ratios zoom out less. Pixel art looks best with a high internal resolution or the Sharp filter.
-- **Resolution**: 1x (256×192) up to 11x (2816×2112), or Auto.
+- **Resolution**: 1x (256Ã—192) up to 11x (2816Ã—2112), or Auto.
 - **Framerate**: 30 to 144 fps or unlimited. Above 60 fps, scrolling is smoothed: the camera glides between the
   game's frames. The game itself still runs at 60, so timing, animation, sound and input are unchanged.
 - **Filters**: Pixel, Sharp (default), Smooth, or LCD (the DS screen's pixel grid).
@@ -269,7 +270,7 @@ The defaults below can be changed in System Settings > Controls.
 | X / Y | S / A | North / West button |
 | L / R | Q / W | Shoulder buttons |
 | START / SELECT | Enter / Backspace | Start / Back |
-| Touch screen | Mouse, when the bottom screen is shown | — |
+| Touch screen | Mouse, when the bottom screen is shown | â€” |
 | Fast forward (hold) | Left Shift | Right trigger |
 | Exit game (hold 3 seconds) | Esc | Back |
 

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Egg of Time",
+  "repo": "power-pudu/egg-of-time",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Chrono Trigger DS ROM (.nds): USA, Europe or Japan.",
+      "formats": [{ "type": "file", "extensions": ["nds"] }],
+      "check": { "ids": ["YQUE", "YQUP", "YQUJ"] }
+    }
+  ],
+  "start": {
+    "program": ["Egg of Time.exe", "EggOfTime-x86_64.AppImage", "Egg of Time.app", "Egg of Time"],
+    "args": ["{input:game}"]
+  },
+  "saves": [
+    "{install}/rom/*.sav",
+    "{install}/eggoftime.ini",
+    "{local}/EggOfTime/rom/*.sav",
+    "{local}/EggOfTime/eggoftime.ini"
+  ],
+  "system": {
+    "windows": { "version": "10" },
+    "macos": { "version": "13" }
+  }
+}

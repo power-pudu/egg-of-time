@@ -342,6 +342,8 @@ def main():
     readme = "README.txt" if WINDOWS else "README-macos.txt" if MACOS else "README-linux.txt"
     copy(os.path.join(ROOT, "res", "release", readme), os.path.join(out, "README.txt"))
     copy(os.path.join(ROOT, "LICENSE.md"), os.path.join(out, "LICENSE.md"))
+    # RecompLauncher reads it from the top of the release (and from the AppImage's root, made from this folder).
+    copy(os.path.join(ROOT, "recomplauncher.json"), os.path.join(out, "recomplauncher.json"))
     implib = os.path.join(args.build, "libeggoftime.a")
     if WINDOWS:
         copy(implib, os.path.join(kit, "lib", "libeggoftime.a"))
