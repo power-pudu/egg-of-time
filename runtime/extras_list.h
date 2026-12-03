@@ -9,7 +9,7 @@
  * left out of a narrowed list's buttons. */
 enum { XL_X = 16, XL_W = 192, XL_MAX_CUT = 120 };
 /* The pages. */
-enum { XL_THEATER = 1, XL_GALLERY };
+enum { XL_THEATER = 1, XL_GALLERY, XL_MUSIC };
 
 /* Game thread, each frame of a page (obj: its scene), the list put at column x0, rows y0 to y1 - 1 of the main
  * screen; 0 while the list is not the one shown (the game's own picture then). */

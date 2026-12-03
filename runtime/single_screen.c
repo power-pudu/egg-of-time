@@ -96,6 +96,9 @@
  *     as the Theater's and the help bar on the bottom one. The main screen shows the titles in a narrow list with the
  *     illustration, made smaller, beside it, over the help bar with a "{Y} Full screen" button; Y shows the
  *     illustration alone (compose_gallery).
+ *   - Extras, the Music Box (ov009): the title bar, the logo and the player (track number, title, Play/Stop) on the
+ *     top screen, the tracks' list as the Theater's and the help bar on the bottom one. The main screen shows the
+ *     player's Play / Stop bar, the list under it and the help bar (compose_music).
  *   - Age selector (ov012, time travel): the chosen age's map on the top screen, the ring of ages with the age's
  *     name, A Warp and B on the bottom one. The main screen shows the bottom screen with the ring and name moved
  *     left (a second picture of the bottom screen, swirl and buttons in place) and the map at half size beside the
@@ -128,7 +131,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -209,6 +212,7 @@ static Scene current(void) {
     if (vt == 0x0214d6b0u && rt_overlay_resident(9)) sc.kind = SCENE_EXTRAS; /* ov009: the title's Extras menu */
     if (vt == 0x0214df5cu && rt_overlay_resident(9)) sc.kind = SCENE_THEATER; /* ov009: Extras, the Theater */
     if (vt == 0x0214f078u && rt_overlay_resident(9)) sc.kind = SCENE_GALLERY; /* ov009: Extras, the Art Gallery */
+    if (vt == 0x0214f970u && rt_overlay_resident(9)) sc.kind = SCENE_MUSIC; /* ov009: Extras, the Music Box */
     if (vt == ARENA_PREP && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_PREP;
     if (vt == ARENA_BATTLE && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_BATTLE;
     if (vt == ARENA_RESULT && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_RESULT;
@@ -1269,6 +1273,27 @@ static void compose_theater(Scene sc, uint32_t *main, const uint32_t *top, const
     add_tap(XL_X, Y0, XL_X + XL_W, Y1, SS_TAP_LIST, 0, XL_FIRST_Y - Y0);
 }
 
+/* Extras, the Music Box (see the top). Top screen: the player in rows 126-185 (x 16-239) under the logo: the track's
+ * number and title, then the Play / Stop bar (rows 158-183). Main screen: the bar alone at the top (the number and
+ * title tell nothing the list does not), the list under it (the Theater's), the help bar. */
+#define MUSIC_BAR_Y 158
+#define MUSIC_BAR_H 26
+#define MUSIC_BAR_TO 2
+#define MUSIC_BAR_X0 16
+#define MUSIC_BAR_X1 240
+
+static void compose_music(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { Y0 = MUSIC_BAR_TO + MUSIC_BAR_H + 2, Y1 = HELP_BAR_Y - 4 };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    if (!xl_frame(XL_MUSIC, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    extras_backdrop(main, bottom, 0, HELP_BAR_Y);
+    for (int y = 0; y < MUSIC_BAR_H; y++) /* the bar's columns alone, on the bottom screen's backdrop */
+        cp(main + (MUSIC_BAR_TO + y) * SCREEN_W + MUSIC_BAR_X0, top + (MUSIC_BAR_Y + y) * SCREEN_W + MUSIC_BAR_X0,
+           (MUSIC_BAR_X1 - MUSIC_BAR_X0) * 4);
+    xl_draw(main);
+    add_tap(XL_X, Y0, XL_X + XL_W, Y1, SS_TAP_LIST, 0, XL_FIRST_Y - Y0);
+}
+
 /* Extras, the Art Gallery (see the top). Top screen: the chosen illustration on black. Bottom screen: as the
  * Theater's. Main screen: the list (the titles alone, narrow) from column 4, rows 4-163, the illustration beside it
  * (its box on the top screen: what differs from the corner's colour) made smaller to fit, centred, over the
@@ -2053,7 +2078,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (taps) taps->n = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
-    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY) xl_leave();
+    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC) xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
@@ -2135,6 +2160,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         break;
     case SCENE_GALLERY:
         compose_gallery(sc, main, top, bottom);
+        break;
+    case SCENE_MUSIC:
+        compose_music(sc, main, top, bottom);
         break;
     case SCENE_SHOP:
         compose_shop(sc, main, top, bottom);

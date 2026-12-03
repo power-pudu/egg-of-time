@@ -83,3 +83,5 @@ ov012 0212877c rt_ct_shop_input wrap
 ov009 02125bc8 rt_ct_theater_input wrap
 # The Art Gallery, likewise.
 ov009 02127c20 rt_ct_gallery_input wrap
+# The Music Box, likewise.
+ov009 02129d34 rt_ct_music_input wrap

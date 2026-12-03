@@ -21,6 +21,11 @@
  * drawn narrow, for the picture beside it: the titles' buttons alone (no number), the middle of each left out as far
  * as the longest title allows.
  *
+ * The Music Box (ov009) likewise: row i is track i, its title string i in bgm.msg, open by a bit at 0x02072088 +
+ * 0x248c (main 0x0202ddd4); its rows drawn by ov009 0x0212bf78. While a track plays its list widget is off (u16 at
+ * +0x19f2 0): the game shows the rows dimmed and the playing one (the chosen one) lit without a frame, two more
+ * states kept as the others.
+ *
  * Game thread: the compose (ss_compose) and the scene's input (rt_ct_theater_input). Main thread: the finger, through
  * game_list.c. */
 #include "extras_list.h"
@@ -41,14 +46,16 @@
 #define TH_TITLE 30              /* ex_illust.msg: the first movie's title */
 #define EXTRAS_SEEN GAME_ADDR(0x0207450eu, 0x0207452eu) /* bits by movie (main 0x0202dc0c: 0x02072088 + 0x2486) */
 #define ART_SEEN (EXTRAS_SEEN + 2u)                     /* bits by illustration (main 0x0202dcb0: + 0x2488) */
+#define MUSIC_SEEN (EXTRAS_SEEN + 6u)                   /* bits by track (main 0x0202ddd4: + 0x248c) */
+#define LIST_ON 0x19f2u /* u16: the list widget on (0 while the Music Box plays a track: the rows dimmed) */
 
-enum { SHOWN = 5, FIRST_Y = 14, NUM_W = 32, TITLE_W = XL_W - NUM_W, MAX_ROWS = 64, STATES = 3 }; /* states: plain, chosen, locked */
-enum { PLAIN, CHOSEN, LOCKED };
+enum { SHOWN = 5, FIRST_Y = 14, NUM_W = 32, TITLE_W = XL_W - NUM_W, MAX_ROWS = 128, STATES = 5 };
+enum { PLAIN, CHOSEN, LOCKED, DIMMED, LIT }; /* the last two: the Music Box's rows while a track plays */
 
 typedef struct Page {
     int kind; /* XL_THEATER.. */
     const char *msg;
-    int count, cur, top;
+    int count, cur, top, off; /* off: the list widget switched off */
     int string[MAX_ROWS];
     uint8_t open[MAX_ROWS];
 } Page;
@@ -90,7 +97,10 @@ static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int 
 
 static const uint32_t *band(const uint32_t *bottom, int k) { return &bottom[(FIRST_Y + k * GL_PITCH) * 256 + XL_X]; }
 
-static int state_of(const Page *p, int i) { return i == p->cur ? CHOSEN : p->open[i] ? PLAIN : LOCKED; }
+static int state_of(const Page *p, int i) {
+    if (p->off) return i == p->cur ? LIT : DIMMED;
+    return i == p->cur ? CHOSEN : p->open[i] ? PLAIN : LOCKED;
+}
 
 /* How many of the masked pixels the rows given show in one colour per value, of total (want: found as it goes). */
 static int agreement(const uint32_t *bottom, uint8_t (*masks)[XL_W * GL_PITCH], const int *rows, int nrows,
@@ -180,10 +190,12 @@ static int saturated(uint32_t p) {
     return SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 60;
 }
 
-/* The game shows its rows as read: the chosen one framed in colour (its left edge), the others not. */
+/* The game shows its rows as read: the chosen one framed in colour (its left edge), the others not; none framed
+ * while a track plays. */
 static int rows_as_read(const uint32_t *bottom) {
     for (int k = 0; k < SHOWN && X.p.top + k < X.p.count; k++)
-        if (saturated(band(bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256]) != (X.p.top + k == X.p.cur)) return 0;
+        if (saturated(band(bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256]) != (!X.p.off && X.p.top + k == X.p.cur))
+            return 0;
     return 1;
 }
 
@@ -195,26 +207,28 @@ void xl_leave(void) {
     publish();
 }
 
-/* The page's rows (the Theater's and the Art Gallery's scenes keep them alike). */
+/* The page's rows (the pages' scenes keep them alike). */
 static int read_page(int kind, uint32_t obj, Page *p) {
     int count = (int)rt_r16(obj + TH_COUNT), cur = (int)rt_r16(obj + TH_CUR);
     uint32_t list = rt_r32(obj + TH_LIST);
     if (count <= 0 || count > MAX_ROWS || cur >= count || list >> 24 != 0x02) return 0;
     int row = (int)rt_r16(list + 0x578);
     if (row < 0 || row >= SHOWN || row > cur) return 0;
-    p->kind = kind, p->msg = "ex_illust.msg", p->count = count, p->cur = cur, p->top = cur - row;
+    p->kind = kind, p->msg = kind == XL_MUSIC ? "bgm.msg" : "ex_illust.msg";
+    p->count = count, p->cur = cur, p->top = cur - row;
+    p->off = rt_r16(obj + LIST_ON) == 0;
     for (int i = 0; i < count; i++)
         if (kind == XL_THEATER) {
             int movie = (int)rt_r32(TH_ORDER + 4u * (uint32_t)i);
             p->string[i] = TH_TITLE + movie, p->open[i] = (uint8_t)bit(EXTRAS_SEEN, movie, 16);
         } else
-            p->string[i] = i, p->open[i] = (uint8_t)bit(ART_SEEN, i, 32);
+            p->string[i] = i, p->open[i] = (uint8_t)bit(kind == XL_MUSIC ? MUSIC_SEEN : ART_SEEN, i, 72);
     return 1;
 }
 
 /* The columns to leave out of the titles' buttons: as many as the longest title leaves free (4 each side), even. */
 static int cut_for(const Page *p) {
-    if (p->kind == XL_THEATER) return 0;
+    if (p->kind != XL_GALLERY) return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
         int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
@@ -244,7 +258,7 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
 }
 
 /* The first column drawn: the number's cell left out on a page with a picture. */
-static int first_col(void) { return X.p.kind == XL_THEATER ? 0 : NUM_W; }
+static int first_col(void) { return X.p.kind == XL_GALLERY ? NUM_W : 0; }
 
 int xl_width(void) { return XL_W - X.cut - first_col(); }
 
@@ -277,6 +291,7 @@ void xl_draw(uint32_t *main) {
 static void page_input(CPU *cpu, uint32_t rows_draw, uint32_t frame) {
     uint32_t base = R[0], obj = base - 4;
     int i = X.on ? gl_take_pick() : -1;
+    if (X.p.off) i = -1; /* the list is the game's to leave alone then */
     uint32_t list = rt_r32(obj + TH_LIST);
     if (i >= 0 && i < X.p.count && list >> 24 == 0x02) {
         int cur = (int)rt_r16(obj + TH_CUR), row = (int)rt_r16(list + 0x578), top = cur - row;
@@ -300,3 +315,7 @@ void rt_ct_theater_input(CPU *cpu) { page_input(cpu, 0x021271d4u, 0x02125bc8u); 
 /* ov009 0x02127c20, the Art Gallery's frame; its rows drawn by ov009 0x021292c4. */
 RT_API void rt_ct_gallery_input(CPU *cpu);
 void rt_ct_gallery_input(CPU *cpu) { page_input(cpu, 0x021292c4u, 0x02127c20u); }
+
+/* ov009 0x02129d34, the Music Box's frame; its rows drawn by ov009 0x0212bf78. */
+RT_API void rt_ct_music_input(CPU *cpu);
+void rt_ct_music_input(CPU *cpu) { page_input(cpu, 0x0212bf78u, 0x02129d34u); }
