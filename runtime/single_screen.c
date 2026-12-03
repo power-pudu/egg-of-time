@@ -1165,15 +1165,17 @@ static void save_text(uint32_t *main, int dx, int dy, const uint32_t *top, int s
     }
 }
 
-static int save_portrait(const uint32_t *bottom, int sy, int k) { /* whether the file at row sy has member k */
-    for (int y = sy + 22; y < sy + 34; y += 2) {
-        for (int x = SAVE_PORTRAIT_X[k] + 2; x < SAVE_PORTRAIT_X[k] + 14; x += 2) {
-            uint32_t p = bottom[y * SCREEN_W + x];
-            int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
-            if (SDL_abs(r - b) > 40 || SDL_abs(r - g) > 40) return 1; /* the stone is grey-blue */
-        }
+/* Whether the file at row sy has member k: its portrait's white frame (rows 20 and 34, columns 0 and 14 of its place).
+ * Not by colour: the panel is coloured in most Window Designs (wood, green, blue), and an empty file taken for a used
+ * one had its "Empty" covered by the number and portrait blits. */
+static int save_portrait(const uint32_t *bottom, int sy, int k) {
+    int x0 = SAVE_PORTRAIT_X[k];
+    for (int i = 0; i <= 14; i++) {
+        if ((bottom[(sy + 20) * SCREEN_W + x0 + i] & 0xFFFFFF) != 0xFFFFFF || (bottom[(sy + 34) * SCREEN_W + x0 + i] & 0xFFFFFF) != 0xFFFFFF ||
+            (bottom[(sy + 20 + i) * SCREEN_W + x0] & 0xFFFFFF) != 0xFFFFFF || (bottom[(sy + 20 + i) * SCREEN_W + x0 + 14] & 0xFFFFFF) != 0xFFFFFF)
+            return 0;
     }
-    return 0;
+    return 1;
 }
 
 static int save_shown = -1; /* the row of the file last seen highlighted (the cursor pulses up to near white) */
