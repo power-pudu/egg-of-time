@@ -247,6 +247,72 @@ void gl_draw(const GameList *l, uint32_t *main, int off, int cur) {
     }
 }
 
+/* ---- text from any of the game's text files, for other lists (extras_list.c) ---- */
+
+enum { TEXT_FILES = 8 };
+static struct { char msg[48]; Source o[SOURCE_COUNT]; int tried; } texts[TEXT_FILES];
+
+/* The text file msg (a name in msg/big and msg/small) with each folder's font; NULL if neither is read. */
+static Source *text_source(const char *msg, int fs) {
+    for (int i = 0; i < TEXT_FILES; i++) {
+        if (!texts[i].tried) {
+            SDL_strlcpy(texts[i].msg, msg, sizeof texts[i].msg);
+            texts[i].tried = 1;
+            if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
+            static const char *const dirs[SOURCE_COUNT] = {"msg/big/", "msg/small/"};
+            for (int k = 0; k < SOURCE_COUNT; k++) {
+                char font[64], path[96];
+                SDL_snprintf(font, sizeof font, "%smsgcmn.fnt", dirs[k]);
+                SDL_snprintf(path, sizeof path, "%s%s", dirs[k], msg);
+                open_source(&texts[i].o[k], font, path);
+            }
+        }
+        if (!SDL_strcmp(texts[i].msg, msg)) return texts[i].o[fs].ok ? &texts[i].o[fs] : NULL;
+    }
+    return NULL;
+}
+
+int gl_text_glyphs(const char *msg, int fs, int s, int *g) {
+    const Source *o = text_source(msg, fs);
+    return o ? name_glyphs(o, s, g) : 0;
+}
+
+int gl_text_number(const char *msg, int fs, const char *digits, int *g) {
+    const Source *o = text_source(msg, fs);
+    int n = 0;
+    for (; o && digits[n] && n < GLYPHS; n++) {
+        const uint8_t *t = o->font.data + 12 + 2 * (uint8_t)digits[n];
+        int gl = t[0] | t[1] << 8;
+        if (gl >= o->font.count) return 0;
+        g[n] = gl;
+    }
+    return o ? n : 0;
+}
+
+int gl_text_width(const char *msg, int fs, const int *g, int n) {
+    const Source *o = text_source(msg, fs);
+    return o ? width_of(o, g, n) : 0;
+}
+
+int gl_text_height(const char *msg, int fs) {
+    const Source *o = text_source(msg, fs);
+    return o ? o->font.height : 0;
+}
+
+void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h) {
+    const Source *o = text_source(msg, fs);
+    for (int k = 0; o && k < n; k++) {
+        const uint8_t *r = gfx_font_glyph(&o->font, g[k]);
+        if (!r) continue;
+        for (int gy = 0; gy < o->font.height; gy++)
+            for (int gx = 0; gx < r[1] * 8 / o->font.bpp; gx++) {
+                int v = gfx_font_px(&o->font, r, gx, gy), px = x + gx, py = y + gy;
+                if (v && px >= 0 && px < w && py >= 0 && py < h) mask[py * w + px] = (uint8_t)v;
+            }
+        x += r[0];
+    }
+}
+
 /* ---- the finger ---- */
 
 static SDL_AtomicInt pub;       /* on: 1 << 24 | count << 16 | top << 8 | cur; else 0 */

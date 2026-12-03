@@ -555,21 +555,21 @@ static const char *row_value(int i, int w) {
     static char buf[16];
     int done, total;
     float share;
-    if (i == ROW_STEAM) return ui_text("A: Go to Config");
-    if (i == ROW_STEAM_PATH) return fit(ui_text(se_available() ? "Connected!" : "Press A to search folder"), w);
-    if (i == ROW_CONTROLS) return ui_text("A: change");
+    if (i == ROW_STEAM) return ui_text("{A} Go to Config");
+    if (i == ROW_STEAM_PATH) return fit(ui_text(se_available() ? "Connected!" : "{A} Search folder"), w);
+    if (i == ROW_CONTROLS) return ui_text("{A} change");
     if (i == ROW_CHEATS) { /* On while any cheat is */
         int on = 0;
         for (int c = SET_CHEATS; c < SET_COUNT; c++) on |= display_setting_get(c);
         return ui_text(on ? "On" : "Off");
     }
-    if (i == ROW_QUIT) return fit(ui_text(quit_asked && cursor == ROW_QUIT ? "Sure? A: Yes  B: No" : "A: quit"), w);
+    if (i == ROW_QUIT) return fit(ui_text(quit_asked && cursor == ROW_QUIT ? "Sure? {A} Yes  {B} No" : "{A} quit"), w);
     if (i == ROW_CHEEVOS) {
         int st = cheevos_state();
-        return st == CHEEVOS_LOGGED_IN ? fit(cheevos_user(), w) : ui_text(st == CHEEVOS_LOGGING_IN ? "Logging in..." : "A: log in");
+        return st == CHEEVOS_LOGGED_IN ? fit(cheevos_user(), w) : ui_text(st == CHEEVOS_LOGGING_IN ? "Logging in..." : "{A} log in");
     }
     if (i != ROW_DUMP && i != ROW_DUMP_AUDIO) return fit(ui_text(display_setting_label(i, display_setting_get(i))), w);
-    if (!(i == ROW_DUMP ? gfxdump_running() : sounddump_running())) return ui_text("A: dump");
+    if (!(i == ROW_DUMP ? gfxdump_running() : sounddump_running())) return ui_text("{A} dump");
     dump_progress(&done, &total, &share);
     SDL_snprintf(buf, sizeof buf, "%d%%", (int)(share * 100));
     return buf;
@@ -652,7 +652,7 @@ static const char *field_value(int row, int w) {
     static char buf[80];
     const char *text = row == CH_NAME ? ch_name : ch_password;
     if (row == CH_NAME && cheevos_state() == CHEEVOS_LOGGED_IN) return fit(cheevos_user(), w);
-    if (!text[0] && typing != row) return ui_text("A: type");
+    if (!text[0] && typing != row) return ui_text("{A} type");
     size_t n = 0;
     if (row == CH_PASSWORD) {
         for (const char *p = text; *p && n < 40; p++) {
@@ -787,7 +787,7 @@ static void draw_cheevos(uint32_t *s) {
             UiRect b = {6, y, 244, ROW_H};
             ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
             if (sel) ui_frame(s, b, UI_TEAL);
-            const char *label = rows[r] == CH_RESET                        ? (reset_asked && sel ? "Reset all? A: Yes  B: No" : "Reset Egg of Time achievements")
+            const char *label = rows[r] == CH_RESET                        ? (reset_asked && sel ? "Reset all? {A} Yes  {B} No" : "Reset Egg of Time achievements")
                                 : rows[r] == CH_LOGOUT                     ? "Log out"
                                 : cheevos_state() == CHEEVOS_LOGGING_IN ? "Logging in..."
                                                                         : "Log in";
@@ -824,12 +824,12 @@ static const char *cheevos_footer(void) {
     switch (rows[ch_cursor]) {
     case CH_RA: return ui_text("Achievements of retroachievements.org.");
     case CH_LOCAL: return ui_text("Kept on this computer, while logged out.");
-    case CH_RESET: return ui_text(reset_asked ? "A: forget them all. B: keep them." : "Forget every Egg of Time achievement.");
+    case CH_RESET: return ui_text(reset_asked ? "{A} forget them all. {B} keep them." : "Forget every Egg of Time achievement.");
     case CH_NAME:
         return ui_text(cheevos_state() == CHEEVOS_LOGGED_IN ? "Achievements unlock as you play." : "Your retroachievements.org name.");
     case CH_PASSWORD: return ui_text("Only a login token is saved.");
     case CH_LOGIN: return ui_text("No keyboard? See retroachievements.ini");
-    default: return ui_text("A: log out.");
+    default: return ui_text("{A} log out.");
     }
 }
 
@@ -871,16 +871,16 @@ void sysmenu_draw(uint32_t *s) {
 
     const char *footer = ui_text(descriptions[cursor]);
     if (cursor == SET_SHADER && display_shader_path()) footer = fit(display_shader_path(), 208);
-    if (confirm) footer = ui_text("A: confirm.  B: not now.");
+    if (confirm) footer = ui_text("{A} confirm.  {B} not now.");
     else if (dumping() && !controls_page && !cheevos_page) footer = ui_text("Closing the menu leaves it running.");
     else if (controls_page && controls_capturing() && controls_capture_conflict()) {
         static char used[96];
         SDL_snprintf(used, sizeof used, ui_text("%s uses that one. Press another."), ui_text(controls_capture_conflict()));
         footer = used;
     } else if (controls_page && controls_capturing()) footer = ui_text(ctl_pad ? "Press a gamepad button. Esc: cancel." : "Press a key. Esc: cancel.");
-    else if (controls_page) footer = ui_text(ctl_cursor == ROW_RESET ? "A: restore the default controls." :
+    else if (controls_page) footer = ui_text(ctl_cursor == ROW_RESET ? "{A} restore the default controls." :
                                              ctl_cursor == CTL_EXIT_GAME ? "Hold for 3 seconds to exit the game." :
-                                             "A: change.  Left/Right: key or pad.");
+                                             "{A} change.  Left/Right: key or pad.");
     else if (cheevos_page) footer = cheevos_footer();
     ui_panel(s, (UiRect){0, 166, 222, 26}, &UI_BAR);
     draw_lines(s, footer, 8, ui_text_width(footer) <= 208 ? 175 : 170, 208, UI_WHITE);
@@ -965,7 +965,7 @@ SmRow sysmenu_row(int row, int value_w) {
         r.lit = c == ctl_cursor;
         if (c == ROW_RESET) {
             r.title = ui_text("Reset to defaults");
-            r.description = ui_text("A: restore the default controls.");
+            r.description = ui_text("{A} restore the default controls.");
             return r;
         }
         int capturing = controls_capturing() && r.lit;

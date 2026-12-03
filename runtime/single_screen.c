@@ -86,6 +86,16 @@
  *     the top screen; a notice in a box ("You can now visit the Dimensional Vortex!", A) on the bottom one. The main
  *     screen shows the top screen's three lines packed closer over the box, made smaller, and the Yes / No buttons
  *     when shown (compose_clear), or the top screen alone without a box.
+ *   - Extras (ov009, from the title's menu): the title bar and the logo on the top screen; the same title bar and
+ *     logo with the buttons (Theater, Art Gallery...) and the description on the bottom one. The main screen shows
+ *     the bottom screen.
+ *   - Extras, the Theater (ov009): the title bar and the logo on the top screen, the movies (five shown, a scroll bar)
+ *     and the help bar on the bottom one. The main screen shows the title bar, the whole list scrolling under the
+ *     finger (extras_list.c) and the help bar (compose_theater).
+ *   - Extras, the Art Gallery (ov009): the chosen illustration on the top screen (on black), the illustrations' list
+ *     as the Theater's and the help bar on the bottom one. The main screen shows the titles in a narrow list with the
+ *     illustration, made smaller, beside it, over the help bar with a "{Y} Full screen" button; Y shows the
+ *     illustration alone (compose_gallery).
  *   - Age selector (ov012, time travel): the chosen age's map on the top screen, the ring of ages with the age's
  *     name, A Warp and B on the bottom one. The main screen shows the bottom screen with the ring and name moved
  *     left (a second picture of the bottom screen, swirl and buttons in place) and the map at half size beside the
@@ -101,7 +111,7 @@
  *     (display.c), since the field's picture slides with camera smoothing and the map must not. Left out in
  *     battles and while the text box would be under it.
  *   - Everything else, the intro movie included, shows the top screen as it is; while the field is paused,
- *     with "Press SELECT to open System Settings" at the bottom (the menu opens from there too). */
+ *     with "{SELECT} System Settings" (SELECT as its button) at the bottom (the menu opens from there too). */
 #include <SDL3/SDL.h>
 
 #include "dispatch.h"
@@ -109,6 +119,8 @@
 #include "rt.h"
 #include "shop_list.h"
 #include "equip_list.h"
+#include "extras_list.h"
+#include "ui_panel.h"
 #include "ui_text.h"
 #include "single_screen.h"
 #include "system_menu.h"
@@ -116,7 +128,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -194,6 +206,9 @@ static Scene current(void) {
     if (vt == GAME_ADDR(0x02158290u, 0x021582f0u) && rt_overlay_resident(12)) sc.kind = SCENE_AGES; /* ov012: the age selector (time travel) */
     if (vt == 0x02127c40u && rt_overlay_resident(6)) sc.kind = SCENE_CREDITS; /* ov006: the staff credits */
     if (vt == 0x0212792cu && rt_overlay_resident(6)) sc.kind = SCENE_CLEAR;   /* ov006: the game Clear screen */
+    if (vt == 0x0214d6b0u && rt_overlay_resident(9)) sc.kind = SCENE_EXTRAS; /* ov009: the title's Extras menu */
+    if (vt == 0x0214df5cu && rt_overlay_resident(9)) sc.kind = SCENE_THEATER; /* ov009: Extras, the Theater */
+    if (vt == 0x0214f078u && rt_overlay_resident(9)) sc.kind = SCENE_GALLERY; /* ov009: Extras, the Art Gallery */
     if (vt == ARENA_PREP && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_PREP;
     if (vt == ARENA_BATTLE && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_BATTLE;
     if (vt == ARENA_RESULT && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_RESULT;
@@ -370,6 +385,20 @@ static void hold_classic(void) {
     if (!(rt_r8(cfg + 2) & 0x80u)) rt_w8(cfg + 2, rt_r8(cfg + 2) | 0x80u);
 }
 
+/* The Art Gallery's picture shown alone (compose_gallery): Y shows it, and Y, A or B the list again. Those keys
+ * are the runtime's while it is shown, and the one that ended it until let go (the game would leave, or choose). */
+static int gallery_full;
+static uint32_t gallery_prev, gallery_held;
+
+static uint32_t gallery_keys(uint32_t keys) {
+    uint32_t pressed = keys & ~gallery_prev;
+    gallery_prev = keys;
+    if (pressed & KEY_Y) gallery_full = !gallery_full, gallery_held |= KEY_Y;
+    else if (gallery_full && pressed & (KEY_A | KEY_B)) gallery_full = 0, gallery_held |= pressed & (KEY_A | KEY_B);
+    gallery_held &= keys;
+    return keys & ~gallery_held & ~(gallery_full ? KEY_A | KEY_B | KEY_Y : 0u);
+}
+
 uint32_t ss_game_keys(uint32_t keys) {
     static int seen = SCENE_OTHER;
     hold_classic();
@@ -383,7 +412,9 @@ uint32_t ss_game_keys(uint32_t keys) {
         options_wrap = 0;
         party_techs = 0;
         party_held = keys;
+        gallery_full = 0, gallery_prev = keys, gallery_held = 0;
     }
+    if (sc.kind == SCENE_GALLERY) return gallery_keys(keys);
     if (sc.kind == SCENE_EQUIP) return equip_keys(sc, keys);
     if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
     if (sc.kind == SCENE_OPTIONS) return options_keys(sc, keys);
@@ -1213,6 +1244,97 @@ static void compose_save(uint32_t *main, const uint32_t *top, const uint32_t *bo
     menu_bar(main, top, SAVE_BAR_TO);
 }
 
+/* Extras, the Theater (ov009; see the top). Top screen: the title bar (rows 0-23) over the logo. Bottom screen: the
+ * movies, five shown as bands of 28 rows from row 14 with a scroll bar beside them, and the help bar (rows 168-191).
+ * Main screen: the title bar, then the whole list scrolling under the finger (extras_list.c) on the backdrop, then the
+ * help bar; while the list is not matched yet, the bottom screen as it is. */
+#define TITLE_BAR_H 24
+#define HELP_BAR_Y 168
+
+#define XL_FIRST_Y 14 /* the game's first band */
+
+/* Rows y0 to y1 - 1 of the main screen: the bottom screen's backdrop, its stripes running across as at its left edge. */
+static void extras_backdrop(uint32_t *main, const uint32_t *bottom, int y0, int y1) {
+    for (int y = y0; y < y1; y++)
+        for (int x = 0; x < SCREEN_W; x++) main[y * SCREEN_W + x] = bottom[y * SCREEN_W + (x & 15)];
+}
+
+static void compose_theater(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { Y0 = TITLE_BAR_H, Y1 = TITLE_BAR_H + 5 * 28 };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    if (!xl_frame(XL_THEATER, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    cp(main, top, SCREEN_W * TITLE_BAR_H * 4);
+    extras_backdrop(main, bottom, TITLE_BAR_H, HELP_BAR_Y);
+    xl_draw(main);
+    add_tap(XL_X, Y0, XL_X + XL_W, Y1, SS_TAP_LIST, 0, XL_FIRST_Y - Y0);
+}
+
+/* Extras, the Art Gallery (see the top). Top screen: the chosen illustration on black. Bottom screen: as the
+ * Theater's. Main screen: the list (the titles alone, narrow) from column 4, rows 4-163, the illustration beside it
+ * (its box on the top screen: what differs from the corner's colour) made smaller to fit, centred, over the
+ * backdrop; the help bar, with a "{Y} Full screen" button over its right end left of the game's B. Y (the key, or
+ * that button) shows the top screen alone, and Y, A, B (or a tap anywhere) the list again (gallery_keys); the D-pad
+ * still moves through the illustrations meanwhile. The game slides a new illustration in: while its box changes, the last one that held
+ * still stays. */
+#define GALLERY_X 4
+#define GALLERY_Y0 4
+#define GALLERY_Y_X1 220 /* the Y button ends left of the game's B */
+#define GALLERY_Y_Y0 174 /* its label on the help text's rows (177-183) */
+
+static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { Y1 = HELP_BAR_Y - 4 };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    if (!xl_frame(XL_GALLERY, sc.obj, bottom, GALLERY_X, GALLERY_Y0, Y1)) return;
+    if (gallery_full) {
+        cp(main, top, SCREEN_W * SCREEN_H * 4);
+        add_tap(0, 0, SCREEN_W, SCREEN_H, SS_TAP_KEYS, KEY_Y, 0);
+        return;
+    }
+    extras_backdrop(main, bottom, 0, HELP_BAR_Y);
+    int lw = xl_width();
+    xl_draw(main);
+    add_tap(GALLERY_X, GALLERY_Y0, GALLERY_X + lw, Y1, SS_TAP_LIST, 0, XL_FIRST_Y - GALLERY_Y0);
+    const char *label = ui_text_in(ui_game_language(), "{Y} Full screen");
+    UiRect yb = {0, GALLERY_Y_Y0, ui_text_width(label) + 8, UI_FONT_H + 6};
+    yb.x = GALLERY_Y_X1 - yb.w;
+    ui_panel(main, yb, &UI_BUTTON);
+    ui_draw_text(main, label, yb.x + 4, yb.y + 3, 0xFFFFFFFFu);
+    add_tap(yb.x, yb.y, yb.x + yb.w, yb.y + yb.h, SS_TAP_KEYS, KEY_Y, 0);
+    /* the illustration's box; while it changes (the game sliding a picture in), the last one that held still */
+    static uint32_t shown[SCREEN_W * SCREEN_H];
+    static int box[4], still, sw, sh;
+    uint32_t bg = top[0];
+    int x0 = SCREEN_W, y0 = SCREEN_H, x1 = 0, y1 = 0;
+    for (int y = 0; y < SCREEN_H; y++)
+        for (int x = 0; x < SCREEN_W; x++)
+            if (top[y * SCREEN_W + x] != bg) x0 = SDL_min(x0, x), x1 = SDL_max(x1, x + 1), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y + 1);
+    int now[4] = {x0, y0, x1, y1};
+    still = memcmp(now, box, sizeof box) ? 0 : still + 1;
+    memcpy(box, now, sizeof box);
+    int ax = GALLERY_X + lw + 4, aw = SCREEN_W - 4 - ax, ah = Y1 - GALLERY_Y0;
+    if (still >= 2 && x1 > x0 && aw >= 16) {
+        int pw = x1 - x0, ph = y1 - y0;
+        int k = SDL_min(256, SDL_min(aw * 256 / pw, ah * 256 / ph)); /* the scale (in 1/256): to fit, never larger */
+        sw = SDL_max(1, pw * k / 256), sh = SDL_max(1, ph * k / 256);
+        for (int y = 0; y < sh; y++) /* each pixel the mean of the box of top pixels it covers */
+            for (int x = 0; x < sw; x++) {
+                int sx0 = x0 + x * pw / sw, sx1 = SDL_max(sx0 + 1, x0 + (x + 1) * pw / sw);
+                int sy0 = y0 + y * ph / sh, sy1 = SDL_max(sy0 + 1, y0 + (y + 1) * ph / sh);
+                uint32_t sum[4] = {0}, n = 0;
+                for (int sy = sy0; sy < sy1; sy++)
+                    for (int sx = sx0; sx < sx1; sx++, n++)
+                        for (int c = 0; c < 4; c++) sum[c] += top[sy * SCREEN_W + sx] >> (c * 8) & 0xFF;
+                uint32_t p = 0;
+                for (int c = 0; c < 4; c++) p |= (sum[c] / n) << (c * 8);
+                shown[y * sw + x] = p;
+            }
+    } else if (x1 <= x0)
+        sw = 0; /* none shown */
+    if (!sw || sw > aw || sh > ah) return;
+    int dx = ax + (aw - sw) / 2, dy = GALLERY_Y0 + (ah - sh) / 2;
+    for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &shown[y * sw], (size_t)sw * 4);
+}
+
 /* Field menu, Party page (see the top). Top screen: title rows 0-23, the party's sprites x 80-175 rows 24-62 on a
  * backdrop of greys up to 33, the tech boxes below. Bottom screen: the cards in two columns every 42 rows (the
  * party's three on the left, so x 0-127 rows 126-167 stays free), the help bar from row 168 (text rows 177-183).
@@ -1914,7 +2036,7 @@ static int map_panel_shown(const uint32_t *bottom) {
 
 /* The field paused: how to open the System Settings menu, at the bottom of the main screen (w columns). */
 static void pause_hint(uint32_t *main, int w, int h) {
-    const char *hint = ui_text_in(ui_game_language(), "Press SELECT to open System Settings");
+    const char *hint = ui_text_in(ui_game_language(), "{SELECT} System Settings");
     ui_draw_text_in(main, w, hint, (w - ui_text_width(hint)) / 2, h - UI_FONT_H - 6, 0xFFFFFFFFu);
 }
 
@@ -1931,6 +2053,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (taps) taps->n = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
+    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY) xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
@@ -2007,6 +2130,12 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     case SCENE_SAVE:
         compose_save(main, top, bottom);
         break;
+    case SCENE_THEATER:
+        compose_theater(sc, main, top, bottom);
+        break;
+    case SCENE_GALLERY:
+        compose_gallery(sc, main, top, bottom);
+        break;
     case SCENE_SHOP:
         compose_shop(sc, main, top, bottom);
         break;
@@ -2048,6 +2177,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         compose_clear(main, top, bottom);
         break;
     case SCENE_ARENA_PREP:
+    case SCENE_EXTRAS:
         copy_all(main, bottom, SCREEN_W * SCREEN_H * 4, from, SS_FROM_BOTTOM);
         break;
     case SCENE_NAMING: {

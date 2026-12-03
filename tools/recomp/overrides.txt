@@ -77,3 +77,9 @@ main 020380b8 rt_ct_text_step wrap jp=020380d8
 # A shop's input, each frame: an item tapped in the one-screen list (runtime/shop_list.c) is made the chosen one
 # first, the game's rows and item panel drawn for it by the game's own routines.
 ov012 0212877c rt_ct_shop_input wrap
+
+# The Extras' Theater, each frame: a movie tapped in the one-screen list (runtime/extras_list.c) is made the chosen
+# one first, the game's rows drawn for it by the game's own routine.
+ov009 02125bc8 rt_ct_theater_input wrap
+# The Art Gallery, likewise.
+ov009 02127c20 rt_ct_gallery_input wrap

@@ -1,11 +1,12 @@
 /* Small pixel font for the runtime's own texts (UTF-8): printable ASCII and the accented letters they use (French,
  * German, Italian, Spanish), variable width (mostly 4 pixels), 8 rows; and the Japanese, Korean and Chinese characters
- * of ui_text.c, 10 rows, starting a row higher. */
+ * of ui_text.c, 10 rows, starting a row higher. "{A}" and the like draw the button's icon (ui_buttons.h). */
 #include <string.h>
 
 #include <SDL3/SDL.h>
 
 #include "display.h"
+#include "ui_buttons.h"
 #include "ui_font.h"
 #include "ui_text.h"
 #include "video.h"
@@ -199,9 +200,62 @@ static const JaGlyph *ja_glyph(unsigned c) {
     return NULL;
 }
 
+/* ---- button icons ("{A}": ui_buttons.h), 9 rows from the row above the capitals ---- */
+
+enum { ICON_H = 9, ICON_PAD = 3 };
+
+static int plain_width(const char *s);
+
+static int icon_width(const UiButtonFace *f) {
+    return f->shape == UI_BTN_ROUND ? ICON_H : plain_width(f->label) + 2 * ICON_PAD;
+}
+
+/* Whether pixel (x, r) of an icon w wide is in its shape. */
+static int in_icon(const UiButtonFace *f, int w, int x, int r) {
+    int dy = 2 * r - (ICON_H - 1);
+    if (f->shape == UI_BTN_SHOULDER) /* corners cut */
+        return !((x == 0 || x == w - 1) && (r == 0 || r == ICON_H - 1));
+    int cx = f->shape == UI_BTN_ROUND || x < ICON_H / 2 ? ICON_H / 2 : x > w - 1 - ICON_H / 2 ? w - 1 - ICON_H / 2 : x;
+    int dx = 2 * (x - cx);
+    return dx * dx + dy * dy <= ICON_H * ICON_H - 1;
+}
+
+static void draw(uint32_t *screen, int width, const char *s, int x, int y, uint32_t color, int shadow);
+
+static void draw_icon(uint32_t *screen, int width, const UiButtonFace *f, int x, int y, int shadow) {
+    int w = icon_width(f);
+    for (int pass = !shadow; pass < 2; pass++) { /* shadow, then the face */
+        int o = pass ? 0 : 1;
+        for (int r = 0; r < ICON_H; r++)
+            for (int c = 0; c < w; c++)
+                if (in_icon(f, w, c, r)) {
+                    int px = x + c + o, py = y - 1 + r + o;
+                    if (px >= 0 && px < width && py >= 0 && py < VIDEO_ROWS_MAX)
+                        screen[py * width + px] = pass ? f->fill : 0xFF000000u;
+                }
+    }
+    draw(screen, width, f->label, x + (w - plain_width(f->label) + 1) / 2, y, f->ink, 0);
+}
+
+static int plain_width(const char *s) {
+    int w = 0;
+    for (const char *p = s; *p;) {
+        unsigned c = next_char(&p);
+        const JaGlyph *ja = ja_glyph(c);
+        w += ja ? ja->w : (int)strlen(glyph(c)->rows[0]) + 1;
+    }
+    return w > 0 ? w - 1 : 0;
+}
+
 int ui_text_width(const char *s) {
     int w = 0;
     for (const char *p = s; *p;) {
+        UiButton b;
+        int n = ui_button_token(p, &b);
+        if (n) {
+            w += icon_width(ui_button_face(b)) + 1, p += n;
+            continue;
+        }
         unsigned c = next_char(&p);
         const JaGlyph *ja = ja_glyph(c);
         w += ja ? ja->w : (int)strlen(glyph(c)->rows[0]) + 1;
@@ -215,6 +269,14 @@ static void put(uint32_t *screen, int width, int x, int y, uint32_t color) {
 
 static void draw(uint32_t *screen, int width, const char *s, int x, int y, uint32_t color, int shadow) {
     for (const char *p = s; *p;) {
+        UiButton b;
+        int n = ui_button_token(p, &b);
+        if (n) {
+            const UiButtonFace *f = ui_button_face(b);
+            draw_icon(screen, width, f, x, y, shadow);
+            x += icon_width(f) + 1, p += n;
+            continue;
+        }
         unsigned ch = next_char(&p);
         const JaGlyph *ja = ja_glyph(ch);
         const Glyph *g = ja ? NULL : glyph(ch);

@@ -120,6 +120,7 @@ set(RUNTIME_SOURCES
     runtime/shop_list.c
     runtime/equip_list.c
     runtime/game_list.c
+    runtime/extras_list.c
     runtime/touch_menu.c
     runtime/screen_fit.c
     runtime/second_display.c
@@ -137,6 +138,7 @@ set(RUNTIME_SOURCES
     runtime/single_screen.c
     runtime/thread.c
     runtime/translation.c
+    runtime/ui_buttons.c
     runtime/ui_font.c
     runtime/ui_text.c
     runtime/video.c

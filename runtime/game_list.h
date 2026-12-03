@@ -36,6 +36,18 @@ void gl_keep_rim(GameList *l, const uint32_t *bottom, int lit);
 /* The list over the main screen, scrolled off rows past its first item, item cur in the chosen frame. */
 void gl_draw(const GameList *l, uint32_t *main, int off, int cur);
 
+/* ---- text of any of the game's text files (msg: a file name in msg/big and msg/small; fs: 0 the big folder's,
+ * 1 the small one's, each with its folder's font), for other lists drawn from the game's data ---- */
+
+/* String s's glyphs (at most 48), in the language the game runs in; their count (0: none, or not read). */
+int gl_text_glyphs(const char *msg, int fs, int s, int *g);
+/* The glyphs of ASCII text (digits, "???") from the font's ASCII table; their count, 0 if it lacks one. */
+int gl_text_number(const char *msg, int fs, const char *digits, int *g);
+int gl_text_width(const char *msg, int fs, const int *g, int n);
+int gl_text_height(const char *msg, int fs);
+/* Glyphs as pixel values (1-2 the letter, 3 its shadow) into a w x h mask from (x, y), clipped. */
+void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h);
+
 /* ---- the finger (main.c), on the list shown now (one at a time) ---- */
 
 /* Game thread, each frame of a list's scene: published (on: it scrolls, items top.. shown by the game, cur chosen),
