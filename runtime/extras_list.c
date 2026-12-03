@@ -40,6 +40,9 @@
  * table main 0x0204018c gives), made once for the page by the scene's input; each icon is kept from a row the game
  * shows, as the Dojo's faces. Its rows are drawn by ov009 0x02133f8c.
  *
+ * The Ending Log (ov009) likewise, in the Dojo's geometry: row i is ending i, its title string i + 0x1a in
+ * ex_ending.msg, seen by a bit at 0x02072088 + 0x24d0 (main 0x0202dfc0); its rows drawn by ov009 0x021376c4.
+ *
  * Game thread: the compose (ss_compose) and the scene's input (rt_ct_theater_input). Main thread: the finger, through
  * game_list.c. */
 #include "extras_list.h"
@@ -61,6 +64,8 @@
 #define EXTRAS_SEEN GAME_ADDR(0x0207450eu, 0x0207452eu) /* bits by movie (main 0x0202dc0c: 0x02072088 + 0x2486) */
 #define ART_SEEN (EXTRAS_SEEN + 2u)                     /* bits by illustration (main 0x0202dcb0: + 0x2488) */
 #define MUSIC_SEEN (EXTRAS_SEEN + 6u)                   /* bits by track (main 0x0202ddd4: + 0x248c) */
+#define ENDINGS_SEEN (EXTRAS_SEEN + 0x4au)              /* bits by ending (main 0x0202dfc0: + 0x24d0) */
+#define ENDING_TITLE 0x1a                               /* ex_ending.msg: the first ending's title */
 #define DOJO_USERS 0x4644u /* the Dojo's: a byte by tech, a bit by character who uses it */
 #define LIST_ON 0x19f2u /* u16: the list widget on (0 while the Music Box plays a track: the rows dimmed) */
 #define ITEM_IDS 0x4134u         /* the Item Encyclopedia's: u16 by row (+4 each), the item */
@@ -105,6 +110,9 @@ static struct {
     uint16_t item[MAX_ROWS];
     int16_t icon[MAX_ROWS];
 } I;
+
+/* The rows a page shows: four (from row 38, under its tabs) or five (from row 14). */
+#define X_SHOWN(kind) ((kind) == XL_DOJO || (kind) == XL_ITEMS || (kind) == XL_ENDINGS ? 4 : 5)
 
 static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(bits + (uint32_t)(i >> 3)) >> (i & 7) & 1); }
 
@@ -300,10 +308,14 @@ static int read_page(int kind, uint32_t obj, Page *p) {
     uint32_t list = rt_r32(obj + TH_LIST);
     if (count <= 0 || count > MAX_ROWS || cur >= count || list >> 24 != 0x02) return 0;
     int row = (int)rt_r16(list + 0x578);
-    if (row < 0 || row >= (kind == XL_DOJO || kind == XL_ITEMS ? 4 : 5) || row > cur) return 0;
+    if (row < 0 || row >= X_SHOWN(kind) || row > cur) return 0;
     if (kind == XL_ITEMS && I.count != count) return 0; /* its icons not made yet */
     p->kind = kind;
-    p->msg = kind == XL_MUSIC ? "bgm.msg" : kind == XL_DOJO ? "tech.msg" : kind == XL_ITEMS ? "item.msg" : "ex_illust.msg";
+    p->msg = kind == XL_MUSIC     ? "bgm.msg"
+             : kind == XL_DOJO    ? "tech.msg"
+             : kind == XL_ITEMS   ? "item.msg"
+             : kind == XL_ENDINGS ? "ex_ending.msg"
+                                  : "ex_illust.msg";
     p->count = count, p->cur = cur, p->top = cur - row;
     p->off = kind == XL_MUSIC && rt_r16(obj + LIST_ON) == 0; /* the Dojo's is off too while it loads a tech */
     for (int i = 0; i < count; i++)
@@ -314,6 +326,8 @@ static int read_page(int kind, uint32_t obj, Page *p) {
             if (item != I.item[i]) return 0; /* another tab: its icons not made yet */
             p->open[i] = (item & 0xfff) != 0xfff, p->icon[i] = I.icon[i];
             p->string[i] = sort < 6 ? (int)rt_r16(ITEM_NAMES + 2u * (uint32_t)sort) + (item & 0xfff) : 0;
+        } else if (kind == XL_ENDINGS) {
+            p->string[i] = ENDING_TITLE + i, p->open[i] = (uint8_t)bit(ENDINGS_SEEN, i, 16);
         } else if (kind == XL_THEATER) {
             int movie = (int)rt_r32(TH_ORDER + 4u * (uint32_t)i);
             p->string[i] = TH_TITLE + movie, p->open[i] = (uint8_t)bit(EXTRAS_SEEN, movie, 16);
@@ -327,7 +341,7 @@ static int read_page(int kind, uint32_t obj, Page *p) {
  * free, 4 from the button's end and from its start or the Dojo's faces (which stay left of the cut), even; the Item
  * Encyclopedia's (its titles left-aligned) from the button's right end. */
 static int cut_for(const Page *p) {
-    if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS) return 0;
+    if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS && p->kind != XL_ENDINGS) return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
         int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
@@ -347,7 +361,7 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
         return 0;
     }
     if (X.p.kind != p.kind || X.p.msg != p.msg) X.found = 0, memset(X.have, 0, sizeof X.have);
-    X.first_y = kind == XL_DOJO || kind == XL_ITEMS ? 38 : 14, X.shown = kind == XL_DOJO || kind == XL_ITEMS ? 4 : 5;
+    X.first_y = X_SHOWN(kind) == 4 ? 38 : 14, X.shown = X_SHOWN(kind);
     X.p = p, X.l.count = p.count, X.l.mx = x0, X.l.my0 = y0, X.l.my1 = y1;
     X.l.first_y = X.first_y, X.l.shown = X.shown;
     int read = rows_as_read(bottom);
@@ -357,7 +371,8 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
     }
     if (!X.on && X.found) X.cut = cut_for(&X.p);
     if (read) keep_states(bottom), keep_faces(bottom);
-    X.on = X.have[PLAIN];
+    X.on = 0; /* on once a state is kept (the Ending Log may show none plain: the chosen one alone seen) */
+    for (int st = 0; st < STATES; st++) X.on |= X.have[st];
     publish();
     return X.on;
 }
@@ -381,7 +396,7 @@ void xl_draw(uint32_t *main) {
         if (i >= X.p.count) continue;
         if (i != mi) row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask), mi = i;
         int s = state_of(&X.p, i);
-        if (!X.have[s]) s = PLAIN;
+        for (int t = 0; !X.have[s] && t < STATES; t++) s = t; /* a state not seen yet: the first one kept */
         uint32_t *d = &main[y * 256 + X.l.mx];
         const uint32_t *st = &X.steel[s][r * XL_W];
         const uint8_t *m = &mask[r * XL_W];
@@ -474,3 +489,7 @@ void rt_ct_items_input(CPU *cpu) {
     make_icons(cpu, R[0] - 4);
     page_input(cpu, 0x02133f8cu, 0x02130c7cu);
 }
+
+/* ov009 0x02135124, the Ending Log's frame; its rows drawn by ov009 0x021376c4. */
+RT_API void rt_ct_endings_input(CPU *cpu);
+void rt_ct_endings_input(CPU *cpu) { page_input(cpu, 0x021376c4u, 0x02135124u); }
