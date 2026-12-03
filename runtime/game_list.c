@@ -263,7 +263,8 @@ static Source *text_source(const char *msg, int fs) {
             for (int k = 0; k < SOURCE_COUNT; k++) {
                 char font[64], path[96];
                 SDL_snprintf(font, sizeof font, "%smsgcmn.fnt", dirs[k]);
-                SDL_snprintf(path, sizeof path, "%s%s", dirs[k], msg);
+                /* the small folder's items: sfc_item.msg */
+                SDL_snprintf(path, sizeof path, "%s%s%s", dirs[k], k && !SDL_strcmp(msg, "item.msg") ? "sfc_" : "", msg);
                 open_source(&texts[i].o[k], font, path);
             }
         }

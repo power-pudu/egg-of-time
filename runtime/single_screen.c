@@ -104,6 +104,11 @@
  *     "Techs learned" on the bottom one. The main screen shows the tabs, the list (narrowed) with the animation made
  *     smaller beside it, the description, and the help bar with "{Y} Full screen" as the Art Gallery's
  *     (compose_dojo).
+ *   - Extras, the Item Encyclopedia (ov009): the title bar, the item's name and effects (left), its prices and where
+ *     it is found (right) and its description on the top screen; the tabs (L, the kinds, R), the items (four shown,
+ *     with their icons) and "Items obtained" on the bottom one. The main screen shows the top screen's two columns
+ *     packed (the rows without text left out), the tabs, two rows of the list and the help bar with "{Y} Full
+ *     screen" (compose_item_book).
  *   - Age selector (ov012, time travel): the chosen age's map on the top screen, the ring of ages with the age's
  *     name, A Warp and B on the bottom one. The main screen shows the bottom screen with the ring and name moved
  *     left (a second picture of the bottom screen, swirl and buttons in place) and the map at half size beside the
@@ -136,7 +141,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -219,6 +224,7 @@ static Scene current(void) {
     if (vt == 0x0214f078u && rt_overlay_resident(9)) sc.kind = SCENE_GALLERY; /* ov009: Extras, the Art Gallery */
     if (vt == 0x0214f970u && rt_overlay_resident(9)) sc.kind = SCENE_MUSIC; /* ov009: Extras, the Music Box */
     if (vt == 0x02152204u && rt_overlay_resident(9)) sc.kind = SCENE_DOJO; /* ov009: Extras, the Dojo */
+    if (vt == 0x02153080u && rt_overlay_resident(9)) sc.kind = SCENE_ITEM_BOOK; /* ov009: Extras, the Item Encyclopedia */
     if (vt == ARENA_PREP && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_PREP;
     if (vt == ARENA_BATTLE && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_BATTLE;
     if (vt == ARENA_RESULT && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_RESULT;
@@ -425,7 +431,7 @@ uint32_t ss_game_keys(uint32_t keys) {
         party_held = keys;
         extras_full = 0, extras_prev = keys, extras_held = 0;
     }
-    if (sc.kind == SCENE_GALLERY || sc.kind == SCENE_DOJO) return extras_full_keys(keys);
+    if (sc.kind == SCENE_GALLERY || sc.kind == SCENE_DOJO || sc.kind == SCENE_ITEM_BOOK) return extras_full_keys(keys);
     if (sc.kind == SCENE_EQUIP) return equip_keys(sc, keys);
     if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
     if (sc.kind == SCENE_OPTIONS) return options_keys(sc, keys);
@@ -1414,6 +1420,61 @@ static void compose_dojo(Scene sc, uint32_t *main, const uint32_t *top, const ui
     for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &anim[y * SCREEN_W], (size_t)sw * 4);
 }
 
+/* Extras, the Item Encyclopedia (see the top). Top screen: the title bar, two columns over rows 24-167 (x 0-127: the
+ * name's box, rows 24-47, and the effects' box, 48-167; x 128-255: prices and places as lines of text), the
+ * description (rows 168-191). Bottom screen: the tabs (rows 0-22), the items as the Dojo's techs, the help bar. Main
+ * screen: the tabs; under them on the left the name's and effects' boxes, then the prices and places, each with its
+ * rows of text alone (and the row under each: the letters' shadow; the boxes' edges whole), on the right the list
+ * (narrowed: icons and names, no numbers); the description over the help bar, with the Y button; Y shows the top
+ * screen alone (extras_full_keys). */
+#define ITEM_TABS_H 23
+#define ITEM_INFO_Y0 TITLE_BAR_H
+#define ITEM_INFO_Y1 HELP_BAR_Y
+#define ITEM_NAME_Y1 48 /* the name's box ends; the effects' box's edges: 4 rows */
+#define ITEM_FIRST_Y 38
+
+/* Whether top row y has text in columns x0..x1 - 1: a pixel near white. */
+static int item_text_row(const uint32_t *top, int y, int x0, int x1) {
+    for (int x = x0; x < x1; x++) {
+        uint32_t p = top[y * SCREEN_W + x];
+        if ((p & 0xFF) >= 200 && (p >> 8 & 0xFF) >= 200 && (p >> 16 & 0xFF) >= 200) return 1;
+    }
+    return 0;
+}
+
+/* The top rows shown for columns x0..x1 - 1, at most max: those with text and the row under each, the left column's
+ * boxes' edges whole (its bottom edge kept when cut short); how many. */
+static int item_info_rows(const uint32_t *top, int x0, int x1, int boxes, int *rows, int max) {
+    int n = 0, edge = ITEM_INFO_Y1 - 4;
+    for (int y = ITEM_INFO_Y0; y < ITEM_INFO_Y1 && n < max; y++)
+        if ((boxes && (y < ITEM_NAME_Y1 + 4 || y >= edge)) || item_text_row(top, y, x0, x1) ||
+            (y > ITEM_INFO_Y0 && item_text_row(top, y - 1, x0, x1)))
+            rows[n++] = y;
+    if (boxes && n == max && rows[n - 1] < edge) /* too many: the edge kept */
+        for (int k = 0; k < 4; k++) rows[max - 4 + k] = edge + k;
+    return n;
+}
+
+static void compose_item_book(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { TOP = ITEM_TABS_H, TEXT_TO = HELP_BAR_Y - TITLE_BAR_H, H = TEXT_TO - TOP, Y0 = TOP + (H - 4 * 28) / 2,
+           Y1 = Y0 + 4 * 28, HALF = SCREEN_W / 2 };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    if (!xl_frame(XL_ITEMS, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    if (extras_full_shown(main, top)) return;
+    extras_backdrop(main, bottom, TOP, HELP_BAR_Y);
+    int lw = xl_width(), lx = SCREEN_W - 2 - lw, iw = SDL_min(HALF, lx - 2);
+    xl_place(lx);
+    /* the name's and effects' boxes, then the prices and places, in one column */
+    int rows[H], boxes = item_info_rows(top, 0, HALF, 1, rows, H);
+    int n = boxes + item_info_rows(top, HALF, SCREEN_W, 0, rows + boxes, H - boxes);
+    for (int y = 0; y < n; y++)
+        memcpy(&main[(TOP + y) * SCREEN_W], &top[rows[y] * SCREEN_W + (y < boxes ? 0 : HALF)], (size_t)iw * 4);
+    cp(main + TEXT_TO * SCREEN_W, top + ITEM_INFO_Y1 * SCREEN_W, SCREEN_W * TITLE_BAR_H * 4);
+    xl_draw(main);
+    add_tap(lx, Y0, lx + lw, Y1, SS_TAP_LIST, 0, ITEM_FIRST_Y - Y0);
+    extras_y_button(main);
+}
+
 /* Field menu, Party page (see the top). Top screen: title rows 0-23, the party's sprites x 80-175 rows 24-62 on a
  * backdrop of greys up to 33, the tech boxes below. Bottom screen: the cards in two columns every 42 rows (the
  * party's three on the left, so x 0-127 rows 126-167 stays free), the help bar from row 168 (text rows 177-183).
@@ -2132,7 +2193,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (taps) taps->n = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
-    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO) xl_leave();
+    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO &&
+        sc.kind != SCENE_ITEM_BOOK)
+        xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
@@ -2220,6 +2283,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         break;
     case SCENE_DOJO:
         compose_dojo(sc, main, top, bottom);
+        break;
+    case SCENE_ITEM_BOOK:
+        compose_item_book(sc, main, top, bottom);
         break;
     case SCENE_SHOP:
         compose_shop(sc, main, top, bottom);

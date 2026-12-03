@@ -87,3 +87,4 @@ ov009 02127c20 rt_ct_gallery_input wrap
 ov009 02129d34 rt_ct_music_input wrap
 # The Dojo, likewise.
 ov009 0212cc70 rt_ct_dojo_input wrap
+ov009 02130c7c rt_ct_items_input wrap

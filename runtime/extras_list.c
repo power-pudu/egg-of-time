@@ -32,6 +32,14 @@
  * column 56 (ov009 0x0212f7e4); none (0): the tech not learned, "???". Each character's face is kept from a row the
  * game shows. Its rows are drawn by ov009 0x0212fbcc.
  *
+ * The Item Encyclopedia (ov009) likewise, in the Dojo's geometry: row i is the item at +0x4134 + 4i (a u16: its kind
+ * above bit 12, its number below; 0xfff: not yet found, "???"), its name string names[kind] + number in item.msg
+ * (msg/small: sfc_item.msg; names: u16 by kind at ov009 0x0214180a), left-aligned right of its icon (a 16-column cell
+ * from column 56). The icon is the game's choice (ov009 0x021339e8, 0x02133bcc): by kind from ov009 0x0214188e (10
+ * bytes a kind: +4 locked, +6 found), a weapon's by who equips it (main 0x020403ec; a locked weapon's item from the
+ * table main 0x0204018c gives), made once for the page by the scene's input; each icon is kept from a row the game
+ * shows, as the Dojo's faces. Its rows are drawn by ov009 0x02133f8c.
+ *
  * Game thread: the compose (ss_compose) and the scene's input (rt_ct_theater_input). Main thread: the finger, through
  * game_list.c. */
 #include "extras_list.h"
@@ -55,11 +63,18 @@
 #define MUSIC_SEEN (EXTRAS_SEEN + 6u)                   /* bits by track (main 0x0202ddd4: + 0x248c) */
 #define DOJO_USERS 0x4644u /* the Dojo's: a byte by tech, a bit by character who uses it */
 #define LIST_ON 0x19f2u /* u16: the list widget on (0 while the Music Box plays a track: the rows dimmed) */
+#define ITEM_IDS 0x4134u         /* the Item Encyclopedia's: u16 by row (+4 each), the item */
+#define ITEM_NAMES 0x0214180au   /* ov009: u16 by kind, its first name in item.msg */
+#define ITEM_KINDS 0x0214188eu   /* ov009: 10 bytes by kind (u16 kind, +4 its locked icon, +6 its icon) */
+#define CAN_EQUIP GAME_ADDR(0x020403ecu, 0x0204041cu)      /* (character, item): 1 if they equip it */
+#define LOCKED_WEAPONS GAME_ADDR(0x0204018cu, 0x020401bcu) /* (0): u16 by weapon, the item a locked row stands for */
 
-enum { MAX_SHOWN = 5, NUM_W = 32, TITLE_W = XL_W - NUM_W, MAX_ROWS = 128, STATES = 5, TONES = 7 };
-/* The Dojo's faces: cells FACE wide (with their shadow) from column FACE_X of the band, rows FACE_Y..; a mask's value
- * for their pixels (the letters' are 1-3); its characters. */
-enum { FACE_X = 40, FACE_Y = 6, FACE = 16, FACE_CELLS = 3, IN_FACE = 0xFF, CHARACTERS = 7 };
+enum { MAX_SHOWN = 5, NUM_W = 32, TITLE_W = XL_W - NUM_W, MAX_ROWS = 260, STATES = 5, TONES = 7 };
+/* Pictures in a row: the Dojo's faces, cells FACE wide (with their shadow) from column FACE_X of the band, rows
+ * FACE_Y..; the Item Encyclopedia's icon, one cell from ICON_X; a mask's value for their pixels (the letters' are 1-6).
+ * Kept by key: a character (0..6), or ICON_KEYS + found * 128 + the icon. */
+enum { FACE_X = 40, FACE_Y = 6, FACE = 16, FACE_CELLS = 3, IN_FACE = 0xFF, CHARACTERS = 7, ICON_X = 56 };
+enum { ICON_KEYS = 8, ICONS = 128, PICTURES = ICON_KEYS + 2 * ICONS };
 enum { PLAIN, CHOSEN, LOCKED, DIMMED, LIT }; /* the last two: the Music Box's rows while a track plays */
 
 typedef struct Page {
@@ -68,6 +83,7 @@ typedef struct Page {
     int count, cur, top, off; /* off: the list widget switched off */
     int string[MAX_ROWS];
     uint8_t open[MAX_ROWS], users[MAX_ROWS]; /* users: the Dojo's, a bit by character */
+    int16_t icon[MAX_ROWS];                  /* the Item Encyclopedia's: its picture's key */
 } Page;
 
 static struct {
@@ -79,9 +95,16 @@ static struct {
     int have[STATES];                         /* the steel and colours of rows in that state, kept */
     uint32_t steel[STATES][XL_W * GL_PITCH];
     uint32_t colour[STATES][TONES]; /* by mask value: the number's 1-3, the title's 4-6 */
-    int have_face[CHARACTERS];
-    uint32_t face[CHARACTERS][FACE * FACE];
+    int have_face[PICTURES];
+    uint32_t face[PICTURES][FACE * FACE];
 } X = {.l = {.bx = XL_X, .bw = XL_W}};
+
+/* The Item Encyclopedia's icons, made by its input for the items it lists. */
+static struct {
+    int count;
+    uint16_t item[MAX_ROWS];
+    int16_t icon[MAX_ROWS];
+} I;
 
 static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(bits + (uint32_t)(i >> 3)) >> (i & 7) & 1); }
 
@@ -95,21 +118,39 @@ static void put_in(const Page *p, int fs, const int *g, int n, int x, int y, int
             if (t[r * w + c]) mask[r * XL_W + x0 + c] = (uint8_t)(t[r * w + c] + add);
 }
 
-/* Row i's number and title (or "???") as pixel values into a band-sized mask, at the places given: the number from
- * (nx, ny) in its cell, the title centred on half-column tcx2 of its button from row ty (an odd tcx2: an odd width's
- * spare column to the left; the pages round apart). */
+/* The key of the picture in cell k of row i (the Dojo's k-th user, the Item Encyclopedia's icon), -1 if none. */
+static int user_in(const Page *p, int i, int k);
+static int cell_key(const Page *p, int i, int k) {
+    if (p->kind == XL_ITEMS) return k ? -1 : p->icon[i];
+    return p->kind == XL_DOJO ? user_in(p, i, k) : -1;
+}
+
+static int cell_x(const Page *p, int k) { return p->kind == XL_ITEMS ? ICON_X : FACE_X + k * FACE; }
+
+/* The cell column x of a band is in (-1: none). */
+static int cell_at(const Page *p, int x) {
+    int k = p->kind == XL_ITEMS ? 0 : (x - FACE_X) / FACE;
+    return x >= cell_x(p, k) && x < cell_x(p, k) + FACE && k < FACE_CELLS ? k : -1;
+}
+
+/* Row i's number and title (or "???") as pixel values into a band-sized mask, at the places given: the number
+ * centred on half-column nx of its cell from row ny ("116", its ones narrow, a column right of "001"), the title
+ * centred on half-column tcx2 of its button from row ty (an odd tcx2: an odd width's spare column to the left; the
+ * pages round apart), or the Item Encyclopedia's from its column tcx2. */
 static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int ty, int tcx2, uint8_t *mask) {
     int g[48], n;
     char num[8];
     memset(mask, 0, XL_W * GL_PITCH);
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
-    if ((n = gl_text_number(p->msg, fs, num, g)) > 0) put_in(p, fs, g, n, nx, ny, 0, NUM_W, 0, mask);
+    if ((n = gl_text_number(p->msg, fs, num, g)) > 0)
+        put_in(p, fs, g, n, (nx - gl_text_width(p->msg, fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
     n = p->open[i] ? gl_text_glyphs(p->msg, tfs, p->string[i], g) : gl_text_number(p->msg, tfs, "???", g);
     if (!p->open[i] && p->kind == XL_DOJO) tcx2 = TITLE_W; /* without faces, its "???" on the whole button */
-    if (n > 0) put_in(p, tfs, g, n, (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1, ty, NUM_W, XL_W - NUM_W, 3, mask);
-    for (int k = 0, users = p->users[i]; users && k < FACE_CELLS; k++, users &= users - 1) /* a cell by user */
+    int tx = p->kind == XL_ITEMS ? tcx2 : (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1;
+    if (n > 0) put_in(p, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask);
+    for (int k = 0; k < FACE_CELLS && cell_key(p, i, k) >= 0; k++) /* a cell by picture */
         for (int y = FACE_Y; y < FACE_Y + FACE; y++)
-            memset(&mask[y * XL_W + FACE_X + k * FACE], IN_FACE, FACE);
+            memset(&mask[y * XL_W + cell_x(p, k)], IN_FACE, FACE);
 }
 
 /* The character in face cell k of row i (its k-th user), -1 if none. */
@@ -156,7 +197,7 @@ static int match(const uint32_t *bottom) {
         int h = gl_text_height(X.p.msg, fs);
         if (!h) continue;
         for (int ny = GL_GAP; ny + h <= GL_GAP + GL_BUTTON_H; ny++)
-            for (int nx = 0; nx < NUM_W - 8; nx++) {
+            for (int nx = 16; nx < 2 * NUM_W - 8; nx++) {
                 uint32_t want[STATES][TONES] = {{0}};
                 for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], fs, fs, nx, ny, -100, 0, masks[k]);
                 int total, same = agreement(bottom, masks, rows, n, want, state, 0, NUM_W, &total);
@@ -171,7 +212,7 @@ static int match(const uint32_t *bottom) {
         int h = gl_text_height(X.p.msg, tfs);
         if (!h) continue;
         for (int ty = GL_GAP; ty + h <= GL_GAP + GL_BUTTON_H; ty++)
-            for (int tcx = TITLE_W - 16; tcx <= TITLE_W + 80; tcx++) {
+            for (int tcx = X.p.kind == XL_ITEMS ? 0 : TITLE_W - 16; tcx <= (X.p.kind == XL_ITEMS ? 64 : TITLE_W + 80); tcx++) {
                 uint32_t want[STATES][TONES] = {{0}};
                 for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, tfs, -100, 0, ty, tcx, masks[k]);
                 int total, same = agreement(bottom, masks, rows, n, want, state, NUM_W, XL_W, &total);
@@ -202,28 +243,30 @@ static void keep_states(const uint32_t *bottom) {
                 int got = 0;
                 for (int k = 0; k < n && !got; k++)
                     if (!masks[k][y * XL_W + x]) X.steel[s][y * XL_W + x] = band(bottom, rows[k])[y * 256 + x], got = 1;
-                if (!got) /* letters on every row there: the plain steel, else the pixel beside */
-                    X.steel[s][y * XL_W + x] = s != PLAIN && X.have[PLAIN] ? X.steel[PLAIN][y * XL_W + x]
-                                               : x ? X.steel[s][y * XL_W + x - 1] : 0;
+                if (!got) /* letters on every row there: the plain steel, else (and in a picture's cell, on this
+                           * state's button) the pixel beside */
+                    X.steel[s][y * XL_W + x] = s != PLAIN && X.have[PLAIN] && masks[0][y * XL_W + x] != IN_FACE
+                                                   ? X.steel[PLAIN][y * XL_W + x]
+                                                   : x ? X.steel[s][y * XL_W + x - 1] : 0;
             }
         X.have[s] = 1;
     }
 }
 
-/* Each character's face, kept from a plain or chosen row the game shows with it as matched (its letters in place:
- * not one the game is drawing anew). */
+/* Each picture (a character's face, an icon), kept from a plain, chosen or locked row the game shows with it as matched (its
+ * letters in place: not one the game is drawing anew). */
 static void keep_faces(const uint32_t *bottom) {
     static uint8_t mask[1][XL_W * GL_PITCH];
     for (int k = 0; k < X.shown && X.p.top + k < X.p.count; k++) {
         int i = X.p.top + k, st = state_of(&X.p, i), total;
-        if ((st != PLAIN && st != CHOSEN) || !X.have[st]) continue; /* faces as plain on these (the frame not on them) */
+        if (st == DIMMED || st == LIT || !X.have[st]) continue; /* pictures as plain on these (the frame not on them) */
         uint32_t want[STATES][TONES] = {{0}};
         memcpy(want[st], X.colour[st], sizeof want[st]);
         row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask[0]);
         if (agreement(bottom, mask, &k, 1, want, &st, 0, XL_W, &total) * 100 < total * 95) continue;
-        for (int j = 0, c; j < FACE_CELLS && (c = user_in(&X.p, i, j)) >= 0; j++) {
+        for (int j = 0, c; j < FACE_CELLS && (c = cell_key(&X.p, i, j)) >= 0; j++) {
             for (int y = 0; y < FACE; y++)
-                memcpy(&X.face[c][y * FACE], &band(bottom, k)[(FACE_Y + y) * 256 + FACE_X + j * FACE], FACE * 4);
+                memcpy(&X.face[c][y * FACE], &band(bottom, k)[(FACE_Y + y) * 256 + cell_x(&X.p, j)], FACE * 4);
             X.have_face[c] = 1;
         }
     }
@@ -257,13 +300,20 @@ static int read_page(int kind, uint32_t obj, Page *p) {
     uint32_t list = rt_r32(obj + TH_LIST);
     if (count <= 0 || count > MAX_ROWS || cur >= count || list >> 24 != 0x02) return 0;
     int row = (int)rt_r16(list + 0x578);
-    if (row < 0 || row >= (kind == XL_DOJO ? 4 : 5) || row > cur) return 0;
-    p->kind = kind, p->msg = kind == XL_MUSIC ? "bgm.msg" : kind == XL_DOJO ? "tech.msg" : "ex_illust.msg";
+    if (row < 0 || row >= (kind == XL_DOJO || kind == XL_ITEMS ? 4 : 5) || row > cur) return 0;
+    if (kind == XL_ITEMS && I.count != count) return 0; /* its icons not made yet */
+    p->kind = kind;
+    p->msg = kind == XL_MUSIC ? "bgm.msg" : kind == XL_DOJO ? "tech.msg" : kind == XL_ITEMS ? "item.msg" : "ex_illust.msg";
     p->count = count, p->cur = cur, p->top = cur - row;
     p->off = kind == XL_MUSIC && rt_r16(obj + LIST_ON) == 0; /* the Dojo's is off too while it loads a tech */
     for (int i = 0; i < count; i++)
         if (kind == XL_DOJO) {
             p->users[i] = rt_r8(obj + DOJO_USERS + (uint32_t)i), p->string[i] = i + 1, p->open[i] = p->users[i] != 0;
+        } else if (kind == XL_ITEMS) {
+            int item = (int)rt_r16(obj + ITEM_IDS + 4u * (uint32_t)i), sort = item >> 12;
+            if (item != I.item[i]) return 0; /* another tab: its icons not made yet */
+            p->open[i] = (item & 0xfff) != 0xfff, p->icon[i] = I.icon[i];
+            p->string[i] = sort < 6 ? (int)rt_r16(ITEM_NAMES + 2u * (uint32_t)sort) + (item & 0xfff) : 0;
         } else if (kind == XL_THEATER) {
             int movie = (int)rt_r32(TH_ORDER + 4u * (uint32_t)i);
             p->string[i] = TH_TITLE + movie, p->open[i] = (uint8_t)bit(EXTRAS_SEEN, movie, 16);
@@ -274,14 +324,16 @@ static int read_page(int kind, uint32_t obj, Page *p) {
 }
 
 /* The columns to leave out of the titles' buttons on a page with a picture: as many as the longest title leaves
- * free, 4 from the button's end and from its start or the Dojo's faces (which stay left of the cut), even. */
+ * free, 4 from the button's end and from its start or the Dojo's faces (which stay left of the cut), even; the Item
+ * Encyclopedia's (its titles left-aligned) from the button's right end. */
 static int cut_for(const Page *p) {
-    if (p->kind != XL_GALLERY && p->kind != XL_DOJO) return 0;
+    if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS) return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
         int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
         if (n > 0) wmax = SDL_max(wmax, gl_text_width(p->msg, X.tfs, g, n));
     }
+    if (p->kind == XL_ITEMS) return SDL_clamp(TITLE_W - 4 - X.tcx2 - wmax, 0, XL_MAX_CUT) & ~1;
     int c0 = X.tcx2 / 2, from = p->kind == XL_DOJO ? FACE_X - NUM_W + FACE_CELLS * FACE + 4 : 4; /* on the button */
     int cut = SDL_min(2 * (TITLE_W - 4 - c0) - wmax, 2 * (c0 - from) - wmax);
     if (p->kind == XL_DOJO) cut = SDL_min(cut, TITLE_W - 2 * (from - 4)); /* the faces left of the cut */
@@ -295,7 +347,7 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
         return 0;
     }
     if (X.p.kind != p.kind || X.p.msg != p.msg) X.found = 0, memset(X.have, 0, sizeof X.have);
-    X.first_y = kind == XL_DOJO ? 38 : 14, X.shown = kind == XL_DOJO ? 4 : 5;
+    X.first_y = kind == XL_DOJO || kind == XL_ITEMS ? 38 : 14, X.shown = kind == XL_DOJO || kind == XL_ITEMS ? 4 : 5;
     X.p = p, X.l.count = p.count, X.l.mx = x0, X.l.my0 = y0, X.l.my1 = y1;
     X.l.first_y = X.first_y, X.l.shown = X.shown;
     int read = rows_as_read(bottom);
@@ -311,9 +363,14 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
 }
 
 /* The first column drawn: the number's cell left out on a page with a picture. */
-static int first_col(void) { return X.p.kind == XL_GALLERY ? NUM_W : 0; }
+static int first_col(void) { return X.p.kind == XL_GALLERY || X.p.kind == XL_ITEMS ? NUM_W : 0; }
 
 int xl_width(void) { return XL_W - X.cut - first_col(); }
+
+void xl_place(int x0) {
+    X.l.mx = x0;
+    publish();
+}
 
 void xl_draw(uint32_t *main) {
     if (!X.on) return;
@@ -329,13 +386,15 @@ void xl_draw(uint32_t *main) {
         const uint32_t *st = &X.steel[s][r * XL_W];
         const uint8_t *m = &mask[r * XL_W];
         /* the number's cell and the button's left part (with the faces) as they are, its right part moved left by
-         * the cut; the title by half the cut */
-        int left = NUM_W + (TITLE_W - X.cut) / 2, c0 = first_col(), w = XL_W - X.cut;
+         * the cut; the title by half the cut (the Item Encyclopedia's: the cut at the button's right end, the
+         * titles left of it) */
+        int items = X.p.kind == XL_ITEMS, left = items ? XL_W - 4 - X.cut : NUM_W + (TITLE_W - X.cut) / 2;
+        int c0 = first_col(), w = XL_W - X.cut;
         for (int x = c0; x < w; x++) {
-            int sx = x < left ? x : x + X.cut, mx = x < NUM_W ? x : x + X.cut / 2, ch;
+            int sx = x < left ? x : x + X.cut, mx = items ? sx : x < NUM_W ? x : x + X.cut / 2, ch, k;
             uint32_t px = m[mx] && m[mx] != IN_FACE ? X.colour[s][m[mx]] : st[sx];
-            if (m[sx] == IN_FACE && (ch = user_in(&X.p, i, (sx - FACE_X) / FACE)) >= 0 && X.have_face[ch])
-                px = X.face[ch][(r - FACE_Y) * FACE + (sx - FACE_X) % FACE];
+            if (m[sx] == IN_FACE && (k = cell_at(&X.p, sx)) >= 0 && (ch = cell_key(&X.p, i, k)) >= 0 && X.have_face[ch])
+                px = X.face[ch][(r - FACE_Y) * FACE + sx - cell_x(&X.p, k)];
             d[x - c0] = px;
         }
     }
@@ -379,3 +438,39 @@ void rt_ct_music_input(CPU *cpu) { page_input(cpu, 0x0212bf78u, 0x02129d34u); }
 /* ov009 0x0212cc70, the Dojo's frame; its rows drawn by ov009 0x0212fbcc. */
 RT_API void rt_ct_dojo_input(CPU *cpu);
 void rt_ct_dojo_input(CPU *cpu) { page_input(cpu, 0x0212fbccu, 0x0212cc70u); }
+
+/* The Item Encyclopedia's icons for the items it lists, as ov009 0x021339e8 (found) and 0x02133bcc (locked) choose
+ * them: made anew when the list changes (another tab). */
+static void make_icons(CPU *cpu, uint32_t obj) {
+    int count = (int)rt_r16(obj + TH_COUNT), same = count == I.count;
+    if (count <= 0 || count > MAX_ROWS) return;
+    for (int i = 0; i < count && same; i++) same = rt_r16(obj + ITEM_IDS + 4u * (uint32_t)i) == I.item[i];
+    if (same) return;
+    uint32_t r[4] = {R[0], R[1], R[2], R[3]}, locked = 0;
+    int first_weapon = -1;
+    for (int i = 0; i < count; i++) {
+        int item = (int)rt_r16(obj + ITEM_IDS + 4u * (uint32_t)i), sort = item >> 12, open = (item & 0xfff) != 0xfff;
+        uint32_t e = ITEM_KINDS;
+        for (int k = 0; k < 16 && rt_r16(e) != (uint32_t)sort; k++) e += 10;
+        int icon = rt_r16(e) == (uint32_t)sort ? (int)rt_r16(e + (open ? 6u : 4u)) : -1;
+        if (sort == 0 && icon >= 0) { /* a weapon: the icon of the first who equips it */
+            if (first_weapon < 0) first_weapon = i, locked = open ? 0 : rt_call_game(cpu, LOCKED_WEAPONS, 0, 0, 0);
+            if (!open && !locked) locked = rt_call_game(cpu, LOCKED_WEAPONS, 0, 0, 0);
+            uint32_t w = open ? (uint32_t)item : rt_r16(locked + 2u * (uint32_t)(i - first_weapon));
+            int c = 1;
+            while (c < 7 && !rt_call_game(cpu, CAN_EQUIP, (uint32_t)c, w, 0)) c++;
+            icon = c < 7 ? 0x3e + 3 * (c - 1) : rt_call_game(cpu, CAN_EQUIP, 0, w, 0) ? icon : 0x50;
+        }
+        I.item[i] = (uint16_t)item;
+        I.icon[i] = (int16_t)(icon >= 0 && icon < ICONS ? ICON_KEYS + open * ICONS + icon : -1);
+    }
+    I.count = count;
+    R[0] = r[0], R[1] = r[1], R[2] = r[2], R[3] = r[3];
+}
+
+/* ov009 0x02130c7c, the Item Encyclopedia's frame; its rows drawn by ov009 0x02133f8c. */
+RT_API void rt_ct_items_input(CPU *cpu);
+void rt_ct_items_input(CPU *cpu) {
+    make_icons(cpu, R[0] - 4);
+    page_input(cpu, 0x02133f8cu, 0x02130c7cu);
+}
