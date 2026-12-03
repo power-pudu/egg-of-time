@@ -99,6 +99,11 @@
  *   - Extras, the Music Box (ov009): the title bar, the logo and the player (track number, title, Play/Stop) on the
  *     top screen, the tracks' list as the Theater's and the help bar on the bottom one. The main screen shows the
  *     player's Play / Stop bar, the list under it and the help bar (compose_music).
+ *   - Extras, the Dojo (ov009): the title bar, the tech's animation, its users and names, and its description on the
+ *     top screen; the tabs (L, Single / Dual / Triple Techs, R), the techs (four shown, with their users' faces) and
+ *     "Techs learned" on the bottom one. The main screen shows the tabs, the list (narrowed) with the animation made
+ *     smaller beside it, the description, and the help bar with "{Y} Full screen" as the Art Gallery's
+ *     (compose_dojo).
  *   - Age selector (ov012, time travel): the chosen age's map on the top screen, the ring of ages with the age's
  *     name, A Warp and B on the bottom one. The main screen shows the bottom screen with the ring and name moved
  *     left (a second picture of the bottom screen, swirl and buttons in place) and the map at half size beside the
@@ -131,7 +136,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -213,6 +218,7 @@ static Scene current(void) {
     if (vt == 0x0214df5cu && rt_overlay_resident(9)) sc.kind = SCENE_THEATER; /* ov009: Extras, the Theater */
     if (vt == 0x0214f078u && rt_overlay_resident(9)) sc.kind = SCENE_GALLERY; /* ov009: Extras, the Art Gallery */
     if (vt == 0x0214f970u && rt_overlay_resident(9)) sc.kind = SCENE_MUSIC; /* ov009: Extras, the Music Box */
+    if (vt == 0x02152204u && rt_overlay_resident(9)) sc.kind = SCENE_DOJO; /* ov009: Extras, the Dojo */
     if (vt == ARENA_PREP && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_PREP;
     if (vt == ARENA_BATTLE && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_BATTLE;
     if (vt == ARENA_RESULT && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_RESULT;
@@ -389,18 +395,19 @@ static void hold_classic(void) {
     if (!(rt_r8(cfg + 2) & 0x80u)) rt_w8(cfg + 2, rt_r8(cfg + 2) | 0x80u);
 }
 
-/* The Art Gallery's picture shown alone (compose_gallery): Y shows it, and Y, A or B the list again. Those keys
- * are the runtime's while it is shown, and the one that ended it until let go (the game would leave, or choose). */
-static int gallery_full;
-static uint32_t gallery_prev, gallery_held;
+/* The top screen shown alone on an Extras page with a picture (the Art Gallery's, the Dojo's: extras_full_shown):
+ * Y shows it, and Y, A or B the page again. Those keys are the runtime's while it is shown, and the one that ended it
+ * until let go (the game would leave, or choose). */
+static int extras_full;
+static uint32_t extras_prev, extras_held;
 
-static uint32_t gallery_keys(uint32_t keys) {
-    uint32_t pressed = keys & ~gallery_prev;
-    gallery_prev = keys;
-    if (pressed & KEY_Y) gallery_full = !gallery_full, gallery_held |= KEY_Y;
-    else if (gallery_full && pressed & (KEY_A | KEY_B)) gallery_full = 0, gallery_held |= pressed & (KEY_A | KEY_B);
-    gallery_held &= keys;
-    return keys & ~gallery_held & ~(gallery_full ? KEY_A | KEY_B | KEY_Y : 0u);
+static uint32_t extras_full_keys(uint32_t keys) {
+    uint32_t pressed = keys & ~extras_prev;
+    extras_prev = keys;
+    if (pressed & KEY_Y) extras_full = !extras_full, extras_held |= KEY_Y;
+    else if (extras_full && pressed & (KEY_A | KEY_B)) extras_full = 0, extras_held |= pressed & (KEY_A | KEY_B);
+    extras_held &= keys;
+    return keys & ~extras_held & ~(extras_full ? KEY_A | KEY_B | KEY_Y : 0u);
 }
 
 uint32_t ss_game_keys(uint32_t keys) {
@@ -416,9 +423,9 @@ uint32_t ss_game_keys(uint32_t keys) {
         options_wrap = 0;
         party_techs = 0;
         party_held = keys;
-        gallery_full = 0, gallery_prev = keys, gallery_held = 0;
+        extras_full = 0, extras_prev = keys, extras_held = 0;
     }
-    if (sc.kind == SCENE_GALLERY) return gallery_keys(keys);
+    if (sc.kind == SCENE_GALLERY || sc.kind == SCENE_DOJO) return extras_full_keys(keys);
     if (sc.kind == SCENE_EQUIP) return equip_keys(sc, keys);
     if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
     if (sc.kind == SCENE_OPTIONS) return options_keys(sc, keys);
@@ -1298,33 +1305,61 @@ static void compose_music(Scene sc, uint32_t *main, const uint32_t *top, const u
  * Theater's. Main screen: the list (the titles alone, narrow) from column 4, rows 4-163, the illustration beside it
  * (its box on the top screen: what differs from the corner's colour) made smaller to fit, centred, over the
  * backdrop; the help bar, with a "{Y} Full screen" button over its right end left of the game's B. Y (the key, or
- * that button) shows the top screen alone, and Y, A, B (or a tap anywhere) the list again (gallery_keys); the D-pad
+ * that button) shows the top screen alone, and Y, A, B (or a tap anywhere) the list again (extras_full_keys); the D-pad
  * still moves through the illustrations meanwhile. The game slides a new illustration in: while its box changes, the last one that held
  * still stays. */
 #define GALLERY_X 4
 #define GALLERY_Y0 4
-#define GALLERY_Y_X1 220 /* the Y button ends left of the game's B */
-#define GALLERY_Y_Y0 174 /* its label on the help text's rows (177-183) */
+#define EXTRAS_Y_X1 220 /* the Y button ends left of the game's B */
+#define EXTRAS_Y_Y0 174 /* its label on the help text's rows (177-183) */
+
+/* The top screen alone while Y has it shown (extras_full_keys): 1, a tap anywhere ending it. */
+static int extras_full_shown(uint32_t *main, const uint32_t *top) {
+    if (!extras_full) return 0;
+    cp(main, top, SCREEN_W * SCREEN_H * 4);
+    add_tap(0, 0, SCREEN_W, SCREEN_H, SS_TAP_KEYS, KEY_Y, 0);
+    return 1;
+}
+
+/* The "{Y} Full screen" button over the help bar's right end. */
+static void extras_y_button(uint32_t *main) {
+    const char *label = ui_text_in(ui_game_language(), "{Y} Full screen");
+    UiRect yb = {0, EXTRAS_Y_Y0, ui_text_width(label) + 8, UI_FONT_H + 6};
+    yb.x = EXTRAS_Y_X1 - yb.w;
+    ui_panel(main, yb, &UI_BUTTON);
+    ui_draw_text(main, label, yb.x + 4, yb.y + 3, 0xFFFFFFFFu);
+    add_tap(yb.x, yb.y, yb.x + yb.w, yb.y + yb.h, SS_TAP_KEYS, KEY_Y, 0);
+}
+
+/* The top screen's box (x0, y0) pw x ph made smaller (never larger) to fit aw x ah into d (stride dw): each pixel the
+ * mean of the top pixels it covers; its size in *sw, *sh. */
+static void shrink(const uint32_t *top, int x0, int y0, int pw, int ph, int aw, int ah, uint32_t *d, int dw, int *sw, int *sh) {
+    int k = SDL_min(256, SDL_min(aw * 256 / pw, ah * 256 / ph)); /* the scale (in 1/256) */
+    *sw = SDL_max(1, pw * k / 256), *sh = SDL_max(1, ph * k / 256);
+    for (int y = 0; y < *sh; y++)
+        for (int x = 0; x < *sw; x++) {
+            int sx0 = x0 + x * pw / *sw, sx1 = SDL_max(sx0 + 1, x0 + (x + 1) * pw / *sw);
+            int sy0 = y0 + y * ph / *sh, sy1 = SDL_max(sy0 + 1, y0 + (y + 1) * ph / *sh);
+            uint32_t sum[4] = {0}, n = 0;
+            for (int sy = sy0; sy < sy1; sy++)
+                for (int sx = sx0; sx < sx1; sx++, n++)
+                    for (int c = 0; c < 4; c++) sum[c] += top[sy * SCREEN_W + sx] >> (c * 8) & 0xFF;
+            uint32_t p = 0;
+            for (int c = 0; c < 4; c++) p |= (sum[c] / n) << (c * 8);
+            d[y * dw + x] = p;
+        }
+}
 
 static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { Y1 = HELP_BAR_Y - 4 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
     if (!xl_frame(XL_GALLERY, sc.obj, bottom, GALLERY_X, GALLERY_Y0, Y1)) return;
-    if (gallery_full) {
-        cp(main, top, SCREEN_W * SCREEN_H * 4);
-        add_tap(0, 0, SCREEN_W, SCREEN_H, SS_TAP_KEYS, KEY_Y, 0);
-        return;
-    }
+    if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, 0, HELP_BAR_Y);
     int lw = xl_width();
     xl_draw(main);
     add_tap(GALLERY_X, GALLERY_Y0, GALLERY_X + lw, Y1, SS_TAP_LIST, 0, XL_FIRST_Y - GALLERY_Y0);
-    const char *label = ui_text_in(ui_game_language(), "{Y} Full screen");
-    UiRect yb = {0, GALLERY_Y_Y0, ui_text_width(label) + 8, UI_FONT_H + 6};
-    yb.x = GALLERY_Y_X1 - yb.w;
-    ui_panel(main, yb, &UI_BUTTON);
-    ui_draw_text(main, label, yb.x + 4, yb.y + 3, 0xFFFFFFFFu);
-    add_tap(yb.x, yb.y, yb.x + yb.w, yb.y + yb.h, SS_TAP_KEYS, KEY_Y, 0);
+    extras_y_button(main);
     /* the illustration's box; while it changes (the game sliding a picture in), the last one that held still */
     static uint32_t shown[SCREEN_W * SCREEN_H];
     static int box[4], still, sw, sh;
@@ -1337,27 +1372,46 @@ static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const
     still = memcmp(now, box, sizeof box) ? 0 : still + 1;
     memcpy(box, now, sizeof box);
     int ax = GALLERY_X + lw + 4, aw = SCREEN_W - 4 - ax, ah = Y1 - GALLERY_Y0;
-    if (still >= 2 && x1 > x0 && aw >= 16) {
-        int pw = x1 - x0, ph = y1 - y0;
-        int k = SDL_min(256, SDL_min(aw * 256 / pw, ah * 256 / ph)); /* the scale (in 1/256): to fit, never larger */
-        sw = SDL_max(1, pw * k / 256), sh = SDL_max(1, ph * k / 256);
-        for (int y = 0; y < sh; y++) /* each pixel the mean of the box of top pixels it covers */
-            for (int x = 0; x < sw; x++) {
-                int sx0 = x0 + x * pw / sw, sx1 = SDL_max(sx0 + 1, x0 + (x + 1) * pw / sw);
-                int sy0 = y0 + y * ph / sh, sy1 = SDL_max(sy0 + 1, y0 + (y + 1) * ph / sh);
-                uint32_t sum[4] = {0}, n = 0;
-                for (int sy = sy0; sy < sy1; sy++)
-                    for (int sx = sx0; sx < sx1; sx++, n++)
-                        for (int c = 0; c < 4; c++) sum[c] += top[sy * SCREEN_W + sx] >> (c * 8) & 0xFF;
-                uint32_t p = 0;
-                for (int c = 0; c < 4; c++) p |= (sum[c] / n) << (c * 8);
-                shown[y * sw + x] = p;
-            }
-    } else if (x1 <= x0)
+    if (still >= 2 && x1 > x0 && aw >= 16)
+        shrink(top, x0, y0, x1 - x0, y1 - y0, aw, ah, shown, SCREEN_W, &sw, &sh);
+    else if (x1 <= x0)
         sw = 0; /* none shown */
     if (!sw || sw > aw || sh > ah) return;
     int dx = ax + (aw - sw) / 2, dy = GALLERY_Y0 + (ah - sh) / 2;
-    for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &shown[y * sw], (size_t)sw * 4);
+    for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &shown[y * SCREEN_W], (size_t)sw * 4);
+}
+
+/* Extras, the Dojo (see the top). Top screen: the title bar, the tech's animation (x 8-151, rows 32-159) with its
+ * users, MP and names beside it, its description (rows 168-191). Bottom screen: the tabs (rows 0-27), the techs as
+ * bands of 28 rows from row 38 (four shown), the help bar. Main screen: the tabs, the list (narrowed) from column 4
+ * under them with the animation made smaller beside it, the description, the help bar with the Y button; Y shows the
+ * top screen alone (extras_full_keys). */
+#define DOJO_TABS_H 28
+#define DOJO_ANIM_X 8
+#define DOJO_ANIM_Y 32
+#define DOJO_ANIM_W 144
+#define DOJO_ANIM_H 128
+#define DOJO_TEXT_Y 168 /* the description, on both screens */
+#define DOJO_FIRST_Y 38
+
+static void compose_dojo(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { X0 = 4, Y0 = DOJO_TABS_H, Y1 = Y0 + 4 * 28, TEXT_TO = HELP_BAR_Y - TITLE_BAR_H };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    if (!xl_frame(XL_DOJO, sc.obj, bottom, X0, Y0, Y1)) return;
+    if (extras_full_shown(main, top)) return;
+    extras_backdrop(main, bottom, 0, HELP_BAR_Y);
+    cp(main, bottom, SCREEN_W * DOJO_TABS_H * 4);
+    cp(main + TEXT_TO * SCREEN_W, top + DOJO_TEXT_Y * SCREEN_W, SCREEN_W * TITLE_BAR_H * 4);
+    int lw = xl_width();
+    xl_draw(main);
+    add_tap(X0, Y0, X0 + lw, Y1, SS_TAP_LIST, 0, DOJO_FIRST_Y - Y0);
+    extras_y_button(main);
+    static uint32_t anim[SCREEN_W * SCREEN_H];
+    int ax = X0 + lw + 4, aw = SCREEN_W - 4 - ax, ah = Y1 - Y0, sw, sh;
+    if (aw < 16) return;
+    shrink(top, DOJO_ANIM_X, DOJO_ANIM_Y, DOJO_ANIM_W, DOJO_ANIM_H, aw, ah, anim, SCREEN_W, &sw, &sh);
+    int dx = ax + (aw - sw) / 2, dy = Y0 + (ah - sh) / 2;
+    for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &anim[y * SCREEN_W], (size_t)sw * 4);
 }
 
 /* Field menu, Party page (see the top). Top screen: title rows 0-23, the party's sprites x 80-175 rows 24-62 on a
@@ -2078,7 +2132,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (taps) taps->n = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
-    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC) xl_leave();
+    if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO) xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
@@ -2163,6 +2217,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         break;
     case SCENE_MUSIC:
         compose_music(sc, main, top, bottom);
+        break;
+    case SCENE_DOJO:
+        compose_dojo(sc, main, top, bottom);
         break;
     case SCENE_SHOP:
         compose_shop(sc, main, top, bottom);

@@ -5,11 +5,12 @@
 
 #include <stdint.h>
 
-/* The game's list on the bottom screen: five 28-row bands from row 14, columns XL_X.. (XL_W wide); the most columns
+/* The game's list on the bottom screen: 28-row bands (five from row 14; the Dojo's four from row 38), columns XL_X..
+ * (XL_W wide); the most columns
  * left out of a narrowed list's buttons. */
 enum { XL_X = 16, XL_W = 192, XL_MAX_CUT = 120 };
 /* The pages. */
-enum { XL_THEATER = 1, XL_GALLERY, XL_MUSIC };
+enum { XL_THEATER = 1, XL_GALLERY, XL_MUSIC, XL_DOJO };
 
 /* Game thread, each frame of a page (obj: its scene), the list put at column x0, rows y0 to y1 - 1 of the main
  * screen; 0 while the list is not the one shown (the game's own picture then). */
