@@ -166,8 +166,9 @@ typedef struct Engine {
     int sliding;    /* camera smoothing: the display may slide this frame (the camera moved within VIDEO_GLIDE_FRAMES) */
     int box_top;    /* the first line of the field's text box this frame (see box_bg; SCREEN_H: no box) */
     int track_top;  /* this frame's top layers go to bottom_top (the bottom screen, video_set_track_bottom) */
-    int draw_y0, draw_y1; /* the screen rows drawn this frame: all, but on the bottom screen while no one sees all of
-                           * it (bottom_rows); the others keep the last frame's pixels */
+    int draw_y0, draw_y1; /* the rows drawn this frame: all, the zoom out's beyond the screen included, but on the
+                           * bottom screen while no one sees all of it (bottom_rows); the others keep the last frame's
+                           * pixels */
     int draw_x0, draw_x1; /* the screen columns its text BGs are fetched and its layers mixed in on those rows, x1 past
                            * the last: all, margins included, but the map panel's (bottom_rows) */
     int panel_ui;   /* this frame's bottom_top leaves out what covers the map panel (panel_has_ui) */
@@ -2371,7 +2372,7 @@ static void engine_frame_start(Engine *e) {
         e->box_top = SCREEN_H;
         e->track_top = e->id == a_top && SDL_GetAtomicInt(&track_bottom);
         e->panel_ui = e->track_top && panel_has_ui(e);
-        e->draw_y0 = 0, e->draw_y1 = SCREEN_H - 1;
+        e->draw_y0 = -e->rows, e->draw_y1 = SCREEN_H - 1 + e->rows; /* the zoom out's rows above and below too */
         e->draw_x0 = -e->margin, e->draw_x1 = SCREEN_W + e->margin;
         if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1, &e->draw_x0, &e->draw_x1);
         if (e->track_top) marker_seen = 0;
