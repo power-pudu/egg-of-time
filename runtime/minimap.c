@@ -10,6 +10,7 @@
  * A land's colour matches the parchment here and there, which would leave holes in it and specks around it. So only
  * parchment reached from the panel's edge goes, and small pieces of map on their own go too. */
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,6 +26,7 @@
 #define PLAIN_NCL "menu/bg/minimap_001_ncl.bin"
 #define COLORS 16
 #define MIN_PIECE 8 /* smaller pieces of map, in pixels, are specks */
+#define SHADE_NEAR 12 /* parchment shaded a step off its plain colour is still parchment */
 enum { LAYER_BG1 = 1, LAYER_BG3 = 3, LAYER_OBJ = 4, LAYER_BACKDROP = 5 };
 
 static uint8_t plain[SCREEN_H][SCREEN_W]; /* the plain parchment, as palette indexes */
@@ -99,6 +101,61 @@ static const uint16_t *bg3_row(const VideoBottomTop *top) {
     return &top->palette[best_row * COLORS];
 }
 
+/* A map drawn as outlines, a room's: its paths are the parchment the outline walls in, and what lies outside them,
+ * shaded or not, can't be walked to. The outline is open where the paths leave the room, so each loose end is joined
+ * to the nearest other one first. Returns 0, keep[] untouched, when the outline walls in mostly map, not parchment:
+ * a world map's coasts. */
+static int outline_cutout(const VideoBottomTop *top, uint16_t line_color, uint8_t *keep, int16_t *stack) {
+    enum { OPEN, WALL, OUT, MAX_ENDS = 64, GAP_MAX = 40, MIN_INSIDE = 200 };
+    static uint8_t grid[SS_MAP_W * SS_MAP_H];
+    int16_t ends[MAX_ENDS][2];
+    int n_ends = 0;
+    for (int y = 0; y < SS_MAP_H; y++)
+        for (int x = 0; x < SS_MAP_W; x++)
+            grid[y * SS_MAP_W + x] = top->under_color[SS_MAP_Y + y][SS_MAP_X + x] == line_color ? WALL : OPEN;
+    for (int y = 0; y < SS_MAP_H; y++) {
+        for (int x = 0; x < SS_MAP_W; x++) {
+            if (grid[y * SS_MAP_W + x] != WALL) continue;
+            int around = 0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int nx = x + dx, ny = y + dy;
+                    around += (dx || dy) && nx >= 0 && ny >= 0 && nx < SS_MAP_W && ny < SS_MAP_H &&
+                              grid[ny * SS_MAP_W + nx] == WALL;
+                }
+            if (around <= 1 && n_ends < MAX_ENDS) ends[n_ends][0] = (int16_t)x, ends[n_ends++][1] = (int16_t)y;
+        }
+    }
+    for (int i = 0; i < n_ends; i++) {
+        int best = GAP_MAX * GAP_MAX + 1, to = -1;
+        for (int j = 0; j < n_ends; j++) {
+            int dx = ends[j][0] - ends[i][0], dy = ends[j][1] - ends[i][1];
+            if (j != i && dx * dx + dy * dy < best) best = dx * dx + dy * dy, to = j;
+        }
+        if (to < 0) continue;
+        int x0 = ends[i][0], y0 = ends[i][1], dx = ends[to][0] - x0, dy = ends[to][1] - y0;
+        int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+        for (int t = 0; t <= steps; t++) /* steps of one pixel, sides or diagonal: the sides-only flood can't cross */
+            grid[(y0 + (int)floorf((float)dy * t / steps + 0.5f)) * SS_MAP_W + x0 + (int)floorf((float)dx * t / steps + 0.5f)] =
+                WALL;
+    }
+    for (int x = 0; x < SS_MAP_W; x++) {
+        if (grid[x] == OPEN) flood(grid, x, 0, OPEN, OUT, stack, 1);
+        if (grid[(SS_MAP_H - 1) * SS_MAP_W + x] == OPEN) flood(grid, x, SS_MAP_H - 1, OPEN, OUT, stack, 1);
+    }
+    for (int y = 0; y < SS_MAP_H; y++) {
+        if (grid[y * SS_MAP_W] == OPEN) flood(grid, 0, y, OPEN, OUT, stack, 1);
+        if (grid[y * SS_MAP_W + SS_MAP_W - 1] == OPEN) flood(grid, SS_MAP_W - 1, y, OPEN, OUT, stack, 1);
+    }
+    int inside = 0, parchment = 0;
+    for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++)
+        if (grid[i] == OPEN) inside++, parchment += keep[i] == 0; /* keep[] still holds parchment (0) or map */
+    if (inside < MIN_INSIDE || parchment * 2 < inside) return 0;
+    for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++)
+        keep[i] = grid[i] != OUT || top->layer[SS_MAP_Y + i / SS_MAP_W][SS_MAP_X + i % SS_MAP_W] == LAYER_OBJ;
+    return 1;
+}
+
 int minimap_cutout(const VideoBottomTop *top, uint8_t *keep) {
     enum { PARCHMENT, MAP, OUTSIDE, MAP_SEEN };
     static int16_t stack[SS_MAP_W * SS_MAP_H * 2];
@@ -121,12 +178,19 @@ int minimap_cutout(const VideoBottomTop *top, uint8_t *keep) {
             if (layer == LAYER_BG3) { /* BG3's maps are one screen each, a room's second one at row 256 of the BG */
                 int py = (sy + top->bg3_vofs) & 511, px = (sx + top->bg3_hofs) & 255;
                 py = py >= 256 ? py - 256 : py;
-                int parchment = py < SCREEN_H && plain[py][px] && top->under_color[sy][sx] == shown[plain[py][px] & 15];
+                int parchment = py < SCREEN_H && plain[py][px] &&
+                    color_distance(top->under_color[sy][sx], shown[plain[py][px] & 15]) <= SHADE_NEAR;
                 is_map = !parchment;
             }
             keep[y * SS_MAP_W + x] = is_map ? MAP : PARCHMENT;
         }
     }
+    uint16_t line_color = row[1]; /* the outline: the parchment palette's lightest colour */
+    for (int k = 2; k < COLORS; k++)
+        if ((row[k] & 31) + (row[k] >> 5 & 31) + (row[k] >> 10 & 31) >
+            (line_color & 31) + (line_color >> 5 & 31) + (line_color >> 10 & 31))
+            line_color = row[k];
+    if (outline_cutout(top, line_color, keep, stack)) return 1;
     for (int x = 0; x < SS_MAP_W; x++) {
         if (keep[x] == PARCHMENT) flood(keep, x, 0, PARCHMENT, OUTSIDE, stack, 1);
         if (keep[(SS_MAP_H - 1) * SS_MAP_W + x] == PARCHMENT) flood(keep, x, SS_MAP_H - 1, PARCHMENT, OUTSIDE, stack, 1);
