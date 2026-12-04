@@ -129,7 +129,10 @@ static int own_l1;
 /* Layers 1 and 2 off layer 0 (columns, rows): a scene may scroll layer 0 alone (at location 0x18d the ground slides
  * down under a still sky, layer 0's camera and ring origin moving, the others' not). Taken at layer 0's camera, the
  * sky's cells were looked up rows away from those drawn, it was taken for a picture of its own, and the margins went
- * black. Each frame the layer's ring origin steps against layer 0's add to it (layer_offsets). */
+ * black. Each frame the layer's ring origin steps against layer 0's add to it (layer_offsets). A frame where layer 0's
+ * origin moves other than its camera is the rings laid out anew, no scroll: at Fiendlord's Keep's door (location 0xa5)
+ * layers 0 and 1 went to row 0 with the camera still, layer 2 (the trees, BG0) stayed; counted, the trees were looked
+ * up 8 rows off, taken for a picture, and slid out of place walking down. */
 static int layer_dc[3], layer_dr[3];
 static int bg1_dx, bg1_dy; /* BG1's scroll off BG2's since the room's start (pixels): the priority tiles held still */
 static int layer_col(uint32_t scroll, int L) { return L == 1 && own_l1 ? rt_r16(scroll + 0xc) : rt_r16(scroll + 4) + layer_dc[L]; }
@@ -140,7 +143,8 @@ static void layer_offsets(uint32_t scroll, uint32_t room) {
     static uint8_t last[3][2];
     uint8_t now[3][2];
     for (int L = 0; L < 3; L++) now[L][0] = rt_r8(scroll + 0x8e + 2 * L), now[L][1] = rt_r8(scroll + 0x8f + 2 * L);
-    static int last_h[2], last_v[2];
+    static int last_h[2], last_v[2], last_cam[2];
+    int cam[2] = {rt_r16(scroll + 4), rt_r16(scroll + 8)};
     int h[2] = {io_get16(0x14) & 511, io_get16(0x18) & 511}, v[2] = {io_get16(0x16) & 511, io_get16(0x1a) & 511};
     if (room != last_room) {
         memset(layer_dc, 0, sizeof layer_dc), memset(layer_dr, 0, sizeof layer_dr);
@@ -149,14 +153,15 @@ static void layer_offsets(uint32_t scroll, uint32_t room) {
         bg1_dx += (((h[0] - last_h[0] + 256) & 511) - 256) - (((h[1] - last_h[1] + 256) & 511) - 256);
         bg1_dy += (((v[0] - last_v[0] + 256) & 511) - 256) - (((v[1] - last_v[1] + 256) & 511) - 256);
         int c0 = ((now[0][0] - last[0][0] + 32) & 63) - 32, r0 = ((now[0][1] - last[0][1] + 16) & 31) - 16;
-        for (int L = 1; L < 3; L++) {
+        int relaid = ((c0 - (cam[0] - last_cam[0])) & 63) || ((r0 - (cam[1] - last_cam[1])) & 31);
+        for (int L = 1; L < 3 && !relaid; L++) {
             layer_dc[L] += (((now[L][0] - last[L][0] + 32) & 63) - 32) - c0;
             layer_dr[L] += (((now[L][1] - last[L][1] + 16) & 31) - 16) - r0;
         }
     }
     last_room = room;
     memcpy(last, now, sizeof now);
-    memcpy(last_h, h, sizeof h), memcpy(last_v, v, sizeof v);
+    memcpy(last_h, h, sizeof h), memcpy(last_v, v, sizeof v), memcpy(last_cam, cam, sizeof cam);
 }
 
 /* Packed tile (b0 | b1 << 8 | b2 << 16) of layer L at world tile (c, r). */
@@ -1378,15 +1383,18 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * holds. Drifting is a few rows a frame, seen twice (DRIFT_STEPS), also while the room settles: entering the
      * Blackbird's hall, BG3 went from the wing's VOFS 403 to 0 in one step, no drift. A layer whose own scroll holds
      * does not drift: below Death Peak (location 0x106) BG3 is fixed to the screen, and as the camera stopped, BG2's
-     * last steps came a frame after the camera in RAM, so BG3 seemed to move against it and was left to the game. */
+     * last steps came a frame after the camera in RAM, so BG3 seemed to move against it and was left to the game.
+     * So the camera holds two frames running: the first still frame in RAM is the BGs' last step. Before Fiendlord's
+     * Keep (location 0xa5) layer 1 scrolls at half the camera's speed; at each stop its last step went against BG2's,
+     * two stops made it drifting, its edges were dropped and the sides went black and scrambled. */
     static uint32_t drift_room;
-    static int steps[2], last_cam, last_vofs[2], last_room_vofs, drift_dir[2], own_dir[2];
+    static int steps[2], last_cam, prev_cam, last_vofs[2], last_room_vofs, drift_dir[2], own_dir[2];
     int cam = (int16_t)rt_r16(CAMERA + 2), room_vofs = io_get16(0x1a) & 511;
     int vofs[2] = {io_get16(0x1e) & 511, io_get16(0x12) & 511};
     if (here != drift_room) {
         drift = steps[0] = steps[1] = 0, drift_room = here;
         drift_dir[0] = drift_dir[1] = drift_smooth[0] = drift_smooth[1] = own_dir[0] = own_dir[1] = 0;
-    } else if (cam == last_cam) {
+    } else if (cam == last_cam && last_cam == prev_cam) {
         for (int i = 0; i < 2; i++) {
             /* A battle effect's 512x512 map is no room layer (theirs are 512x256 rings): Ice II's first block fell
              * 8 rows a frame on BG0, taken for drift, and the second's start, a jump back up, was undone, so it
@@ -1414,7 +1422,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
             if (small && ++steps[i] >= DRIFT_STEPS) drift |= 1 << i;
         }
     }
-    last_cam = cam, last_vofs[0] = vofs[0], last_vofs[1] = vofs[1], last_room_vofs = room_vofs;
+    prev_cam = last_cam, last_cam = cam, last_vofs[0] = vofs[0], last_vofs[1] = vofs[1], last_room_vofs = room_vofs;
     if (drift & 1) ok1 = 0;
     if (drift & 2) ok2 = 0;
     /* A picture of its own wider than the screen (Lavos's ripples): never the room's. Filled while the room settled,
