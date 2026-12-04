@@ -60,6 +60,7 @@ int movie_running(void) { return SDL_GetAtomicInt(&playing) || SDL_GetAtomicInt(
 void movie_reset(void) { SDL_SetAtomicInt(&game_playing, 0); }
 static AVFrame *latest;  /* latest frame to show: YUV420P or NV12 (under lock) */
 static uint64_t serial;  /* counts published frames (under lock) */
+static uint64_t first;   /* the serial of the playing movie's first frame (under lock): one before shows black */
 
 static void publish(AVFrame *f) {
     SDL_LockMutex(lock);
@@ -92,11 +93,12 @@ int movie_draw(SDL_Renderer *ren) {
     if (!lock || !SDL_GetAtomicInt(&playing)) return 0;
     if (!f) f = av_frame_alloc();
     SDL_LockMutex(lock);
-    int fresh = serial != shown && latest->buf[0];
+    int fresh = serial != shown && latest->buf[0], started = shown >= first;
     if (fresh) {
         shown = serial;
         av_frame_ref(f, latest);
     }
+    started |= fresh;
     SDL_UnlockMutex(lock);
     if (fresh) {
         int fmt = f->format == AV_PIX_FMT_NV12 ? SDL_PIXELFORMAT_NV12 : SDL_PIXELFORMAT_IYUV;
@@ -128,7 +130,10 @@ int movie_draw(SDL_Renderer *ren) {
         aspect = (float)f->width / f->height * (sar.num > 0 && sar.den > 0 ? (float)av_q2d(sar) : 1.0f);
         av_frame_unref(f);
     }
-    if (tex) {
+    if (!started) { /* none of this movie's frames yet: not the last one of the movie before */
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+    } else if (tex) {
         int ow, oh;
         SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
         float w = (float)ow, h = w / aspect;
@@ -422,6 +427,9 @@ static int play_file(const char *path, int masked, uint32_t skip_keys) {
     p.prev_keys = rt_keys;
     p.prev_touch = rt_touch_down;
     p.clock_ns = SDL_GetTicksNS();
+    SDL_LockMutex(lock);
+    first = serial + 1;
+    SDL_UnlockMutex(lock);
     SDL_SetAtomicInt(&playing, 1);
     AVPacket *pkt = av_packet_alloc();
     AVFrame *f = av_frame_alloc();
