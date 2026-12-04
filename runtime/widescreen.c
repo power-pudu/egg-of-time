@@ -123,11 +123,41 @@ void ws_state(RtStateIO *s) {
 /* Layer L's camera: its top-left tile column and row in the room map, layer 0's (+4, +8). Layer 1 has its own
  * (+0xc, +0x10) where it scrolls slower: the moonlit sky beside the castle stairs, at about half the speed. Elsewhere
  * those read 0 (a castle hall whose layer 1 goes with layer 0), so layer 1 takes its own only while layer 0's does not
- * give what the game drew and its own does (own_l1, decided each frame in fill_field_margins). Layer 2 goes with
- * layer 0. */
+ * give what the game drew and its own does (own_l1, decided each frame in fill_field_margins). Otherwise layers 1
+ * and 2 go with layer 0, offset by how far their ring origins went from its (layer_offsets). */
 static int own_l1;
-static int layer_col(uint32_t scroll, int L) { return rt_r16(scroll + (L == 1 && own_l1 ? 0xc : 4)); }
-static int layer_row(uint32_t scroll, int L) { return rt_r16(scroll + (L == 1 && own_l1 ? 0x10 : 8)); }
+/* Layers 1 and 2 off layer 0 (columns, rows): a scene may scroll layer 0 alone (at location 0x18d the ground slides
+ * down under a still sky, layer 0's camera and ring origin moving, the others' not). Taken at layer 0's camera, the
+ * sky's cells were looked up rows away from those drawn, it was taken for a picture of its own, and the margins went
+ * black. Each frame the layer's ring origin steps against layer 0's add to it (layer_offsets). */
+static int layer_dc[3], layer_dr[3];
+static int bg1_dx, bg1_dy; /* BG1's scroll off BG2's since the room's start (pixels): the priority tiles held still */
+static int layer_col(uint32_t scroll, int L) { return L == 1 && own_l1 ? rt_r16(scroll + 0xc) : rt_r16(scroll + 4) + layer_dc[L]; }
+static int layer_row(uint32_t scroll, int L) { return L == 1 && own_l1 ? rt_r16(scroll + 0x10) : rt_r16(scroll + 8) + layer_dr[L]; }
+
+static void layer_offsets(uint32_t scroll, uint32_t room) {
+    static uint32_t last_room;
+    static uint8_t last[3][2];
+    uint8_t now[3][2];
+    for (int L = 0; L < 3; L++) now[L][0] = rt_r8(scroll + 0x8e + 2 * L), now[L][1] = rt_r8(scroll + 0x8f + 2 * L);
+    static int last_h[2], last_v[2];
+    int h[2] = {io_get16(0x14) & 511, io_get16(0x18) & 511}, v[2] = {io_get16(0x16) & 511, io_get16(0x1a) & 511};
+    if (room != last_room) {
+        memset(layer_dc, 0, sizeof layer_dc), memset(layer_dr, 0, sizeof layer_dr);
+        bg1_dx = bg1_dy = 0;
+    } else {
+        bg1_dx += (((h[0] - last_h[0] + 256) & 511) - 256) - (((h[1] - last_h[1] + 256) & 511) - 256);
+        bg1_dy += (((v[0] - last_v[0] + 256) & 511) - 256) - (((v[1] - last_v[1] + 256) & 511) - 256);
+        int c0 = ((now[0][0] - last[0][0] + 32) & 63) - 32, r0 = ((now[0][1] - last[0][1] + 16) & 31) - 16;
+        for (int L = 1; L < 3; L++) {
+            layer_dc[L] += (((now[L][0] - last[L][0] + 32) & 63) - 32) - c0;
+            layer_dr[L] += (((now[L][1] - last[L][1] + 16) & 31) - 16) - r0;
+        }
+    }
+    last_room = room;
+    memcpy(last, now, sizeof now);
+    memcpy(last_h, h, sizeof h), memcpy(last_v, v, sizeof v);
+}
 
 /* Packed tile (b0 | b1 << 8 | b2 << 16) of layer L at world tile (c, r). */
 static uint32_t room_tile(uint32_t scroll, uint32_t tilesets, int L, int c, int r) {
@@ -339,6 +369,13 @@ int ws_camera(int *x, int *y) {
 /* Rooms whose bounds hold more than the room: the right bound (metatile column) the room really ends at. */
 static const struct { uint16_t location; uint8_t right; } narrow_rooms[] = {
     {0x1d9, 15}, /* the Epoch parked (Take off / Get off): its map's right half holds a second Epoch */
+};
+
+/* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
+ * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
+ * at 32 for the whole scene: its bottom rows streaks of the ground's edge, its top the moon's tiles in black corners. */
+static const struct { uint16_t location; int16_t y0, y1; } art_rows_rooms[] = {
+    {0x18d, 32, 224},
 };
 
 /* Rooms looked at from their left end: the view stops there alone, the scene at the view's left border. */
@@ -601,6 +638,11 @@ int ws_room_rows(int *y0, int *y1) {
         if (void_row(scroll, tilesets, left, right, r, 1)) break;
         *y1 = (r + 1) * 16 - view;
     }
+    for (size_t i = 0; i < sizeof art_rows_rooms / sizeof *art_rows_rooms; i++)
+        if (room_location() == art_rows_rooms[i].location) {
+            int a0 = art_rows_rooms[i].y0 - view, a1 = art_rows_rooms[i].y1 - view;
+            *y0 = *y0 > a0 ? *y0 : a0, *y1 = *y1 < a1 ? *y1 : a1;
+        }
     return 1;
 }
 
@@ -1234,6 +1276,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (!field_margin) return;
     uint32_t scroll = rt_r32(SCROLL), room = rt_r32(ROOM), tilesets = rt_r32(TILESETS);
     if (!ram_ptr(scroll) || !ram_ptr(room) || !ram_ptr(tilesets)) return;
+    layer_offsets(scroll, room ^ room_bounds(scroll) ^ (uint32_t)room_location() << 20);
     /* A BG on its layer's ring origin, or a tile off it for a frame at each step, shows the room. So does one on the
      * origin the layer had last frame, in the same room: the game lays its rings out anew (a door opening in a castle,
      * location 0x1a: every origin to row 0 with the camera still), the origins in RAM a frame ahead of
@@ -1251,6 +1294,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         int was = same_room && bg_near_at(bg, last_origin[L] & 0xFF, last_origin[L] >> 8);
         view_bgs |= (bg_near_at(bg, origin[L] & 0xFF, origin[L] >> 8) || was) << bg;
     }
+    /* The edges likewise: on that frame no BG is on its layer's new origin, and the margins showed the rings as they
+     * were (Giga Gaia's summit, 0x18d, laid out anew for the battle: the room repeated beside the screen for a frame).
+     * They stay as last frame's while the BG that had them is on its last origin. */
+    static int kept_ox[4], kept_oy[4], kept_bgs;
+    int keep_edges = same_room && kept_bgs && bg_near_at(2, last_origin[0] & 0xFF, last_origin[0] >> 8) &&
+                     !bg_near_at(2, origin[0] & 0xFF, origin[0] >> 8);
     memcpy(last_origin, origin, sizeof origin);
     last_origin_room = this_room;
     /* So does a battle effect on a 512x512 map (the room's are 512x256 rings), drawn where the game's screen has its
@@ -1331,12 +1380,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * does not drift: below Death Peak (location 0x106) BG3 is fixed to the screen, and as the camera stopped, BG2's
      * last steps came a frame after the camera in RAM, so BG3 seemed to move against it and was left to the game. */
     static uint32_t drift_room;
-    static int steps[2], last_cam, last_vofs[2], last_room_vofs, drift_dir[2];
+    static int steps[2], last_cam, last_vofs[2], last_room_vofs, drift_dir[2], own_dir[2];
     int cam = (int16_t)rt_r16(CAMERA + 2), room_vofs = io_get16(0x1a) & 511;
     int vofs[2] = {io_get16(0x1e) & 511, io_get16(0x12) & 511};
     if (here != drift_room) {
         drift = steps[0] = steps[1] = 0, drift_room = here;
-        drift_dir[0] = drift_dir[1] = drift_smooth[0] = drift_smooth[1] = 0;
+        drift_dir[0] = drift_dir[1] = drift_smooth[0] = drift_smooth[1] = own_dir[0] = own_dir[1] = 0;
     } else if (cam == last_cam) {
         for (int i = 0; i < 2; i++) {
             /* A battle effect's 512x512 map is no room layer (theirs are 512x256 rings): Ice II's first block fell
@@ -1354,6 +1403,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
              * and over, a cloud picture of its own that snapped back every 3 rows. Its change is undone there (drawn
              * drift_smooth further), so it moves only by its steps in the way it drifts. */
             if ((drift >> i & 1) && moved && !(small && (step > 0) == (drift_dir[i] > 0))) drift_smooth[i] -= moved;
+            /* A step is the layer's own, the way its last went: a shaking screen moves every BG a pixel back and forth,
+             * and while a scene scrolled the room's layer 0 alone (location 0x18d: BG2 down, the camera in RAM still),
+             * the still sky on BG0 and BG3 seemed to step against it, was taken for drifting and repeated into the
+             * margins, the room's beside the screen gone. */
+            if (moved && own_dir[i] && (moved > 0) != (own_dir[i] > 0)) steps[i] = 0;
+            if (moved) own_dir[i] = moved;
+            small = small && moved;
             if (small && !(drift >> i & 1)) drift_dir[i] = step;
             if (small && ++steps[i] >= DRIFT_STEPS) drift |= 1 << i;
         }
@@ -1367,6 +1423,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (wide >> 3 & 1) ok1 = 0;
     if (wide & 1) ok2 = 0;
     tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
+    if (keep_edges) {
+        memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
+        return;
+    }
+    kept_bgs = 0;
     if (!ok0 && !ok1 && !ok2) return;
     copy_room_rows(scroll, room);
     ok0 = ok0 && bg_holds_layer(2, scroll, tilesets, 0);
@@ -1440,6 +1501,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         steam_ox[bg] = (c0 + (L == 1 ? dc1 : 0)) * 8 + fine + vx, steam_oy[bg] = (r0 + (L == 1 ? dr1 : 0)) * 8 + vfine + vy;
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
     }
+    /* BG1 held still while the scene scrolls layer 0 alone (location 0x18d): off layer 0's ring origin, it is not
+     * filled, but its edges (the Steam release's ground beside the room is mostly priority tiles) go where it shows
+     * the world, BG2's place as far off as BG1's scroll went from BG2's. Without them the ground beside the screen
+     * went black. */
+    int held_bg1 = ok0 && !okhi && (bg1_dx || bg1_dy) && (io_get16(0x0a) >> 14) == 1;
+    if (held_bg1 && (steam_bgs & 4)) steam_ox[1] = steam_ox[2] + bg1_dx, steam_oy[1] = steam_oy[2] + bg1_dy, steam_bgs |= 2;
+    memcpy(kept_ox, steam_ox, sizeof kept_ox), memcpy(kept_oy, steam_oy, sizeof kept_oy), kept_bgs = steam_bgs;
     for (int c = left; c <= right; c++) {
         for (int r = top; r <= bottom; r++) {
             /* The game's own: its columns, the rows of the 4:3 view and the 25th that a fine scroll shows. Told by their
@@ -1464,6 +1532,23 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
                 (L ? fill_put : put)(bg_of[L], slot, row, L == 0 && pri0 ? 0 : L == 1 && pri1 ? 0 : map_entry(L, t));
                 if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
             }
+        }
+    }
+    /* BG1 held still: the game streams layer 0's rows for its moving camera into BG1's ring too, beside the 4:3 view,
+     * where the zoom out's rows show BG1: the ground at the bottom repeated and black blocks above the screen
+     * (location 0x18d). Held, it shows what it held: its ring as the hold began, beyond the 4:3 view. */
+    static uint16_t held_cells[64 * 32];
+    static int held_kept;
+    if (!held_bg1) held_kept = 0;
+    else if (!held_kept) {
+        for (int i = 0; i < 64 * 32; i++) held_cells[i] = get(1, i >> 5, i & 31);
+        held_kept = 1;
+    } else {
+        int c0 = (io_get16(0x14) & 511) >> 3, r0 = (io_get16(0x16) & 255) >> 3;
+        for (int i = 0; i < 64 * 32; i++) {
+            int slot = i >> 5, row = i & 31;
+            if (((slot - c0) & 63) <= SCREEN_W / 8 && ((row - r0) & 31) <= SCREEN_H / 8) continue; /* the game's own */
+            put(1, slot, row, held_cells[i]);
         }
     }
 }
