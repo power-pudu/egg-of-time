@@ -39,6 +39,7 @@
 #include "dispatch.h"
 #include "display.h"
 #include "movie.h"
+#include "single_screen.h"
 #include "rt.h"
 #include "steam_edges.h"
 #include "ui_text.h"
@@ -511,7 +512,7 @@ void rt_movie_play(CPU *cpu) {
     char path[1024];
     int masked;
     SDL_SetAtomicInt(&game_playing, 1);
-    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked) || !play_file(path, masked, KEY_START))
+    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked) || !play_file(path, masked, KEY_START | ss_movie_skip_keys()))
         game_movie_play(cpu);
     SDL_SetAtomicInt(&game_playing, 0);
 }
@@ -533,7 +534,7 @@ static void movie_play_scene(CPU *cpu) {
     }
     uint32_t args[4] = {R[0], R[1], R[2], R[3]}, data = rt_r32(R[13]);
     if (args[1]) rt_call_game(cpu, args[1], 0, data, 0);
-    uint32_t skip_keys = args[2] == INTRO_FRAME ? 0xFFFu : KEY_START; /* 0xFFF: every button, A to Y */
+    uint32_t skip_keys = args[2] == INTRO_FRAME ? 0xFFFu : KEY_START | ss_movie_skip_keys(); /* 0xFFF: every button */
     int played = play_file(path, masked, skip_keys);
     if (args[3]) rt_call_game(cpu, args[3], 0, data, 0);
     if (!played) { /* the game's own movie, from the start */

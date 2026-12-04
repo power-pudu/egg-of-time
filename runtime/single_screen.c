@@ -144,6 +144,7 @@
 #include "ui_panel.h"
 #include "ui_text.h"
 #include "single_screen.h"
+#include "movie.h"
 #include "system_menu.h"
 #include "ui_font.h"
 #include "video.h"
@@ -433,11 +434,28 @@ static uint32_t extras_full_keys(uint32_t keys) {
     return keys & ~extras_held & ~(extras_full ? KEY_A | KEY_B | KEY_Y : 0u);
 }
 
+/* The last scene known before a movie (the movie's overlay loaded over the Theater's: none known while it plays). */
+static int scene_before_movie = SCENE_OTHER;
+
+uint32_t ss_movie_skip_keys(void) {
+    int kind = current().kind;
+    if (kind != SCENE_OTHER) scene_before_movie = kind;
+    return ss_enabled() && scene_before_movie == SCENE_THEATER ? KEY_A | KEY_B : 0u;
+}
+
 uint32_t ss_game_keys(uint32_t keys) {
     static int seen = SCENE_OTHER;
     hold_classic();
     Scene sc = current();
     if (!ss_enabled()) sc.kind = SCENE_OTHER;
+    static uint32_t movie_held; /* A or B that stopped a movie: the game's again once let go (not to play it anew) */
+    movie_held &= keys;
+    if (sc.kind != SCENE_OTHER) scene_before_movie = sc.kind;
+    if (scene_before_movie == SCENE_THEATER && movie_running()) { /* a movie the game plays: A or B stop it, as START */
+        movie_held |= keys & (KEY_A | KEY_B);
+        return movie_held ? (keys & ~(KEY_A | KEY_B)) | KEY_START : keys;
+    }
+    keys &= ~movie_held;
     if (sc.kind != seen) { /* a scene started */
         seen = sc.kind;
         title_held = keys;

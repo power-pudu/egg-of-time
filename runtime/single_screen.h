@@ -13,6 +13,8 @@
  * window shows both DS screens as they are). Off, the scenes are still told apart for the System Settings
  * menu, but the main screen is the top screen and the keys reach the game unchanged. */
 int ss_enabled(void);
+/* Game thread: the keys besides START that stop a movie now (A and B in the Theater on one screen). */
+uint32_t ss_movie_skip_keys(void);
 void ss_set_enabled(int on);
 /* Any thread: the one-screen layouts apply: single screen mode on, with the main screen shown alone
  * (display_main_only). */
