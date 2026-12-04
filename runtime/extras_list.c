@@ -43,6 +43,11 @@
  * The Ending Log (ov009) likewise, in the Dojo's geometry: row i is ending i, its title string i + 0x1a in
  * ex_ending.msg, seen by a bit at 0x02072088 + 0x24d0 (main 0x0202dfc0); its rows drawn by ov009 0x021376c4.
  *
+ * The Treasure Atlas (ov009) lists an era's maps in a page of its own (the scene's +0x19c8: its open page; the maps'
+ * one's vtable 0x02155054): its buttons whole (no number), the titles centred on them, four shown from row 38. Its
+ * count at +0xc, the chosen one at +0x510, its list widget at *(+8); row i's title string u16 *(+0x51c)[2i] in
+ * map.msg. Its rows are drawn by ov009 0x0213a210, its frame ov009 0x021395dc (r0: the page).
+ *
  * Game thread: the compose (ss_compose) and the scene's input (rt_ct_theater_input). Main thread: the finger, through
  * game_list.c. */
 #include "extras_list.h"
@@ -66,6 +71,11 @@
 #define MUSIC_SEEN (EXTRAS_SEEN + 6u)                   /* bits by track (main 0x0202ddd4: + 0x248c) */
 #define ENDINGS_SEEN (EXTRAS_SEEN + 0x4au)              /* bits by ending (main 0x0202dfc0: + 0x24d0) */
 #define ENDING_TITLE 0x1a                               /* ex_ending.msg: the first ending's title */
+#define ATLAS_MAPS 0x02155054u /* the Treasure Atlas's maps page: vtable */
+#define ATLAS_COUNT 0xcu       /* its u16s: the maps */
+#define ATLAS_CUR 0x510u       /* the chosen one */
+#define ATLAS_LIST 8u          /* *: its list widget */
+#define ATLAS_TITLES 0x51cu    /* *: u16 by map (+4 each), its title in map.msg */
 #define DOJO_USERS 0x4644u /* the Dojo's: a byte by tech, a bit by character who uses it */
 #define LIST_ON 0x19f2u /* u16: the list widget on (0 while the Music Box plays a track: the rows dimmed) */
 #define ITEM_IDS 0x4134u         /* the Item Encyclopedia's: u16 by row (+4 each), the item */
@@ -112,7 +122,7 @@ static struct {
 } I;
 
 /* The rows a page shows: four (from row 38, under its tabs) or five (from row 14). */
-#define X_SHOWN(kind) ((kind) == XL_DOJO || (kind) == XL_ITEMS || (kind) == XL_ENDINGS ? 4 : 5)
+#define X_SHOWN(kind) ((kind) == XL_DOJO || (kind) == XL_ITEMS || (kind) == XL_ENDINGS || (kind) == XL_ATLAS ? 4 : 5)
 
 static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(bits + (uint32_t)(i >> 3)) >> (i & 7) & 1); }
 
@@ -150,7 +160,7 @@ static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int 
     char num[8];
     memset(mask, 0, XL_W * GL_PITCH);
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
-    if ((n = gl_text_number(p->msg, fs, num, g)) > 0)
+    if (p->kind != XL_ATLAS && (n = gl_text_number(p->msg, fs, num, g)) > 0)
         put_in(p, fs, g, n, (nx - gl_text_width(p->msg, fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
     n = p->open[i] ? gl_text_glyphs(p->msg, tfs, p->string[i], g) : gl_text_number(p->msg, tfs, "???", g);
     if (!p->open[i] && p->kind == XL_DOJO) tcx2 = TITLE_W; /* without faces, its "???" on the whole button */
@@ -200,8 +210,8 @@ static int match(const uint32_t *bottom) {
     static uint8_t masks[MAX_SHOWN][XL_W * GL_PITCH];
     int rows[MAX_SHOWN], state[MAX_SHOWN], n = 0;
     for (int k = 0; k < X.shown && X.p.top + k < X.p.count; k++) rows[n] = k, state[n] = state_of(&X.p, X.p.top + k), n++;
-    int best = 0;
-    for (int fs = 0; fs < 2; fs++) {
+    int best = X.p.kind == XL_ATLAS; /* no numbers there */
+    for (int fs = 0; fs < 2 && X.p.kind != XL_ATLAS; fs++) {
         int h = gl_text_height(X.p.msg, fs);
         if (!h) continue;
         for (int ny = GL_GAP; ny + h <= GL_GAP + GL_BUTTON_H; ny++)
@@ -220,7 +230,8 @@ static int match(const uint32_t *bottom) {
         int h = gl_text_height(X.p.msg, tfs);
         if (!h) continue;
         for (int ty = GL_GAP; ty + h <= GL_GAP + GL_BUTTON_H; ty++)
-            for (int tcx = X.p.kind == XL_ITEMS ? 0 : TITLE_W - 16; tcx <= (X.p.kind == XL_ITEMS ? 64 : TITLE_W + 80); tcx++) {
+            for (int tcx = X.p.kind == XL_ITEMS ? 0 : X.p.kind == XL_ATLAS ? TITLE_W - 64 : TITLE_W - 16;
+                 tcx <= (X.p.kind == XL_ITEMS ? 64 : TITLE_W + 80); tcx++) {
                 uint32_t want[STATES][TONES] = {{0}};
                 for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, tfs, -100, 0, ty, tcx, masks[k]);
                 int total, same = agreement(bottom, masks, rows, n, want, state, NUM_W, XL_W, &total);
@@ -305,7 +316,14 @@ void xl_leave(void) {
 /* The page's rows (the pages' scenes keep them alike). */
 static int read_page(int kind, uint32_t obj, Page *p) {
     int count = (int)rt_r16(obj + TH_COUNT), cur = (int)rt_r16(obj + TH_CUR);
-    uint32_t list = rt_r32(obj + TH_LIST);
+    uint32_t list = rt_r32(obj + TH_LIST), titles = 0;
+    if (kind == XL_ATLAS) { /* its maps page */
+        uint32_t page = list;
+        if (page >> 24 != 0x02 || rt_r32(page) != ATLAS_MAPS) return 0;
+        count = (int)rt_r16(page + ATLAS_COUNT), cur = (int)rt_r16(page + ATLAS_CUR);
+        list = rt_r32(page + ATLAS_LIST), titles = rt_r32(page + ATLAS_TITLES);
+        if (titles >> 24 != 0x02) return 0;
+    }
     if (count <= 0 || count > MAX_ROWS || cur >= count || list >> 24 != 0x02) return 0;
     int row = (int)rt_r16(list + 0x578);
     if (row < 0 || row >= X_SHOWN(kind) || row > cur) return 0;
@@ -315,6 +333,7 @@ static int read_page(int kind, uint32_t obj, Page *p) {
              : kind == XL_DOJO    ? "tech.msg"
              : kind == XL_ITEMS   ? "item.msg"
              : kind == XL_ENDINGS ? "ex_ending.msg"
+             : kind == XL_ATLAS   ? "map.msg"
                                   : "ex_illust.msg";
     p->count = count, p->cur = cur, p->top = cur - row;
     p->off = kind == XL_MUSIC && rt_r16(obj + LIST_ON) == 0; /* the Dojo's is off too while it loads a tech */
@@ -326,6 +345,8 @@ static int read_page(int kind, uint32_t obj, Page *p) {
             if (item != I.item[i]) return 0; /* another tab: its icons not made yet */
             p->open[i] = (item & 0xfff) != 0xfff, p->icon[i] = I.icon[i];
             p->string[i] = sort < 6 ? (int)rt_r16(ITEM_NAMES + 2u * (uint32_t)sort) + (item & 0xfff) : 0;
+        } else if (kind == XL_ATLAS) {
+            p->string[i] = (int)rt_r16(titles + 4u * (uint32_t)i), p->open[i] = 1;
         } else if (kind == XL_ENDINGS) {
             p->string[i] = ENDING_TITLE + i, p->open[i] = (uint8_t)bit(ENDINGS_SEEN, i, 16);
         } else if (kind == XL_THEATER) {
@@ -341,14 +362,18 @@ static int read_page(int kind, uint32_t obj, Page *p) {
  * free, 4 from the button's end and from its start or the Dojo's faces (which stay left of the cut), even; the Item
  * Encyclopedia's (its titles left-aligned) from the button's right end. */
 static int cut_for(const Page *p) {
-    if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS && p->kind != XL_ENDINGS) return 0;
+    if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS && p->kind != XL_ENDINGS &&
+        p->kind != XL_ATLAS)
+        return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
         int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
         if (n > 0) wmax = SDL_max(wmax, gl_text_width(p->msg, X.tfs, g, n));
     }
     if (p->kind == XL_ITEMS) return SDL_clamp(TITLE_W - 4 - X.tcx2 - wmax, 0, XL_MAX_CUT) & ~1;
-    int c0 = X.tcx2 / 2, from = p->kind == XL_DOJO ? FACE_X - NUM_W + FACE_CELLS * FACE + 4 : 4; /* on the button */
+    int c0 = X.tcx2 / 2, from = p->kind == XL_DOJO ? FACE_X - NUM_W + FACE_CELLS * FACE + 4
+                               : p->kind == XL_ATLAS ? 8 - NUM_W /* the whole button, clear of the chosen one's frame */
+                                                      : 4; /* on the button */
     int cut = SDL_min(2 * (TITLE_W - 4 - c0) - wmax, 2 * (c0 - from) - wmax);
     if (p->kind == XL_DOJO) cut = SDL_min(cut, TITLE_W - 2 * (from - 4)); /* the faces left of the cut */
     return SDL_clamp(cut, 0, XL_MAX_CUT) & ~1;
@@ -403,10 +428,11 @@ void xl_draw(uint32_t *main) {
         /* the number's cell and the button's left part (with the faces) as they are, its right part moved left by
          * the cut; the title by half the cut (the Item Encyclopedia's: the cut at the button's right end, the
          * titles left of it) */
-        int items = X.p.kind == XL_ITEMS, left = items ? XL_W - 4 - X.cut : NUM_W + (TITLE_W - X.cut) / 2;
+        int items = X.p.kind == XL_ITEMS, whole = X.p.kind == XL_ATLAS; /* the Atlas: the cut in the whole button */
+        int left = items ? XL_W - 4 - X.cut : whole ? (XL_W - X.cut) / 2 : NUM_W + (TITLE_W - X.cut) / 2;
         int c0 = first_col(), w = XL_W - X.cut;
         for (int x = c0; x < w; x++) {
-            int sx = x < left ? x : x + X.cut, mx = items ? sx : x < NUM_W ? x : x + X.cut / 2, ch, k;
+            int sx = x < left ? x : x + X.cut, mx = items ? sx : x < NUM_W && !whole ? x : x + X.cut / 2, ch, k;
             uint32_t px = m[mx] && m[mx] != IN_FACE ? X.colour[s][m[mx]] : st[sx];
             if (m[sx] == IN_FACE && (k = cell_at(&X.p, sx)) >= 0 && (ch = cell_key(&X.p, i, k)) >= 0 && X.have_face[ch])
                 px = X.face[ch][(r - FACE_Y) * FACE + sx - cell_x(&X.p, k)];
@@ -493,3 +519,24 @@ void rt_ct_items_input(CPU *cpu) {
 /* ov009 0x02135124, the Ending Log's frame; its rows drawn by ov009 0x021376c4. */
 RT_API void rt_ct_endings_input(CPU *cpu);
 void rt_ct_endings_input(CPU *cpu) { page_input(cpu, 0x021376c4u, 0x02135124u); }
+
+/* ov009 0x021395dc, the Treasure Atlas's maps page's frame (r0: the page): a tapped map made the chosen one as
+ * page_input does (its place at +0x510 and in its list widget, the rows drawn by ov009 0x0213a210), then touched. */
+RT_API void rt_ct_atlas_input(CPU *cpu);
+void rt_ct_atlas_input(CPU *cpu) {
+    uint32_t page = R[0], list = rt_r32(page + ATLAS_LIST);
+    int i = X.on && X.p.kind == XL_ATLAS ? gl_take_pick() : -1;
+    if (i >= 0 && i < X.p.count && list >> 24 == 0x02) {
+        int cur = (int)rt_r16(page + ATLAS_CUR), row = (int)rt_r16(list + 0x578), top = cur - row;
+        int t = SDL_clamp(top, i - X.shown + 1, i);
+        if (t != top) {
+            uint32_t r[4] = {R[0], R[1], R[2], R[3]};
+            int c = SDL_clamp(cur, t, t + X.shown - 1);
+            rt_w16(page + ATLAS_CUR, (uint16_t)c), rt_w16(list + 0x578, (uint16_t)(c - t));
+            rt_call_game(cpu, 0x0213a210u, page, 0, 0);
+            R[0] = r[0], R[1] = r[1], R[2] = r[2], R[3] = r[3];
+        }
+        gl_touch_row(i - t);
+    }
+    rt_call_wrapped(cpu, "ov009", 0x021395dcu);
+}

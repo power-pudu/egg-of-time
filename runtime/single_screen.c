@@ -113,6 +113,10 @@
  *     tabs (L, Timing / Notes / Image, R), the endings (four shown) and the help bar on the bottom one. The main
  *     screen shows the tabs, the list (narrowed) with the picture made smaller beside it, what it asks for, and the
  *     help bar with "{Y} Full screen" (compose_endings).
+ *   - Extras, the Treasure Atlas (ov009): the world map of the era on the top screen; on the bottom one the eras'
+ *     buttons, an era's maps (its name, four shown, the help bar), or a map with its chests. The main screen shows
+ *     the eras and a map as the bottom screen; the maps as the era's name, the list (narrowed) with the world map
+ *     made smaller beside it, and the help bar with "{Y} Full screen" (compose_atlas).
  *   - Age selector (ov012, time travel): the chosen age's map on the top screen, the ring of ages with the age's
  *     name, A Warp and B on the bottom one. The main screen shows the bottom screen with the ring and name moved
  *     left (a second picture of the bottom screen, swirl and buttons in place) and the map at half size beside the
@@ -145,7 +149,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -230,6 +234,7 @@ static Scene current(void) {
     if (vt == 0x02152204u && rt_overlay_resident(9)) sc.kind = SCENE_DOJO; /* ov009: Extras, the Dojo */
     if (vt == 0x02153080u && rt_overlay_resident(9)) sc.kind = SCENE_ITEM_BOOK; /* ov009: Extras, the Item Encyclopedia */
     if (vt == 0x0215466cu && rt_overlay_resident(9)) sc.kind = SCENE_ENDINGS; /* ov009: Extras, the Ending Log */
+    if (vt == 0x021548d4u && rt_overlay_resident(9)) sc.kind = SCENE_ATLAS; /* ov009: Extras, the Treasure Atlas */
     if (vt == ARENA_PREP && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_PREP;
     if (vt == ARENA_BATTLE && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_BATTLE;
     if (vt == ARENA_RESULT && rt_overlay_resident(13)) sc.kind = SCENE_ARENA_RESULT;
@@ -412,6 +417,13 @@ static void hold_classic(void) {
 static int extras_full;
 static uint32_t extras_prev, extras_held;
 
+/* Whether the Treasure Atlas shows a map (its open page, the scene's +0x19c8: vtable 0x02155d18): the game's keys
+ * alone there, no Y button. */
+static int atlas_map_shown(Scene sc) {
+    uint32_t page = rt_r32(sc.obj + 0x19c8u);
+    return page >> 24 == 0x02 && rt_r32(page) == 0x02155d18u;
+}
+
 static uint32_t extras_full_keys(uint32_t keys) {
     uint32_t pressed = keys & ~extras_prev;
     extras_prev = keys;
@@ -436,7 +448,8 @@ uint32_t ss_game_keys(uint32_t keys) {
         party_held = keys;
         extras_full = 0, extras_prev = keys, extras_held = 0;
     }
-    if (sc.kind == SCENE_GALLERY || sc.kind == SCENE_DOJO || sc.kind == SCENE_ITEM_BOOK || sc.kind == SCENE_ENDINGS)
+    if (sc.kind == SCENE_GALLERY || sc.kind == SCENE_DOJO || sc.kind == SCENE_ITEM_BOOK || sc.kind == SCENE_ENDINGS ||
+        (sc.kind == SCENE_ATLAS && !atlas_map_shown(sc)))
         return extras_full_keys(keys);
     if (sc.kind == SCENE_EQUIP) return equip_keys(sc, keys);
     if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
@@ -1518,6 +1531,36 @@ static void compose_endings(Scene sc, uint32_t *main, const uint32_t *top, const
     for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &pic[y * SCREEN_W], (size_t)sw * 4);
 }
 
+/* Extras, the Treasure Atlas (see the top). Top screen: the title bar, the era's world map (rows 24-167). Bottom
+ * screen: the eras' buttons, a map, or an era's maps: its name (rows 0-22), the maps as the Ending Log's (no numbers),
+ * the help bar. Main screen: the bottom screen, but for the maps: the name, the list (narrowed) from column 4 under
+ * it with the world map made smaller beside it, the help bar with the Y button; Y shows the top screen alone
+ * (extras_full_keys), but on a map (no Y button there). */
+#define ATLAS_MAP_Y 24
+#define ATLAS_MAP_H 144
+
+static void compose_atlas(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { X0 = 4, Y0 = ITEM_TABS_H + 4, Y1 = Y0 + 4 * 28 };
+    cp(main, bottom, SCREEN_W * SCREEN_H * 4);
+    int list = xl_frame(XL_ATLAS, sc.obj, bottom, X0, Y0, Y1);
+    if (extras_full_shown(main, top)) return;
+    if (!list) {
+        if (!atlas_map_shown(sc)) extras_y_button(main);
+        return;
+    }
+    extras_backdrop(main, bottom, ITEM_TABS_H, HELP_BAR_Y);
+    int lw = xl_width();
+    xl_draw(main);
+    add_tap(X0, Y0, X0 + lw, Y1, SS_TAP_LIST, 0, ENDING_FIRST_Y - Y0);
+    extras_y_button(main);
+    static uint32_t map[SCREEN_W * SCREEN_H];
+    int ax = X0 + lw + 4, aw = SCREEN_W - 4 - ax, ah = HELP_BAR_Y - 4 - ITEM_TABS_H, sw, sh;
+    if (aw < 16) return;
+    shrink(top, 0, ATLAS_MAP_Y, SCREEN_W, ATLAS_MAP_H, aw, ah, map, SCREEN_W, &sw, &sh);
+    int dx = ax + (aw - sw) / 2, dy = ITEM_TABS_H + (ah - sh) / 2;
+    for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &map[y * SCREEN_W], (size_t)sw * 4);
+}
+
 /* Field menu, Party page (see the top). Top screen: title rows 0-23, the party's sprites x 80-175 rows 24-62 on a
  * backdrop of greys up to 33, the tech boxes below. Bottom screen: the cards in two columns every 42 rows (the
  * party's three on the left, so x 0-127 rows 126-167 stays free), the help bar from row 168 (text rows 177-183).
@@ -2237,7 +2280,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
     if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO &&
-        sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS)
+        sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS && sc.kind != SCENE_ATLAS)
         xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
@@ -2332,6 +2375,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         break;
     case SCENE_ENDINGS:
         compose_endings(sc, main, top, bottom);
+        break;
+    case SCENE_ATLAS:
+        compose_atlas(sc, main, top, bottom);
         break;
     case SCENE_SHOP:
         compose_shop(sc, main, top, bottom);
