@@ -2948,6 +2948,8 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         if (e->track_top && !pass && x - m == wx) {
             int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
             uint16_t top_col = col[0];
+            int under_l = top == 4 ? layer[1] : top;
+            uint16_t under_c = top == 4 ? col[1] : top_col;
             if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
                 top = 5, top_col = backdrop;
                 for (int p = 0; p < 4 && top == 5; p++) {
@@ -2955,6 +2957,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                         if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
                     }
                 }
+                under_l = top, under_c = top_col;
                 if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
             } else if (on_panel) {
                 marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
@@ -2962,6 +2965,8 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
             }
             bottom_top.color[y][wx] = top_col & 0x7FFF;
             bottom_top.layer[y][wx] = (uint8_t)top;
+            bottom_top.under_color[y][wx] = under_c & 0x7FFF;
+            bottom_top.under_layer[y][wx] = (uint8_t)under_l;
         }
         int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
         int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
@@ -3770,6 +3775,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (e->track_top && !pass && x - m == wx) {
                 int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
                 uint16_t top_col = col[0];
+                int under_l = top == 4 ? layer[1] : top;
+                uint16_t under_c = top == 4 ? col[1] : top_col;
                 if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
                     top = 5, top_col = backdrop;
                     for (int p = 0; p < 4 && top == 5; p++) {
@@ -3777,6 +3784,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                             if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
                         }
                     }
+                    under_l = top, under_c = top_col;
                     if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
                 } else if (on_panel) {
                     marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
@@ -3784,6 +3792,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                 }
                 bottom_top.color[y][wx] = top_col & 0x7FFF;
                 bottom_top.layer[y][wx] = (uint8_t)top;
+                bottom_top.under_color[y][wx] = under_c & 0x7FFF;
+                bottom_top.under_layer[y][wx] = (uint8_t)under_l;
             }
             int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
             int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
@@ -3947,6 +3957,8 @@ typedef struct RenderSnap {
     VideoHd hd_ui[VIDEO_LINE_MAX];
     uint16_t bt_color[SCREEN_W];
     uint8_t bt_layer[SCREEN_W];
+    uint16_t bt_under_color[SCREEN_W];
+    uint8_t bt_under_layer[SCREEN_W];
     uint32_t bt_rgba[SCREEN_W];
     int top_box_now, room_bld_seen[2], marker_seen;
     uint16_t room_bld[2][2];
@@ -3991,6 +4003,8 @@ static void snap_save(RenderSnap *s, const Engine *e, int y) {
         if (!s->own || e->track_top) {
             memcpy(s->bt_color, bottom_top.color[y], sizeof s->bt_color);
             memcpy(s->bt_layer, bottom_top.layer[y], sizeof s->bt_layer);
+            memcpy(s->bt_under_color, bottom_top.under_color[y], sizeof s->bt_under_color);
+            memcpy(s->bt_under_layer, bottom_top.under_layer[y], sizeof s->bt_under_layer);
             memcpy(s->bt_rgba, bottom_top.rgba[y], sizeof s->bt_rgba);
         }
     }
@@ -4035,6 +4049,8 @@ static void snap_restore(const RenderSnap *s, Engine *e, int y) {
         if (track) {
             memcpy(bottom_top.color[y], s->bt_color, sizeof s->bt_color);
             memcpy(bottom_top.layer[y], s->bt_layer, sizeof s->bt_layer);
+            memcpy(bottom_top.under_color[y], s->bt_under_color, sizeof s->bt_under_color);
+            memcpy(bottom_top.under_layer[y], s->bt_under_layer, sizeof s->bt_under_layer);
             memcpy(bottom_top.rgba[y], s->bt_rgba, sizeof s->bt_rgba);
         }
     }
@@ -4090,6 +4106,8 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
         }
         if ((!ref->own || e->track_top) &&
             (memcmp(now.bt_color, ref->bt_color, sizeof now.bt_color) || memcmp(now.bt_layer, ref->bt_layer, sizeof now.bt_layer) ||
+             memcmp(now.bt_under_color, ref->bt_under_color, sizeof now.bt_under_color) ||
+             memcmp(now.bt_under_layer, ref->bt_under_layer, sizeof now.bt_under_layer) ||
              memcmp(now.bt_rgba, ref->bt_rgba, sizeof now.bt_rgba))) {
             SDL_snprintf(what, n, "bottom_top row");
             return 1;

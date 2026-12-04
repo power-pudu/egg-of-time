@@ -25,7 +25,7 @@
 #define PLAIN_NCL "menu/bg/minimap_001_ncl.bin"
 #define COLORS 16
 #define MIN_PIECE 8 /* smaller pieces of map, in pixels, are specks */
-enum { LAYER_BG1 = 1, LAYER_BG3 = 3, LAYER_BACKDROP = 5 };
+enum { LAYER_BG1 = 1, LAYER_BG3 = 3, LAYER_OBJ = 4, LAYER_BACKDROP = 5 };
 
 static uint8_t plain[SCREEN_H][SCREEN_W]; /* the plain parchment, as palette indexes */
 static uint16_t plain_colors[COLORS];
@@ -112,11 +112,13 @@ int minimap_cutout(const VideoBottomTop *top, uint8_t *keep) {
     }
     for (int y = 0; y < SS_MAP_H; y++) {
         for (int x = 0; x < SS_MAP_W; x++) {
-            int sx = SS_MAP_X + x, sy = SS_MAP_Y + y, layer = top->layer[sy][sx], is_map = layer != LAYER_BG1 && layer != LAYER_BACKDROP;
+            /* A sprite (the player's marker, a place's dot) by what is under it: on the coast it would cut the
+             * parchment it covers off the edge, or join parchment walled in to it, as it passed. */
+            int sx = SS_MAP_X + x, sy = SS_MAP_Y + y, layer = top->under_layer[sy][sx], is_map = layer != LAYER_BG1 && layer != LAYER_BACKDROP;
             if (layer == LAYER_BG3) { /* BG3's maps are one screen each, a room's second one at row 256 of the BG */
                 int py = (sy + top->bg3_vofs) & 511, px = (sx + top->bg3_hofs) & 255;
                 py = py >= 256 ? py - 256 : py;
-                int parchment = py < SCREEN_H && plain[py][px] && top->color[sy][sx] == shown[plain[py][px] & 15];
+                int parchment = py < SCREEN_H && plain[py][px] && top->under_color[sy][sx] == shown[plain[py][px] & 15];
                 is_map = !parchment;
             }
             keep[y * SS_MAP_W + x] = is_map ? MAP : PARCHMENT;
@@ -139,6 +141,7 @@ int minimap_cutout(const VideoBottomTop *top, uint8_t *keep) {
             else flood(keep, x, y, MAP_SEEN, OUTSIDE + 2, stack); /* a kept piece, done with */
         }
     }
-    for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++) keep[i] = keep[i] != OUTSIDE;
+    for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++)
+        keep[i] = keep[i] != OUTSIDE || top->layer[SS_MAP_Y + i / SS_MAP_W][SS_MAP_X + i % SS_MAP_W] == LAYER_OBJ;
     return 1;
 }

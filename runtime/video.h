@@ -60,6 +60,9 @@ int video_box_top(void);
 typedef struct VideoBottomTop {
     uint16_t color[SCREEN_H][SCREEN_W];
     uint8_t layer[SCREEN_H][SCREEN_W];
+    /* Under a sprite (the player's marker, a place's dot): the layer below it and its colour; elsewhere as above. */
+    uint16_t under_color[SCREEN_H][SCREEN_W];
+    uint8_t under_layer[SCREEN_H][SCREEN_W];
     uint32_t rgba[SCREEN_H][SCREEN_W];
     uint16_t palette[256];
     int bg3_hofs, bg3_vofs;
