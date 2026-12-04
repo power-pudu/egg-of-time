@@ -89,4 +89,5 @@ ov009 02129d34 rt_ct_music_input wrap
 ov009 0212cc70 rt_ct_dojo_input wrap
 ov009 02130c7c rt_ct_items_input wrap
 ov009 02135124 rt_ct_endings_input wrap
+ov009 0213577c rt_ct_ending_tab
 ov009 021395dc rt_ct_atlas_input wrap

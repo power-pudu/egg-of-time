@@ -1498,11 +1498,49 @@ static void compose_item_book(Scene sc, uint32_t *main, const uint32_t *top, con
  * for in a box (rows 152-191, its edges 4 rows). Bottom screen: the tabs (rows 0-22), the endings as the Dojo's techs,
  * the help bar. Main screen: the tabs, the list (narrowed) from column 4 under them with the picture made smaller
  * beside it, the box (its inside cut to the rows around its text), the help bar with the Y button; Y shows the top
- * screen alone (extras_full_keys). */
+ * screen alone (extras_full_keys). The Image tab (its picture the top screen's in high resolution) is left out:
+ * hidden from the tabs (ending_tabs), passed over by L and R (extras_list.c, rt_ct_ending_tab); while the game shows it, the picture made
+ * smaller beside the list, no box. */
 #define ENDING_PIC_Y 24
 #define ENDING_PIC_H 128
 #define ENDING_BOX_Y 152 /* to the screen's end */
 #define ENDING_FIRST_Y 38
+
+/* Whether the top screen shows the box (Timing, Notes): its edge's light row 153 across; the Image tab's picture
+ * covers the whole screen. */
+/* The Ending Log's tabs on the bottom screen: L, Timing, Notes, Image, R, each ENDING_TAB_W wide from column 0. */
+#define ENDING_TAB_W 64
+#define ENDING_TABS_X 32
+
+/* The tabs without Image (one screen shows no high resolution picture): Timing and Notes each made wider by the
+ * Image tab's half, the columns either side of its label repeated, its pixels put with their origins (a tap on one
+ * touches the game's). */
+static void ending_tabs(uint32_t *main, const uint32_t *bottom) {
+    enum { PAD = ENDING_TAB_W / 4, W = ENDING_TAB_W + 2 * PAD };
+    for (int t = 0; t < 2; t++) {
+        int x0 = ENDING_TABS_X + t * ENDING_TAB_W, l0 = ENDING_TAB_W, l1 = 0; /* its label's columns */
+        for (int x = 6; x < ENDING_TAB_W - 6; x++)
+            for (int y = 3; y < ITEM_TABS_H - 3; y++) {
+                uint32_t q = bottom[y * SCREEN_W + x0 + x];
+                int lo = SDL_min(q & 0xFF, SDL_min(q >> 8 & 0xFF, q >> 16 & 0xFF));
+                if (lo >= 160 || (q & 0xFFFFFF) == 0) l0 = SDL_min(l0, x), l1 = SDL_max(l1, x + 1);
+            }
+        if (l0 >= l1) l0 = l1 = ENDING_TAB_W / 2;
+        for (int y = 0; y < ITEM_TABS_H; y++)
+            for (int x = 0; x < W; x++) {
+                int sx = x < l0 ? x : x < l0 + PAD ? l0 - 1 : x < l1 + PAD ? x - PAD : x < l1 + 2 * PAD ? l1 : x - 2 * PAD;
+                put(&main[y * SCREEN_W + ENDING_TABS_X + t * W + x], &bottom[y * SCREEN_W + x0 + sx]);
+            }
+    }
+}
+
+static int ending_box_shown(const uint32_t *top) {
+    for (int x = 4; x < SCREEN_W - 4; x += 8) {
+        uint32_t p = top[(ENDING_BOX_Y + 1) * SCREEN_W + x];
+        if ((p & 0xFF) < 190 || (p >> 8 & 0xFF) < 190 || (p >> 16 & 0xFF) < 190) return 0;
+    }
+    return 1;
+}
 
 static void compose_endings(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { X0 = 4, Y0 = ITEM_TABS_H, Y1 = Y0 + 4 * 28, BOX_H = HELP_BAR_Y - Y1, EDGE = 4, INSIDE = BOX_H - 2 * EDGE,
@@ -1511,9 +1549,21 @@ static void compose_endings(Scene sc, uint32_t *main, const uint32_t *top, const
     if (!xl_frame(XL_ENDINGS, sc.obj, bottom, X0, Y0, Y1)) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, Y0, HELP_BAR_Y);
+    ending_tabs(main, bottom);
     int lw = xl_width();
     xl_draw(main);
     add_tap(X0, Y0, X0 + lw, Y1, SS_TAP_LIST, 0, ENDING_FIRST_Y - Y0);
+    static uint32_t pic[SCREEN_W * SCREEN_H];
+    int ax = X0 + lw + 4, aw = SCREEN_W - 4 - ax, sw, sh;
+    if (!ending_box_shown(top)) { /* Image: the whole top screen beside the list, no box */
+        extras_y_button(main);
+        int ah = HELP_BAR_Y - 4 - Y0;
+        if (aw < 16) return;
+        shrink(top, 0, 0, SCREEN_W, SCREEN_H, aw, ah, pic, SCREEN_W, &sw, &sh);
+        int dx = ax + (aw - sw) / 2, dy = Y0 + (ah - sh) / 2;
+        for (int y = 0; y < sh; y++) memcpy(&main[(dy + y) * SCREEN_W + dx], &pic[y * SCREEN_W], (size_t)sw * 4);
+        return;
+    }
     /* the box: its edges, and the inside rows around its text (centred on them) */
     int t0 = BOX_IN1, t1 = BOX_IN0;
     for (int y = BOX_IN0; y < BOX_IN1; y++)
@@ -1523,8 +1573,7 @@ static void compose_endings(Scene sc, uint32_t *main, const uint32_t *top, const
     cp(main + (Y1 + EDGE) * SCREEN_W, top + from * SCREEN_W, SCREEN_W * INSIDE * 4);
     cp(main + (HELP_BAR_Y - EDGE) * SCREEN_W, top + BOX_IN1 * SCREEN_W, SCREEN_W * EDGE * 4);
     extras_y_button(main);
-    static uint32_t pic[SCREEN_W * SCREEN_H];
-    int ax = X0 + lw + 4, aw = SCREEN_W - 4 - ax, ah = Y1 - Y0, sw, sh;
+    int ah = Y1 - Y0;
     if (aw < 16) return;
     shrink(top, 0, ENDING_PIC_Y, SCREEN_W, ENDING_PIC_H, aw, ah, pic, SCREEN_W, &sw, &sh);
     int dx = ax + (aw - sw) / 2, dy = Y0 + (ah - sh) / 2;

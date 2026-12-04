@@ -60,6 +60,7 @@
 #include "game_list.h"
 #include "recomp.h"
 #include "rt.h"
+#include "single_screen.h"
 
 #define TH_ORDER 0x021410acu     /* ov009: u32 by row, the movie */
 #define TH_COUNT 0x19ccu         /* the scene's: u16, the movies listed */
@@ -539,4 +540,26 @@ void rt_ct_atlas_input(CPU *cpu) {
         gl_touch_row(i - t);
     }
     rt_call_wrapped(cpu, "ov009", 0x021395dcu);
+}
+
+/* ov009 0x0213577c, the Ending Log's tab moved by r1 (-1: L, 1: R) among its three (Timing, Notes, Image: their
+ * states at +0x3914, 0x9c apart, 2 the one shown, 1 the others), the move's sound (main 0x020445f0) and the tab drawn
+ * (ov009 0x02137098, r1 the new, r2 the old). Done here as the game does, but on one screen Image (its picture the
+ * top screen's in high resolution) is passed over: one move, one sound, from Notes to Timing. */
+RT_API void rt_ct_ending_tab(CPU *cpu);
+void rt_ct_ending_tab(CPU *cpu) {
+    enum { TABS = 3, IMAGE = 2 };
+    uint32_t obj = R[0];
+    int dir = (int32_t)R[1], from = 0, to = 0;
+    for (int k = 0; k < TABS; k++) {
+        uint32_t state = obj + 0x3914u + 0x9cu * (uint32_t)k;
+        if ((rt_r32(state) & 0xFF) == 1) continue;
+        from = k, to = ((k + TABS + dir) % TABS + TABS) % TABS;
+        if (to == IMAGE && ss_enabled()) to = ((to + TABS + dir) % TABS + TABS) % TABS;
+        rt_w32(state, 1);
+        rt_w32(obj + 0x3914u + 0x9cu * (uint32_t)to, 2);
+        break;
+    }
+    if (to != from) rt_call_game(cpu, GAME_ADDR(0x020445f0u, 0x02044620u), 0, 0, 0);
+    rt_call_game(cpu, 0x02137098u, obj, (uint32_t)to, (uint32_t)from);
 }
