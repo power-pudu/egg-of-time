@@ -1295,10 +1295,32 @@ static void extras_backdrop(uint32_t *main, const uint32_t *bottom, int y0, int 
         for (int x = 0; x < SCREEN_W; x++) main[y * SCREEN_W + x] = bottom[y * SCREEN_W + (x & 15)];
 }
 
+/* Whether the Extras page composed this frame is drawn as one screen shows it (its list matched); until then the
+ * last such frame (or the Extras menu's) stays, a second at most, so the page is never seen first as the game lays
+ * it out over two screens (extras_hold). */
+static int extras_ready;
+
+static void extras_hold(Scene sc, uint32_t *main, const uint32_t *bottom) {
+    static uint32_t last[SCREEN_W * SCREEN_H];
+    static int have, held, kind, streak;
+    enum { HOLD_MAX = 60, SETTLE = 6 }; /* a page just opened: shown once ready SETTLE frames running (its first
+                                          * frames show the list from its top, then at the chosen one) */
+    if (sc.kind != kind) kind = sc.kind, streak = 0;
+    streak = extras_ready ? SDL_min(streak + 1, SETTLE) : streak;
+    if (sc.kind != SCENE_EXTRAS && streak < SETTLE) extras_ready = 0;
+    if (sc.kind == SCENE_EXTRAS) {
+        memcpy(last, bottom, sizeof last), have = 1, held = 0;
+    } else if (extras_ready) {
+        memcpy(last, main, sizeof last), have = 1, held = 0;
+    } else if (have && held++ < HOLD_MAX) {
+        cp(main, last, sizeof last);
+    }
+}
+
 static void compose_theater(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { Y0 = TITLE_BAR_H, Y1 = TITLE_BAR_H + 5 * 28 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_THEATER, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_THEATER, sc.obj, bottom, XL_X, Y0, Y1))) return;
     cp(main, top, SCREEN_W * TITLE_BAR_H * 4);
     extras_backdrop(main, bottom, TITLE_BAR_H, HELP_BAR_Y);
     xl_draw(main);
@@ -1317,7 +1339,7 @@ static void compose_theater(Scene sc, uint32_t *main, const uint32_t *top, const
 static void compose_music(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { Y0 = MUSIC_BAR_TO + MUSIC_BAR_H + 2, Y1 = HELP_BAR_Y - 4 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_MUSIC, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_MUSIC, sc.obj, bottom, XL_X, Y0, Y1))) return;
     extras_backdrop(main, bottom, 0, HELP_BAR_Y);
     for (int y = 0; y < MUSIC_BAR_H; y++) /* the bar's columns alone, on the bottom screen's backdrop */
         cp(main + (MUSIC_BAR_TO + y) * SCREEN_W + MUSIC_BAR_X0, top + (MUSIC_BAR_Y + y) * SCREEN_W + MUSIC_BAR_X0,
@@ -1378,7 +1400,7 @@ static void shrink(const uint32_t *top, int x0, int y0, int pw, int ph, int aw, 
 static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { Y1 = HELP_BAR_Y - 4 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_GALLERY, sc.obj, bottom, GALLERY_X, GALLERY_Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_GALLERY, sc.obj, bottom, GALLERY_X, GALLERY_Y0, Y1))) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, 0, HELP_BAR_Y);
     int lw = xl_width();
@@ -1422,7 +1444,7 @@ static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const
 static void compose_dojo(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { X0 = 4, Y0 = DOJO_TABS_H, Y1 = Y0 + 4 * 28, TEXT_TO = HELP_BAR_Y - TITLE_BAR_H };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_DOJO, sc.obj, bottom, X0, Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_DOJO, sc.obj, bottom, X0, Y0, Y1))) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, 0, HELP_BAR_Y);
     cp(main, bottom, SCREEN_W * DOJO_TABS_H * 4);
@@ -1478,7 +1500,7 @@ static void compose_item_book(Scene sc, uint32_t *main, const uint32_t *top, con
     enum { TOP = ITEM_TABS_H, TEXT_TO = HELP_BAR_Y - TITLE_BAR_H, H = TEXT_TO - TOP, Y0 = TOP + (H - 4 * 28) / 2,
            Y1 = Y0 + 4 * 28, HALF = SCREEN_W / 2 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_ITEMS, sc.obj, bottom, XL_X, Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_ITEMS, sc.obj, bottom, XL_X, Y0, Y1))) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, TOP, HELP_BAR_Y);
     int lw = xl_width(), lx = SCREEN_W - 2 - lw, iw = SDL_min(HALF, lx - 2);
@@ -1546,7 +1568,7 @@ static void compose_endings(Scene sc, uint32_t *main, const uint32_t *top, const
     enum { X0 = 4, Y0 = ITEM_TABS_H, Y1 = Y0 + 4 * 28, BOX_H = HELP_BAR_Y - Y1, EDGE = 4, INSIDE = BOX_H - 2 * EDGE,
            BOX_IN0 = ENDING_BOX_Y + EDGE, BOX_IN1 = SCREEN_H - EDGE };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
-    if (!xl_frame(XL_ENDINGS, sc.obj, bottom, X0, Y0, Y1)) return;
+    if (!(extras_ready = xl_frame(XL_ENDINGS, sc.obj, bottom, X0, Y0, Y1))) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, Y0, HELP_BAR_Y);
     ending_tabs(main, bottom);
@@ -1592,6 +1614,8 @@ static void compose_atlas(Scene sc, uint32_t *main, const uint32_t *top, const u
     enum { X0 = 4, Y0 = ITEM_TABS_H + 4, Y1 = Y0 + 4 * 28 };
     cp(main, bottom, SCREEN_W * SCREEN_H * 4);
     int list = xl_frame(XL_ATLAS, sc.obj, bottom, X0, Y0, Y1);
+    uint32_t page = rt_r32(sc.obj + 0x19c8u);
+    extras_ready = list || page >> 24 != 0x02 || rt_r32(page) != 0x02155054u; /* the maps page waits for its list */
     if (extras_full_shown(main, top)) return;
     if (!list) {
         if (!atlas_map_shown(sc)) extras_y_button(main);
@@ -2328,6 +2352,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (taps) taps->n = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
+    extras_ready = 0;
     if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO &&
         sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS && sc.kind != SCENE_ATLAS)
         xl_leave();
@@ -2481,6 +2506,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         copy_all(main, top, SCREEN_W * SCREEN_H * 4, from, SS_FROM_TOP);
         break;
     }
+    if (sc.kind >= SCENE_EXTRAS && sc.kind <= SCENE_ATLAS) extras_hold(sc, main, bottom);
     if (*from == SS_FROM_NONE) origins_ready(); /* drawn without the copies: no pixel traced */
     return SCREEN_W;
 }
