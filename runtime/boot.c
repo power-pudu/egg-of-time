@@ -17,17 +17,16 @@ static uint32_t rom32(uint32_t off) {
     return v;
 }
 
+/* Through SDL's IO: on Android the file picker gives a content:// URI, which fopen cannot open. */
 int rt_load_rom(const char *path) {
-    FILE *f = fopen(path, "rb");
+    SDL_IOStream *f = SDL_IOFromFile(path, "rb");
     if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (size < 0x200) { fclose(f); return 0; }
+    Sint64 size = SDL_GetIOSize(f);
+    if (size < 0x200) { SDL_CloseIO(f); return 0; }
     rt_rom.data = malloc((size_t)size);
     rt_rom.size = (size_t)size;
-    size_t got = rt_rom.data ? fread(rt_rom.data, 1, (size_t)size, f) : 0;
-    fclose(f);
+    size_t got = rt_rom.data ? SDL_ReadIO(f, rt_rom.data, (size_t)size) : 0;
+    SDL_CloseIO(f);
     if (got != (size_t)size) return 0;
     snprintf(rt_rom.path, sizeof rt_rom.path, "%s", path);
     size_t n = strlen(path);

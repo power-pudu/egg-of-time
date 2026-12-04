@@ -327,6 +327,7 @@ static char picked_path[1024];
 
 static void SDLCALL on_pick(void *user, const char *const *files, int filter) {
     (void)user, (void)filter;
+    if (!files) rt_log("rom: the file dialog failed: %s", SDL_GetError());
     if (files && files[0]) snprintf(picked_path, sizeof picked_path, "%s", files[0]);
     SDL_SetAtomicInt(&picked, files && files[0] ? 1 : -1);
 }
@@ -343,7 +344,13 @@ static int ask_rom(const char *const *text, int count) {
 
 /* Asks for the ROM file and loads it; 0 if the window was closed. */
 static int pick_rom(void) {
+#ifdef __ANDROID__
+    /* Every file: the picker filters by the MIME type Android gives "nds", which some firmware sets while the place
+     * the ROM is in reports another (the ROM then shown but greyed out). The SHA-1 check turns away a wrong file. */
+    static const SDL_DialogFileFilter filter = {"All files", "*"};
+#else
     static const SDL_DialogFileFilter filter = {"Nintendo DS ROM (*.nds)", "nds"};
+#endif
     const char *const ask[] = {"Egg of Time", ui_text("Choose your Chrono Trigger ROM"), ui_text("(a .nds file)")};
     const char *const none[] = {ui_text("No ROM chosen"), ui_text("The game needs your own Chrono Trigger ROM.")};
     for (;;) {
