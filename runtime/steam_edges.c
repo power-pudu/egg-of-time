@@ -367,6 +367,7 @@ static struct {
     int built, ready;    /* built: 1 from the Steam pixels, 2 with the room's tiles too; ready: it has edges */
     int w, h, xoff;      /* cells, and the columns left of the map's column 0 */
     int x0, x1;          /* the world columns from the first cell beside the room to the last (pixels) */
+    int view0, view1;    /* those the view may go to (se_span) */
     int32_t *grid[4];    /* by BG: (2w x 2h) 8x8 tiles, se_at's codes */
     uint8_t *pictures;   /* 64 bytes each */
     SeSource *sources;   /* with HD art loaded: 64 each, where each picture pixel came from */
@@ -636,9 +637,15 @@ static void build_room(int own_tiles) {
     free(ext), free(table);
     if (last < 0 || !room.grid[1] || !room.grid[2] || !room.grid[3]) return;
     room.x0 = (first - room.xoff) * 16, room.x1 = (last - room.xoff + 1) * 16;
+    /* The edges are the map's, beyond its sides (w - 2 xoff columns): the view goes over them past a room's bound
+     * that is the map's side. Past one inside the map lies the map's other part, never shown in the room: at
+     * location 0x18b (bounds 32..63 of 64 columns) its floor without the ground over it, a dark band. */
+    room.view0 = room.left == 0 ? room.x0 : room.left * 16;
+    room.view1 = room.right == w - 2 * room.xoff - 1 ? room.x1 : (room.right + 1) * 16;
     room.ready = 1;
     if (getenv("EGG_STEAM_LOG"))
-        rt_log("Steam room edges: location 0x%x, %d x %d cells, columns %d..%d, %d pictures%s", room.location, w, h, room.x0, room.x1,
+        rt_log("Steam room edges: location 0x%x, %d x %d cells, columns %d..%d (the view's %d..%d), %d pictures%s", room.location, w, h,
+               room.x0, room.x1, room.view0, room.view1,
                room.pictures_n, own_tiles ? ", the room's tiles" : "");
 }
 
@@ -681,7 +688,7 @@ int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr)
     return room.ready;
 }
 
-void se_span(int *x0, int *x1) { *x0 = room.x0, *x1 = room.x1; }
+void se_span(int *x0, int *x1) { *x0 = room.view0, *x1 = room.view1; }
 
 void se_room_columns(int *x0, int *x1) {
     *x0 = *x1 = 0;

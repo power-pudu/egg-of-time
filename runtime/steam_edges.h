@@ -27,7 +27,8 @@ int se_has(const char *name);
  * Returns 1 while edges are ready for it. */
 int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr);
 
-/* The world columns from the edges' first cell to their last, x0..x1-1 (pixels; the room's may lie between them). */
+/* The world columns the view may show, x0..x1-1 (pixels): the room's, and the edges' past a bound that is the map's
+ * side. */
 void se_span(int *x0, int *x1);
 
 /* What target BG bg (0-3, as the field lays out the room's layers) shows at world pixel (x, y): SE_OUT where the
