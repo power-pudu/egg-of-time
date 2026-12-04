@@ -1162,6 +1162,59 @@ void rt_ws_world_clouds(CPU *cpu) {
     cloud_age = 3;
 }
 
+/* Diagonal walking on the world map. Its walk (ov005, a script compiled to code) reads the keys once a step: it
+ * tests Up, Down, Left and Right in that order, takes the first held, sets that axis's step (+/-1) and clears the
+ * other's. 0x02124008 then turns both steps into the point ahead the move is tested at (0x02123cb4 reads the map
+ * there, 0x02123c44 sets the blocked flag), and blocked, the party stands. Before it: the step on the other axis
+ * too, when that axis's key is held as well, so the party walks both ways at once as on the field maps; a
+ * diagonal blocked is tested again along each axis alone (the other first, as the field maps slide along a wall).
+ * The party's variables: from the world's object (the literal at 0x02124008 + 0x18c), at its index (+0x4e): X step
+ * +0x1c, Y step +0x20, the point ahead +0x2a, +0x2c (copied to the object's +8, +0xa to be tested). */
+#define WALK_STEPS 0x02124008u
+static int walk_diagonal; /* this step's diagonal: 1 its X step added, 2 its Y step */
+static int walk_again;    /* testing a step again: the routines as they are */
+
+static uint16_t var16(uint32_t at) { return (uint16_t)(rt_r8(at) | rt_r8(at + 1) << 8); }
+static void set_var16(uint32_t at, uint16_t v) { rt_w8(at, (uint8_t)v), rt_w8(at + 1, (uint8_t)(v >> 8)); }
+static uint32_t walk_object(void) { return rt_r32(rt_r32(WALK_STEPS + 0x18c)); }
+
+void rt_ws_world_walk(CPU *cpu) {
+    if (!cpu->resume_pc && !walk_again) {
+        uint32_t obj = walk_object(), at = obj + var16(obj + 0x4e), keys = ss_game_keys(rt_keys);
+        int sx = (keys & 0x10 ? 1 : 0) - (keys & 0x20 ? 1 : 0), sy = (keys & 0x80 ? 1 : 0) - (keys & 0x40 ? 1 : 0);
+        uint16_t dx = var16(at + 0x1c), dy = var16(at + 0x20);
+        walk_diagonal = 0;
+        int speed = abs((int16_t)(dx | dy)); /* the game's own step: 1 on foot, 2 in the Epoch */
+        if (dy && !dx && sx) set_var16(at + 0x1c, (uint16_t)(sx * speed)), walk_diagonal = 1;
+        else if (dx && !dy && sy) set_var16(at + 0x20, (uint16_t)(sy * speed)), walk_diagonal = 2;
+    }
+    rt_call_wrapped(cpu, "ov005", WALK_STEPS);
+}
+
+void rt_ws_world_blocked(CPU *cpu) {
+    rt_call_wrapped(cpu, "ov005", 0x02123c44u);
+    int added = walk_diagonal;
+    if (walk_again || cpu->resume_pc || !added) return;
+    walk_diagonal = 0;
+    uint32_t flag = rt_r32(0x02122570u + 8 + 0x43c); /* the walk's literal: the flag it tests after this */
+    if (!(rt_r8(flag) & 1)) return;
+    uint32_t obj = walk_object(), at = obj + var16(obj + 0x4e);
+    uint16_t dx = var16(at + 0x1c), dy = var16(at + 0x20);
+    walk_again = 1;
+    for (int k = 0; k < 2 && (rt_r8(flag) & 1); k++) {
+        int keep_x = (added == 1) == !k; /* first the axis added, then the game's own */
+        set_var16(at + 0x1c, keep_x ? dx : 0), set_var16(at + 0x20, keep_x ? 0 : dy);
+        uint32_t r4 = R[4], r5 = R[5];
+        rt_call_game(cpu, WALK_STEPS, 0, 0, 0);
+        rt_call_game(cpu, 0x0212419cu, 0, 0, 0);
+        set_var16(obj + 8, var16(at + 0x2a)), set_var16(obj + 0xa, var16(at + 0x2c));
+        rt_call_game(cpu, 0x02123cb4u, 0, 0, 0);
+        rt_call_game(cpu, 0x02123c44u, 0, 0, 0);
+        R[4] = r4, R[5] = r5;
+    }
+    walk_again = 0;
+}
+
 int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
     if (cloud_age <= 0) return 0;
     cloud_age--;
