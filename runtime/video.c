@@ -182,6 +182,10 @@ typedef struct Engine {
     uint16_t frame_win[7];   /* DISPCNT's window bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
+    uint8_t overlay_bgs;     /* widescreen: pictures fixed to the screen blended over the room (a haze, a light): their
+                              * margins go on as their edge columns and rows. Reflected, the haze over the snowy cliffs
+                              * (location 0x189, BG0 with a clear hole around the party's ledge) showed the hole again
+                              * beside the screen, the room dark there; its map holds nothing beyond the screen. */
     uint8_t radial_bgs;      /* widescreen: text BGs of a radial picture stretched to the view's edges (see bg_radial) */
     WsRadial radial;         /* and its room, in this frame's view */
     uint8_t radial_built;    /* bit per BG: its picture is in radial_pic this frame */
@@ -833,8 +837,9 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         if (rest) bg_radial_kept(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
-    /* A picture reflected at the screen's sides is at its top and bottom too. */
+    /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
     if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    if (m && (e->overlay_bgs >> bg & 1)) y = SDL_clamp(y, 0, SCREEN_H - 1);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
@@ -851,6 +856,11 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
             int h = hofs & 7;
             for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
             for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
+        }
+        if (m && (e->overlay_bgs >> bg & 1) && !(hofs & 0x1F8)) {
+            int h = hofs & 7; /* its own sides, as reflected */
+            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m - h);
+            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + SCREEN_W - 1 - h);
         }
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
@@ -888,8 +898,9 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         bg_radial_kept_ref(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
-    /* A picture reflected at the screen's sides is at its top and bottom too. */
+    /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
     if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    if (m && (e->overlay_bgs >> bg & 1)) y = SDL_clamp(y, 0, SCREEN_H - 1);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
@@ -905,6 +916,11 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
             int h = hofs & 7;
             for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
             for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
+        }
+        if (m && (e->overlay_bgs >> bg & 1) && !(hofs & 0x1F8)) {
+            int h = hofs & 7; /* its own sides, as reflected */
+            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m - h);
+            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + SCREEN_W - 1 - h);
         }
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
@@ -1053,8 +1069,9 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
     int m = e->margin;
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* nor sprites (Engine.held_bgs): the character sank on below the cab */
     for (int i = 0; i < 128; i++) {
-        if (skip_party && e->follows[i]) continue;
         uint16_t a0 = oam16(e, i * 8), a1 = oam16(e, i * 8 + 2), a2 = oam16(e, i * 8 + 4);
+        int winsp = ((a0 >> 10) & 3) == 2; /* an OBJ window sprite: see below */
+        if (skip_party && e->follows[i] && !winsp) continue;
         int affine = a0 & 0x100;
         if (!affine && (a0 & 0x200)) continue;
         int shape = a0 >> 14, size = a1 >> 14;
@@ -1068,7 +1085,11 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
          * the number's few rows on them, then nothing. */
         int above = ui == 2 && (a0 & 0xFF) >= SCREEN_H;
         if (above) ui = 0;
-        if (ui && skip_ui) continue;
+        /* An OBJ window sprite draws nothing: it shapes the windows of the world's layers, also when placed in screen
+         * coordinates (taken for UI) or moving with the camera (the party layer's, while the camera slides). The snowy
+         * cliffs' (location 0x189) mask, where the drifting clouds (BG3) are added over the room, was left out of the
+         * world's pass, the clouds never shown, and once that was fixed, still gone while the party walked. */
+        if (ui && skip_ui && !winsp) continue;
         int ly = (y - (a0 & 0xFF)) & 0xFF;
         if (above) {
             ly = y - ((a0 & 0xFF) - 256);
@@ -2408,6 +2429,10 @@ static void engine_frame_start(Engine *e) {
             e->mirror_bg = 0;
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
             if (e->margin) e->mirror_bg |= (uint8_t)ws_picture_bgs();
+            /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
+            uint16_t bldcnt = reg16(e, 0x50);
+            e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF) : 0;
+            e->mirror_bg &= (uint8_t)~e->overlay_bgs;
             e->view_bgs &= ~e->mirror_bg;
             e->obj_origin = ws_sprite_origin(); /* sprites placed from the left margin (widened view) */
             e->obj_rows = ws_sprite_rows();
@@ -3120,7 +3145,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         for (int bg = 0; bg < 4; bg++)
             if (texted >> bg & 1) PROF(PROF_BG, bg_text_steps(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL, BG_REST));
         for (int bg = 0; bg < 4; bg++) if (enabled[bg] && m) fill_bg(e, bg, y, row[bg], dispcnt, bgline[bg]);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs);
         /* Camera smoothing: the text box stays still while the field slides. On its lines (BG0/BG1 switched to
          * one-screen maps, margin_bg) the box's pixels go to the party layer, and the slid picture shows the room
          * under the box (the layers as the frame started, as in the margins). */
@@ -3478,7 +3503,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             else bg_text_ref(e, bg, row[bg], dispcnt, bgline[bg], hd_on ? &bghd[bg] : NULL);
         }
         for (int bg = 0; bg < 4; bg++) if (enabled[bg] && m) fill_bg(e, bg, y, row[bg], dispcnt, bgline[bg]);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs);
         /* Camera smoothing: the text box stays still while the field slides. On its lines (BG0/BG1 switched to
          * one-screen maps, margin_bg) the box's pixels go to the party layer, and the slid picture shows the room
          * under the box (the layers as the frame started, as in the margins). */

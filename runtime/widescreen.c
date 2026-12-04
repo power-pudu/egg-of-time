@@ -1389,7 +1389,14 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     int fixed1 = held1 && own_l1 && !layer_col(scroll, 1) && !layer_row(scroll, 1);
     if (fixed1 && (layer_col(scroll, 0) >= 8 || layer_row(scroll, 0) >= 8)) fixed_room = here;
     fixed1 = fixed1 && fixed_room == here;
-    int pic1 = ok1 && (!held1 || fixed1), pic2 = ok2 && !bg_holds_layer(0, scroll, tilesets, 2);
+    /* A layer the room never scrolls (+0x37: bit 1 layer 1, bit 2 layer 2; the scroll handler, ov004 0x0213b65c and
+     * its counterparts, then leaves its ring alone) is a picture fixed to the screen from the room's first frame: the
+     * haze over the snowy cliffs (location 0x189), BG0 held at 0, 0 and added over the room, its 512-wide map one
+     * screen of it. Its ring origin stays at 0, 0, so loaded with the camera on a column of 32, its scroll agreed with
+     * the room's and it was taken for the room's layer 2, moved with the view and its margins filled with room tiles;
+     * the first step down made it a picture, the haze jumping by the view's shift. */
+    int still2 = rt_r8(scroll + 0x37) & 4;
+    int pic1 = ok1 && (!held1 || fixed1), pic2 = ok2 && (still2 || !bg_holds_layer(0, scroll, tilesets, 2));
     /* A picture once seen so the frame before too: the scroll in RAM is the next frame's, the BGs' this one's. The
      * elevator ride set layer 1's origin to 0 a frame before the cab's BG3 showed it held, and for those frames the
      * inner wall went as a picture, without the view's shift: 16 rows down. */
