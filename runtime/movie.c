@@ -528,23 +528,9 @@ void rt_movie_play(CPU *cpu) {
  * sets up the bottom screen and the scene's result, which the front end reads next), r2 every frame (left out:
  * the bottom screen's animation), r3 when it ends (frees what r1 set up). */
 static void movie_play_scene(CPU *cpu);
-/* The keys held as a movie starts (a skip is a press after it). */
-static uint32_t scene_keys_prev;
-
-/* ov017 0x0219a8a8, each frame of a movie the Extras' Theater plays with the game's own player (its callback: 1
- * ends it, setting SKIPPED_FLAG). The game gives these no skip; on one screen B or START end it as it ends. */
-RT_API void rt_movie_theater_frame(CPU *cpu);
-void rt_movie_theater_frame(CPU *cpu) {
-    rt_call_wrapped(cpu, "ov017", 0x0219a8a8u);
-    uint32_t skip = ss_movie_skip_keys(), keys = rt_keys, pressed = keys & ~scene_keys_prev;
-    scene_keys_prev = keys;
-    if (R[0] || !skip || !(pressed & (skip | KEY_START))) return;
-    rt_w8(SKIPPED_FLAG, 1);
-    R[0] = 1;
-}
 
 void rt_movie_play_scene(CPU *cpu) {
-    scene_keys_prev = rt_keys;
+    movie_theater_start();
     SDL_SetAtomicInt(&game_playing, 1);
     movie_play_scene(cpu);
     SDL_SetAtomicInt(&game_playing, 0);

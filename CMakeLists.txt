@@ -143,7 +143,8 @@ set(RUNTIME_SOURCES
     runtime/ui_text.c
     runtime/video.c
     runtime/sampler.c
-    runtime/widescreen.c)
+    runtime/widescreen.c
+    runtime/movie_theater.c)
 if(EGG_MEDIA)
     list(APPEND RUNTIME_SOURCES runtime/movie.c runtime/music.c runtime/sound_mod.c)
 else()

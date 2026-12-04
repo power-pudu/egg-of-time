@@ -21,6 +21,7 @@ void rt_movie_play(CPU *cpu) {
     SDL_SetAtomicInt(&game_playing, 0);
 }
 void rt_movie_play_scene(CPU *cpu) {
+    movie_theater_start();
     SDL_SetAtomicInt(&game_playing, 1);
     rt_call_wrapped(cpu, "ov017", 0x02198da0u);
     SDL_SetAtomicInt(&game_playing, 0);

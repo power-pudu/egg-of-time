@@ -10,3 +10,6 @@ int movie_draw(SDL_Renderer *ren);
 int movie_running(void);
 /* A state load or reboot drops the game's threads, a cutscene's call among them: none plays now. */
 void movie_reset(void);
+/* Game thread, as the game's player starts a scene (rt_movie_play_scene): the keys held now are no skip
+ * (movie_theater.c). */
+void movie_theater_start(void);
