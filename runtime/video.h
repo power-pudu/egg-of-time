@@ -84,8 +84,11 @@ const VideoBottomTop *video_bottom_top(void);
  * the bottom screen at *bx, *by (a pixel taken from it, traced back), MENU System Settings, or NONE (a pixel of the
  * top screen, or the field's wide picture). */
 int video_main_tap(int x, int y, int *bx, int *by);
+/* still_at: how the still layer is drawn: under the slid picture, not slid; or (over) over it, slid with it and
+ * moved (x, y) pixels more (the world map's clouds between their whole pixels), its alpha the clouds' share. */
+typedef struct VideoStill { int over; float x, y; } VideoStill;
 int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_h, uint32_t *party, int *party_on, uint32_t *still,
-                     int *still_on, uint32_t *ui, int *ui_on, VideoHdFrame *hd);
+                     int *still_on, VideoStill *still_at, uint32_t *ui, int *ui_on, VideoHdFrame *hd);
 /* Zoomed out text Smaller: the UI layer is the zoomed picture's height, its boxes at its top and bottom (else the
  * DS screen's 192 rows; any thread). */
 void video_set_ui_edges(int on);

@@ -174,6 +174,9 @@ typedef struct Engine {
     int panel_ui;   /* this frame's bottom_top leaves out what covers the map panel (panel_has_ui) */
     int still_bgs;  /* camera smoothing: BGs that hold still on screen while the room slides (ws_picture_bgs, the
                      * prison bridge's sky): their pixels, and the backdrop's, go to the still layer when on top */
+    int clouds;     /* camera smoothing on the world map: its drifting clouds (BG0, ws_world_clouds) go to the still
+                     * layer, drawn over the picture where they are between their whole pixels (clouds_x, clouds_y) */
+    float clouds_x, clouds_y;
     int sel_shift, sel_rows; /* single screen's age selector: a second picture with the sprites starting above
                               * row sel_rows drawn sel_shift columns left (ss_bottom_shift, shifted_frame), with
                               * the widescreen margins */
@@ -248,7 +251,8 @@ static uint32_t present_party[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static int present_party_on;
 static uint32_t still_frame[VIDEO_LINE_MAX * VIDEO_ROWS_MAX]; /* still layer of the top screen (alpha 0: none) */
 static uint32_t present_still[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
-static int present_still_on;
+static int present_still_on, present_still_over;
+static float present_still_x, present_still_y;
 
 /* HD graphics mods (gfx_mod.c): while HD tiles are loaded, each pixel also records where its colour came from
  * (VideoHd), so the display can draw it again from the HD art. A layer pixel's source is its tile (looked up by
@@ -649,6 +653,9 @@ static inline void copy_col(uint16_t *out, HdLine *hd, int to, int from) {
 
 /* Layer (0-3 BG, 4 OBJ, 5 backdrop) holds still on screen while camera smoothing slides the room (Engine.still_bgs). */
 static int still_layer(const Engine *e, int layer) { return layer == 5 || (layer < 4 && (e->still_bgs >> layer & 1)); }
+
+/* The still layer holds something this frame: still BGs, or the world map's clouds. */
+static int still_used(const Engine *e) { return e->still_bgs || e->clouds; }
 
 /* Text BG bg's map entry under screen pixel (x, y), as bg_text_cols reads it. */
 static uint16_t bg_entry(const Engine *e, int bg, uint32_t dispcnt, int x, int y) {
@@ -2337,7 +2344,7 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
     uint32_t r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
     if (mmode == 1) { r += ((255 - r) * f) >> 4; g += ((255 - g) * f) >> 4; b += ((255 - b) * f) >> 4; }
     else { r -= (r * f) >> 4; g -= (g * f) >> 4; b -= (b * f) >> 4; }
-    return 0xFF000000u | b << 16 | g << 8 | r;
+    return (p & 0xFF000000u) | b << 16 | g << 8 | r; /* its alpha kept: the world map's clouds are translucent */
 }
 
 /* The bottom screen's rows read this frame, where no window shows it (video_set_bottom_shown) and the main screen
@@ -2387,7 +2394,7 @@ static void engine_frame_start(Engine *e) {
         if (e->lines_top[1] == SCREEN_H) e->rays_seen = 0, e->ring_alt.keep = 0; /* no effect last frame */
         if (e->ring_keep) e->ring_keep--;
         e->ring_fits <<= 1;
-        e->party = e->sliding = e->still_bgs = 0;
+        e->party = e->sliding = e->still_bgs = e->clouds = 0;
         e->view_x = e->view_y = e->view_bgs = e->obj_dx = e->obj_dy = 0;
         SDL_memset(e->bg_dx, 0, sizeof e->bg_dx), SDL_memset(e->bg_dy, 0, sizeof e->bg_dy), SDL_memset(e->drift_dy, 0, sizeof e->drift_dy);
         e->box_top = SCREEN_H;
@@ -2541,7 +2548,12 @@ static void engine_frame_start(Engine *e) {
             int gliding = frames_since_step < VIDEO_GLIDE_FRAMES && !e->held_bgs;
             if (SDL_GetAtomicInt(&party_wanted)) find_party(e, frame_dx, frame_dy, gliding), e->sliding = gliding;
             e->still_bgs = e->sliding && e->margin ? ws_picture_bgs() : 0;
-            if (e->still_bgs) {
+            /* The world map's clouds, between their whole pixels: BG0 as the game's own drift counter and camera place
+             * it (ws_world_clouds). */
+            if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_overworld() && !e->still_bgs &&
+                ws_world_clouds(reg16(e, 0x10), reg16(e, 0x12), &e->clouds_x, &e->clouds_y))
+                e->clouds = 1;
+            if (still_used(e)) {
                 memset(still_frame, 0, sizeof still_frame);
                 if (hd_on) memset(hd_still, 0, sizeof hd_still);
             }
@@ -2905,12 +2917,19 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                                                 : winout & 0x3F;
             ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
         }
+        /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
+         * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
+        int cloud = e->clouds && !pass && (src[0][x] & OPAQUE);
+        /* A sprite in front of them (a place name): in the top layer, drawn over them (the clouds slide between whole pixels:
+         * drawn in the picture, under them, its edges took their colour). */
+        int front = e->clouds && objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] <= pr[0];
+        if (e->clouds) ctl &= ~1u;
         /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
         int layer[3] = {5, 5, 5};
         uint16_t col[3] = {backdrop, backdrop, backdrop};
         int found = 0, want = hd ? 3 : 2;
         const uint8_t *ord = order[side][beyond], *ord_p = order_prio[side][beyond];
-        int n_ord = orders[side][beyond], obj_p = objs && (ctl & 0x10) && (o->color[x] & OPAQUE) ? o->prio[x] : 4;
+        int n_ord = orders[side][beyond], obj_p = objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && !(front && pass != 2) ? o->prio[x] : 4;
         for (int k = 0; k < n_ord && found < want; k++) {
             if (obj_p <= ord_p[k]) {
                 layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
@@ -2972,8 +2991,11 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                 weight = 16 - evy;
             }
         }
-        dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] : o->party[x])) && !still ? 0 : to_rgba(c);
-        if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && o->ui[x] == 2;
+        dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] || front : o->party[x])) && !still ? 0 : to_rgba(c);
+        /* With the world map's clouds a layer of their own, a UI sprite (a place name) is over them, as itself. */
+        int ui_top = pass == 2 && e->clouds && sprite_shows && dst[x] && (o->ui[x] || front) && (o->color[x] & OPAQUE);
+        if (ui_top) dst[x] = to_rgba(o->color[x] & 0x7FFF);
+        if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && (o->ui[x] == 2 || front);
         if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
             ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
         if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
@@ -2996,6 +3018,9 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                        (!blended || still_layer(e, layer[1]));
         if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
+        if (cloud && !cut) /* the cloud with its share as alpha */
+            still_frame[FROW(e, y) + x] = (to_rgba(src[0][x] & 0x7FFF) & 0xFFFFFFu) |
+                                          (uint32_t)((bldcnt & 1) && effect == 1 ? eva * 255 / 16 : 255) << 24;
         if (hd) {
             const HdLine *h = layer[0] == 4 ? &o->hd : layer[0] < 4 && src[layer[0]] == bgline[layer[0]] ? &bghd[layer[0]] : NULL;
             uint32_t s = h && (dst[x] || to_still) && !cut ? h->src[x] : 0;
@@ -3011,8 +3036,13 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
             if (layer[0] == 4 && (o->under[x] & OPAQUE) && (layer[1] > 3 || o->under_prio[x] <= pr[layer[1]]))
                 below = o->under[x] & 0x7FFF;
             VideoHd r = s ? (VideoHd){s, h->pal[x], (uint8_t)weight, added, below} : (VideoHd){0};
-            if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
+            if (ui_top) hd[x] = o->hd.src[x] ? (VideoHd){o->hd.src[x], o->hd.pal[x], 16, 0, 0} : (VideoHd){0};
+            else if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
             else hd[x] = r;
+            if (cloud && !cut) {
+                uint32_t cs = src[0] == bgline[0] ? bghd[0].src[x] : 0;
+                hd_still[FROW(e, y) + x] = cs ? (VideoHd){cs, bghd[0].pal[x], 16, 0, 0} : (VideoHd){0};
+            }
         }
     }
 }
@@ -3187,6 +3217,9 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             objline_clear(ol_ui, width);
             if (objs || (dispcnt & 0x8000)) PROF(PROF_OBJS, render_objs(e, y, dispcnt, ol_ui, 0, 0, 0));
             ui_line = box || memchr(ol_ui->ui, 1, (size_t)width) || memchr(ol_ui->ui, 2, (size_t)width);
+            if (e->clouds) /* a sprite in front of the world map's clouds (a place name): drawn over them, in the UI layer */
+                for (int x = 0; x < width && !ui_line; x++)
+                    ui_line = (ol_ui->color[x] & OPAQUE) && ol_ui->prio[x] <= (reg16(e, 0x08) & 3);
         }
 
         /* [0]: the screen's columns, [1]: the margins (as the frame started for layers margin_bg keeps). */
@@ -3328,10 +3361,10 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
     if (e->short_rows && (y < e->room_y0 || y >= e->room_y1)) { /* a band beyond a room shorter than the view */
         for (int x = 0; x < width; x++) out[x] = 0xFF000000u;
         if (e->party) memset(&party_frame[FROW(e, y)], 0, (size_t)width * sizeof *party_frame);
-        if (e->still_bgs) memset(&still_frame[FROW(e, y)], 0, (size_t)width * sizeof *still_frame);
+        if (still_used(e)) memset(&still_frame[FROW(e, y)], 0, (size_t)width * sizeof *still_frame);
         if (hd_row) memset(hd_row, 0, (size_t)width * sizeof *hd_row);
         if (hd_on && e->party) memset(&hd_party[FROW(e, y)], 0, (size_t)width * sizeof *hd_party);
-        if (hd_on && e->still_bgs) memset(&hd_still[FROW(e, y)], 0, (size_t)width * sizeof *hd_still);
+        if (hd_on && still_used(e)) memset(&hd_still[FROW(e, y)], 0, (size_t)width * sizeof *hd_still);
     }
 
 advance:
@@ -3345,7 +3378,7 @@ advance:
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {
         int layers = e->party || e->sel_shift ? 2 : 1;
-        for (int pass = 0; pass < layers + (e->still_bgs != 0); pass++) {
+        for (int pass = 0; pass < layers + still_used(e); pass++) {
             int still = pass == layers; /* the still layer, after the others */
             uint32_t *line = still ? &still_frame[FROW(e, y)] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
             VideoHd *hd = !hd_on ? NULL : still ? &hd_still[FROW(e, y)] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
@@ -3545,6 +3578,9 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             memset(ol_ui, 0, sizeof *ol_ui);
             if (objs || (dispcnt & 0x8000)) render_objs(e, y, dispcnt, ol_ui, 0, 0, 0);
             ui_line = box || memchr(ol_ui->ui, 1, (size_t)width) || memchr(ol_ui->ui, 2, (size_t)width);
+            if (e->clouds) /* a sprite in front of the world map's clouds (a place name): drawn over them, in the UI layer */
+                for (int x = 0; x < width && !ui_line; x++)
+                    ui_line = (ol_ui->color[x] & OPAQUE) && ol_ui->prio[x] <= (reg16(e, 0x08) & 3);
         }
 
         /* [0]: the screen's columns, [1]: the margins (as the frame started for layers margin_bg keeps). */
@@ -3709,12 +3745,19 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                                                     : winout & 0x3F;
                 ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
             }
+            /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
+             * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
+            int cloud = e->clouds && !pass && (src[0][x] & OPAQUE);
+            /* A sprite in front of them (a place name): in the top layer, drawn over them (the clouds slide between whole pixels:
+             * drawn in the picture, under them, its edges took their colour). */
+            int front = e->clouds && objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] <= pr[0];
+            if (e->clouds) ctl &= ~1u;
             /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
             int layer[3] = {5, 5, 5};
             uint16_t col[3] = {backdrop, backdrop, backdrop};
             int found = 0, want = hd ? 3 : 2;
             for (int p = 0; p < 4 && found < want; p++) {
-                if (objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] == p) {
+                if (objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && !(front && pass != 2) && o->prio[x] == p) {
                     layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
                 }
                 for (int bg = 0; bg < 4 && found < want; bg++) {
@@ -3770,8 +3813,11 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                     weight = 16 - evy;
                 }
             }
-            dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] : o->party[x])) && !still ? 0 : to_rgba(c);
-            if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && o->ui[x] == 2;
+            dst[x] = pass && !e->sel_shift && !(sprite_shows && (pass == 2 ? o->ui[x] || front : o->party[x])) && !still ? 0 : to_rgba(c);
+            /* With the world map's clouds a layer of their own, a UI sprite (a place name) is over them, as itself. */
+            int ui_top = pass == 2 && e->clouds && sprite_shows && dst[x] && (o->ui[x] || front) && (o->color[x] & OPAQUE);
+            if (ui_top) dst[x] = to_rgba(o->color[x] & 0x7FFF);
+            if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && (o->ui[x] == 2 || front);
             if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
                 ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
             if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
@@ -3794,6 +3840,9 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                            (!blended || still_layer(e, layer[1]));
             if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
+            if (cloud && !cut) /* the cloud with its share as alpha */
+                still_frame[FROW(e, y) + x] = (to_rgba(src[0][x] & 0x7FFF) & 0xFFFFFFu) |
+                                              (uint32_t)((bldcnt & 1) && effect == 1 ? eva * 255 / 16 : 255) << 24;
             if (hd) {
                 const HdLine *h = layer[0] == 4 ? &o->hd : layer[0] < 4 && src[layer[0]] == bgline[layer[0]] ? &bghd[layer[0]] : NULL;
                 uint32_t s = h && (dst[x] || to_still) && !cut ? h->src[x] : 0;
@@ -3809,8 +3858,13 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                 if (layer[0] == 4 && (o->under[x] & OPAQUE) && (layer[1] > 3 || o->under_prio[x] <= pr[layer[1]]))
                     below = o->under[x] & 0x7FFF;
                 VideoHd r = s ? (VideoHd){s, h->pal[x], (uint8_t)weight, added, below} : (VideoHd){0};
-                if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
+                if (ui_top) hd[x] = o->hd.src[x] ? (VideoHd){o->hd.src[x], o->hd.pal[x], 16, 0, 0} : (VideoHd){0};
+                else if (to_still) hd_still[FROW(e, y) + x] = r, hd[x] = (VideoHd){0};
                 else hd[x] = r;
+                if (cloud && !cut) {
+                    uint32_t cs = src[0] == bgline[0] ? bghd[0].src[x] : 0;
+                    hd_still[FROW(e, y) + x] = cs ? (VideoHd){cs, bghd[0].pal[x], 16, 0, 0} : (VideoHd){0};
+                }
             }
         }
         }
@@ -3818,10 +3872,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
     if (e->short_rows && (y < e->room_y0 || y >= e->room_y1)) { /* a band beyond a room shorter than the view */
         for (int x = 0; x < width; x++) out[x] = 0xFF000000u;
         if (e->party) memset(&party_frame[FROW(e, y)], 0, (size_t)width * sizeof *party_frame);
-        if (e->still_bgs) memset(&still_frame[FROW(e, y)], 0, (size_t)width * sizeof *still_frame);
+        if (still_used(e)) memset(&still_frame[FROW(e, y)], 0, (size_t)width * sizeof *still_frame);
         if (hd_row) memset(hd_row, 0, (size_t)width * sizeof *hd_row);
         if (hd_on && e->party) memset(&hd_party[FROW(e, y)], 0, (size_t)width * sizeof *hd_party);
-        if (hd_on && e->still_bgs) memset(&hd_still[FROW(e, y)], 0, (size_t)width * sizeof *hd_still);
+        if (hd_on && still_used(e)) memset(&hd_still[FROW(e, y)], 0, (size_t)width * sizeof *hd_still);
     }
 
 advance:
@@ -3835,7 +3889,7 @@ advance:
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {
         int layers = e->party || e->sel_shift ? 2 : 1;
-        for (int pass = 0; pass < layers + (e->still_bgs != 0); pass++) {
+        for (int pass = 0; pass < layers + still_used(e); pass++) {
             int still = pass == layers; /* the still layer, after the others */
             uint32_t *line = still ? &still_frame[FROW(e, y)] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
             VideoHd *hd = !hd_on ? NULL : still ? &hd_still[FROW(e, y)] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
@@ -3920,7 +3974,7 @@ static void snap_save(RenderSnap *s, const Engine *e, int y) {
     snap_alloc(s);
     s->eng = *e;
     s->own = engines_apart;
-    s->has_party = !s->own || e->party || (e->sliding && !e->rows), s->has_still = !s->own || e->still_bgs;
+    s->has_party = !s->own || e->party || (e->sliding && !e->rows), s->has_still = !s->own || still_used(e);
     s->has_ui = !s->own || e->rows, s->has_shifted = !s->own || e->sel_shift, s->has_top = !s->own || e->margin;
     memcpy(s->frame, &frame[e->id][r], w * sizeof *frame[0]);
     memcpy(s->hd_frame, &hd_frame[e->id][r], w * sizeof *hd_frame[0]);
@@ -4139,7 +4193,7 @@ static void draw_engine_rows(Engine *e, int line) {
 static int frame_apart(void) {
     const Engine *a = &engines[0], *b = &engines[1];
 #define BOTH(f) (a->f && b->f)
-    return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(sel_shift) &&
+    return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(clouds) && !BOTH(sel_shift) &&
            !BOTH(track_top) && !BOTH(band_rows);
 #undef BOTH
 }
@@ -4296,7 +4350,8 @@ void video_end_frame(void) {
     for (int y = 0; present_party_on && y < h; y++) {
         memcpy(&present_party[y * w], &party_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }
-    present_still_on = et->still_bgs && present_main_w == w;
+    present_still_on = still_used(et) && present_main_w == w;
+    present_still_over = et->clouds, present_still_x = et->clouds_x, present_still_y = et->clouds_y;
     for (int y = 0; present_still_on && y < h; y++) {
         memcpy(&present_still[y * w], &still_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }
@@ -4368,7 +4423,7 @@ void video_end_frame(void) {
 }
 
 int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_h, uint32_t *party, int *party_on, uint32_t *still,
-                     int *still_on, uint32_t *ui, int *ui_on, VideoHdFrame *hd) {
+                     int *still_on, VideoStill *still_at, uint32_t *ui, int *ui_on, VideoHdFrame *hd) {
     SDL_LockMutex(present_lock);
     memcpy(top, present[0], sizeof present[0]);
     memcpy(bottom, present[1], sizeof present[1]);
@@ -4380,6 +4435,7 @@ int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_
     *party_on = present_party_on;
     if (present_party_on) memcpy(party, present_party, (size_t)w * h * 4);
     *still_on = present_still_on;
+    *still_at = (VideoStill){present_still_over, present_still_x, present_still_y};
     if (present_still_on) memcpy(still, present_still, (size_t)w * h * 4);
     if (hd && (hd->on = present_hd_on)) {
         memcpy(hd->top, present_hd[0], sizeof present_hd[0]);

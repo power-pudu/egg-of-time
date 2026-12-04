@@ -147,7 +147,7 @@ static void show(const char *const *lines, int count, float progress) {
         }
     }
     const uint32_t *const screens[3] = {screen, blank, screen};
-    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL);
+    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL, NULL);
 }
 
 /* A tap (left click; Android makes taps clicks) pump saw on the screen the start-up screens are drawn on, pressed
@@ -239,7 +239,7 @@ static void show_choices(const char *const *lines, int count, const char *const 
                      i == at ? UI_YELLOW : UI_WHITE);
     }
     const uint32_t *const screens[3] = {screen, blank, screen};
-    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL);
+    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL, NULL);
 }
 
 /* The button under a DS pixel, or -1. */

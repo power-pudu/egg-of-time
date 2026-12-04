@@ -61,6 +61,10 @@ ov000 0210da58 rt_ws_window_blank wrap jp=0210da78
 main 020305ac rt_ws_snes_cmp jp=020305b8
 ov002 0211cc20 rt_ws_world_sprite wrap jp=0211cc40
 
+# World map clouds (BG0): each frame their scroll steps on the game's own counter, a pixel every 4th (X) and 8th
+# (Y); the counter is kept for camera smoothing to draw them between their whole pixels (runtime/widescreen.c).
+ov002 0210b85c rt_ws_world_clouds wrap jp=0210b87c
+
 # Cutscene players (r0 = the movie's path): an MP4 in mods/cutscenes plays instead while Mods is on
 # (runtime/movie.c). 0x02198da0 is the variant that also draws on the bottom screen.
 ov017 02198d20 rt_movie_play wrap

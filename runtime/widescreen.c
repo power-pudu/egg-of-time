@@ -1132,6 +1132,49 @@ void rt_ws_world_sprite(CPU *cpu) {
     game_world_sprite(cpu);
 }
 
+/* World map clouds (ov002 0x0210b85c, each frame while the clouds drift: bit 1 of the flags byte its literal at +0x1ac
+ * points to). Its object, *(literal at +0x1a8), holds BG0's scroll at +0x24 (X) and +0x2a (Y), copied to the BG
+ * registers as they are; the routine reads a counter, the halfword at +0x22 + the index at +0x4e (the caller's), and
+ * steps X down where the counter is a multiple of 4, Y up where it is one of 8. So between steps the clouds are
+ * (counter & 3) / 4 pixel right and (counter & 7) / 8 pixel up of where their whole pixels show them. The camera's
+ * moves reach them through +0x1bf1 (X) and +0x1bf3 (Y), steps added up since the routine last added them to the
+ * scroll (and cleared them): those left at the frame's end are where the clouds are, the scroll not there yet (by a
+ * frame or none, as the camera moved before or after the routine; else at each start, turn and stop of the camera
+ * the clouds went a step the wrong way). Kept for the last two frames, matched to the scroll the frame is drawn
+ * with: the one before the latest, as a rule (the frame drawn was the game's previous one). */
+typedef struct CloudStep { uint16_t hofs, vofs; uint8_t kx, ky; int16_t lag_x, lag_y; } CloudStep;
+static CloudStep cloud_steps[2];
+static int cloud_age; /* frames ws_world_clouds may still use them */
+static void game_world_clouds(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0210b85cu, 0x0210b87cu)); } /* the original */
+void rt_ws_world_clouds(CPU *cpu) {
+    uint32_t entry = GAME_ADDR(0x0210b85cu, 0x0210b87cu), obj = rt_r32(rt_r32(entry + 0x1a8)), flags = rt_r32(entry + 0x1ac);
+    uint32_t at = obj + 0x22 + (rt_r8(obj + 0x4e) | rt_r8(obj + 0x4f) << 8); /* before the routine: the caller's index */
+    int fresh = !cpu->resume_pc;
+    if (fresh) /* the camera's steps since the last frame's routine: that frame's lag */
+        cloud_steps[0].lag_x = (int16_t)(rt_r8(obj + 0x1bf1) | rt_r8(obj + 0x1bf2) << 8),
+        cloud_steps[0].lag_y = (int16_t)(rt_r8(obj + 0x1bf3) | rt_r8(obj + 0x1bf4) << 8);
+    game_world_clouds(cpu);
+    if (!fresh || !(rt_r8(flags) & 2)) return;
+    unsigned c = rt_r8(at);
+    cloud_steps[1] = cloud_steps[0];
+    cloud_steps[0] = (CloudStep){(uint16_t)(rt_r8(obj + 0x24) | rt_r8(obj + 0x25) << 8),
+                                 (uint16_t)(rt_r8(obj + 0x2a) | rt_r8(obj + 0x2b) << 8), (uint8_t)(c & 3), (uint8_t)(c & 7), 0, 0};
+    cloud_age = 3;
+}
+
+int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
+    if (cloud_age <= 0) return 0;
+    cloud_age--;
+    for (int i = 1; i >= 0; i--) { /* the frame drawn shows the scroll of the frame before the latest */
+        const CloudStep *s = &cloud_steps[i];
+        if (((s->hofs ^ hofs) & 0x1FF) || ((s->vofs ^ vofs) & 0x1FF)) continue;
+        int lagged = abs(s->lag_x) <= 16 && abs(s->lag_y) <= 16; /* a camera step, not a jump */
+        *dx = s->kx / 4.0f - (lagged ? s->lag_x : 0), *dy = -s->ky / 8.0f - (lagged ? s->lag_y : 0);
+        return 1;
+    }
+    return 0;
+}
+
 /* The world map's extent, in metatiles: columns ext[0]..ext[1], rows ext[2]..ext[3], inclusive, where layer 3 (the
  * land) has a metatile other than 0. The world maps fill their 96 x 64; a cutscene's can be smaller (the Epoch over
  * the dome island in 2300 A.D.: columns 0-50, rows 0-37), id 0 beyond it showing a flat green in the margins. */

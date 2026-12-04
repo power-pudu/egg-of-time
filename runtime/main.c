@@ -358,6 +358,7 @@ static VideoHd hd_top[SCREEN_W * SCREEN_H], hd_bottom[SCREEN_W * SCREEN_H], hd_m
 static uint16_t hd_palette[RT_PALETTE_SIZE / 2];
 static VideoHdFrame hd = {hd_top, hd_bottom, hd_main, hd_party, hd_still, hd_ui, hd_palette, 0};
 static int party_on, still_on, ui_on;
+static VideoStill still_at;
 
 
 /* EGG_SHOTS=<dir>: save the screens (top, bottom, and the main screen of single screen mode, which may be
@@ -860,7 +861,7 @@ int main(int argc, char **argv) {
             shown_serial = serial;
             shown_t = frame_t;
             frame_t = beat(&frame_beat, frame_t, game_period);
-            main_w = video_copy_frame(top_px, bottom_px, main_px, &main_h, party_px, &party_on, still_px, &still_on, ui_px, &ui_on,
+            main_w = video_copy_frame(top_px, bottom_px, main_px, &main_h, party_px, &party_on, still_px, &still_on, &still_at, ui_px, &ui_on,
                                       gfxmod_hd_scale() ? &hd : NULL);
             if (cam_cut || !display_camera_smoothing()) {
                 glide_x = glide_y = (Glide){0};
@@ -889,7 +890,7 @@ int main(int argc, char **argv) {
             new_frame = 1;
         }
         display_frame(screens, party_on ? party_px : NULL, still_on ? still_px : NULL, ui_on ? ui_px : NULL, main_w, main_h, new_frame, lag_x, lag_y,
-                      hd.on && !sysmenu_is_open() ? &hd : NULL);
+                      &still_at, hd.on && !sysmenu_is_open() ? &hd : NULL);
         presented++;
         if (log_fps && SDL_GetTicks() >= fps_at) {
             rt_log("fps: window %d, drawn %llu, game %llu", presented, (unsigned long long)(shown_serial - drawn_from),

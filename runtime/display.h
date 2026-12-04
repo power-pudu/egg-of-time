@@ -13,10 +13,11 @@ void display_reload_settings(void); /* the saved settings read again, from the d
  * `width` columns) and the main screen's party layer (NULL: none), as video_copy_frame returns them; ui: its UI
  * layer (NULL: none), drawn at the scale of 192 rows over the whole picture. slide_dx/dy:
  * camera smoothing, where the field picture is shown from (pixels; the party layer does not slide). still: the main
- * screen's still layer (NULL: none), drawn under the slid picture without the slide. */
+ * screen's still layer (NULL: none), drawn as still_at says (video_copy_frame). */
 /* hd: the screens' sources for HD graphics mods (NULL: none), drawn from HD art while Mods is on. */
 void display_frame(const uint32_t *const screens[3], const uint32_t *party, const uint32_t *still, const uint32_t *ui,
-                   int width, int height, int new_frame, float slide_dx, float slide_dy, const VideoHdFrame *hd);
+                   int width, int height, int new_frame, float slide_dx, float slide_dy, const VideoStill *still_at,
+                   const VideoHdFrame *hd);
 /* Whether the framerate setting asks for camera smoothing (above 60). */
 int display_camera_smoothing(void);
 /* F2 layout, F3 swap screens, F4 filter, F11 fullscreen; returns 1 if the key was used. */
