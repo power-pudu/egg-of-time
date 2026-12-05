@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "rt.h"
+
 /* Build option (CMake EGG_SINGLE_SCREEN, default ON). Off keeps the DS's two-screen presentation and
  * defaults, for ports to devices with two screens. */
 #ifndef EGG_SINGLE_SCREEN
@@ -43,6 +45,7 @@ int ss_menu_place(void);
 int ss_select_opens_menu(void);
 /* The game drew the SELECT button's label as "System settings" (patches.c): no label painted over it. */
 void ss_set_select_drawn(int drawn);
+void ss_state(RtStateIO *s); /* save states: whether the game drew it (optional, after ws_state) */
 /* Any thread: the virtual pad (vpad.c) belongs on screen now: the main screen shown alone, in play where the DS takes
  * no touch (the field and world map, the warp, the race, the Epoch's ride) and in their Classic-mode battles (a DS-mode
  * battle is played by touch). Set as each frame is composed. */

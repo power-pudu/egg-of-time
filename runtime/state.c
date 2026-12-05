@@ -22,6 +22,7 @@
 
 #include "movie.h"
 #include "rt.h"
+#include "single_screen.h"
 #include "widescreen.h"
 
 #define STATE_MAGIC "EGGSTATE"
@@ -219,6 +220,7 @@ static void all_state(RtStateIO *s) {
     spu_state(s);
     threads_state(s);
     ws_state(s); /* optional */
+    ss_state(s); /* optional */
 }
 
 /* Saving: the snapshot, handed to the writer thread. Its buffer is kept for the next one (one is written at a time),

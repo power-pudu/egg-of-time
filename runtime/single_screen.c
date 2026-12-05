@@ -2334,6 +2334,17 @@ int ss_battle_ui_wanted(void) { return SDL_GetAtomicInt(&battle_ui_wanted); }
 int ss_battle_results(void) { return SDL_GetAtomicInt(&battle_results); }
 static SDL_AtomicInt select_drawn;
 void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (int)current().obj : 0); } /* for this scene */
+/* The game drew SELECT's "System settings" (patches.c) is part of a save state: its letters are in the game's RAM, and
+ * loaded on the Settings screen without it, the painted label went over them (two copies a pixel apart). A state
+ * from before the flag was kept: on Settings, the game drew it, unless it never does (the Japanese game). */
+void ss_state(RtStateIO *s) {
+    int v = SDL_GetAtomicInt(&select_drawn);
+    if (rt_state_optional(s, "ss_select_drawn", &v, sizeof v)) {
+        if (rt_state_loading(s)) SDL_SetAtomicInt(&select_drawn, v);
+    } else if (rt_state_loading(s)) {
+        SDL_SetAtomicInt(&select_drawn, RT_JAPAN ? 0 : (int)current().obj);
+    }
+}
 int ss_select_opens_menu(void) {
     Scene sc = current();
     return ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);
