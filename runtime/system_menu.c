@@ -30,9 +30,10 @@
  * like the settings; B or SELECT goes back to the settings.
  *
  * A on Controls opens the button mapping: a row per DS button, fast forward and the save state slots, with its
- * keyboard key and gamepad button. Left/Right pick the key or the button, A waits for the new one (controls_capture), a
- * last row restores the defaults; B or SELECT goes back to the settings. After a rebinding, input is kept from
- * the menu until every key is released, so the new key does not act on the menu.
+ * keyboard key and gamepad button. Left/Right pick the key or the button, A waits for the new one (controls_capture);
+ * the Button icons row picks the icons the texts show for the buttons (Auto: the family of the pad in use), and a
+ * last row restores the defaults; B or SELECT goes back to the settings. After a rebinding, input is kept from the
+ * menu until every key is released, so the new key does not act on the menu.
  *
  * The look follows the game's Game Settings screen, drawn by the runtime so it is the same wherever the menu
  * opens: a striped dark backdrop, light bevelled bars (header, footer), dark bevelled buttons, the
@@ -69,7 +70,8 @@
 #define ROW_STEAM_PATH (SET_COUNT + 6) /* the Connect Steam version page's first row */
 #define ROW_QUIT (SET_COUNT + 7)   /* Quit to title: the last row */
 #define ROW_COUNT (SET_COUNT + 8)
-#define ROW_RESET CTL_COUNT /* the Controls page's last row */
+#define ROW_ICONS CTL_COUNT        /* the Controls page's button icons, Left/Right to change */
+#define ROW_RESET (CTL_COUNT + 1) /* the Controls page's last row */
 #define ROWS_SHOWN 8        /* between the header and the footer */
 #define CH_SLOT 2           /* rows an achievement takes on the RetroAchievements page */
 #define CH_PAGE (ROWS_SHOWN / CH_SLOT - 1)
@@ -189,6 +191,10 @@ static void controls_input(uint32_t act) {
     if (act & (KEY_B | KEY_SELECT)) controls_page = 0;
     if (act & KEY_UP) ctl_cursor = (ctl_cursor + ROW_RESET) % (ROW_RESET + 1);
     if (act & KEY_DOWN) ctl_cursor = (ctl_cursor + 1) % (ROW_RESET + 1);
+    if (ctl_cursor == ROW_ICONS) {
+        if (act & (KEY_LEFT | KEY_RIGHT)) controls_set_icons(controls_icons() + (act & KEY_LEFT ? -1 : 1));
+        return;
+    }
     if (act & (KEY_LEFT | KEY_RIGHT)) ctl_pad = !ctl_pad;
     if (act & KEY_A) {
         if (ctl_cursor == ROW_RESET) {
@@ -634,6 +640,15 @@ static void draw_controls(uint32_t *s) {
             centered(s, ui_text("Reset to defaults"), b, sel ? UI_WHITE : UI_GREY);
             continue;
         }
+        if (r == ROW_ICONS) {
+            UiRect lb = {6, y, 164, ROW_H}, vb = {174, y, 76, ROW_H};
+            ui_panel(s, lb, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
+            ui_draw_text(s, ui_text("Button icons"), lb.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
+            ui_panel(s, vb, &UI_BUTTON);
+            if (sel) ui_frame(s, vb, UI_TEAL);
+            centered(s, ui_text(controls_icons_name(controls_icons())), vb, sel ? UI_YELLOW : UI_WHITE);
+            continue;
+        }
         UiRect lr = {6, y, 82, ROW_H}, cells[2] = {{92, y, 78, ROW_H}, {174, y, 76, ROW_H}};
         ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
         ui_draw_text(s, ui_text(controls_name(r)), lr.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
@@ -879,6 +894,7 @@ void sysmenu_draw(uint32_t *s) {
         footer = used;
     } else if (controls_page && controls_capturing()) footer = ui_text(ctl_pad ? "Press a gamepad button. Esc: cancel." : "Press a key. Esc: cancel.");
     else if (controls_page) footer = ui_text(ctl_cursor == ROW_RESET ? "{A} restore the default controls." :
+                                             ctl_cursor == ROW_ICONS ? "Left/Right: the buttons' icons. Auto: the pad's." :
                                              ctl_cursor == CTL_EXIT_GAME ? "Hold for 3 seconds to exit the game." :
                                              "{A} change.  Left/Right: key or pad.");
     else if (cheevos_page) footer = cheevos_footer();
@@ -968,6 +984,13 @@ SmRow sysmenu_row(int row, int value_w) {
             r.description = ui_text("{A} restore the default controls.");
             return r;
         }
+        if (c == ROW_ICONS) {
+            r.kind = SM_ROW_CHOICE, r.title = ui_text("Button icons");
+            r.value = ui_text(controls_icons_name(controls_icons()));
+            r.description = ui_text("The buttons' icons. Auto: the pad's.");
+            r.count = CTL_ICONS_COUNT, r.current = controls_icons();
+            return r;
+        }
         int capturing = controls_capturing() && r.lit;
         r.kind = SM_ROW_BINDING, r.title = ui_text(controls_name(c));
         r.value = capturing && !ctl_pad ? ui_text("Press...") : controls_key_label(c);
@@ -1030,7 +1053,10 @@ SmRow sysmenu_row(int row, int value_w) {
     return r;
 }
 
-const char *sysmenu_choice_label(int row, int value) { return ui_text(display_setting_label(row, value)); }
+const char *sysmenu_choice_label(int row, int value) {
+    if (controls_page && row == ROW_ICONS) return ui_text(controls_icons_name(value));
+    return ui_text(display_setting_label(row, value));
+}
 
 void sysmenu_press(int row, uint32_t keys) {
     if (place == SS_MENU_NONE) return;
@@ -1041,6 +1067,11 @@ void sysmenu_press(int row, uint32_t keys) {
 }
 
 void sysmenu_pick(int row, int value) {
+    if (place != SS_MENU_NONE && controls_page && row == ROW_ICONS) {
+        ctl_cursor = ROW_ICONS;
+        controls_set_icons(value);
+        return;
+    }
     if (place == SS_MENU_NONE || controls_page || cheevos_page || row < 0 || row >= SET_COUNT) return;
     cursor = row;
     set_value(row, value);

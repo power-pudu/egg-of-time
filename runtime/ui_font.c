@@ -234,6 +234,21 @@ static void draw_icon(uint32_t *screen, int width, const UiButtonFace *f, int x,
                         screen[py * width + px] = pass ? f->fill : 0xFF000000u;
                 }
     }
+    if (f->symbol) { /* 5 x 5, in the round face's middle */
+        static const char *const sym[][5] = {
+            [UI_SYM_CROSS] = {"#...#", ".#.#.", "..#..", ".#.#.", "#...#"},
+            [UI_SYM_CIRCLE] = {".###.", "#...#", "#...#", "#...#", ".###."},
+            [UI_SYM_SQUARE] = {"#####", "#...#", "#...#", "#...#", "#####"},
+            [UI_SYM_TRIANGLE] = {"..#..", ".#.#.", ".#.#.", "#...#", "#####"},
+        };
+        for (int r = 0; r < 5; r++)
+            for (int c = 0; c < 5; c++)
+                if (sym[f->symbol][r][c] == '#') {
+                    int px = x + 2 + c, py = y + 1 + r;
+                    if (px >= 0 && px < width && py >= 0 && py < VIDEO_ROWS_MAX) screen[py * width + px] = f->ink;
+                }
+        return;
+    }
     draw(screen, width, f->label, x + (w - plain_width(f->label) + 1) / 2, y, f->ink, 0);
 }
 
@@ -250,10 +265,10 @@ static int plain_width(const char *s) {
 int ui_text_width(const char *s) {
     int w = 0;
     for (const char *p = s; *p;) {
-        UiButton b;
-        int n = ui_button_token(p, &b);
-        if (n) {
-            w += icon_width(ui_button_face(b)) + 1, p += n;
+        int n;
+        const UiButtonFace *f = ui_button_token(p, &n);
+        if (f) {
+            w += icon_width(f) + 1, p += n;
             continue;
         }
         unsigned c = next_char(&p);
@@ -269,10 +284,9 @@ static void put(uint32_t *screen, int width, int x, int y, uint32_t color) {
 
 static void draw(uint32_t *screen, int width, const char *s, int x, int y, uint32_t color, int shadow) {
     for (const char *p = s; *p;) {
-        UiButton b;
-        int n = ui_button_token(p, &b);
-        if (n) {
-            const UiButtonFace *f = ui_button_face(b);
+        int n;
+        const UiButtonFace *f = ui_button_token(p, &n);
+        if (f) {
             draw_icon(screen, width, f, x, y, shadow);
             x += icon_width(f) + 1, p += n;
             continue;

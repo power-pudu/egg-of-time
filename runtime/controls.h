@@ -10,6 +10,12 @@
 enum { CTL_A, CTL_B, CTL_X, CTL_Y, CTL_L, CTL_R, CTL_START, CTL_SELECT, CTL_UP, CTL_DOWN, CTL_LEFT, CTL_RIGHT,
        CTL_FAST_FORWARD, CTL_SAVE_STATE, CTL_LOAD_STATE, CTL_EXIT_GAME, CTL_COUNT };
 
+/* The gamepad inputs past SDL's buttons: the triggers, which SDL reports as axes. */
+enum { CTL_PAD_LT = SDL_GAMEPAD_BUTTON_COUNT, CTL_PAD_RT };
+/* Button icons (ui_buttons.c): chosen in Controls, or Auto: the family of the gamepad last used (a Nintendo pad's
+ * with none, the DS's layout). Saved in controls.ini as "icons = <name>". */
+enum { CTL_ICONS_AUTO, CTL_ICONS_NINTENDO, CTL_ICONS_XBOX, CTL_ICONS_PLAYSTATION, CTL_ICONS_STEAM, CTL_ICONS_COUNT };
+
 void controls_init(void); /* loads controls.ini */
 /* The DS keys (KEY_*) held on the keyboard and on pad (NULL: none); the left stick also moves the D-pad. */
 uint32_t controls_read(SDL_Gamepad *pad);
@@ -17,7 +23,13 @@ int controls_held(SDL_Gamepad *pad, int action); /* the action's key or button i
 
 const char *controls_name(int action);
 const char *controls_key_label(int action);
-const char *controls_pad_label(int action);
+const char *controls_pad_label(int action); /* "{PAD:n}" (ui_buttons.h), or "-" */
+int controls_pad_input(int action);         /* its gamepad input (an SDL button, CTL_PAD_LT, CTL_PAD_RT), -1: none */
+int controls_pad_default(int action);       /* its gamepad input by default */
+int controls_icons(void);                   /* the icons chosen (CTL_ICONS_*) */
+void controls_set_icons(int icons);
+int controls_icons_shown(void); /* the family shown: Auto resolved, never CTL_ICONS_AUTO */
+const char *controls_icons_name(int icons);
 
 /* Rebinding: the next key press (pad 0) or gamepad button or trigger press (pad 1), taken by controls_capture
  * from the event loop, becomes the action's. An input another action had swaps with this action's old one, so

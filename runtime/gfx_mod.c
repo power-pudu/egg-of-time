@@ -32,6 +32,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "button_art.h"
 #include "gfx_font.h"
 #include "gfx_mod.h"
 #include "gfx_rom.h"
@@ -102,15 +103,18 @@ static int add_hd(const uint8_t *t, int bpp8, int scale, int indexed, void *px) 
     return 1;
 }
 
-int gfxmod_hd_scale(void) { return SDL_max(hd_scale, gfxfont_hd_scale()); }
+int gfxmod_hd_scale(void) { return SDL_max(SDL_max(hd_scale, gfxfont_hd_scale()), button_art_on()); }
 
 uint32_t gfxmod_find(const uint8_t *t, int bpp8) {
     uint32_t n = entry_count > 1 ? lookup(t, bpp8, tile_hash(t, bpp8)) : 0;
-    return n || bpp8 ? n : gfxfont_find(t);
+    if (n || bpp8) return n;
+    n = button_art_find(t); /* the gamepad's icons, where no mod has art for the tile */
+    return n ? n : gfxfont_find(t);
 }
 
 const GfxHdTile *gfxmod_tile(uint32_t n) {
     if (n >= GFXFONT_TILES) return gfxfont_tile(n);
+    if (n >= BUTTON_ART_TILES) return button_art_tile(n);
     return n && n < entry_count ? &entries[n].hd : NULL;
 }
 

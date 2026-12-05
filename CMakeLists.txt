@@ -139,6 +139,7 @@ set(RUNTIME_SOURCES
     runtime/thread.c
     runtime/translation.c
     runtime/ui_buttons.c
+    runtime/button_art.c
     runtime/ui_font.c
     runtime/ui_text.c
     runtime/video.c

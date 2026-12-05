@@ -9,8 +9,8 @@
 #include "controls.h"
 #include "rt.h"
 
-#define PAD_LT SDL_GAMEPAD_BUTTON_COUNT
-#define PAD_RT (SDL_GAMEPAD_BUTTON_COUNT + 1)
+#define PAD_LT CTL_PAD_LT
+#define PAD_RT CTL_PAD_RT
 #define PAD_NONE (-1)
 #define AXIS_PRESSED 16000 /* stick and trigger travel that counts as a press */
 #define CAPTURE_MS 5000
@@ -56,7 +56,9 @@ static const Binding defaults[CTL_COUNT] = {
 };
 
 static Binding binds[CTL_COUNT];
-static SDL_GamepadType pad_type; /* of the last gamepad read, for its face button labels */
+static int icons, pad_family = CTL_ICONS_NINTENDO; /* icons chosen; the family of the last gamepad read */
+static SDL_Gamepad *family_of; /* the gamepad pad_family was found for */
+static const char *const icons_ini[CTL_ICONS_COUNT] = {"auto", "nintendo", "xbox", "playstation", "steam"};
 static int capture_action = -1, capture_pad, capture_conflict = -1;
 static Uint64 capture_until;
 static char ini_path[1024];
@@ -87,6 +89,11 @@ static void load(void) {
     if (!f) return;
     char line[160], dev[4], act[16], val[64];
     while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, " icons = %63[a-z]", val) == 1) {
+            for (int i = 0; i < CTL_ICONS_COUNT; i++)
+                if (!strcmp(val, icons_ini[i])) icons = i;
+            continue;
+        }
         if (sscanf(line, " %3[a-z].%15[a-z] = %63[^\r\n]", dev, act, val) != 3) continue;
         for (size_t n = strlen(val); n && val[n - 1] == ' '; n--) val[n - 1] = 0;
         for (int i = 0; i < CTL_COUNT; i++) {
@@ -133,13 +140,31 @@ int controls_held(SDL_Gamepad *pad, int action) {
     return (k != SDL_SCANCODE_UNKNOWN && SDL_GetKeyboardState(NULL)[k]) || pad_held(pad, binds[action].pad);
 }
 
+/* A gamepad's family, for its button icons: by SDL's type, Valve's (the Steam Deck, the Steam Controller) by
+ * their maker, as Steam shows them as Xbox pads. Handheld PCs with Xbox buttons (ROG Ally, Legion Go) are Xbox
+ * pads to SDL, and so is a pad SDL can't tell. */
+static int family(SDL_Gamepad *pad) {
+    const char *name = SDL_GetGamepadName(pad);
+    if (SDL_GetGamepadVendor(pad) == 0x28DE || (name && SDL_strcasestr(name, "steam"))) return CTL_ICONS_STEAM;
+    switch (SDL_GetGamepadType(pad)) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5: return CTL_ICONS_PLAYSTATION;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return CTL_ICONS_NINTENDO;
+    default: return CTL_ICONS_XBOX;
+    }
+}
+
 uint32_t controls_read(SDL_Gamepad *pad) {
     uint32_t keys = 0;
     for (int i = 0; i < CTL_COUNT; i++) {
         if (actions[i].ds && controls_held(pad, i)) keys |= actions[i].ds;
     }
     if (pad) {
-        pad_type = SDL_GetGamepadType(pad);
+        if (pad != family_of) family_of = pad, pad_family = family(pad);
         int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
         if (ax < -AXIS_PRESSED) keys |= KEY_LEFT;
         if (ax > AXIS_PRESSED) keys |= KEY_RIGHT;
@@ -161,33 +186,28 @@ const char *controls_key_label(int action) {
 }
 
 const char *controls_pad_label(int action) {
-    static const char *const names[SDL_GAMEPAD_BUTTON_COUNT] = {
-        [SDL_GAMEPAD_BUTTON_SOUTH] = "South",           [SDL_GAMEPAD_BUTTON_EAST] = "East",
-        [SDL_GAMEPAD_BUTTON_WEST] = "West",             [SDL_GAMEPAD_BUTTON_NORTH] = "North",
-        [SDL_GAMEPAD_BUTTON_BACK] = "Back",             [SDL_GAMEPAD_BUTTON_GUIDE] = "Guide",
-        [SDL_GAMEPAD_BUTTON_START] = "Start",           [SDL_GAMEPAD_BUTTON_LEFT_STICK] = "L stick",
-        [SDL_GAMEPAD_BUTTON_RIGHT_STICK] = "R stick",   [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = "L shoulder",
-        [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = "R shoulder", [SDL_GAMEPAD_BUTTON_DPAD_UP] = "D-pad up",
-        [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = "D-pad down",  [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = "D-pad left",
-        [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = "D-pad right", [SDL_GAMEPAD_BUTTON_MISC1] = "Misc",
-        [SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1] = "R paddle 1", [SDL_GAMEPAD_BUTTON_LEFT_PADDLE1] = "L paddle 1",
-        [SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2] = "R paddle 2", [SDL_GAMEPAD_BUTTON_LEFT_PADDLE2] = "L paddle 2",
-        [SDL_GAMEPAD_BUTTON_TOUCHPAD] = "Touchpad",
-    };
-    static const char *const face[] = {
-        [SDL_GAMEPAD_BUTTON_LABEL_A] = "A",           [SDL_GAMEPAD_BUTTON_LABEL_B] = "B",
-        [SDL_GAMEPAD_BUTTON_LABEL_X] = "X",           [SDL_GAMEPAD_BUTTON_LABEL_Y] = "Y",
-        [SDL_GAMEPAD_BUTTON_LABEL_CROSS] = "Cross",   [SDL_GAMEPAD_BUTTON_LABEL_CIRCLE] = "Circle",
-        [SDL_GAMEPAD_BUTTON_LABEL_SQUARE] = "Square", [SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE] = "Triangle",
-    };
-    int b = binds[action].pad;
-    if (b == PAD_NONE) return "-";
-    if (b == PAD_LT) return "L trigger";
-    if (b == PAD_RT) return "R trigger";
-    /* Face buttons by the connected gamepad's own letters (East reads A on a Nintendo pad, B on an Xbox one). */
-    SDL_GamepadButtonLabel l = SDL_GetGamepadButtonLabelForType(pad_type, (SDL_GamepadButton)b);
-    if (l != SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN && l < (int)SDL_arraysize(face) && face[l]) return face[l];
-    return names[b] ? names[b] : pad_ini_name(b);
+    static char buf[16];
+    if (binds[action].pad == PAD_NONE) return "-";
+    snprintf(buf, sizeof buf, "{PAD:%d}", binds[action].pad);
+    return buf;
+}
+
+int controls_pad_input(int action) { return binds[action].pad; }
+
+int controls_pad_default(int action) { return defaults[action].pad; }
+
+int controls_icons(void) { return icons; }
+
+void controls_set_icons(int i) {
+    icons = (i % CTL_ICONS_COUNT + CTL_ICONS_COUNT) % CTL_ICONS_COUNT;
+    save();
+}
+
+int controls_icons_shown(void) { return icons != CTL_ICONS_AUTO ? icons : pad_family; }
+
+const char *controls_icons_name(int i) {
+    static const char *const names[CTL_ICONS_COUNT] = {"Auto", "Nintendo", "Xbox", "PlayStation", "Steam Deck"};
+    return names[i];
 }
 
 /* ---- rebinding ---- */

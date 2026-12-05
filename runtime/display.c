@@ -36,6 +36,7 @@
 #include <SDL3/SDL.h>
 
 #include "display.h"
+#include "button_art.h"
 #include "gfx_font.h"
 #include "gfx_mod.h"
 #include "minimap.h"
@@ -920,7 +921,7 @@ static void compose_hd(const HdJob *job) {
 static int letters_k; /* the HD scale the main window's letters are drawn at (gfxfont_view_scale) */
 
 static const VideoHd *hd_source(const View *v, int tex) {
-    if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras()) || !gfxmod_hd_scale() ||
+    if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras() && !button_art_on()) || !gfxmod_hd_scale() ||
         tex == 6) /* the battle UI: pixels only */
         return NULL;
     return tex == 0 ? hd_frame->top : tex == 1 ? hd_frame->bottom : tex == 2 ? hd_frame->main
@@ -1475,7 +1476,7 @@ static void submit_second(const uint32_t *bottom) {
         scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         base = scaled, w *= SMOOTH_SCALE, h *= SMOOTH_SCALE;
     }
-    const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras()) && gfxmod_hd_scale() ? hd_frame->bottom : NULL;
+    const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras() || button_art_on()) && gfxmod_hd_scale() ? hd_frame->bottom : NULL;
     int k = src ? SDL_min(gfxmod_hd_scale(), SDL_max(letters_k, 1)) : 0;
     SDL_Rect part = {0, 0, 0, 0};
     const uint32_t *hd = NULL;

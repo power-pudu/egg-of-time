@@ -21,6 +21,7 @@
 #include "game_build.h"
 #include "movie.h"
 #include "local_achievements.h"
+#include "button_art.h"
 #include "gfx_mod.h"
 #include "resume.h"
 #include "rt.h"
@@ -465,6 +466,7 @@ int main(int argc, char **argv) {
     cheevos_init(); /* RetroAchievements: logs in with the saved login */
     la_init(ra_active); /* Egg of Time's own achievements, while RetroAchievements is logged out */
     if (display_setting_get(SET_MODS)) gfxmod_load(); /* graphics mods: into the ROM in memory, and HD art */
+    button_art_load(); /* the game's button icons as the gamepad's (after the mods: their tiles as they left them) */
     st_init(); /* the Steam translation, when chosen: the game's text files rebuilt in the ROM in memory */
     spu_open_output();
     /* A resume state: ask the player first (not when a test loads its own state) */
