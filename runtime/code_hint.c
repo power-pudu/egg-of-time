@@ -1,8 +1,10 @@
 /* The code doors' hint (code_hint.h). The field's text box keeps what it shows in RAM (USA and Europe): the text file
  * it reads (the game's copy of a msg/big file), the string shown and that string's number. The game reads a code
  * once its prompt's box closes ("Enter password." at Lara's machine, "Please enter passcode." at the Zabie door
- * lock), so the hint is shown from then while the code is typed. The file is told by its header and table of strings, which differ from file to file, against the bytes it is served with (steam_text.h:
- * the language chosen, or the ROM's). */
+ * lock), so the hint is shown from then while the code is typed. A text naming the DS's buttons (the Derelict
+ * Factory's crane control codes) has the hint while its box is open. The file is told by its header and table of
+ * strings, which differ from file to file, against the bytes it is served with (steam_text.h: the language chosen,
+ * or the ROM's). */
 #include "code_hint.h"
 
 #include <stdio.h>
@@ -19,9 +21,11 @@
 #define TEXT_FILE 0x02070e18u   /* the box's text file in RAM */
 #define TEXT_NUMBER 0x02070e20u /* the number of the string it shows */
 
-static const struct { const char *file; uint32_t number; } prompts[] = {
-    {"msg/big/mesk3.msg", 23}, /* Lara: "Enter password." */
-    {"msg/big/mess0.msg", 57}, /* "ZABIE door lock system operational. Please enter passcode." */
+enum { AFTER = 1, DURING }; /* the hint: once the box closes (a code's prompt), while it is open */
+static const struct { const char *file; uint32_t number; int when; } prompts[] = {
+    {"msg/big/mesk3.msg", 23, AFTER},  /* Lara: "Enter password." */
+    {"msg/big/mess0.msg", 57, AFTER},  /* "ZABIE door lock system operational. Please enter passcode." */
+    {"msg/big/mesk3.msg", 64, DURING}, /* "Crane control codes: Pattern 00: X A..." */
 };
 
 static SDL_AtomicInt prompt_shown;
@@ -42,8 +46,8 @@ void ch_frame(uint32_t keys) {
     enum { CODE_LEN = 4, CODE_KEYS = KEY_L | KEY_R | KEY_A | KEY_B | KEY_X | KEY_Y };
     static uint32_t last_file, last_number, last_match; /* the last string checked, whether it was a prompt */
     static uint32_t held;
-    static int armed, pressed;
-    int on = SDL_GetAtomicInt(&prompt_shown);
+    static int armed, typing, pressed; /* a code's prompt shown; its code being typed, the buttons pressed */
+    int on = 0;
     uint32_t down = keys & ~held & CODE_KEYS;
     held = keys;
     if (RT_JAPAN) return;
@@ -52,14 +56,15 @@ void ch_frame(uint32_t keys) {
         if (file != last_file || number != last_number) {
             last_file = file, last_number = number, last_match = 0;
             for (size_t i = 0; i < SDL_arraysize(prompts); i++)
-                if (number == prompts[i].number && file_is(file, prompts[i].file)) last_match = 1;
+                if (number == prompts[i].number && file_is(file, prompts[i].file)) last_match = (uint32_t)prompts[i].when;
         }
-        armed = (int)last_match, on = 0;
-    } else if (armed) {
-        armed = 0, on = 1, pressed = 0;
-    } else if (on && down) {
-        for (; down; down &= down - 1) pressed++;
-        if (pressed >= CODE_LEN) on = 0;
+        armed = last_match == AFTER, typing = 0, on = last_match == DURING;
+    } else {
+        if (armed) armed = 0, typing = 1, pressed = 0;
+        else if (typing)
+            for (; down; down &= down - 1)
+                if (++pressed >= CODE_LEN) typing = 0;
+        on = typing;
     }
     SDL_SetAtomicInt(&prompt_shown, on);
 }
