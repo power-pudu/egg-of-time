@@ -1118,9 +1118,14 @@ static void watch_heals(void) {
  * where it is on the value's line) is taken out, back to the backdrop (bottom rows 23-39, as compose_targets lays it). */
 #define HEAL_REST 52    /* HP: the panel row of the number's middle at rest */
 #define HEAL_MP_FROM 67 /* MP: the panel row of its middle where it starts */
+#define HEAL_FROM_Y 20  /* the panel rows the number is sought in */
+#define HEAL_TO_Y 76
+#define HEAL_BAR_H 26   /* the item's bar, main rows 0-25 (compose_targets): no backdrop put over it */
 static void heal_number(uint32_t *main, const uint32_t *top, const uint32_t *bottom, int py, int value, int line, int from, int rest) {
-    int x0 = 54, x1 = -1, y0 = py + 56, y1 = -1;
-    for (int y = py; y < py + 56 && y < SCREEN_H; y++) {
+    /* sought from panel row HEAL_FROM_Y to HEAL_TO_Y: the MP's starts below its panel, in the next one's rows 0-19,
+     * where that one's number never is (HP 30-62, MP 33-70) */
+    int x0 = 54, x1 = -1, y0 = SCREEN_H, y1 = -1;
+    for (int y = py + HEAL_FROM_Y; y < py + HEAL_TO_Y && y < SCREEN_H; y++) {
         for (int x = 0; x < 54; x++) {
             if (!heal_px(top[y * SCREEN_W + x])) continue;
             x0 = SDL_min(x0, x), x1 = SDL_max(x1, x), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y);
@@ -1131,7 +1136,7 @@ static void heal_number(uint32_t *main, const uint32_t *top, const uint32_t *bot
     if (!value_span(top, value, &left, &right)) left = right = 204;
     left += from - 150, right += from - 150;
     int mid = (y0 + y1) / 2, dx = right - x1, dy = line + 4 + (mid - (py + rest)) / 2 - mid; /* the motion halved */
-    for (int y = SDL_max(y0 + dy, 0); y <= y1 + 1 + dy && y < SCREEN_H; y++) { /* the text under it, with its shadow */
+    for (int y = SDL_max(y0 + dy, HEAL_BAR_H); y <= y1 + 1 + dy && y < SCREEN_H; y++) { /* the text under it, with its shadow (the bar's left) */
         int hp = y >= line && y < line + 10, xa = hp ? SDL_min(left, x0 + dx) : x0 + dx, xb = hp ? SDL_max(right, x1 + dx) : x1 + dx;
         for (int x = SDL_max(xa, 0); x <= xb + 1 && x < SCREEN_W; x++) put(&main[y * SCREEN_W + x], &bottom[(23 + y % 17) * SCREEN_W + x]);
     }
