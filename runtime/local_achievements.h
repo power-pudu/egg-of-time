@@ -11,6 +11,8 @@
 void la_init(int (*active)(void));
 /* Game thread, once per game frame (VBlank): checks the locked achievements against the game's memory. */
 void la_frame(void);
+/* A state was loaded (state.c): RecompLauncher is told, when it started the game. */
+void la_state_loaded(void);
 /* Host thread, every window frame: saves new unlocks and shows the next unlock popup. */
 void la_poll(void);
 

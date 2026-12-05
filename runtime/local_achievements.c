@@ -12,7 +12,13 @@
  * several in the same frame, as when a save loads, one popup saying how many.
  *
  * Badges are cut from the player's own ROM at start-up: the Extras gallery's illustrations for the story and side
- * quests, the Ending list's pictures for the endings (graphics mods applied later do not change them). */
+ * quests, the Ending list's pictures for the endings (graphics mods applied later do not change them).
+ *
+ * Started by RecompLauncher, the same checks also go to the launcher as Recomp Achievements events, named by the
+ * entries' ids (the launcher's list, recomp_achievements.json, maps them to its achievements): whether or not the
+ * callback lets them unlock here, and once per run, since the launcher keeps its own unlocks. Cheats turned on and
+ * states loaded are told to it too (its unlocks then count as Casual). While the launcher shows its own popups, the
+ * ones here stay hidden. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include "display.h"
+#include "rl_achievements.h"
 #include "gfx_rom.h"
 #include "local_achievements.h"
 #include "rt.h"
@@ -118,6 +125,7 @@ static SDL_Mutex *lock;      /* everything below */
 static int64_t when[LA_COUNT]; /* unix time of the unlock; 0 = locked */
 static int dirty;            /* the file needs writing */
 static uint8_t held[LA_COUNT]; /* game thread only: frames in a row each locked check has held */
+static uint8_t rl_held[LA_COUNT], rl_sent[LA_COUNT]; /* game thread only: the same, and sent, for the launcher */
 #define HOLD_FRAMES 30 /* half a second: memory read while a save or state is still being laid out never counts */
 typedef struct Batch { int count, first; } Batch; /* one frame's unlocks: how many, and the first one's index */
 static Batch queue[QUEUE_LEN];
@@ -224,10 +232,42 @@ void la_init(int (*active)(void)) {
     load();
     build_badges();
     lock = SDL_CreateMutex();
+    rl_ach_set_info("egg-of-time", EGG_VERSION);
+    if (rl_ach_init("", NULL, NULL)) rt_log("local achievements: started by RecompLauncher, events go to it");
+}
+
+static int cheats_on(void) {
+    for (int s = SET_CHEATS; s <= SET_CHEAT_GOLD; s++) {
+        if (display_setting_get(s)) return 1;
+    }
+    return 0;
+}
+
+/* RecompLauncher's side of la_frame: each check that held HOLD_FRAMES goes to it once as an event. */
+static void launcher_frame(void) {
+    static int casual;
+    rl_ach_frame();
+    if (!rl_ach_connected()) return;
+    if (!casual && cheats_on()) casual = 1, rl_ach_casual("cheats");
+    for (int i = 0; i < LA_COUNT; i++) {
+        if (rl_sent[i] || !set[i].done()) rl_held[i] = 0;
+        else if (++rl_held[i] >= HOLD_FRAMES) {
+            rl_sent[i] = 1;
+            rl_ach_event(set[i].id);
+            rt_log("local achievements: event %s sent to RecompLauncher", set[i].id);
+        }
+    }
+}
+
+void la_state_loaded(void) {
+    rl_ach_save_loaded();
+    rl_ach_casual("save_state");
 }
 
 void la_frame(void) {
-    if (!lock || !in_use || in_use()) return;
+    if (!lock) return;
+    launcher_frame();
+    if (!in_use || in_use()) return;
     int locked[LA_COUNT], found[LA_COUNT], n = 0;
     SDL_LockMutex(lock);
     for (int i = 0; i < LA_COUNT; i++) locked[i] = !when[i];
@@ -272,6 +312,7 @@ void la_poll(void) {
         SDL_UnlockMutex(lock);
         retry_at = now + 5000;
     }
+    if (rl_ach_quiet_toasts()) b.count = 0; /* the launcher shows its own */
     if (b.count == 1) {
         const Entry *e = &set[b.first];
         char line2[64];

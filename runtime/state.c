@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "movie.h"
+#include "local_achievements.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "widescreen.h"
@@ -322,4 +323,5 @@ void rt_state_apply_requested(void) {
     refresh_rom_tables();
     rt_log("state: loaded %s (frame %llu)", rt_state_load_path, (unsigned long long)rt_frame_count);
     cheevos_reset();
+    la_state_loaded();
 }

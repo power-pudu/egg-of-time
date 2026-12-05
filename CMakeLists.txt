@@ -80,6 +80,16 @@ if(WIN32)
 endif()
 endif()
 
+# RecompLauncher's achievements (third_party/rl_achievements, used by runtime/local_achievements.c): reports the
+# game's achievements to the launcher as events when it started the game; does nothing otherwise. Events only:
+# events_only/rc_runtime.h stands in for the SDK's own rcheevos (see there).
+add_library(rl_achievements STATIC third_party/rl_achievements/rl_achievements.c
+    third_party/rl_achievements/cjson/cJSON.c)
+target_include_directories(rl_achievements PUBLIC third_party/rl_achievements
+    PRIVATE third_party/rl_achievements/events_only third_party/rl_achievements/cjson)
+target_compile_options(rl_achievements PRIVATE -w)
+set_target_properties(rl_achievements PROPERTIES C_EXTENSIONS ON)
+
 # The version the runtime gives RetroAchievements (its user agent); releases set it to their tag.
 set(EGG_VERSION "dev" CACHE STRING "Version of this build")
 
@@ -257,6 +267,7 @@ if(NOT ANDROID)
     add_executable(layout_test EXCLUDE_FROM_ALL tools/layout_test.c runtime/screen_fit.c runtime/vpad.c runtime/second_display.c)
     target_link_libraries(layout_test PRIVATE SDL3::SDL3)
 endif()
+target_link_libraries(eggoftime PRIVATE rl_achievements)
 if(EGG_RETROACHIEVEMENTS)
     target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
 endif()
