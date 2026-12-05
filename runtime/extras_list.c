@@ -479,7 +479,30 @@ void rt_ct_music_input(CPU *cpu) { page_input(cpu, 0x0212bf78u, 0x02129d34u); }
 
 /* ov009 0x0212cc70, the Dojo's frame; its rows drawn by ov009 0x0212fbcc. */
 RT_API void rt_ct_dojo_input(CPU *cpu);
-void rt_ct_dojo_input(CPU *cpu) { page_input(cpu, 0x0212fbccu, 0x0212cc70u); }
+/* The Dojo's frame: a move to another tech draws its rows (ov009 0x0212fbcc), which load the new tech's demo and stop
+ * every sound effect (main 0x02044608), the move's sound the list played earlier in the frame with them: cut short.
+ * So the menu sounds the frame plays (main 0x020445f0) are held and played once it is done, after the stop. */
+static int dojo_held = -1, dojo_holding;
+void rt_ct_dojo_input(CPU *cpu) {
+    dojo_holding = 1, dojo_held = -1;
+    page_input(cpu, 0x0212fbccu, 0x0212cc70u);
+    dojo_holding = 0;
+    if (dojo_held >= 0) {
+        uint32_t r0 = R[0];
+        rt_call_game(cpu, 0x020445f0u, (uint32_t)dojo_held, 0, 0);
+        R[0] = r0;
+    }
+}
+
+/* main 0x020445f0: a menu sound (r0 its number). */
+RT_API void rt_ct_menu_sound(CPU *cpu);
+void rt_ct_menu_sound(CPU *cpu) {
+    if (dojo_holding) {
+        dojo_held = (int)R[0];
+        return;
+    }
+    rt_call_wrapped(cpu, "main", 0x020445f0u);
+}
 
 /* The Item Encyclopedia's icons for the items it lists, as ov009 0x021339e8 (found) and 0x02133bcc (locked) choose
  * them: made anew when the list changes (another tab). */
