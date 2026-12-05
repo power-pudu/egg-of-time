@@ -98,6 +98,7 @@ set(RUNTIME_SOURCES
     runtime/gfx_rom.c
     runtime/card.c
     runtime/cheats.c
+    runtime/code_hint.c
     runtime/gx.c
     runtime/hw.c
     runtime/inflate.c

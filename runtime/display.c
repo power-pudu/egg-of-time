@@ -51,6 +51,7 @@
 #include "ui_text.h"
 #include "battle_list.h"
 #include "battle_ui.h"
+#include "code_hint.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
 #include "second_display.h"
@@ -336,6 +337,42 @@ static void draw_message(void) {
     float y = message_bottom ? wh - (MESSAGE_H + 8) * k : 4 * k;
     SDL_RenderTexture(ren, message_tex, &(SDL_FRect){0, 0, (float)message_w, MESSAGE_H},
                       &(SDL_FRect){x, y, message_w * k, MESSAGE_H * k});
+}
+
+/* The code doors' hint (code_hint.h): its lines on a dark box at the window's bottom left, scaled like the message
+ * box, drawn again when its lines change (the mapping or the icons changed). */
+static void draw_code_hint(void) {
+    enum { W = 120, LINE = 11, MAX = 8 };
+    static uint32_t px[W * (LINE * MAX + 6)];
+    static char drawn[512];
+    static int w, h;
+    static SDL_Texture *tex;
+    const char *lines[MAX];
+    int n = ch_lines(lines, MAX);
+    if (!n) return;
+    char now[512] = "";
+    for (int i = 0; i < n; i++) SDL_strlcat(now, lines[i], sizeof now), SDL_strlcat(now, "|", sizeof now);
+    SDL_Renderer *ren = primary.ren;
+    if (!tex) {
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, W, (int)(SDL_arraysize(px) / W));
+        if (!tex) return;
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+        drawn[0] = 0;
+    }
+    if (strcmp(now, drawn)) {
+        SDL_strlcpy(drawn, now, sizeof drawn);
+        w = 0, h = n * LINE + 5;
+        for (int i = 0; i < n; i++) w = SDL_max(w, ui_text_width(lines[i]) + 10);
+        w = SDL_min(w, W);
+        for (int i = 0; i < w * h; i++) px[i] = 0xB4000000u;
+        for (int i = 0; i < n; i++) ui_draw_text_in(px, w, lines[i], 5, 4 + i * LINE + (i ? 1 : 0), i ? 0xFFFFFFFFu : 0xFF80E0FFu /* light yellow */);
+        SDL_UpdateTexture(tex, &(SDL_Rect){0, 0, w, h}, px, w * 4);
+    }
+    int ww, wh;
+    SDL_GetRenderOutputSize(ren, &ww, &wh);
+    float k = SDL_max(2.0f, SDL_floorf(wh / 270.0f));
+    SDL_RenderTexture(ren, tex, &(SDL_FRect){0, 0, (float)w, (float)h}, &(SDL_FRect){4 * k, wh - (h + 4) * k, w * k, h * k});
 }
 
 void display_popup(const uint32_t *image, int size, const char *line1, const char *line2, unsigned ms) {
@@ -1556,6 +1593,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     }
     if (!movie) draw_screens(&primary);
     if (!movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
+    draw_code_hint();
     draw_message();
     draw_popup();
     if (capture_path[0]) {

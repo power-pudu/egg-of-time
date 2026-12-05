@@ -1,6 +1,8 @@
 /* The game's text from the player's Steam copy, in the language chosen (steam_text.c). */
 #pragma once
 
+#include <stdint.h>
+
 /* EGG_STEAMTEXT_CHECK=1: checks the text codec against the ROM (and the Steam copy, when found), prints the counts
  * and exits. Called once the ROM is loaded, before the game starts. */
 void st_check(void);
@@ -17,3 +19,6 @@ void st_frame(void);
 void st_power_on(void);
 /* The Steam language served (a code of the copy's Localize folders), "" the game's own text. */
 const char *st_served(void);
+/* The bytes text file `path` (msg/big/mesk3.msg...) serves now, the language's or the ROM's; NULL if none. Game thread,
+ * or before the game starts. */
+const uint8_t *st_file_bytes(const char *path, uint32_t *size);

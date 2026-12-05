@@ -638,7 +638,10 @@ static int apply(void) {
     return 1;
 }
 
-void st_init(void) { (void)apply(); }
+void st_init(void) {
+    list_files(); /* st_file_bytes reads them on the game thread */
+    (void)apply();
+}
 
 void st_power_on(void) { (void)apply(); }
 
@@ -698,6 +701,18 @@ void st_frame(void) {
 }
 
 const char *st_served(void) { return applied; }
+
+const uint8_t *st_file_bytes(const char *path, uint32_t *size) {
+    list_files();
+    uint32_t fat = le32(rt_rom.data + 0x48);
+    for (int i = 0; i < file_count; i++) {
+        if (strcmp(files[i].path, path)) continue;
+        Old now = {le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
+        *size = now.end - now.start;
+        return old_bytes(&now, rt_rom.more, rt_rom.more_at, rt_rom.more_size);
+    }
+    return NULL;
+}
 
 /* ---- the check ---- */
 
