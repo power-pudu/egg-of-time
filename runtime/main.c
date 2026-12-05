@@ -794,10 +794,10 @@ int main(int argc, char **argv) {
         float l_max = (float)SDL_max(l_count * GL_PITCH - lp.view, 0);
         if (!l_ready) {
             list_scroll = (BuiScroll){0}, list_cur_seen = -1;
-        } else if (l_cur != list_cur_seen) { /* the game's own view at first; the chosen item kept in view (the view
-                                              * may show fewer rows than the game's) */
+        } else if (l_cur != list_cur_seen) { /* the game's own view at first and on a jump (the Dojo's tabs); the
+                                              * chosen item kept in view (the view may show fewer rows than the game's) */
             float a = (float)(l_cur * GL_PITCH), b = a + GL_PITCH;
-            if (list_cur_seen < 0) list_off = (float)(l_top * GL_PITCH);
+            if (list_cur_seen < 0 || SDL_abs(l_cur - list_cur_seen) > 1) list_off = (float)(l_top * GL_PITCH);
             if (a < list_off) list_off = a;
             else if (b > list_off + lp.view) list_off = b - lp.view;
             list_cur_seen = l_cur;
