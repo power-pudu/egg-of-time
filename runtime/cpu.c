@@ -89,6 +89,7 @@ void rt_mcr(CPU *cpu, int cp, int opc1, int crn, int crm, int opc2, uint32_t v) 
     } else if (crn == 9 && crm == 1 && opc2 == 1) {
         cp15_itcm = v;
     } else if (crn == 7 && ((crm == 0 && opc2 == 4) || (crm == 8 && opc2 == 2))) {
+        rt_menu_sounds(cpu, 1);
         rt_halt(cpu); /* wait for interrupt */
     }
     /* Cache maintenance, protection unit and write buffer settings need no emulation. */
@@ -221,7 +222,7 @@ static uint32_t crc16(uint32_t crc, uint32_t ptr, uint32_t len) {
 void rt_swi(CPU *cpu, uint32_t n) {
     switch (n) {
     case 0x03: /* WaitByLoop */
-        rt_menu_sounds(cpu);
+        rt_menu_sounds(cpu, 0);
         break;
     case 0x04: /* IntrWait */
     case 0x05: { /* VBlankIntrWait */
