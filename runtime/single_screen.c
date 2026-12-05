@@ -1457,6 +1457,7 @@ static void compose_gallery(Scene sc, uint32_t *main, const uint32_t *top, const
  * under them with the animation made smaller beside it, the description, the help bar with the Y button; Y shows the
  * top screen alone (extras_full_keys). */
 #define DOJO_TABS_H 28
+#define DOJO_BAR_H 24 /* the tabs' bar; under it to row 27 the list's (a row scrolling out shows there) */
 #define DOJO_ANIM_X 8
 #define DOJO_ANIM_Y 32
 #define DOJO_ANIM_W 144
@@ -1470,7 +1471,7 @@ static void compose_dojo(Scene sc, uint32_t *main, const uint32_t *top, const ui
     if (!(extras_ready = xl_frame(XL_DOJO, sc.obj, bottom, X0, Y0, Y1))) return;
     if (extras_full_shown(main, top)) return;
     extras_backdrop(main, bottom, 0, HELP_BAR_Y);
-    cp(main, bottom, SCREEN_W * DOJO_TABS_H * 4);
+    cp(main, bottom, SCREEN_W * DOJO_BAR_H * 4);
     cp(main + TEXT_TO * SCREEN_W, top + DOJO_TEXT_Y * SCREEN_W, SCREEN_W * TITLE_BAR_H * 4);
     int lw = xl_width();
     xl_draw(main);
