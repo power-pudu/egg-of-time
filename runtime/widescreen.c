@@ -1548,6 +1548,18 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         held1 = bg_holds_layer(3, scroll, tilesets, 1);
         own_l1 = held1;
     }
+    /* A layer seen held in this room stays held for two frames it is not: the game lays a tile animation into the room
+     * a frame or two apart from the BG (the curtains Crono's mother opens, location 0x1: BG3 off its room for two
+     * frames, taken for a picture, lost the view's shift and the room fell 16 rows for a frame). */
+    static uint32_t held_room[2];
+    static int unheld[2];
+    int held2 = ok2 && bg_holds_layer(0, scroll, tilesets, 2);
+    int *helds[2] = {&held1, &held2};
+    for (int i = 0; i < 2; i++) {
+        if (*helds[i]) held_room[i] = here, unheld[i] = 0;
+        else if (held_room[i] == here && (i ? ok2 : ok1) && ++unheld[i] < 3) *helds[i] = 1;
+        else held_room[i] = 0;
+    }
     int drifting = (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
     measure_rates(scroll, place, drifting); /* layer 1's own camera known */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
@@ -1567,7 +1579,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * the room's and it was taken for the room's layer 2, moved with the view and its margins filled with room tiles;
      * the first step down made it a picture, the haze jumping by the view's shift. */
     int still2 = rt_r8(scroll + 0x37) & 4;
-    int pic1 = ok1 && (!held1 || fixed1), pic2 = ok2 && (still2 || !bg_holds_layer(0, scroll, tilesets, 2));
+    int pic1 = ok1 && (!held1 || fixed1), pic2 = ok2 && (still2 || !held2);
     /* A picture once seen so the frame before too: the scroll in RAM is the next frame's, the BGs' this one's. The
      * elevator ride set layer 1's origin to 0 a frame before the cab's BG3 showed it held, and for those frames the
      * inner wall went as a picture, without the view's shift: 16 rows down. */
