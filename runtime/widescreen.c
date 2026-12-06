@@ -1241,7 +1241,13 @@ static void field_fog_step(uint32_t scroll) {
     int counting = now.fx != fog_steps[0].fx || now.fy != fog_steps[0].fy;
     idle = counting ? 0 : idle + 1;
     fog_steps[2] = fog_steps[1], fog_steps[1] = fog_steps[0], fog_steps[0] = now;
-    if (idle > 16) { /* no count going on: no drifting layer 2 */
+    /* BG0 showing layer 2 (its scroll the frame before's), blended over the room, no window cutting it: a fog. The
+     * room past Arris Dome's fog counts on with BG0 its portal's lights, shown through a window: taken for the fog,
+     * they were drawn whole over the room. */
+    uint16_t bld = io_get16(0x50);
+    int shown = (io_get16(0x10) & 0x1FF) == fog_steps[1].hofs && (io_get16(0x12) & 0x1FF) == fog_steps[1].vofs &&
+                ((bld >> 6) & 3) == 1 && (bld & 1) && !(io_get32(0) & 0xE000);
+    if (idle > 16 || !shown) { /* no count going on: no drifting layer 2 */
         fog_age = fog_known = 0;
         return;
     }
