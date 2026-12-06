@@ -489,7 +489,7 @@ void rt_ct_dojo_input(CPU *cpu) {
     dojo_holding = 0;
     if (dojo_held >= 0) {
         uint32_t r0 = R[0];
-        rt_call_game(cpu, 0x020445f0u, (uint32_t)dojo_held, 0, 0);
+        rt_call_game(cpu, GAME_ADDR(0x020445f0u, 0x02044620u), (uint32_t)dojo_held, 0, 0);
         R[0] = r0;
     }
 }
@@ -501,7 +501,7 @@ void rt_ct_menu_sound(CPU *cpu) {
         dojo_held = (int)R[0];
         return;
     }
-    rt_call_wrapped(cpu, "main", 0x020445f0u);
+    rt_call_wrapped(cpu, "main", GAME_ADDR(0x020445f0u, 0x02044620u));
 }
 
 /* The Item Encyclopedia's icons for the items it lists, as ov009 0x021339e8 (found) and 0x02133bcc (locked) choose
