@@ -133,6 +133,8 @@
  *     battles and while the text box would be under it.
  *   - Everything else, the intro movie included, shows the top screen as it is; while the field is paused,
  *     with "{SELECT} System Settings" (SELECT as its button) at the bottom (the menu opens from there too). */
+#include <stdlib.h>
+
 #include <SDL3/SDL.h>
 
 #include "dispatch.h"
