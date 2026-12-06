@@ -880,7 +880,9 @@ static int entry_in_world_slot(uint32_t entry) {
 
 void rt_ws_draw_ui_entry(CPU *cpu) { /* main 0x020345dc (r0 = the entry) */
     int was = drawing_world;
-    drawing_world = (next_x || next_y) && entry_in_world_slot(R[0]);
+    /* Zoomed out too: not one of theirs, a number was moved with the UI's rows to the view's top or bottom
+     * (ui_to_edges) by the band it touched, jumping as it bounced. */
+    drawing_world = (next_x || next_y || field_rows) && entry_in_world_slot(R[0]);
     rt_call_wrapped(cpu, "main", GAME_ADDR(0x020345dcu, 0x020345e8u));
     drawing_world = was;
 }
