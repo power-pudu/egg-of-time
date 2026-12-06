@@ -807,11 +807,16 @@ static int green(uint32_t p) { return (p >> 8) & 0xFF; }
 
 /* A member's panel: its top bevel (rows 0-3), but for one row (the stone design's has a dark line) brighter than
  * twice the dark gap over it (row -1), whatever the Window Design (its light and dark rows are placed and spaced
- * unlike the default's in some, nearly alike in the gold and copper ones); the backdrop where there is none, a
- * gradient. Relative, so it holds while the menu fades. */
+ * unlike the default's in some, nearly alike in the gold and copper ones), the same 40 columns either side; the
+ * backdrop where there is none, a gradient across (the stone backdrop's dark lines under a lighter one passed for a
+ * bevel: with one member, a ghost card of the backdrop beside Crono's). Relative, so it holds while the menu fades. */
 static int panel_at(const uint32_t *top, int x, int py) {
     int gap = green(top[(py - 1) * SCREEN_W + x]), bright = 0;
-    for (int y = py; y < py + 4; y++) bright += green(top[y * SCREEN_W + x]) > 2 * gap + 4;
+    for (int y = py; y < py + 4; y++) {
+        int g = green(top[y * SCREEN_W + x]), even = 1;
+        for (int d = -40; d <= 40; d += 80) even &= x + d >= 0 && x + d < SCREEN_W && abs(green(top[y * SCREEN_W + x + d]) - g) <= 4;
+        bright += g > 2 * gap + 4 && even;
+    }
     return bright >= 3;
 }
 
