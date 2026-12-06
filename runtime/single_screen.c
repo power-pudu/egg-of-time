@@ -150,7 +150,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS, SCENE_MAP_VIEW };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -223,6 +223,7 @@ static Scene current(void) {
     if (vt == GAME_ADDR(0x02115558u, 0x02115578u) && rt_overlay_resident(0)) sc.kind = SCENE_FIELD; /* ov000: towns, maps, battles */
     if (vt == 0x0212535cu && rt_overlay_resident(10)) sc.kind = SCENE_WARP;  /* ov010: travel through a time gate */
     if (vt == 0x02120a68u && rt_overlay_resident(2)) sc.kind = SCENE_OVERWORLD; /* ov002: the world map */
+    if (vt == 0x02121544u && rt_overlay_resident(2) && rt_overlay_resident(5)) sc.kind = SCENE_MAP_VIEW; /* the world map's whole era map */
     if (vt == 0x02148574u && rt_overlay_resident(11)) sc.kind = SCENE_RACE; /* ov011: the race against Johnny (Lab 32) */
     if (vt == 0x02148d3cu && rt_overlay_resident(11)) sc.kind = SCENE_EPOCH_RIDE; /* ov011: the Epoch's cockpit over the lava */
     if (vt == GAME_ADDR(0x02158290u, 0x021582f0u) && rt_overlay_resident(12)) sc.kind = SCENE_AGES; /* ov012: the age selector (time travel) */
@@ -2232,6 +2233,17 @@ static void compose_ages(uint32_t *main, const uint32_t *top, const uint32_t *sh
     ages_touch(main, wide_w);
 }
 
+/* The world map's whole era map (the top screen): its way back, the game's B button, is on the bottom screen alone,
+ * which is otherwise black. With touch (Android), where no pad is shown here, it is put in the same corner of the
+ * top screen and a tap touches it: without it a phone could not leave the map. */
+enum { MAP_B_X = 224, MAP_B_Y = 168, MAP_B_W = 32, MAP_B_H = 24 };
+static void compose_map_view(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    blit(main, 0, 0, top, 0, 0, SCREEN_W, SCREEN_H);
+    if (!vpad_enabled()) return;
+    blit(main, MAP_B_X, MAP_B_Y, bottom, MAP_B_X, MAP_B_Y, MAP_B_W, MAP_B_H);
+    add_tap(MAP_B_X, MAP_B_Y, MAP_B_X + MAP_B_W, MAP_B_Y + MAP_B_H, SS_TAP_TOUCH, MAP_B_X + MAP_B_W / 2, MAP_B_Y + MAP_B_H / 2);
+}
+
 /* Whether a screen is one plain colour. */
 static int blank(const uint32_t *px) {
     for (int i = 1; i < SCREEN_W * SCREEN_H; i++) {
@@ -2542,6 +2554,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         copy_all(main, entering ? bottom : top, SCREEN_W * SCREEN_H * 4, from, entering ? SS_FROM_BOTTOM : SS_FROM_TOP);
         break;
     }
+    case SCENE_MAP_VIEW:
+        compose_map_view(main, top, bottom);
+        break;
     default:
         copy_all(main, top, SCREEN_W * SCREEN_H * 4, from, SS_FROM_TOP);
         break;
