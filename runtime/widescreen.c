@@ -723,11 +723,16 @@ static const struct { uint16_t location; uint8_t bgs; } repeat_rooms[] = {{0x1b0
 
 static const struct { uint16_t location; uint8_t bgs; } wide_picture_rooms[] = {{0x1d3, 1 << 3 | 1}};
 
+/* So is a layer scrolling on its own seen scrolling sideways while the room's held still (measure_rates): it shows
+ * every column of its map on the DS screen in turn, so its 512 columns are one seamless picture. Repeated, the fog of
+ * Arris Dome's lower floors (BG0, drifting both ways) broke off beside the screen, the screen's columns again. */
+static int sideways_bgs;
+
 int ws_wide_picture_bgs(void) {
     if (!ss_in_field()) return 0;
     for (size_t i = 0; i < sizeof wide_picture_rooms / sizeof *wide_picture_rooms; i++)
         if (room_location() == wide_picture_rooms[i].location) return wide_picture_rooms[i].bgs;
-    return 0;
+    return sideways_bgs & repeat_bgs;
 }
 
 /* One-screen rooms whose BGs hold a radial picture centred in the room (BGs by location): video.c stretches it
@@ -1323,7 +1328,7 @@ static struct {
 static void measure_rates(uint32_t scroll, uint32_t room, int free) {
     uint32_t here = room ^ room_bounds(scroll);
     int fresh = here != rates.room;
-    if (fresh) memset(&rates, 0, sizeof rates), rates.room = here;
+    if (fresh) memset(&rates, 0, sizeof rates), rates.room = here, sideways_bgs = 0;
     rates.free = free;
     for (int a = 0; a < 2; a++) {
         int d[4], ok[4];
@@ -1335,6 +1340,7 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
         }
         if (ok[2] && !d[2]) {
             for (int bg = 0; bg < 4; bg++) rates.still[bg][a] += ok[bg] ? d[bg] : 0;
+            for (int bg = 0; bg < 4 && !a; bg++) sideways_bgs |= (ok[bg] && d[bg] && (io_get16(0x08 + 2 * bg) & 0xC000) == 0x4000) << bg;
             rates.still_n[a]++;
         }
         if (ok[2] && d[2]) {
