@@ -439,6 +439,9 @@ static SDL_Gamepad *first_gamepad(void) {
     SDL_JoystickID *ids = SDL_GetGamepads(&count);
     SDL_Gamepad *pad = ids && count > 0 ? SDL_OpenGamepad(ids[0]) : NULL;
     SDL_free(ids);
+    int joys = 0;
+    SDL_free(SDL_GetJoysticks(&joys));
+    rt_log("gamepad: %s (%d gamepads, %d joysticks)", !pad ? "none" : SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "unnamed", count, joys);
     return pad;
 }
 

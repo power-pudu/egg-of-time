@@ -67,10 +67,14 @@ public class EggActivity extends SDLActivity {
         super.onDestroy();
     }
 
-    /* The first presentation display gets the Presentation; none, or another one: the old one goes. */
+    /* The first presentation display other than the activity's own gets the Presentation (a dual-screen handheld
+     * reports both its screens as presentation displays, the game's own among them); none, or another one: the old
+     * one goes. */
     private void followDisplays() {
-        Display[] ds = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
-        Display d = ds.length > 0 ? ds[0] : null;
+        int own = getWindowManager().getDefaultDisplay().getDisplayId();
+        Display d = null;
+        for (Display x : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
+            if (x.getDisplayId() != own) { d = x; break; }
         if (presentation != null && (d == null || presentation.getDisplay().getDisplayId() != d.getDisplayId())) {
             presentation.dismiss(); /* its surface is destroyed: the runtime stops drawing there */
             presentation = null;
@@ -78,6 +82,9 @@ public class EggActivity extends SDLActivity {
         if (d == null || presentation != null) return;
         Presentation p = new Presentation(this, d);
         p.setCancelable(false); /* Back on the second screen does not take the bottom screen away */
+        /* Never the focused window: keys (a gamepad's buttons) stay with the activity, where SDL reads them; touches
+         * still reach it. */
+        p.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         p.setOnDismissListener(x -> { if (presentation == p) presentation = null; });
         SurfaceView view = new SurfaceView(p.getContext());
         view.getHolder().addCallback(new SurfaceHolder.Callback() {
