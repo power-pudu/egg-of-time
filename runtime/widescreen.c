@@ -1456,6 +1456,8 @@ static int bg_shift(int bg, int a, int v) {
     return rates.shown[bg][a] = (p + (p >= 0 ? 128 : -128)) / 256;
 }
 
+int ws_drift_bgs(void) { return field_margin ? (drift & 1) << 3 | (drift >> 1 & 1) : 0; }
+
 int ws_drift_dy(int bg) {
     if (!field_margin) return 0;
     return bg == 3 && (drift & 1) ? drift_smooth[0] : bg == 0 && (drift & 2) ? drift_smooth[1] : 0;

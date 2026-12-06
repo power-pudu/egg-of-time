@@ -117,6 +117,7 @@ typedef struct Engine {
     int band_top, band_rows; /* effect_rows: the lines a battle effect is on, stretched over the picture's rows, */
     int ring;                /* or (a ring) drawn from its circles beyond them, its tables repeating every */
     int band_period;         /* band_period lines (0: the nearest line's) */
+    int line_period;         /* no band: the HDMA's BG scroll repeats every line_period lines over the screen (0: it does not) */
     int lines_top[2], lines_bottom[2]; /* effect_rows: the lines the effect was on this frame and the last */
     int hang;                /* effect_rows: frames running the effect's own top has been the battle menu's edge */
     int rays;                /* effect_rows: the windows (bit per window) drawn as rays beyond the band; RAYS_KEPT: the
@@ -146,6 +147,7 @@ typedef struct Engine {
     int view_x, view_y, view_bgs; /* the view's shift from the camera at the room's ends, the BGs it moves (ws_view_shift) */
     int bg_dx[4], bg_dy[4];       /* each of those BGs' share of it (ws_bg_shift) */
     int drift_dy[4];              /* a BG drifting on its own: drawn this many rows further (ws_drift_dy) */
+    uint8_t drift_bgs;            /* the BGs drifting on their own (ws_drift_bgs) */
     int obj_dx, obj_dy;           /* the world's sprites are that much off it (ws_sprite_lag) */
     int short_rows; /* with room_clip: the room has fewer rows than the view, black beyond room_y0..y1-1 */
     int room_clip, room_x0, room_x1; /* Fill screen sides off: black beyond the room's columns room_x0..x1-1 */
@@ -2436,7 +2438,12 @@ static void effect_rows(Engine *e) {
 /* The line row y is drawn as: the effect's band's line at the same height in the picture (effect_rows), else
  * itself, or the screen's nearest line beyond it. */
 static int row_line(const Engine *e, int y) {
-    if (!e->band_rows) return SDL_clamp(y, 0, SCREEN_H - 1);
+    if (!e->band_rows) {
+        int p = e->line_period;
+        if (p && y < 0) return (y % p + p) % p;
+        if (p && y >= SCREEN_H) return y - (y - SCREEN_H + p) / p * p;
+        return SDL_clamp(y, 0, SCREEN_H - 1);
+    }
     int top = e->band_top, n = e->band_rows, p = e->band_period;
     if (e->ring) return y >= top && y < top + n ? y : p ? top + ((y - top) % p + p) % p : SDL_clamp(y, top, top + n - 1);
     /* Rays go on beyond their band only where the game blanks them; elsewhere a row is its own line, with what the
@@ -2548,6 +2555,7 @@ static void engine_frame_start(Engine *e) {
             ws_fill_margins(e->margin, e->rows, SDL_max(shown_margin, 0), shown_rows, fill, SDL_GetAtomicInt(&steam_edges));
             ws_view_shift(&e->view_x, &e->view_y, &e->view_bgs);
             for (int bg = 0; bg < 4; bg++) ws_bg_shift(bg, &e->bg_dx[bg], &e->bg_dy[bg]), e->drift_dy[bg] = ws_drift_dy(bg);
+            e->drift_bgs = (uint8_t)ws_drift_bgs();
             ws_sprite_lag(&e->obj_dx, &e->obj_dy);
             win_ext_on = e->margin && ws_window_lines(win_lines, win_under_menu);
             if (win_ext_on) window_margins();
@@ -2556,6 +2564,11 @@ static void engine_frame_start(Engine *e) {
             if (win_ext_on && !e->band_rows) window_beyond();
             else beyond_on[0] = beyond_on[1] = sym_seen = 0, beyond_last = SCREEN_H - 1, beyond_first = 0;
             e->hdma_bgs = e->margin ? (uint8_t)ws_hdma_bgs() : 0;
+            /* A BG swaying line by line in a wave (Death Peak's snow, BG0's HOFS a 16-line wave that moves each frame): the
+             * rows beyond the screen go on with the wave, drawn as the screen's line whole periods away. Drawn as its
+             * first or last line, they took that one line's sway, which jumped by the wave's height from frame to frame,
+             * and the snow there shook against the screen's. */
+            e->line_period = e->rows && !e->band_rows && e->hdma_bgs ? ws_hdma_period(0, SCREEN_H - 1) : 0;
             e->mirror_bg = 0;
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
             for (int bg = 0; bg < 4 && e->margin && !win_ext_on; bg++) e->room_map[bg] = map_key(e, bg, dispcnt);
@@ -3346,7 +3359,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -3712,7 +3725,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
