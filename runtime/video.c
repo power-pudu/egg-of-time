@@ -2677,6 +2677,11 @@ static void engine_frame_start(Engine *e) {
             if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_overworld() && !e->still_bgs &&
                 ws_world_clouds(reg16(e, 0x10), reg16(e, 0x12), &e->clouds_x, &e->clouds_y))
                 e->clouds = 1;
+            /* So is the field's drifting fog (BG0 over the room: Arris Dome's lower floors), by the room's own drift
+             * counter (ws_field_fog): a pixel every 8 frames, it went in steps. */
+            else if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_field() && !e->still_bgs && (dispcnt & 0x100) &&
+                     ws_field_fog(reg16(e, 0x10), reg16(e, 0x12), &e->clouds_x, &e->clouds_y))
+                e->clouds = 1;
             if (still_used(e)) {
                 memset(still_frame, 0, sizeof still_frame);
                 if (hd_on) memset(hd_still, 0, sizeof hd_still);

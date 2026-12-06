@@ -1222,6 +1222,38 @@ void rt_ws_world_blocked(CPU *cpu) {
     walk_again = 0;
 }
 
+/* A field layer 2 drifting on its own (the fog of Arris Dome's lower floors, BG0): the room's scroll struct holds its
+ * whole pixels (+0x84 X, +0x86 Y) and, by axis, how far it is on to the next (+0x41 X, +0x42 Y, in 1/16 pixel: 2
+ * a frame, a pixel every 8 frames). BG0 shows them the frame after. Each axis goes the way its last step went. Kept
+ * for the last two frames, matched to the scroll the frame is drawn with, as the world map's clouds are. */
+typedef struct FogStep { uint16_t hofs, vofs; uint8_t fx, fy; } FogStep;
+static FogStep fog_steps[2];
+static int fog_dir[2], fog_age;
+static void field_fog_step(uint32_t scroll, int drifting) {
+    if (!drifting) {
+        fog_age = 0, fog_dir[0] = fog_dir[1] = 0;
+        return;
+    }
+    FogStep now = {(uint16_t)(rt_r16(scroll + 0x84) & 0x1FF), (uint16_t)(rt_r16(scroll + 0x86) & 0x1FF),
+                   (uint8_t)(rt_r8(scroll + 0x41) & 0xF), (uint8_t)(rt_r8(scroll + 0x42) & 0xF)};
+    int d[2] = {((now.hofs - fog_steps[0].hofs + 256) & 511) - 256, ((now.vofs - fog_steps[0].vofs + 256) & 511) - 256};
+    for (int a = 0; a < 2; a++) if (fog_age && (d[a] == 1 || d[a] == -1) && !(a ? now.fy : now.fx)) fog_dir[a] = d[a];
+    fog_steps[1] = fog_steps[0], fog_steps[0] = now;
+    fog_age = 3;
+}
+
+int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
+    if (fog_age <= 0 || !(fog_dir[0] | fog_dir[1])) return 0;
+    fog_age--;
+    for (int i = 1; i >= 0; i--) { /* the frame drawn shows the scroll of the frame before the latest */
+        const FogStep *s = &fog_steps[i];
+        if (((s->hofs ^ hofs) & 0x1FF) || ((s->vofs ^ vofs) & 0x1FF)) continue;
+        *dx = -fog_dir[0] * s->fx / 16.0f, *dy = -fog_dir[1] * s->fy / 16.0f;
+        return 1;
+    }
+    return 0;
+}
+
 int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
     if (cloud_age <= 0) return 0;
     cloud_age--;
@@ -1591,6 +1623,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         else held_room[i] = 0;
     }
     int drifting = (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
+    field_fog_step(scroll, drift & 2);
     measure_rates(scroll, place, drifting | repeat_bgs); /* layer 1's own camera known */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
      * the screen: the misty valley below Death Peak (location 0x106), BG3 at 0, 0 however the party walks. Its room map
