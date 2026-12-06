@@ -893,8 +893,9 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     }
     if (cols && margin_bg(e, bg) && frame_shown(e, bg)) {
         const uint16_t *f = e->frame_bg[bg];
-        bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
-        bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
+        int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
+        bg_text_cols(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
+        bg_text_cols(e, bg, fy, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
     }
 }
 
@@ -952,8 +953,9 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     }
     if (margin_bg(e, bg) && frame_shown(e, bg)) {
         const uint16_t *f = e->frame_bg[bg];
-        bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
-        bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
+        int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
+        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
+        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
     }
 }
 
@@ -3325,7 +3327,9 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs, under, box);
+        /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
+         * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -3689,7 +3693,9 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs, under, box);
+        /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
+         * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
