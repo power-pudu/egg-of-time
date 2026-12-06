@@ -1223,32 +1223,46 @@ void rt_ws_world_blocked(CPU *cpu) {
 }
 
 /* A field layer 2 drifting on its own (the fog of Arris Dome's lower floors, BG0): the room's scroll struct holds its
- * whole pixels (+0x84 X, +0x86 Y) and, by axis, how far it is on to the next (+0x41 X, +0x42 Y, in 1/16 pixel: 2
- * a frame, a pixel every 8 frames). BG0 shows them the frame after. Each axis goes the way its last step went. Kept
- * for the last two frames, matched to the scroll the frame is drawn with, as the world map's clouds are. */
-typedef struct FogStep { uint16_t hofs, vofs; uint8_t fx, fy; } FogStep;
-static FogStep fog_steps[2];
-static int fog_dir[2], fog_age;
-static void field_fog_step(uint32_t scroll, int drifting) {
-    if (!drifting) {
-        fog_age = 0, fog_dir[0] = fog_dir[1] = 0;
+ * whole pixels (+0x84 X, +0x86 Y) and, by axis, a signed byte of 1/16 pixel on from them (+0x41 X, +0x42 Y): the
+ * layer is at whole + byte / 16. The byte goes on by the drift each frame (2: a pixel every 8 frames), the whole
+ * pixels taking its carries and the camera's moves: walking up, the byte ran -10..-2, 0, -14 as the whole pixels
+ * went down by 2 and by 1 (taken as 0..15, the fog bobbed a pixel at each turn). BG0 shows the frame before's.
+ * Taken while the byte moves, not once the layer is seen drifting: loaded as the party walked, that took seconds.
+ * Kept for the last frames, matched to the scroll the frame is drawn with, as the world map's clouds are. */
+typedef struct FogStep { uint16_t hofs, vofs; int8_t fx, fy; } FogStep;
+static FogStep fog_steps[3];
+static int fog_age, fog_known;
+static int32_t fog_own[2]; /* BG0's move on this frame's screen less its drift, by axis (1/256 pixel; measure_rates) */
+static int fog_at(const FogStep *s, int a) { return (a ? s->vofs : s->hofs) * 16 + (a ? s->fy : s->fx); } /* 1/16 */
+static void field_fog_step(uint32_t scroll) {
+    static int idle;
+    FogStep now = {(uint16_t)(rt_r16(scroll + 0x84) & 0x1FF), (uint16_t)(rt_r16(scroll + 0x86) & 0x1FF),
+                   (int8_t)rt_r8(scroll + 0x41), (int8_t)rt_r8(scroll + 0x42)};
+    int counting = now.fx != fog_steps[0].fx || now.fy != fog_steps[0].fy;
+    idle = counting ? 0 : idle + 1;
+    fog_steps[2] = fog_steps[1], fog_steps[1] = fog_steps[0], fog_steps[0] = now;
+    if (idle > 16) { /* no count going on: no drifting layer 2 */
+        fog_age = fog_known = 0;
         return;
     }
-    FogStep now = {(uint16_t)(rt_r16(scroll + 0x84) & 0x1FF), (uint16_t)(rt_r16(scroll + 0x86) & 0x1FF),
-                   (uint8_t)(rt_r8(scroll + 0x41) & 0xF), (uint8_t)(rt_r8(scroll + 0x42) & 0xF)};
-    int d[2] = {((now.hofs - fog_steps[0].hofs + 256) & 511) - 256, ((now.vofs - fog_steps[0].vofs + 256) & 511) - 256};
-    for (int a = 0; a < 2; a++) if (fog_age && (d[a] == 1 || d[a] == -1) && !(a ? now.fy : now.fx)) fog_dir[a] = d[a];
-    fog_steps[1] = fog_steps[0], fog_steps[0] = now;
-    fog_age = 3;
+    /* The screen shows the frame before's: its move is the one between the two before the latest, less the count's
+     * own step (its drift, which wraps at 16). */
+    for (int a = 0; a < 2; a++) {
+        int moved = ((fog_at(&fog_steps[1], a) - fog_at(&fog_steps[2], a) + 256 * 16) & (512 * 16 - 1)) - 256 * 16;
+        int f1 = a ? fog_steps[1].fy : fog_steps[1].fx, f2 = a ? fog_steps[2].fy : fog_steps[2].fx;
+        int drift = ((f1 - f2 + 8) & 15) - 8;
+        fog_own[a] = (moved - drift) * 16;
+    }
+    fog_known = 1, fog_age = 3;
 }
 
 int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
-    if (fog_age <= 0 || !(fog_dir[0] | fog_dir[1])) return 0;
+    if (fog_age <= 0) return 0;
     fog_age--;
     for (int i = 1; i >= 0; i--) { /* the frame drawn shows the scroll of the frame before the latest */
         const FogStep *s = &fog_steps[i];
         if (((s->hofs ^ hofs) & 0x1FF) || ((s->vofs ^ vofs) & 0x1FF)) continue;
-        *dx = -fog_dir[0] * s->fx / 16.0f, *dy = -fog_dir[1] * s->fy / 16.0f;
+        *dx = -s->fx / 16.0f, *dy = -s->fy / 16.0f;
         return 1;
     }
     return 0;
@@ -1355,6 +1369,8 @@ static struct {
     int free;                /* the BGs drifting or scrolling on their own */
     int32_t acc[4][2];       /* a free BG's shift (1/256 pixel) */
     int last_v[4][2];        /* and the view's shift it was summed to */
+    int summed;              /* the free BGs whose acc is going */
+    int shown[4][2];         /* each BG's shift as last given */
 } rates;
 
 static void measure_rates(uint32_t scroll, uint32_t room, int free) {
@@ -1378,7 +1394,11 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
         if (ok[2] && d[2]) {
             for (int bg = 0; bg < 4; bg++) {
                 if (!ok[bg]) continue;
-                int32_t own = d[bg] * 256 - (rates.still_n[a] ? rates.still[bg][a] * 256 / rates.still_n[a] : 0);
+                /* BG0's drift known from the room's counter (field_fog_step): its step taken out as it is, from the
+                 * first frame, not as the average seen while the room held still (none, loaded as the party
+                 * walked: the rate was learnt from the drift's steps, the fog bobbing a row up and down). */
+                int32_t own = bg == 0 && fog_known ? fog_own[a]
+                                                   : d[bg] * 256 - (rates.still_n[a] ? rates.still[bg][a] * 256 / rates.still_n[a] : 0);
                 rates.moved[bg][a] += d[2] > 0 ? own : -own, rates.size[bg][a] += abs(d[2]);
             }
         }
@@ -1417,10 +1437,13 @@ static int bg_shift(int bg, int a, int v) {
     int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
     int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
     if (own && (rates.free >> bg & 1)) {
+        /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
+         * it for a frame and went from none, 14 rows off the room. */
+        if (!(rates.summed >> (2 * bg + a) & 1)) rates.acc[bg][a] = rates.shown[bg][a] * 256, rates.last_v[bg][a] = v, rates.summed |= 1 << (2 * bg + a);
         rates.acc[bg][a] += (v - rates.last_v[bg][a]) * r, rates.last_v[bg][a] = v;
         p = rates.acc[bg][a];
-    }
-    return (p + (p >= 0 ? 128 : -128)) / 256;
+    } else rates.summed &= ~(1 << (2 * bg + a));
+    return rates.shown[bg][a] = (p + (p >= 0 ? 128 : -128)) / 256;
 }
 
 int ws_drift_dy(int bg) {
@@ -1623,8 +1646,8 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         else held_room[i] = 0;
     }
     int drifting = (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
-    field_fog_step(scroll, drift & 2);
-    measure_rates(scroll, place, drifting | repeat_bgs); /* layer 1's own camera known */
+    field_fog_step(scroll);
+    measure_rates(scroll, place, drifting | repeat_bgs | fog_known); /* layer 1's own camera known; BG0 by its count */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
      * the screen: the misty valley below Death Peak (location 0x106), BG3 at 0, 0 however the party walks. Its room map
      * holds 256 columns of it and other rooms' tiles beyond, so filled, the margins showed a flat green around a 4:3
@@ -1663,7 +1686,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * repeating or not: the fog of Arris Dome's lower floors, repeating, slid by all of the view's shift as the view
      * reached a room's end, zoomed out; and before its drift was seen (loaded as the party walked) it slid as a layer
      * scrolling on its own. A layer that does not go with the camera (a battle room's stars) is seen at none of it. */
-    for (int bg = 0; bg < 4; bg++) if ((drifting | repeat_bgs) >> bg & 1 && (io_get16(0x08 + 2 * bg) >> 14) == 1) view_bgs |= 1 << bg;
+    for (int bg = 0; bg < 4; bg++) if ((drifting | repeat_bgs | fog_known) >> bg & 1 && (io_get16(0x08 + 2 * bg) >> 14) == 1) view_bgs |= 1 << bg;
     find_row_periods(scroll, tilesets);
     int okhi = ok0 && bg_on_layer(1, scroll, 0); /* BG1: the priority tiles of the filled layers 0 and 1 */
     int hi1 = okhi && (ok1 || bg1_holds_pri1(scroll, tilesets)); /* and layer 1's in it */
