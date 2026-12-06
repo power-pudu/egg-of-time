@@ -2511,9 +2511,13 @@ static void engine_frame_start(Engine *e) {
         memset(e->solid_key, 0xFF, sizeof e->solid_key);
         memset(e->half_key, 0xFF, sizeof e->half_key);
         e->frame_solid = 0;
-        { /* windows that leave out layers inside them show the backdrop there, an effect's colour (Fire 2's red ring) */
+        { /* a window showing none of the BGs shown outside it shows the backdrop there, an effect's colour (Fire 2's
+           * red ring, its window OBJ alone). Not one leaving out a BG or two: as the naming screen opens, WIN0 leaves
+           * out BG0 and the backdrop turns black, and the margins kept Game Settings' teal for those frames. */
             uint16_t in = reg16(e, 0x48), out = reg16(e, 0x4A);
-            int reveal = (dispcnt & 0xE000) && ((in & 0x3F) != (out & 0x3F) || (in >> 8 & 0x3F) != (out & 0x3F) || (out >> 8 & 0x3F) != (out & 0x3F));
+            int bgs = out & (int)(dispcnt >> 8) & 0xF, reveal = 0;
+            const int wins[3] = {in & 0x3F, in >> 8 & 0x3F, out >> 8 & 0x3F}; /* WIN0, WIN1, the OBJ window */
+            for (int k = 0; k < 3; k++) reveal |= (dispcnt >> (13 + k) & 1) && bgs && !(wins[k] & bgs);
             if (!reveal) e->open_backdrop = pal16(e->pal);
         }
         for (int bg = 0; bg < 2 && e->margin; bg++) e->frame_solid |= (uint8_t)(solid_256(e, bg, dispcnt) << bg);
