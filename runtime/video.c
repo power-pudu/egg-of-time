@@ -185,7 +185,7 @@ typedef struct Engine {
                               * the widescreen margins */
     uint8_t follows[128]; /* by OAM slot: the sprite moves with the camera */
     uint16_t frame_bg[4][3]; /* widescreen: BGxCNT, HOFS, VOFS as the frame started, and its blending: */
-    uint16_t frame_win[7];   /* DISPCNT's window bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
+    uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint8_t overlay_bgs;     /* widescreen: pictures fixed to the screen blended over the room (a haze, a light): their
@@ -397,6 +397,11 @@ static int box_bg(const Engine *e, int bg) {
 }
 
 static int margin_bg(const Engine *e, int bg) { return e->margin && box_bg(e, bg); }
+
+/* Whether that layer was shown as the frame started: a room may leave BG0 off, the box's lines turning it on for the
+ * box (the Dimensional Vortex's lab, caught by its guards), its room map unused, the font's tiles where it points;
+ * drawn beside the box and in the zoom out's rows below it, they showed as garbage in the room's void. */
+static int frame_shown(const Engine *e, int bg) { return e->frame_win[0] >> (8 + bg) & 1; }
 
 /* The buffers' row of row y, and its offset in them. */
 #define FROW(e, y) (((y) + (e)->rows) * VIDEO_LINE_MAX)
@@ -886,7 +891,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         for (int k = 0; k < m; k++) copy_col(out, hd, k, m), copy_col(out, hd, m + SCREEN_W + k, m + SCREEN_W - 1);
         return;
     }
-    if (cols && margin_bg(e, bg)) {
+    if (cols && margin_bg(e, bg) && frame_shown(e, bg)) {
         const uint16_t *f = e->frame_bg[bg];
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
         bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
@@ -945,7 +950,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         for (int k = 0; k < m; k++) copy_col(out, hd, k, m), copy_col(out, hd, m + SCREEN_W + k, m + SCREEN_W - 1);
         return;
     }
-    if (margin_bg(e, bg)) {
+    if (margin_bg(e, bg) && frame_shown(e, bg)) {
         const uint16_t *f = e->frame_bg[bg];
         bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
         bg_text_cols_ref(e, bg, y, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
@@ -2506,7 +2511,7 @@ static void engine_frame_start(Engine *e) {
             e->frame_bg[bg][2] = reg16(e, 0x12 + 4 * bg);
         }
         e->frame_bld[0] = reg16(e, 0x50), e->frame_bld[1] = reg16(e, 0x52);
-        e->frame_win[0] = (uint16_t)(dispcnt & 0xE000);
+        e->frame_win[0] = (uint16_t)(dispcnt & 0xEF00);
         for (int k = 0; k < 6; k++) e->frame_win[1 + k] = reg16(e, k < 2 ? 0x48 + 2 * k : 0x40 + 2 * (k - 2));
         memset(e->solid_key, 0xFF, sizeof e->solid_key);
         memset(e->half_key, 0xFF, sizeof e->half_key);
@@ -3316,7 +3321,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             const uint16_t *f = e->frame_bg[bg];
             memset(under[bg], 0, (size_t)width * sizeof *under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            bg_text_cols(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
+            if (frame_shown(e, bg)) bg_text_cols(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
@@ -3680,7 +3685,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             const uint16_t *f = e->frame_bg[bg];
             memset(under[bg], 0, sizeof under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            bg_text_cols_ref(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
+            if (frame_shown(e, bg)) bg_text_cols_ref(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
