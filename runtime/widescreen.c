@@ -1484,12 +1484,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * Keep (location 0xa5) layer 1 scrolls at half the camera's speed; at each stop its last step went against BG2's,
      * two stops made it drifting, its edges were dropped and the sides went black and scrambled. */
     static uint32_t drift_room;
-    static int steps[2], last_cam, prev_cam, last_vofs[2], last_room_vofs, drift_dir[2], own_dir[2];
+    static int steps[2], last_cam, prev_cam, last_vofs[2], last_room_vofs, drift_dir[2], own_dir[2], turned[2];
     int cam = (int16_t)rt_r16(CAMERA + 2), room_vofs = io_get16(0x1a) & 511;
     int vofs[2] = {io_get16(0x1e) & 511, io_get16(0x12) & 511};
     if (here != drift_room) {
         drift = steps[0] = steps[1] = 0, drift_room = here;
-        drift_dir[0] = drift_dir[1] = drift_smooth[0] = drift_smooth[1] = own_dir[0] = own_dir[1] = 0;
+        drift_dir[0] = drift_dir[1] = drift_smooth[0] = drift_smooth[1] = own_dir[0] = own_dir[1] = turned[0] = turned[1] = 0;
     } else if (cam == last_cam && last_cam == prev_cam) {
         for (int i = 0; i < 2; i++) {
             /* A battle effect's 512x512 map is no room layer (theirs are 512x256 rings): Ice II's first block fell
@@ -1506,6 +1506,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
              * (BG3) jumped from 335 to 0 with the room's re-placed layers, then went 0, 511, 510, 509 and back to 0 over
              * and over, a cloud picture of its own that snapped back every 3 rows. Its change is undone there (drawn
              * drift_smooth further), so it moves only by its steps in the way it drifts. */
+            /* Unless it turned, stepping the other way DRIFT_STEPS frames running: the Epoch's flight from the End of
+             * Time starts its tunnel on BG0 with VOFS falling a row a frame, then rising, faster and faster; taken
+             * for drifting the first way, its every later step was undone, and the tunnel shook in place. */
+            int against = (drift >> i & 1) && small && moved && (step > 0) != (drift_dir[i] > 0);
+            turned[i] = against ? turned[i] + 1 : moved ? 0 : turned[i];
+            if (turned[i] >= DRIFT_STEPS) drift_dir[i] = step, turned[i] = 0;
             if ((drift >> i & 1) && moved && !(small && (step > 0) == (drift_dir[i] > 0))) drift_smooth[i] -= moved;
             /* A step is the layer's own, the way its last went: a shaking screen moves every BG a pixel back and forth,
              * and while a scene scrolled the room's layer 0 alone (location 0x18d: BG2 down, the camera in RAM still),
