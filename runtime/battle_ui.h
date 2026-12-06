@@ -20,8 +20,9 @@ BuiState battle_ui_state(const uint32_t *bottom);
 /* The lit command / row / target among the state's choices (from the top, then left to right); -1 if none. */
 int battle_ui_lit(const uint32_t *bottom, BuiState s);
 
-/* A place of the layer that answers a tap: a DS touch at (bx, by) of the bottom screen, or Run (L+R held) / Back (B). */
-enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK, BUI_HIT_ENTRY, BUI_HIT_SWITCH, BUI_HIT_COMMAND };
+/* A place of the layer that answers a tap: a DS touch at (bx, by) of the bottom screen, or Run (L+R held) / Back (B);
+ * AUTO: the Auto Battle button (auto_battle.c), turning it on or off. */
+enum { BUI_HIT_NONE, BUI_HIT_TOUCH, BUI_HIT_RUN, BUI_HIT_BACK, BUI_HIT_ENTRY, BUI_HIT_SWITCH, BUI_HIT_COMMAND, BUI_HIT_AUTO };
 /* COMMAND: a command of the member being commanded, bx its place in the column (0 Attack, 1 Combo or Tech, 2 Item):
  * chosen with the game's cursor and A, without touches (battle_list_command). SWITCH: a ready member's card: one touch at (bx, by), that member's top command (as on the DS, it makes the member
  * the one commanded; a second touch would pick the command). ENTRY: an entry of a scrolling list (BuiList), bx its number. lit: the chosen one; arrow: a list's scroll arrow
@@ -30,7 +31,7 @@ typedef struct BuiHit { short x0, y0, x1, y1; short action; short bx, by; char l
 struct BuiList;
 
 /* Lays the bottom screen's menu out in the corners of a w x h layer (ABGR, 0 = transparent; w >= 256, h >= 192):
- * Run top left, the help text in a bar beside it, the party bottom left, the commands bottom right, lists and
+ * Run top left, the help text in a bar beside it, the party bottom left with AUTO (Auto Battle) above it, the commands bottom right, lists and
  * targets as a grid along the bottom with Back; with list (not NULL), that list scrolling there instead of the
  * game's rows and arrows. Returns the hits (at most max_hits); 0 and a clear layer outside a battle menu (BUI_NONE).
  * *state (when not NULL): the menu's state. */
@@ -40,6 +41,8 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
  * 192 rows and the picture's ratio; never under the DS screen's 256 x 192. */
 /* The member being commanded (0-2; -1: not known), for the panel shown while a list or the targets are open. */
 void battle_ui_set_acting(int slot);
+/* Auto Battle on (1) or off: the AUTO button (above the party's panels) is framed in teal while it is on. */
+void battle_ui_set_auto(int on);
 void battle_ui_size(int cw, int ch, int zoom_ui, int *w, int *h);
 
 /* The list the bottom screen shows (techs: its rows; items: its cells, empty ones too, left to right then down), in

@@ -252,6 +252,14 @@ Normal speed keeps it at its own tempo and pitch. With Normal speed the music fa
 that waits for a piece of music to end (a fanfare, say) still takes its usual time. Fast forward sound at Music only
 mutes everything but the music while fast forwarding, sparing you the sped-up sound effects.
 
+### Auto Battle
+
+As in the Steam release, press **X** (the S key, or the gamepad's north button) in a battle to turn Auto Battle on or
+off; on a phone, in a DS-mode battle, tap the **AUTO** button above the party's HP/MP panels (framed in teal while it
+is on; Classic battles use the virtual pad's X). While it is on, every party member whose turn comes attacks, at the
+target the game picks first, and the battle runs at 2x speed. It only ever uses Attack: a tech or item list left open
+is closed. It stays on from battle to battle until it is turned off, and works in both Game Modes (Classic and DS).
+
 ### Save states
 
 **F5** saves and **F7** loads, plus any key or gamepad button you assign under System Settings > Controls (none by

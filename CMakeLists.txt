@@ -128,6 +128,7 @@ set(RUNTIME_SOURCES
     runtime/android_files.c
     runtime/ui_panel.c
     runtime/battle_list.c
+    runtime/auto_battle.c
     runtime/shop_list.c
     runtime/equip_list.c
     runtime/game_list.c
@@ -257,7 +258,7 @@ if(NOT ANDROID)
     add_executable(resume_test EXCLUDE_FROM_ALL tools/resume_test.c runtime/resume_files.c)
     target_link_libraries(resume_test PRIVATE SDL3::SDL3)
     # The one-screen DS battle UI on captured bottom screens (tools/battle_ui_test.c), built on request.
-    add_executable(battle_ui_test EXCLUDE_FROM_ALL tools/battle_ui_test.c runtime/battle_ui.c runtime/ui_panel.c)
+    add_executable(battle_ui_test EXCLUDE_FROM_ALL tools/battle_ui_test.c runtime/battle_ui.c runtime/ui_panel.c runtime/ui_font.c)
     target_link_libraries(battle_ui_test PRIVATE SDL3::SDL3)
     # The steel System Settings screen on a fake menu (tools/touch_menu_test.c), built on request.
     add_executable(touch_menu_test EXCLUDE_FROM_ALL tools/touch_menu_test.c runtime/touch_menu.c runtime/battle_ui.c

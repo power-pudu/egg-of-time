@@ -885,6 +885,13 @@ static const Text texts[] = {
     {"Click again to skip", "Cliquez encore pour passer", "もう一度 クリックで スキップ",
      "Erneut klicken zum \xC3\x9C" "berspringen", "Clicca di nuovo per saltare", "Haz clic de nuevo para saltar",
      "한 번 더 클릭하면 건너뜁니다", "再点击一次 即可跳过", "再點擊一次 即可跳過"},
+    /* Auto Battle turned on or off (auto_battle.c) */
+    {"Auto Battle: On", "Combat auto : activÃ©", "オート: ON",
+     "Auto-Kampf: An", "Battaglia automatica: SÃ¬", "Combate automÃ¡tico: SÃ­",
+     "자동 전투: 켬", "自动战斗: 开", "自動戰鬥: 開"},
+    {"Auto Battle: Off", "Combat auto : dÃ©sactivÃ©", "オート: OFF",
+     "Auto-Kampf: Aus", "Battaglia automatica: No", "Combate automÃ¡tico: No",
+     "자동 전투: 끔", "自动战斗: 关", "自動戰鬥: 關"},
 };
 
 const char *ui_text_in(int language, const char *en) {

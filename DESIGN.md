@@ -967,6 +967,22 @@ original bytes, and caches the result per region until the region is written.
   screens captured locally (never committed).
   The options are bits of the save configuration at `*(0x020708d0)`: Game Mode byte 2 bit 7 (1 = Classic),
   Battle Mode byte 0 bit 6 (1 = Wait), Movies byte 2 bits 3-4 (0 = On).
+- **Auto Battle** (`runtime/auto_battle.c`), as the Steam release has it. Found in the Steam executable (Chrono
+  Trigger.exe): its battle menu's Auto toggle (the menu button; kept from battle to battle in its battle data) makes
+  the menu, every frame it runs, put the commanding member's cursor on Attack (none in the target choice) and set A
+  in the game's virtual pad (a callback that ORs 0x80 into it); the battle scene then steps twice the frames per tick
+  (2 to 12 instead of 1 to 10). So Auto attacks the game's own first target, and the game's menu does everything else.
+  Here X (which the game's battles ignore; kept from the game there) turns it on or off, with a hint, as does the
+  one-screen DS battle UI's AUTO button (`battle_ui.c`: a low bar (its letters and 3 rows) with our letters, left aligned above
+  the party's panels as on the official Android version, under the acting member's panel while a list or the targets
+  are open; not top right, where the virtual pad's Save, Load and FF are; framed in teal with yellow letters while on;
+  BUI_HIT_AUTO, toggled on the press); at VBlank, while
+  a member is commanded, the bytes of ov000 both Game Modes keep (Japan: 0x20 on) decide the key: the member being
+  commanded 0x0211af6b (0-2, 0xff none), the list open 0x0211af71 (1 techs, 2 items), the command under the member's
+  cursor 0x0211af72 + member, the target choice open 0x0211af89 (also Classic's item list). A list, or the targets of
+  a tech or item, gets B; the commands get the cursor written to Attack and A; Attack's targets get A. The key is held
+  4 game frames in 8. Fast forward (2x) runs while a battle lasts with it on. Found by RAM dumps every 250 ms beside
+  screenshots (the Blue Imps, Classic and DS, and the Mega Mutant with three members).
 - **Audio:** the ARM7 sound driver (NitroSDK SND) is emulated at a high level in `runtime/snd.c`. It takes the
   ARM9's command lists from PXI and runs sequence players (SSEQ with SBNK instruments and SWAR waves, read from
   main RAM), ex channels (ADSR envelope, LFO, sweep/portamento, priority allocation), raw channel setup for

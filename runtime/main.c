@@ -11,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include "auto_battle.h"
 #include "battle_list.h"
 #include "game_list.h"
 #include "battle_ui.h"
@@ -695,6 +696,7 @@ int main(int argc, char **argv) {
                 bui_tap = act == BUI_HIT_TOUCH || act == BUI_HIT_ENTRY || act == BUI_HIT_SWITCH, bui_tapped = bui_wait = bui_tries = 0, bui_touch_until = 0;
                 bui_once = act == BUI_HIT_SWITCH; /* a card: one touch, no second (it would pick the command) */
                 bui_cmd = act == BUI_HIT_COMMAND ? bx : -1;
+                if (act == BUI_HIT_AUTO) auto_battle_toggle(); /* on the press, as X */
                 if (act == BUI_HIT_COMMAND) bui_tap = 1, bui_state = display_battle_state();
                 bui_on_list = act == BUI_HIT_ENTRY, bui_entry = bui_on_list ? bx : -1;
                 if (act == BUI_HIT_TOUCH || act == BUI_HIT_SWITCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
@@ -849,8 +851,9 @@ int main(int argc, char **argv) {
             tmenu_section_step(in_keys & KEY_L ? -1 : 1);
         menu_keys_prev = in_keys, was_capturing = capturing;
         rt_keys = sysmenu_input(in_keys);
-        /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger). */
-        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF);
+        /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger), and through a
+         * battle with Auto Battle on (auto_battle.c). */
+        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF) || auto_battle_frame();
         rt_set_speed(ff ? 2 : 1);
 
         int cam_dx, cam_dy, cam_cut;

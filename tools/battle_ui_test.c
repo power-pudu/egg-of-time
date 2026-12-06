@@ -11,7 +11,14 @@
 #include <stdio.h>
 
 #include "../runtime/battle_ui.h"
+#include "../runtime/display.h"
+#include "../runtime/ui_buttons.h"
 #include "../runtime/ui_panel.h"
+#include "../runtime/ui_text.h"
+
+/* The AUTO button's letters (ui_font.c) without the runtime: English, no button faces. */
+int display_ui_language(void) { return LANGUAGE_ID_ENGLISH; }
+const UiButtonFace *ui_button_token(const char *s, int *len) { (void)s, (void)len; return NULL; }
 
 static int failed;
 static const char *dir;

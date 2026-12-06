@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "ui_font.h"
 #include "ui_panel.h"
 
 enum { W = 256, H = 192, MIN_RUN = 16, MAX_BUTTONS = 48 };
@@ -165,6 +166,8 @@ int battle_ui_lit(const uint32_t *bottom, BuiState s) {
 /* ---- the layer ---- */
 
 enum { MARGIN = 4, GAP = 2, PAD_X = 8, PAD_Y = 4, MIN_BUTTON_W = 56, PIECE_GAP = 10, INSET = 4, PANEL_H = 31 };
+/* The commands' and targets' buttons at least as high as Run (a thumb's target); AUTO's bar just its letters' height and 3 rows. */
+enum { MIN_COMMAND_H = 24, AUTO_H = UI_FONT_H + 6 };
 
 typedef struct Out {
     uint32_t *l;
@@ -285,6 +288,23 @@ static int acting_x = 8, acting_slot = -1;
 
 void battle_ui_set_acting(int slot) { acting_slot = slot; }
 
+static int auto_on;
+
+void battle_ui_set_auto(int on) { auto_on = on; }
+
+/* Auto Battle's button (the Steam release and the official Android version have one): AUTO on a low bar (AUTO_H),
+ * left aligned, its bottom at bottom (above the party's panels, as on Android; with a list open, under the
+ * acting member's panel), framed in teal with yellow letters while it is on. Not top right: the virtual pad's
+ * buttons are there. */
+static void auto_button(Out *o, int top) {
+    const char *label = "AUTO";
+    Rect r = {MARGIN, top, ui_text_width(label) + 2 * PAD_X, AUTO_H};
+    ui_panel_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, &UI_BAR);
+    if (auto_on) ui_frame_in(o->l, o->w, (UiRect){r.x, r.y, r.w, r.h}, UI_TEAL);
+    ui_draw_text_in(o->l, o->w, label, r.x + PAD_X, r.y + (r.h - UI_FONT_H) / 2, auto_on ? UI_YELLOW : UI_WHITE);
+    add_hit(o, r, BUI_HIT_AUTO, 0, 0, auto_on);
+}
+
 /* A scrolling list's rows: all of them, their pitch, those shown (fixed for a list), the view's height. */
 static int list_rows(const BuiList *l) { return (l->count + l->cols - 1) / l->cols; }
 static int list_pitch(const BuiList *l) { return l->eh + GAP; }
@@ -338,7 +358,7 @@ static void list(Out *o, const BuiButton *b, int n, const BuiButton *back, const
     add_hit(o, br, BUI_HIT_BACK, 0, 0, 0);
     const BuiButton *cell[16], *label[3];
     Content cc[16];
-    int col[16], row[16], nc = 0, nl = 0, ncard = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = 0, last_y = -100;
+    int col[16], row[16], nc = 0, nl = 0, ncard = 0, cols = 1, rows = 0, cw = MIN_BUTTON_W, ch = MIN_COMMAND_H, last_y = -100;
     for (int i = 0; i < n; i++) {
         const BuiButton *x = &b[i];
         if (x->arrow || x->y < 28 || x->y >= 160) continue;
@@ -503,6 +523,7 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
                 if (is_command(&b[i]) && abs(b[i].x - p->x) <= 20 && (!top || b[i].y < top->y)) top = &b[i];
             if (top && !top->lit) add_hit(&o, r, BUI_HIT_SWITCH, top->x + top->w / 2, top->y + top->h / 2, 0);
         }
+        auto_button(&o, h - MARGIN - np * (PANEL_H + GAP) - AUTO_H);
     } else { /* a list open: the acting member's panel under Run */
         for (int k = 0; k < np; k++) {
             const BuiButton *p = &b[panels[k]];
@@ -511,13 +532,14 @@ int battle_ui_compose(uint32_t *layer, int w, int h, const uint32_t *bottom, con
             copy_rect(&o, p->x, 0, p->w, PANEL_H, MARGIN, rr.y + rr.h + GAP);
             break;
         }
+        auto_button(&o, rr.y + rr.h + GAP + (np ? PANEL_H + GAP : 0));
     }
     if (st == BUI_COMMANDS) { /* each ready member's column (white letters; the others' are grey), side by side in
                                 * the bottom-right corner in the game's order */
         enum { MAX_CMD = 12 };
         const BuiButton *c[MAX_CMD];
         Content cc[MAX_CMD];
-        int nc = 0, bw = MIN_BUTTON_W, bh = 0, colx[3], ncol = 0, col[MAX_CMD], row[MAX_CMD], rows = 0, used[3] = {0};
+        int nc = 0, bw = MIN_BUTTON_W, bh = MIN_COMMAND_H, colx[3], ncol = 0, col[MAX_CMD], row[MAX_CMD], rows = 0, used[3] = {0};
         for (int i = 0; i < n && nc < MAX_CMD; i++) {
             if (!is_command(&b[i]) || white_count(o.s, &b[i]) < 8) continue;
             int k = 0;

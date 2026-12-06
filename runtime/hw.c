@@ -1,6 +1,7 @@
 /* ARM9 I/O registers: dispatch to the device emulation, plain storage for everything else. */
 #include <stdlib.h>
 
+#include "auto_battle.h"
 #include "gx.h"
 #include "rt.h"
 #include "single_screen.h"
@@ -89,7 +90,7 @@ uint32_t hw_read32(uint32_t addr) {
         case 0x100: case 0x104: case 0x108: case 0x10C:
             v = (io_get32(off) & 0xFFFF0000u) | timer_counter((int)(off - 0x100) / 4);
             break;
-        case 0x130: v = (io_get32(off) & 0xFFFF0000u) | (KEYINPUT_NONE & ~ss_game_keys(rt_keys)); break;
+        case 0x130: v = (io_get32(off) & 0xFFFF0000u) | (KEYINPUT_NONE & ~auto_battle_keys(ss_game_keys(rt_keys))); break;
         case 0x180: v = pxi_sync_read(); break;
         case 0x184: v = pxi_fifocnt_read(); break;
         case 0x214: v = irq_if(); break;
