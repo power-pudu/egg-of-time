@@ -1299,23 +1299,32 @@ static void fill_world_margins(int margin, int rows) {
  * rate is measured by axis, in 1/256: how far each BG's scroll moved while BG2's (the room) did, since the room was
  * entered, the frames where a BG holds another map (a text box) or jumps left out. Before the room has moved much,
  * layer 1 on its own camera starts from its place against the room's (its tile row and column over layer 0's). A layer
- * drifting on its own (free) has no such start: a fog may be fixed to the screen or go with the room, so it moves only
- * by the rate seen. */
+ * drifting or scrolling on its own (free) has no such start: a fog may be fixed to the screen or go with the room, so it moves only
+ * by the rate seen. Its drift, as seen while the room holds still, is no part of that: taken for the camera's, it put
+ * the rate of a fog going with the room at half (Arris Dome's lower floors, zoomed out). Not knowing its place against
+ * the room, it is moved by its share of each change of the view's shift, at the rate known then (acc): taken from the
+ * whole shift, the fog jumped by all of it as the camera first moved and the rate went from none to the room's. */
 #define RATE_PRIOR 16 /* the pixels of the room's motion that start is worth */
 static struct {
     uint32_t room;           /* the room measured (room map and location, bounds) */
     uint16_t last[4][2];     /* scroll by BG, axis, the frame before */
     uint16_t cnt[4];         /* BGxCNT the frame before */
-    int32_t moved[4][2];     /* each BG's motion along the room's */
+    int32_t moved[4][2];     /* each BG's motion along the room's, less its drift (1/256 pixel) */
+    int32_t still[4][2];     /* each BG's motion while the room's held still (pixels) */
+    int32_t still_n[2];      /* and those frames */
     int32_t size[4][2];      /* and the room's over the same frames */
     int rate[4][2];
     int prior[2];            /* BG3's start, from the frame before (see measure_rates) */
+    int free;                /* the BGs drifting or scrolling on their own */
+    int32_t acc[4][2];       /* a free BG's shift (1/256 pixel) */
+    int last_v[4][2];        /* and the view's shift it was summed to */
 } rates;
 
 static void measure_rates(uint32_t scroll, uint32_t room, int free) {
     uint32_t here = room ^ room_bounds(scroll);
     int fresh = here != rates.room;
     if (fresh) memset(&rates, 0, sizeof rates), rates.room = here;
+    rates.free = free;
     for (int a = 0; a < 2; a++) {
         int d[4], ok[4];
         for (int bg = 0; bg < 4; bg++) {
@@ -1324,8 +1333,16 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
             ok[bg] = !fresh && cnt == rates.cnt[bg] && (cnt & 0x4000) && abs(d[bg]) <= 16;
             rates.last[bg][a] = cur;
         }
+        if (ok[2] && !d[2]) {
+            for (int bg = 0; bg < 4; bg++) rates.still[bg][a] += ok[bg] ? d[bg] : 0;
+            rates.still_n[a]++;
+        }
         if (ok[2] && d[2]) {
-            for (int bg = 0; bg < 4; bg++) if (ok[bg]) rates.moved[bg][a] += d[2] > 0 ? d[bg] : -d[bg], rates.size[bg][a] += abs(d[2]);
+            for (int bg = 0; bg < 4; bg++) {
+                if (!ok[bg]) continue;
+                int32_t own = d[bg] * 256 - (rates.still_n[a] ? rates.still[bg][a] * 256 / rates.still_n[a] : 0);
+                rates.moved[bg][a] += d[2] > 0 ? own : -own, rates.size[bg][a] += abs(d[2]);
+            }
         }
         int pos0 = a ? layer_row(scroll, 0) : layer_col(scroll, 0), pos1 = a ? layer_row(scroll, 1) : layer_col(scroll, 1);
         for (int bg = 0; bg < 4; bg++) {
@@ -1338,8 +1355,8 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
                 prior = fresh || !ws_elevator() ? now : rates.prior[a];
                 rates.prior[a] = now;
             }
-            if (free >> bg & 1) rates.rate[bg][a] = rates.size[bg][a] ? rates.moved[bg][a] * 256 / rates.size[bg][a] : 0;
-            else rates.rate[bg][a] = bg == 2 ? 256 : (prior * RATE_PRIOR + rates.moved[bg][a] * 256) / (RATE_PRIOR + rates.size[bg][a]);
+            if (free >> bg & 1) rates.rate[bg][a] = rates.size[bg][a] ? rates.moved[bg][a] / rates.size[bg][a] : 0;
+            else rates.rate[bg][a] = bg == 2 ? 256 : (prior * RATE_PRIOR + rates.moved[bg][a]) / (RATE_PRIOR + rates.size[bg][a]);
         }
     }
     for (int bg = 0; bg < 4; bg++) rates.cnt[bg] = io_get16(0x08 + 2 * bg);
@@ -1359,7 +1376,12 @@ void ws_hold_scene(int bgs) { held_bgs = bgs; }
 
 static int bg_shift(int bg, int a, int v) {
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
-    int r = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1) ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
+    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
+    int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
+    if (own && (rates.free >> bg & 1)) {
+        rates.acc[bg][a] += (v - rates.last_v[bg][a]) * r, rates.last_v[bg][a] = v;
+        p = rates.acc[bg][a];
+    }
     return (p + (p >= 0 ? 128 : -128)) / 256;
 }
 
@@ -1563,7 +1585,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         else held_room[i] = 0;
     }
     int drifting = (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
-    measure_rates(scroll, place, drifting); /* layer 1's own camera known */
+    measure_rates(scroll, place, drifting | repeat_bgs); /* layer 1's own camera known */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
      * the screen: the misty valley below Death Peak (location 0x106), BG3 at 0, 0 however the party walks. Its room map
      * holds 256 columns of it and other rooms' tiles beyond, so filled, the margins showed a flat green around a 4:3
@@ -1598,8 +1620,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     view_bgs &= ~(pic1 << 3 | pic2);
     /* A layer drifting on its own may still go with the camera: the fog inside Arris Dome (2300 A.D.), BG0
      * following the room's scroll and a row every 8 frames off it. Left out of the shift for being off its
-     * ring origin, at the room's bottom end the fog slid up over the room, its last rows bare. It moves by its share. */
-    for (int bg = 0; bg < 4; bg++) if ((drifting & ~repeat_bgs) >> bg & 1 && (io_get16(0x08 + 2 * bg) >> 14) == 1) view_bgs |= 1 << bg;
+     * ring origin, at the room's bottom end the fog slid up over the room, its last rows bare. It moves by its share,
+     * repeating or not: the fog of Arris Dome's lower floors, repeating, slid by all of the view's shift as the view
+     * reached a room's end, zoomed out; and before its drift was seen (loaded as the party walked) it slid as a layer
+     * scrolling on its own. A layer that does not go with the camera (a battle room's stars) is seen at none of it. */
+    for (int bg = 0; bg < 4; bg++) if ((drifting | repeat_bgs) >> bg & 1 && (io_get16(0x08 + 2 * bg) >> 14) == 1) view_bgs |= 1 << bg;
     find_row_periods(scroll, tilesets);
     int okhi = ok0 && bg_on_layer(1, scroll, 0); /* BG1: the priority tiles of the filled layers 0 and 1 */
     int hi1 = okhi && (ok1 || bg1_holds_pri1(scroll, tilesets)); /* and layer 1's in it */
