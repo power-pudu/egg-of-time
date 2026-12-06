@@ -130,6 +130,9 @@ typedef struct Engine {
     int ring_keep;           /* the frames its centre still counts for, the ring having shown */
     RingShape ring_alt;      /* the other ring of an effect that shows two in turn, while the effect lasts (keep: one
                               * is kept; see fit_ring) */
+    int ring_union;          /* the windows are two discs about the ring's centre at once (the wider span on each
+                              * line), union_a and union_r their shapes and radii, in place of the ring's circles */
+    float union_a[2], union_r[2];
     uint8_t ring_fits;       /* by frame, the last first: the windows fit a ring */
     uint8_t ring_wins;       /* the windows the ring stands for (bit per window): both, or WIN0 alone where WIN1 shows
                               * other layers (Magus's portal: WIN0 the disc, WIN1 a frame with rounded corners) */
@@ -1760,8 +1763,15 @@ static int ring_circle(const float *px, const float *py, const uint8_t *taken, i
 /* The ring's spans on row y (effect_rows), in screen columns from x0 to before x1: their count, 0-2. */
 static int ring_spans(const Engine *e, int y, int sp[2][2]) {
     float dy = ((float)y - e->ring_cy) * SDL_sqrtf(e->ring_a), ro = e->ring_outer, ri = e->ring_inner;
-    if (SDL_fabsf(dy) >= ro) return 0;
-    float h = SDL_sqrtf(ro * ro - dy * dy);
+    float h = SDL_fabsf(dy) < ro ? SDL_sqrtf(ro * ro - dy * dy) : -1;
+    if (e->ring_union) { /* two discs: the wider */
+        h = -1, ri = 0;
+        for (int k = 0; k < 2; k++) {
+            float d = ((float)y - e->ring_cy) * SDL_sqrtf(e->union_a[k]);
+            if (SDL_fabsf(d) < e->union_r[k]) h = SDL_max(h, SDL_sqrtf(e->union_r[k] * e->union_r[k] - d * d));
+        }
+    }
+    if (h < 0) return 0;
     int a = (int)SDL_lroundf(e->ring_cx - h), b = (int)SDL_lroundf(e->ring_cx + h);
     if (SDL_fabsf(dy) >= ri) {
         sp[0][0] = a, sp[0][1] = b;
@@ -1861,9 +1871,31 @@ static int top_cut(int y) {
     return top_box_rows && y >= top_box_rows - 1 && y > win_top && y < MENU_LINES && wy >= EDGE_WIDE && wy * 2 > shape_width(y + EDGE_TOP);
 }
 
-static int fit_ring_one(Engine *e, int top, int bottom, int keep_only) {
-    static float px[RING_POINTS_MAX], py[RING_POINTS_MAX];
-    static uint8_t taken[RING_POINTS_MAX], mark[RING_POINTS_MAX], right[RING_POINTS_MAX];
+/* The upright ellipse about (cx, cy) the points lie on, nearly all of them: its shape (a) and radius r. Least
+ * squares of dx^2 = r^2 - a dy^2, a line in dy^2. */
+static int ring_reshape(const float *px, const float *py, int n, float cx, float cy, float *a, float *r, int least) {
+    if (n < least) return 0;
+    double mg = 0, mf = 0, sgg = 0, sgf = 0;
+    for (int i = 0; i < n; i++) mg += (py[i] - cy) * (py[i] - cy), mf += (px[i] - cx) * (px[i] - cx);
+    mg /= n, mf /= n;
+    for (int i = 0; i < n; i++) {
+        double g = (py[i] - cy) * (py[i] - cy) - mg, f = (px[i] - cx) * (px[i] - cx) - mf;
+        sgg += g * g, sgf += g * f;
+    }
+    if (sgg <= 0) return 0;
+    double na = -sgf / sgg, rr = mf + na * mg;
+    if (na < 0.1 || na > 10 || rr <= 0) return 0;
+    float nr = (float)SDL_sqrt(rr);
+    int on = 0;
+    for (int i = 0; i < n; i++) on += on_circle(px[i], py[i], cx, cy, (float)na, nr);
+    if (on * 100 < n * 90) return 0;
+    *a = (float)na, *r = nr;
+    return 1;
+}
+
+/* The ring's windows' edges on lines top to bottom that the screen's sides do not cut: their count (right: a span's
+ * left edge, going away from the centre on the right). */
+static int ring_points(const Engine *e, int top, int bottom, float *px, float *py, uint8_t *right) {
     int n = 0, x[2];
     for (int y = top; y <= bottom; y++) {
         for (int w = 0; w < 2; w++) {
@@ -1871,6 +1903,13 @@ static int fit_ring_one(Engine *e, int top, int bottom, int keep_only) {
             for (int s = 0; s < 2; s++) if (x[s] > 0 && x[s] < SCREEN_W) px[n] = (float)x[s], py[n] = (float)y, right[n] = !s, n++;
         }
     }
+    return n;
+}
+
+static int fit_ring_one(Engine *e, int top, int bottom, int keep_only) {
+    static float px[RING_POINTS_MAX], py[RING_POINTS_MAX];
+    static uint8_t taken[RING_POINTS_MAX], mark[RING_POINTS_MAX], right[RING_POINTS_MAX];
+    int n = ring_points(e, top, bottom, px, py, right);
     float cx = e->ring_cx, cy = e->ring_cy, ra = e->ring_a, r = 0, r2 = 0;
     int a = 0, b = 0, fresh = 0;
     if (e->ring_keep) {
@@ -1883,6 +1922,14 @@ static int fit_ring_one(Engine *e, int top, int bottom, int keep_only) {
         a = ring_radius(px, py, n, cx, cy, ra, 1, mark, &r);
         if (a) b = ring_radius(px, py, n, cx, cy, ra, 2, mark, &r2);
         if (b < 3) b = 0;
+        /* Its shape may be off where the frames before showed little of it: Explosion's wide oval, fitted from its top
+         * arcs as a circle, showed last as its bottom tips alone, which lay on no circle about its centre; dropped,
+         * they went on below the screen along their slopes, a wedge out to the picture's corner. Its edges, all on one
+         * ellipse about the centre kept, are that shape. */
+        if ((a + b) * 100 < n * 90 && ring_reshape(px, py, n, cx, cy, &ra, &r, RING_MIN)) {
+            memset(mark, 1, (size_t)n);
+            a = n, b = 0;
+        }
         if ((a + b) * 100 < n * 90) a = b = 0;
     }
     if (!a) {
@@ -1949,6 +1996,41 @@ static int fit_ring_one(Engine *e, int top, int bottom, int keep_only) {
  * frame, Flare's oval, cut by the tech's name box and the menu, took another centre each time. */
 static RingShape ring_shape(const Engine *e) { return (RingShape){e->ring_cx, e->ring_cy, e->ring_a, e->ring_width, e->ring_keep}; }
 static void set_ring_shape(Engine *e, RingShape r) { e->ring_cx = r.cx, e->ring_cy = r.cy, e->ring_a = r.a, e->ring_width = r.width, e->ring_keep = r.keep; }
+/* Two discs about the ring's centre shown at once, each line the wider of their spans: Explosion shows a circle, an
+ * upright oval and a wide one in turn, and on some frames the two ovals together, a cross. Fitting no one ring, the
+ * cross went on beyond the screen along the slopes of its last lines, its ends pointed. The lines nearer the centre
+ * than some distance are then the wide disc's, the rest the tall one's, each group's edges on one ellipse. */
+enum { UNION_MIN = 6 }; /* edges for each disc */
+static int fit_ring_union(Engine *e, int top, int bottom) {
+    static float px[RING_POINTS_MAX], py[RING_POINTS_MAX], qx[2][RING_POINTS_MAX], qy[2][RING_POINTS_MAX];
+    static uint8_t right[RING_POINTS_MAX];
+    if (!e->ring_keep || e->ring_width) return 0;
+    int n = ring_points(e, top, bottom, px, py, right);
+    if (n < RING_MIN) return 0;
+    float cx = e->ring_cx, cy = e->ring_cy, far = 0;
+    for (int i = 0; i < n; i++) far = SDL_max(far, SDL_fabsf(py[i] - cy));
+    for (int d = 1; d < (int)far; d++) {
+        int m[2] = {0, 0};
+        for (int i = 0; i < n; i++) {
+            int k = SDL_fabsf(py[i] - cy) >= (float)d;
+            qx[k][m[k]] = px[i], qy[k][m[k]] = py[i], m[k]++;
+        }
+        float a[2], r[2];
+        if (m[0] < UNION_MIN || m[1] < UNION_MIN) continue;
+        if (!ring_reshape(qx[0], qy[0], m[0], cx, cy, &a[0], &r[0], UNION_MIN) || !ring_reshape(qx[1], qy[1], m[1], cx, cy, &a[1], &r[1], UNION_MIN)) continue;
+        /* A cross: the inner lines' disc the wider, the outer lines' the taller. */
+        if (r[0] <= r[1] + RING_TOLERANCE || r[1] / SDL_sqrtf(a[1]) <= r[0] / SDL_sqrtf(a[0]) + RING_TOLERANCE) continue;
+        Engine ring = *e;
+        ring.ring = ring.ring_union = 1;
+        for (int k = 0; k < 2; k++) ring.union_a[k] = a[k], ring.union_r[k] = r[k];
+        if (!ring_matches(&ring, top, bottom)) continue;
+        e->ring = e->ring_union = 1, e->ring_keep = RING_KEEP;
+        for (int k = 0; k < 2; k++) e->union_a[k] = a[k], e->union_r[k] = r[k];
+        return 1;
+    }
+    return 0;
+}
+
 static int fit_ring(Engine *e, int top, int bottom) {
     RingShape old = ring_shape(e);
     if (fit_ring_one(e, top, bottom, 1)) return 1;
@@ -1957,6 +2039,7 @@ static int fit_ring(Engine *e, int top, int bottom) {
         if (fit_ring_one(e, top, bottom, 1)) return e->ring_alt = old, 1;
         set_ring_shape(e, old);
     }
+    if (fit_ring_union(e, top, bottom)) return 1;
     if (!fit_ring_one(e, top, bottom, 0)) return 0;
     if (old.keep && (SDL_fabsf(e->ring_cx - old.cx) + SDL_fabsf(e->ring_cy - old.cy) > 4 || SDL_fabsf(e->ring_a - old.a) > 0.25f * old.a))
         e->ring_alt = old;
@@ -2401,7 +2484,7 @@ static void engine_frame_start(Engine *e) {
         }
         if (e->rows) memset(ui_frame, 0, sizeof ui_frame), memset(ui_stays, 0, sizeof ui_stays), memset(ui_placed, 0, sizeof ui_placed);
         if (e->rows && hd_on) memset(hd_ui, 0, sizeof hd_ui);
-        e->band_rows = e->ring = e->rays = 0;
+        e->band_rows = e->ring = e->rays = e->ring_union = 0;
         e->lines_top[1] = e->lines_top[0], e->lines_bottom[1] = e->lines_bottom[0];
         e->lines_top[0] = SCREEN_H, e->lines_bottom[0] = -1; /* none yet */
         if (e->lines_top[1] == SCREEN_H) e->rays_seen = 0, e->ring_alt.keep = 0; /* no effect last frame */
