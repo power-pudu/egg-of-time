@@ -1394,7 +1394,11 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
         }
         if (ok[2] && !d[2]) {
             for (int bg = 0; bg < 4; bg++) rates.still[bg][a] += ok[bg] ? d[bg] : 0;
-            for (int bg = 0; bg < 4 && !a; bg++) sideways_bgs |= (ok[bg] && d[bg] && (io_get16(0x08 + 2 * bg) & 0xC000) == 0x4000) << bg;
+            /* Blended over the room only: the Fair's portal lights (BG0 behind the trees, cut by a window) drift
+             * sideways too, and drawn whole beside the screen they showed through the Steam edges' gaps in the trees. */
+            uint16_t bld = io_get16(0x50);
+            for (int bg = 0; bg < 4 && !a; bg++)
+                sideways_bgs |= (ok[bg] && d[bg] && (io_get16(0x08 + 2 * bg) & 0xC000) == 0x4000 && ((bld >> 6) & 3) == 1 && (bld >> bg & 1)) << bg;
             rates.still_n[a]++;
         }
         if (ok[2] && d[2]) {
