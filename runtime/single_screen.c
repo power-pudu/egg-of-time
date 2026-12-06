@@ -193,6 +193,7 @@ static uint32_t title_held; /* keys held since before the title started: not a p
 /* ov003: a battle won, 0 from its start (cleared with the battle's state), 1 from its last enemy's fall to its end
  * (set by 0x02143cf0, before the fanfare and the results' texts). */
 #define BATTLE_WON 0x02119520u
+#define BATTLE_ACTING GAME_ADDR(0x0211af6bu, 0x0211af8bu) /* ov000: the member being commanded (0-2), 0xff: none */
 #define ARENA_RESULT 0x021465c0u /* ov013: after an Arena battle (the prize, "Return to the stables.") */
 #define ARENA_SHOP_BUY 0x2a4e /* the Arena's shop: its Buy button's sprite is shown (byte), on Buy / Sell only */
 
@@ -2438,7 +2439,9 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
-    int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON); /* the results ("Earned 6 EXP."): no menu left */
+    /* the results ("Earned 6 EXP."): no menu left. The flag can come before a menu is done with (an enemy felled by
+     * a counter while a member's target choice was open: the game still takes it), so not while one is commanded. */
+    int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON) && rt_r8(BATTLE_ACTING) > 2;
     int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
     SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);
     SDL_SetAtomicInt(&battle_results, ds_battle && won);
