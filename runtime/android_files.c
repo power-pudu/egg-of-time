@@ -309,6 +309,22 @@ int android_storage_screen(uint32_t (*extra_keys)(Uint64 now)) {
     return show_note(extra_keys);
 }
 
+int android_view_rom(char *out, size_t n) {
+    out[0] = 0;
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass cls = NULL;
+    jmethodID m = env ? method(env, &cls, "viewRom", "()Ljava/lang/String;") : NULL;
+    jstring s = m ? (jstring)(*env)->CallStaticObjectMethod(env, cls, m) : NULL;
+    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), s = NULL;
+    if (s) {
+        const char *c = (*env)->GetStringUTFChars(env, s, NULL);
+        if (c) snprintf(out, n, "%s", c), (*env)->ReleaseStringUTFChars(env, s, c);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    return out[0] != 0;
+}
+
 void android_set_portrait(int on) {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jclass cls = NULL;

@@ -101,6 +101,16 @@ public class EggActivity extends SDLActivity {
         }
     }
 
+    /* The ROM the app was opened with (ACTION_VIEW: a frontend's launch), as SDL opens it: a content:// URI as it is,
+     * a file:// one as its path; null if it was not. */
+    public static String viewRom() {
+        Activity a = SDL.getContext();
+        Intent i = a != null ? a.getIntent() : null;
+        Uri u = i != null && Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : null;
+        if (u == null) return null;
+        return "file".equals(u.getScheme()) ? u.getPath() : u.toString();
+    }
+
     /* The player's folder at the top of the shared storage. */
     public static String sharedFolder() {
         return Environment.getExternalStorageDirectory().getAbsolutePath() + "/EggOfTime";

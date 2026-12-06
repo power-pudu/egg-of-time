@@ -38,6 +38,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "android_files.h"
 #include "controls.h"
 #include "dispatch.h"
 #include "display.h"
@@ -382,6 +383,15 @@ static int load_rom(const char *rom_arg, int release) {
         }
         return ok;
     }
+#ifdef __ANDROID__
+    /* Opened with a ROM (a frontend's launch): it, when none is kept yet, instead of the picker. The read access
+     * the URI gives lasts as long as the activity: the ROM is copied to rom/ below. */
+    char view[1024];
+    if (!ok && android_view_rom(view, sizeof view)) {
+        rt_log("rom: opened with %s", view);
+        ok = rt_load_rom(view);
+    }
+#endif
     for (;;) {
         if (!ok && !pick_rom()) return 0;
         sha1_hex(rt_rom.data, rt_rom.size, rom_sha);

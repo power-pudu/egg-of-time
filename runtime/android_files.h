@@ -20,6 +20,9 @@ void android_files_log(void);
  * extra_keys: as game_build_choose's. 0 if the player closed the window. */
 int android_storage_screen(uint32_t (*extra_keys)(Uint64 now));
 
+/* The ROM the app was opened with (a frontend's ACTION_VIEW): a content:// URI or a path, in out; 0 if none. */
+int android_view_rom(char *out, size_t n);
+
 /* The activity turned upright (Portrait) or to landscape, either way up; nothing off Android. */
 void android_set_portrait(int on);
 
