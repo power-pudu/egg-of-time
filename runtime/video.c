@@ -188,6 +188,7 @@ typedef struct Engine {
     uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
+    uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
     uint8_t overlay_bgs;     /* widescreen: pictures fixed to the screen blended over the room (a haze, a light): their
                               * margins go on as their edge columns and rows. Reflected, the haze over the snowy cliffs
                               * (location 0x189, BG0 with a clear hole around the party's ledge) showed the hole again
@@ -559,9 +560,19 @@ static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint1
  * battle effect sets the windows line by line (ws_window_lines), so menus and other layers are left alone.
  * Unscrolled both ways: the ice of Ice II is one picture on such a map that the scroll slides onto the enemy, and
  * landed (scroll 0, 464) it was reflected, standing beside itself on both sides. */
+static uint32_t map_key(const Engine *e, int bg, uint32_t dispcnt) {
+    uint16_t cnt = reg16(e, 0x08 + 2 * bg);
+    uint32_t scr = ((cnt >> 8) & 0x1F) * 0x800u + (e->id ? 0 : ((dispcnt >> 27) & 7) * 0x10000u), h = 2166136261u ^ scr;
+    for (uint32_t i = 0; i < 0x800; i += 2) h = (h ^ vr16(e->bg, e->bg_mask, scr + i)) * 16777619u;
+    return h;
+}
+/* A map shown as it was before the effect set the windows is the room's (a battle room as small as the DS screen, on
+ * such a map), moved by the view like the rest of it: reflected and unmoved, the room's middle stood apart from its
+ * sides as an attack began, zoomed out (room_map). */
 static int picture_256(const Engine *e, int bg, uint32_t dispcnt) {
     uint16_t cnt = reg16(e, 0x08 + 2 * bg);
     if ((cnt & 0x4000) == 0 || (reg16(e, 0x10 + 4 * bg) & 0x1FF) || (reg16(e, 0x12 + 4 * bg) & 0x1FF)) return 0;
+    if (map_key(e, bg, dispcnt) == e->room_map[bg]) return 0;
     uint32_t scr = ((cnt >> 8) & 0x1F) * 0x800u + (e->id ? 0 : ((dispcnt >> 27) & 7) * 0x10000u);
     int blocks = (cnt & 0x8000) ? 2 : 1, drawn = 0;
     uint16_t blank = vr16(e->bg, e->bg_mask, scr + 0x800);
@@ -2547,6 +2558,7 @@ static void engine_frame_start(Engine *e) {
             e->hdma_bgs = e->margin ? (uint8_t)ws_hdma_bgs() : 0;
             e->mirror_bg = 0;
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
+            for (int bg = 0; bg < 4 && e->margin && !win_ext_on; bg++) e->room_map[bg] = map_key(e, bg, dispcnt);
             if (e->margin) e->mirror_bg |= (uint8_t)ws_picture_bgs();
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
