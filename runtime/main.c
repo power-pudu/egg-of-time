@@ -555,7 +555,6 @@ int main(int argc, char **argv) {
     Uint64 bui_a_from = 0, bui_a_until = 0, bui_a_ms = 0; /* a command picked with A: held from that frame, till then */ /* the state pressed in */
     int bui_entry = -1, bui_on_list = 0; /* the list's entry pressed (-1: a button); the press began on the list */
     int bui_tx = 0, bui_ty = 0; /* the touch the runtime holds until bui_touch_until: the tap or its second */
-    int bui_seen = 0, bui_seen_x = 0, bui_seen_y = 0; /* the target tapped once (shown, not chosen), its point */
     uint64_t bui_release = 0, bui_touch_from = 0; /* shown_serial when the tap's touch ended; began */
     Uint64 bui_touch_until = 0;
     uint32_t pad_prev = 0;
@@ -701,13 +700,9 @@ int main(int argc, char **argv) {
                 if (act == BUI_HIT_COMMAND) bui_tap = 1, bui_state = display_battle_state();
                 bui_on_list = act == BUI_HIT_ENTRY, bui_entry = bui_on_list ? bx : -1;
                 if (act == BUI_HIT_TOUCH || act == BUI_HIT_SWITCH) bui_bx = bx, bui_by = by, bui_state = display_battle_state();
-                /* A target: the first tap only shows it (the game's hand on it, its name above), one touch, or none if
-                 * the game's cursor is on it already (a touch on the lit one chooses it); a tap on the one shown, once
-                 * it is lit, chooses it (the one lit: its point moves a pixel with the frame). */
-                if (act == BUI_HIT_TOUCH && bui_state == BUI_TARGETS && !(lit && bui_seen && display_battle_lit_at(bui_seen_x, bui_seen_y))) {
-                    bui_seen = 1, bui_seen_x = bx, bui_seen_y = by, bui_once = 1;
-                    if (lit) bui_tap = 0;
-                }
+                /* A target other than the lit one: the tap only shows it (the game's hand on it, its name above), one
+                 * touch; a tap on the lit one chooses it. */
+                if (act == BUI_HIT_TOUCH && bui_state == BUI_TARGETS && !lit) bui_once = 1;
             }
             if (battle_list_finger(1, bui_on_list, row, now_ms)) bui_tap = 0;
             else if (act == BUI_HIT_RUN || act == BUI_HIT_BACK) bui_action = act;
@@ -748,8 +743,6 @@ int main(int argc, char **argv) {
         if (battle_ui && bui_touch_until && (now_ms < bui_touch_until || shown_serial < bui_touch_from + HOLD_FRAMES))
             touching = 1, tx_ = bui_tx, ty_ = bui_ty;
         bui_pressed = battle_ui && down;
-        int bui_now = display_battle_state(); /* each target choice starts with none shown (NONE: a frame not read) */
-        if (bui_now != BUI_TARGETS && bui_now != BUI_NONE) bui_seen = 0;
         if (!battle_ui) bui_tap = bui_tapped = bui_wait = 0, bui_touch_until = 0;
         if (menu_touch) {
             /* the menu's: not the game's */
