@@ -943,7 +943,7 @@ static int text_span(const uint32_t *top, int y0, int h, int x0, int x1, int *fr
 /* The top screen's time and gold bar at row y of the main screen (Main Menu and Save pages): emptied with its own
  * text-free middle (x 95-184: the time ends by x 92, 7 digits of gold start from x 191), then TIME and the time
  * at the left (5 columns apart, as the gold and its G), the location (the panel above the bar, x 128-255 rows
- * 136-167, when there: the Save page's empty files have none) centred, the gold at the right. */
+ * 136-167, when there: the Save page's empty files have none) between them, the gold at the right. */
 static void menu_bar(uint32_t *main, const uint32_t *top, int y) {
     blit(main, 0, y, top, 0, BAR_Y, SCREEN_W, BAR_H);
     for (int x = 4; x < SCREEN_W - 4; x += 90) blit(main, x, y, top, 95, BAR_Y, SDL_min(90, SCREEN_W - 4 - x), BAR_H);
@@ -954,9 +954,23 @@ static void menu_bar(uint32_t *main, const uint32_t *top, int y) {
     blit(main, SCREEN_W - 6 - wg, y + BAR_TEXT, top, fg, BAR_Y + BAR_TEXT, wg, 9);   /* the gold and G */
     if (!panel_at(top, 200, 136)) return; /* the backdrop: its stone is the backdrop's colours in some designs */
     int f1 = 0, f2 = 0, w1 = text_span(top, 143, 7, 132, 252, &f1), w2 = text_span(top, 154, 7, 132, 252, &f2);
-    int gap = w1 && w2 ? 4 : 0, x = (SCREEN_W - w1 - gap - w2) / 2;
-    if (w1) blit_text(main, x, y + BAR_TEXT, top, f1, 142, w1, 9); /* the text alone: the bar's stone around it */
-    if (w2) blit_text(main, x + w1 + gap, y + BAR_TEXT, top, f2, 153, w2, 9);
+    /* Between the time and the gold: on one line when it fits, else its two lines one above the other (the bar's
+     * 23 rows hold two text rows), each centred, kept off the time and the gold when it can be. */
+    int left = 6 + wt + 3 + wv + 4, right = SCREEN_W - 6 - wg - 4;
+    int gap = w1 && w2 ? 4 : 0;
+    if (w1 + gap + w2 <= right - left) {
+        int x = (SCREEN_W - w1 - gap - w2) / 2;
+        x = SDL_max(left, SDL_min(x, right - w1 - gap - w2));
+        if (w1) blit_text(main, x, y + BAR_TEXT, top, f1, 142, w1, 9); /* the text alone: the bar's stone around it */
+        if (w2) blit_text(main, x + w1 + gap, y + BAR_TEXT, top, f2, 153, w2, 9);
+        return;
+    }
+    const int rows[2] = {y + 3, y + 12}, from[2] = {f1, f2}, src[2] = {142, 153}, w[2] = {w1, w2};
+    for (int i = 0; i < 2; i++) {
+        int x = (SCREEN_W - w[i]) / 2;
+        if (w[i] <= right - left) x = SDL_max(left, SDL_min(x, right - w[i]));
+        if (w[i]) blit_text(main, x, rows[i], top, from[i], src[i], w[i], 9);
+    }
 }
 
 static void compose_menu(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
