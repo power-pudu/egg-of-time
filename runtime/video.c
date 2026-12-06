@@ -201,6 +201,7 @@ typedef struct Engine {
     uint64_t solid_key[4];   /* solid_256's last answer by BG this frame, and the registers it was for */
     uint8_t solid_val[4];
     uint8_t frame_solid;     /* widescreen: BG0/BG1 one-tile overlays (solid_256) as the frame started */
+    uint16_t open_backdrop;  /* widescreen: the backdrop as it last was while no window showed it alone (see mix) */
     uint8_t half_rows[4];    /* zoom out, this line: by BG, its 512x512 map's 256-row halves drawn 256 wide (half_256) */
     uint64_t half_key[4];    /* half_256's last answer by BG this frame, and the registers it was for */
     uint8_t half_val[4];
@@ -2240,15 +2241,27 @@ static void effect_rows(Engine *e) {
             break;
         }
     }
+    /* Unless they lie on the ring kept from the frames before: Fire 2's ring, leaving the screen at its bottom, shows
+     * last as its arcs' tips on lines 190 and 191 alone; taken as leftovers, the ring was dropped and those tips went
+     * on below the screen along their slopes, two red wedges out to the picture's corners. */
+    int all_top = top, all_bottom = SCREEN_H - 1;
+    while (all_top < SCREEN_H && WIN_EMPTY(all_top)) all_top++;
+    while (all_bottom >= all_top && WIN_EMPTY(all_bottom)) all_bottom--;
     while (top < SCREEN_H && WIN_EMPTY(top)) top++;
     while (bottom >= top && WIN_EMPTY(bottom)) bottom--;
 #undef WIN_EMPTY
+    uint8_t wins = (reg16(e, 0x48) & 0x3F) == (reg16(e, 0x48) >> 8 & 0x3F) ? 3 : 1;
+    if (all_bottom > bottom && (e->ring_fits & 2) && e->ring_keep && wins == e->ring_wins && fit_ring_one(e, all_top, all_bottom, 1)) {
+        e->ring_fits |= 1;
+        e->band_top = all_top, e->band_rows = all_bottom - all_top + 1;
+        e->band_period = ws_hdma_period(all_top, all_bottom);
+        return;
+    }
     if (top > bottom) { e->hang = 0; return; }
     /* A ring fits two frames running: Rainbow Storm's clouds' oval fits one now and then. Or every other frame,
      * steadily: Flare shows its growing disc and an oval in turn, and its disc, fitted on every other frame alone,
      * was drawn as the game cut it, flat at the battle menu. */
     /* The ring is both windows where they show the same layers (an enemy's Rainbow Beam), else WIN0 alone. */
-    uint8_t wins = (reg16(e, 0x48) & 0x3F) == (reg16(e, 0x48) >> 8 & 0x3F) ? 3 : 1;
     if (wins != e->ring_wins) e->ring_keep = e->ring_alt.keep = 0, e->ring_width = 0;
     e->ring_wins = wins;
     if (fit_ring(e, top, bottom) && (e->ring_fits |= 1, e->ring_fits & 2 || (e->ring_fits & 0x15) == 0x15 || (e->ring = 0))) {
@@ -2415,6 +2428,11 @@ static void engine_frame_start(Engine *e) {
         memset(e->solid_key, 0xFF, sizeof e->solid_key);
         memset(e->half_key, 0xFF, sizeof e->half_key);
         e->frame_solid = 0;
+        { /* windows that leave out layers inside them show the backdrop there, an effect's colour (Fire 2's red ring) */
+            uint16_t in = reg16(e, 0x48), out = reg16(e, 0x4A);
+            int reveal = (dispcnt & 0xE000) && ((in & 0x3F) != (out & 0x3F) || (in >> 8 & 0x3F) != (out & 0x3F) || (out >> 8 & 0x3F) != (out & 0x3F));
+            if (!reveal) e->open_backdrop = pal16(e->pal);
+        }
         for (int bg = 0; bg < 2 && e->margin; bg++) e->frame_solid |= (uint8_t)(solid_256(e, bg, dispcnt) << bg);
         if (e->id == !a_top) {
             /* The view stops at the room's ends, as far as it is shown (not the guard columns and rows); with Fill screen
@@ -2956,6 +2974,12 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         if (obj_p < 4 && found < want) {
             layer[found] = 4; col[found] = o->color[x] & 0x7FFF; found++;
         }
+        /* Off the screen, outside the windows, a gap in the layers shows the backdrop as it was before windows showed
+         * it alone: there the game's layers would cover it, as they do the screen. Fire 2 turns the backdrop red, its
+         * ring that colour seen through the window; the rows above the screen, where the battle's dark layer has a
+         * gap in its map, showed a red square at the top of the picture. */
+        if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
+            for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
         uint16_t c = col[0];
         if (e->track_top && !pass && x - m == wx) {
             int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
@@ -3789,6 +3813,12 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                     }
                 }
             }
+            /* Off the screen, outside the windows, a gap in the layers shows the backdrop as it was before windows showed
+             * it alone: there the game's layers would cover it, as they do the screen. Fire 2 turns the backdrop red, its
+             * ring that colour seen through the window; the rows above the screen, where the battle's dark layer has a
+             * gap in its map, showed a red square at the top of the picture. */
+            if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
+                for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
             uint16_t c = col[0];
             if (e->track_top && !pass && x - m == wx) {
                 int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
