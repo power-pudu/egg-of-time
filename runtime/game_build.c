@@ -264,10 +264,6 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         k += got;
     }
     SDL_Gamepad *pad = NULL;
-    int pads = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&pads);
-    if (ids && pads > 0) pad = SDL_OpenGamepad(ids[0]);
-    SDL_free(ids);
     uint32_t held = ~0u; /* keys held when the screen opens act only once released */
     int at = 0, chosen = -2, touch_held = 1; /* likewise a finger: a pick needs a new press */
     rt_log("choose: %s (at %llu ms)", count > 1 ? text[1] : text[0], (unsigned long long)SDL_GetTicks());
@@ -279,6 +275,15 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
     tap_since = SDL_GetTicksNS() + TAP_DELAY_MS * SDL_NS_PER_MS;
     while (chosen == -2) {
         if (!pump(NULL)) break;
+        /* The gamepad sought on every frame until one is open: one connected after the screen opened, or one Windows
+         * reports a moment after the start (#60), was never read. */
+        if (pad && !SDL_GamepadConnected(pad)) SDL_CloseGamepad(pad), pad = NULL;
+        if (!pad) {
+            int pads = 0;
+            SDL_JoystickID *ids = SDL_GetGamepads(&pads);
+            if (ids && pads > 0) pad = SDL_OpenGamepad(ids[0]);
+            SDL_free(ids);
+        }
         uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;
         held = keys;
         int tx, ty, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
@@ -290,8 +295,10 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
             if (hit >= 0) at = chosen = hit;
         }
         if (chosen != -2) break;
-        if (pressed & KEY_UP) at = (at + n - 1) % n;
-        if (pressed & KEY_DOWN) at = (at + 1) % n;
+        /* Held at the ends, not wrapped: with two choices a second DOWN (or a stick bouncing past its threshold) went
+         * back to the first, and "Go to the title screen" resumed the game (#60). */
+        if ((pressed & KEY_UP) && at > 0) at--;
+        if ((pressed & KEY_DOWN) && at < n - 1) at++;
         if (pressed & KEY_A) chosen = at;
         else if ((pressed & KEY_B) && cancel >= 0) chosen = cancel;
         show_choices(shown, k, choices, n, at);
