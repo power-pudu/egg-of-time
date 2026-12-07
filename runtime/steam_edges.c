@@ -572,6 +572,15 @@ static void lay(int bg, int tx, int ty, uint32_t entry, const uint8_t *px, const
 
 static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
+/* Whether the edges have a tile at metatile (r, c) on any plane: 1, or 2 where the room draws itself (no edge). */
+static int edge_cell(const uint8_t *ext, int w, int h, int r, int c) {
+    int mc = c - room.xoff;
+    if (mc >= room.left && mc <= room.right) return 2;
+    for (int plane = 0; plane < 4; plane++)
+        if (le16(ext + 2 + 2 * ((size_t)plane * w * h + (size_t)r * w + c))) return 1;
+    return 0;
+}
+
 /* own_tiles: the room's tiles where its metatiles are the Steam release's (else its pixels everywhere). */
 static void build_room(int own_tiles) {
     forget_edges();
@@ -642,6 +651,27 @@ static void build_room(int own_tiles) {
                     }
                 }
             }
+    }
+    /* Rows the edges leave empty beside the room, above or below the rows they fill (a tile in every column beside
+     * the room), take the nearest filled row's tiles, column by column: the Magic Mountain (location 0xa3) has none in
+     * its first two rows beside the room, which the DS screen shows as the scene raises the camera to the cave, and
+     * the zoomed out view had black corners there. */
+    int row0 = h, row1 = -1;
+    for (int r = 0; r < h; r++) {
+        int full = 1;
+        for (int c = 0; c < w && full; c++) full = edge_cell(ext, w, h, r, c) != 0;
+        if (full) row0 = r < row0 ? r : row0, row1 = r;
+    }
+    for (int r = 0; r < h && row1 >= 0 && room.grid[1] && room.grid[2] && room.grid[3]; r++) {
+        if (r >= row0 && r <= row1) continue;
+        int from = r < row0 ? row0 : row1;
+        for (int c = 0; c < w; c++) {
+            if (edge_cell(ext, w, h, r, c)) continue;
+            first = c < first ? c : first, last = c > last ? c : last;
+            for (int b = 1; b < 4; b++)
+                for (int k = 0; k < 4; k++)
+                    room.grid[b][(size_t)(2 * r + (k >> 1)) * 2 * w + 2 * c + (k & 1)] = room.grid[b][(size_t)(2 * from + (k >> 1)) * 2 * w + 2 * c + (k & 1)];
+        }
     }
     free(ext), free(table), free(hi_below);
     if (last < 0 || !room.grid[1] || !room.grid[2] || !room.grid[3]) return;
