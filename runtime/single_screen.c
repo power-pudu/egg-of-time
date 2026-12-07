@@ -2026,6 +2026,9 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
     /* The list under the panel: the whole list drawn from the game's data (extras_list.c), scrolled under the finger,
      * its buttons narrowed to the panel's width; until it is read, the game's four buttons (bands of 28 rows from row
      * 40) BESTIARY_ROW rows tall: the number's cell (x 16-47), the name (x 76-179), the button's end (x 200-207). */
+    /* The bottom screen's back button (x 224-255, rows 168-191) at the bottom left corner, over the monster: copied, a
+     * tap on it touches the game's. */
+    blit(main, 0, SCREEN_H - 24, bottom, SCREEN_W - 32, SCREEN_H - 24, 32, 24);
     enum { LX = 120, FIRST_Y = 38 };
     if (xl_frame(XL_BESTIARY, sc.obj, bottom, LX, BESTIARY_LIST_Y, SCREEN_H)) {
         int lw = xl_width();
