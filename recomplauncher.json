@@ -3,6 +3,7 @@
   "format": 1,
   "name": "Egg of Time",
   "repo": "power-pudu/egg-of-time",
+  "retroachievements": true,
   "inputs": [
     {
       "id": "game",
