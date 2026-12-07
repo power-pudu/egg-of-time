@@ -2016,10 +2016,20 @@ static int bestiary_ink(uint32_t p) {
  * and 251-254), its granite inside darkening downwards. */
 enum { BP_X0 = 121, BP_X1 = 255, BP_Y0 = 24, BP_Y1 = 191, BP_F = 4 };
 
-/* The panel's pixel at (x, y) with its text and icons taken out: the granite of the same row 32 columns over. */
+/* The panel's pixel at (x, y) with its text and icons taken out: in its column, the run of text or icon it is in
+ * replaced by the granite as many rows below or above it (a block moved whole keeps the granite's grain; a row of
+ * icons can be clear nowhere across). */
 static const uint32_t *bestiary_granite(const uint32_t *top, int x, int y) {
-    for (int k = 0; k < 4 && bestiary_ink(top[y * SCREEN_W + x]); k++)
-        x = BP_X0 + BP_F + (x - BP_X0 - BP_F + 32) % (BP_X1 - BP_X0 - 2 * BP_F);
+    enum { G0 = BP_Y0 + BP_F, G1 = BP_Y1 - BP_F };
+    if (!bestiary_ink(top[y * SCREEN_W + x])) return &top[y * SCREEN_W + x];
+    int r0 = y, r1 = y + 1;
+    while (r0 > G0 && bestiary_ink(top[(r0 - 1) * SCREEN_W + x])) r0--;
+    while (r1 < G1 && bestiary_ink(top[r1 * SCREEN_W + x])) r1++;
+    for (int k = 1; k * (r1 - r0) < G1 - G0; k++)
+        for (int s = 1; s >= -1; s -= 2) {
+            int v = y + s * k * (r1 - r0);
+            if (v >= G0 && v < G1 && !bestiary_ink(top[v * SCREEN_W + x])) return &top[v * SCREEN_W + x];
+        }
     return &top[y * SCREEN_W + x];
 }
 
@@ -2058,8 +2068,9 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
             for (int x = X0; x < X1 && !any; x++) any = bestiary_ink(top[y1 * SCREEN_W + x]);
             if (!any) break;
         }
-        /* a run shorter than a line of text is part of an icon's line (rows of an icon without colour): joined */
-        if (n && y - (ly[n - 1] + lh[n - 1]) <= 3 && (lh[n - 1] < 8 || y1 - y < 8)) lh[n - 1] = y1 - ly[n - 1];
+        /* a run shorter than a line of text (its glyphs 7 rows) right against another is part of an icon's line (rows
+         * of an icon without colour): joined */
+        if (n && y - (ly[n - 1] + lh[n - 1]) <= 1 && (lh[n - 1] < 5 || y1 - y < 5)) lh[n - 1] = y1 - ly[n - 1];
         else ly[n] = y, lh[n] = y1 - y, n++;
         y = y1;
     }
