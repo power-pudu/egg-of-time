@@ -409,23 +409,27 @@ static uint32_t room_print(uint32_t scroll) {
     return h;
 }
 
-/* The room's place on screen, along axis (0 x, 1 y), in pixels: the camera's (CAMERA), unless a scene pans the BGs
- * with it held. Frog's opening of the Magic Mountain (location 0xa3) moves layer 0's camera (+4, +8: its top-left
- * tile) and the BGs 80 px right and 32 up with CAMERA still at 0, 48: taken at CAMERA, the view's shift kept the view
- * at the room's left end, its right side went past the Steam room edges into black and the ring's streaks, and BG3,
- * the layer's rows above the bounds in its view, was taken for a picture. A pan is layer 0's camera leaving CAMERA's
- * tile after agreeing with it in this room (room_print): at Giga Gaia's summit (0x18d) they never agree, CAMERA held
- * apart while the ground slides under the sky, and it stays the view. The place is then BG2's, from layer 0's camera
- * and BG2's scroll against its ring origin (+0x8e, +0x8f; a tile ahead in RAM for a frame at each tile). */
+/* The room's place on screen, along axis (0 x, 1 y), in pixels: the camera's (CAMERA), unless a scene pans every
+ * layer of the room with it held. Frog's opening of the Magic Mountain (location 0xa3) moves layer 0's camera (+4,
+ * +8: its top-left tile) and every BG 32 px up with CAMERA still at 0, 48: taken at CAMERA, the view's shift kept
+ * the view where it was, and the rows above the room's bounds the game showed were cut black. Its move 80 px right
+ * before is layer 0's alone (BG2), the mountain on layer 1 (BG3) still: no pan, the view stays (followed, the
+ * mountain slid left under the party, which the DS keeps centred). A pan is layer 0's camera leaving CAMERA's tile
+ * after agreeing with it in this room (room_print), layer 1 going along (layer_dc, layer_dr as they were then): at
+ * Giga Gaia's summit (0x18d) they never agree, CAMERA held apart while the ground slides under the sky. The place
+ * is then BG2's, from layer 0's camera and BG2's scroll against its ring origin (+0x8e, +0x8f; a tile ahead in RAM
+ * for a frame at each tile). */
 static int room_view(int axis) {
     static uint32_t agreed[2];
+    static int apart[2]; /* layer 1 off layer 0 then */
     int cam = (int16_t)rt_r16(CAMERA + 2 * axis);
     uint32_t scroll = rt_r32(SCROLL);
     if (!ram_ptr(scroll)) return cam;
     int tile = rt_r16(scroll + 4 + 4 * axis), ofs = io_get16(0x18 + 2 * axis) & 511, ring = axis ? 31 : 63;
+    int l1 = axis ? layer_dr[1] : layer_dc[1];
     uint32_t print = room_print(scroll);
-    if (tile == cam >> 3) agreed[axis] = print;
-    if (agreed[axis] != print || tile == cam >> 3) return cam;
+    if (tile == cam >> 3) agreed[axis] = print, apart[axis] = l1;
+    if (agreed[axis] != print || tile == cam >> 3 || l1 != apart[axis]) return cam;
     int d = (((ofs >> 3) - rt_r8(scroll + 0x8e + axis) + 1) & ring) - 1; /* BG2 on its ring origin, or a tile off it */
     if ((io_get16(0x0c) >> 14) != 1 || d > 1) return cam;
     return (tile + d) * 8 + (ofs & 7);
