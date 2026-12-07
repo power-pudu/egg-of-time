@@ -1153,6 +1153,8 @@ typedef struct CloudStep { uint16_t hofs, vofs; uint8_t kx, ky; int16_t lag_x, l
 static CloudStep cloud_steps[2];
 static int cloud_age; /* frames ws_world_clouds may still use them */
 static void game_world_clouds(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0210b85cu, 0x0210b87cu)); } /* the original */
+static void world_followers(void);
+
 void rt_ws_world_clouds(CPU *cpu) {
     uint32_t entry = GAME_ADDR(0x0210b85cu, 0x0210b87cu), obj = rt_r32(rt_r32(entry + 0x1a8)), flags = rt_r32(entry + 0x1ac);
     uint32_t at = obj + 0x22 + (rt_r8(obj + 0x4e) | rt_r8(obj + 0x4f) << 8); /* before the routine: the caller's index */
@@ -1161,6 +1163,7 @@ void rt_ws_world_clouds(CPU *cpu) {
         cloud_steps[0].lag_x = (int16_t)(rt_r8(obj + 0x1bf1) | rt_r8(obj + 0x1bf2) << 8),
         cloud_steps[0].lag_y = (int16_t)(rt_r8(obj + 0x1bf3) | rt_r8(obj + 0x1bf4) << 8);
     game_world_clouds(cpu);
+    world_followers();
     if (!fresh || !(rt_r8(flags) & 2)) return;
     unsigned c = rt_r8(at);
     cloud_steps[1] = cloud_steps[0];
@@ -1180,6 +1183,7 @@ void rt_ws_world_clouds(CPU *cpu) {
 #define WALK_STEPS 0x02124008u
 static int walk_diagonal; /* this step's diagonal: 1 its X step added, 2 its Y step */
 static int walk_again;    /* testing a step again: the routines as they are */
+static uint16_t walk_lead; /* the leader's block in the world's object (its index as the walk runs) */
 
 static uint16_t var16(uint32_t at) { return (uint16_t)(rt_r8(at) | rt_r8(at + 1) << 8); }
 static void set_var16(uint32_t at, uint16_t v) { rt_w8(at, (uint8_t)v), rt_w8(at + 1, (uint8_t)(v >> 8)); }
@@ -1188,6 +1192,7 @@ static uint32_t walk_object(void) { return rt_r32(rt_r32(WALK_STEPS + 0x18c)); }
 void rt_ws_world_walk(CPU *cpu) {
     if (!cpu->resume_pc && !walk_again) {
         uint32_t obj = walk_object(), at = obj + var16(obj + 0x4e), keys = ss_game_keys(rt_keys);
+        walk_lead = var16(obj + 0x4e);
         int sx = (keys & 0x10 ? 1 : 0) - (keys & 0x20 ? 1 : 0), sy = (keys & 0x80 ? 1 : 0) - (keys & 0x40 ? 1 : 0);
         uint16_t dx = var16(at + 0x1c), dy = var16(at + 0x20);
         walk_diagonal = 0;
@@ -1272,6 +1277,37 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
         return 1;
     }
     return 0;
+}
+
+/* The party following on the world map: each member walks after a point of the leader's trail (its block +0x2a,
+ * +0x2c; the leader's block +0x40 and +0x80 theirs, X +0x14, Y +0x18), a pixel a frame on one axis, the other once
+ * that one is reached. The game's leader walks one axis at a time, so its trail never leaves a member off on both;
+ * walking diagonally (rt_ws_world_walk) it does, and a member walked an L there at half the leader's pace, left
+ * behind. A member that stepped on one axis with its point off on the other too steps on that one as well, as far.
+ * Once a frame (the clouds' routine runs every frame on the world map). */
+static void world_followers(void) {
+    static uint64_t frame;
+    static uint32_t last_obj;
+    static int16_t last[2][2];
+    if (frame == rt_frame_count) return;
+    frame = rt_frame_count;
+    if (!rt_overlay_resident(5)) return;
+    uint32_t obj = walk_object();
+    if (obj >> 24 != 0x02) return;
+    if (!walk_lead) return;
+    uint32_t lead = obj + walk_lead;
+    for (int k = 0; k < 2; k++) {
+        uint32_t b = lead + 0x40u * (uint32_t)(k + 1);
+        int x = (int16_t)var16(b + 0x14), y = (int16_t)var16(b + 0x18), tx = (int16_t)var16(b + 0x2a), ty = (int16_t)var16(b + 0x2c);
+        int mx = x - last[k][0], my = y - last[k][1];
+        if (last_obj == obj && (!mx) != (!my) && abs(mx + my) <= 2) {
+            int s = abs(mx + my);
+            if (!mx && tx != x) x += tx > x ? (s < tx - x ? s : tx - x) : -(s < x - tx ? s : x - tx), set_var16(b + 0x14, (uint16_t)x);
+            else if (!my && ty != y) y += ty > y ? (s < ty - y ? s : ty - y) : -(s < y - ty ? s : y - ty), set_var16(b + 0x18, (uint16_t)y);
+        }
+        last[k][0] = (int16_t)x, last[k][1] = (int16_t)y;
+    }
+    last_obj = obj;
 }
 
 int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
