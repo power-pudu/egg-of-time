@@ -335,6 +335,11 @@ static void fill_put(int bg, int slot, int row, uint16_t v) {
 }
 
 /* The kept cells of these BGs given back, where the game has not written them since. */
+/* A BG on BG2's own map and tiles: it shows the room's layer 0, no layer of its own. */
+static int on_bg2_map(int bg) {
+    return ((io_get16(0x08 + 2 * bg) ^ io_get16(0x0c)) & 0x1F3C) == 0;
+}
+
 static void give_back(int bgs) {
     for (int bg = 0; bg < 4; bg++) {
         if (!(tent.bgs >> bg & 1) || !(bgs >> bg & 1)) continue;
@@ -1842,7 +1847,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
             /* A BG on BG2's own map and tiles shows the room's layer 0, no layer of its own: after Magus's fight
              * (location 0xac) the scene's wave leaves BG3 on BG2's map, off layer 1's ring origin; taken for a layer
              * scrolling on its own, it repeated, and the Steam room edges went black for the rest of the scene. */
-            if (bg != 2 && ((io_get16(0x08 + 2 * bg) ^ io_get16(0x0c)) & 0x1F3C) == 0) {
+            if (bg != 2 && on_bg2_map(bg)) {
                 off[bg] = 0;
                 continue;
             }
@@ -1934,6 +1939,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     int wide = ws_wide_picture_bgs();
     if (wide >> 3 & 1) ok1 = 0;
     if (wide & 1) ok2 = 0;
+    /* Nor a BG on BG2's own map: the room's layer 0 (after Magus's fight, location 0xac, the wave moves BG3 there
+     * for good). Still taken for layer 1 for its two held frames (held_room below), its margins were filled with
+     * layer 1's cells into BG2's map, and the room's rows above and below flashed blue for a frame. */
+    if (on_bg2_map(3)) ok1 = 0;
+    if (on_bg2_map(0)) ok2 = 0;
     tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
     if (keep_edges) {
         memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
