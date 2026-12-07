@@ -2850,6 +2850,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         if (!enabled[bg] || (cnt & 0xC080) != 0x4000 || !ws_steam_bg(bg, &ox, &oy)) continue; /* 512x256, 4 bits */
         uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u + (e->id ? 0 : ((dispcnt >> 24) & 7) * 0x10000u);
         int wy = oy + y, room0, room1; /* world columns of the room itself, which has no edges (se_at: SE_OUT) */
+        int sky_y = ws_steam_y(bg, wy); /* the row read (a sky's filler: its picture's) */
         se_room_columns(&room0, &room1);
         for (int x = 0; x < width; x++) {
             if (box && x >= m && x < m + SCREEN_W && !(under_bgs >> bg & 1)) x = m + SCREEN_W; /* a span: the room's skip can pass m */
@@ -2859,7 +2860,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
                 x += room1 - wx - 1;
                 continue;
             }
-            int32_t code = se_at(bg, wx, wy);
+            int32_t code = se_at(bg, wx, sky_y);
             /* Layer 0 moved off layer 1 by the scene (Frog's opening of the Magic Mountain, location 0xa3: BG2 10
              * columns off the mountain's BG3): the edges' BG2 is empty beside the room where their BG3 has the
              * mountain, and cleared the cliffs of the room map's own layer 0 there to black boxes. */

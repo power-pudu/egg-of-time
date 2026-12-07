@@ -223,6 +223,43 @@ static int repeat_row(uint32_t scroll, int L, int r) {
     return r;
 }
 
+/* Layer 1 on its own camera (a sky at its own speed): its picture can lie between rows of one tile all across,
+ * filler the game never shows (the sky over Magus's castle, location 0xa5: 4 rows of it above the clouds), which the
+ * zoomed out view showed as a flat band at its top, and the Steam release's edges black there. Such a row shows the
+ * nearest row of the picture toward the layer's camera: sky_row, by layer 1's tile row (sky_rows: rows known). */
+static int16_t sky_row[256];
+static int sky_rows;
+
+static uint32_t room_print(uint32_t scroll);
+static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
+    static uint32_t seen_print;
+    static int seen_own = -1;
+    int n = (rt_r8(scroll + 0x1d) + 1) * 2, w = (rt_r8(scroll + 0x1c) + 1) * 2, own = rt_r16(scroll + 0x10);
+    uint32_t print = room_print(scroll);
+    if (!own_l1) { sky_rows = 0, seen_own = -1; return; }
+    if (sky_rows && print == seen_print && own == seen_own) return; /* the same room and camera row: as found */
+    seen_print = print, seen_own = own, sky_rows = 0;
+    if (n > 256 || own < 0 || own >= n) return;
+    uint8_t flat[256];
+    for (int r = 0; r < n; r++) {
+        uint32_t t = room_tile(scroll, tilesets, 1, 0, r);
+        int f = 1;
+        for (int c = 1; c < w && f; c++) f = room_tile(scroll, tilesets, 1, c, r) == t;
+        flat[r] = (uint8_t)f;
+    }
+    for (int r = 0; r < n; r++) {
+        int y = r, step = r < own ? 1 : -1;
+        while (y != own && flat[y]) y += step;
+        sky_row[r] = (int16_t)y;
+    }
+    sky_rows = n;
+}
+
+int ws_steam_y(int bg, int y) {
+    int r = y >> 3;
+    return bg == 3 && r >= 0 && r < sky_rows ? sky_row[r] * 8 + (y & 7) : y;
+}
+
 /* Layer L's tile at tile column c, row r: layer 1's dc1, dr1 off layer 0's place. */
 static uint32_t fill_tile(uint32_t scroll, uint32_t tilesets, int L, int c, int r, int camr, int dc1, int dr1) {
     int dc = L == 1 ? dc1 : 0, dr = L == 1 ? dr1 : 0;
@@ -236,6 +273,10 @@ static uint32_t fill_tile(uint32_t scroll, uint32_t tilesets, int L, int c, int 
  * cell takes the nearest row below it that the column fills. A row the layer leaves empty all across (a room's void
  * above) stays empty. */
 static int cut_row(uint32_t scroll, uint32_t tilesets, int L, int c, int r, int left, int right, int camr, int dc1, int dr1) {
+    if (L == 1 && own_l1) {
+        int y = r + dr1;
+        return y >= 0 && y < sky_rows ? sky_row[y] - dr1 : r;
+    }
     int top = rt_r8(scroll + 0x18) * 2;
     if (r >= top || fill_tile(scroll, tilesets, L, c, r, camr, dc1, dr1) & 0x3FF) return r;
     int any = 0;
@@ -1960,6 +2001,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * scrolling on its own. A layer that does not go with the camera (a battle room's stars) is seen at none of it. */
     for (int bg = 0; bg < 4; bg++) if ((drifting | repeat_bgs | fog_known) >> bg & 1 && (io_get16(0x08 + 2 * bg) >> 14) == 1) view_bgs |= 1 << bg;
     find_row_periods(scroll, tilesets);
+    find_sky_rows(scroll, tilesets);
     int okhi = ok0 && bg_on_layer(1, scroll, 0); /* BG1: the priority tiles of the filled layers 0 and 1 */
     int hi1 = okhi && (ok1 || bg1_holds_pri1(scroll, tilesets)); /* and layer 1's in it */
     int camc = layer_col(scroll, 0), camr = layer_row(scroll, 0);
@@ -1967,6 +2009,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* The tiles the filled layers show: they agree on the tile, not always on the pixel (Zenan Bridge: BG0 still
      * at 0, 0, BG2 and BG3 6 rows down, so they show a 25th row). */
     int left = camc + 1, right = camc - 1, top = camr, bottom = camr;
+    /* The camera's last way up or down (the guard rows below show when it went up). */
+    static int last_view, cam_up;
+    int view_now = room_view(1);
+    if (view_now != last_view) cam_up = view_now < last_view, last_view = view_now;
     int shown_top = camr, shown_bottom = camr; /* the rows shown, without camera smoothing's guard rows */
     for (int bg = 0; bg < 4; bg++) {
         if (!(bg == 2 ? ok0 : bg == 3 ? ok1 : bg == 0 ? ok2 : okhi)) continue;
@@ -2001,8 +2047,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
             /* Zoomed out with camera smoothing, the rows (the shown ones and 4 guard rows each side, 256 lines) span 33
              * tile rows with a fine scroll, one more than the ring: a guard row shares its ring row with the shown
              * row 32 away, and written last, the bottom guard row stood in the top row (location 0x178: lights
-             * at the view's top, gone as the camera brought those rows into the 4:3 view). The shown row keeps it. */
-            if ((r < shown_top && r + 32 <= bottom) || (r > shown_bottom && r - 32 >= top)) continue;
+             * at the view's top, gone as the camera brought those rows into the 4:3 view). The shown row keeps it.
+             * Two guard rows sharing one go by the camera's way: the smoothing slides the picture back toward where
+             * it was, into the guard rows on the side it came from. Skipped both, the row kept stale tiles, and moving
+             * up and down they slid in at the view's edge (location 0xa5, outside Magus's castle). */
+            if ((r < shown_top && r + 32 <= bottom && (r + 32 <= shown_bottom || cam_up)) ||
+                (r > shown_bottom && r - 32 >= top && (r - 32 >= shown_top || !cam_up)))
+                continue;
             uint32_t t0 = fill_tile(scroll, tilesets, 0, c, cut_row(scroll, tilesets, 0, c, r, left, right, camr, dc1, dr1), camr, dc1, dr1);
             uint32_t t1 = fill_tile(scroll, tilesets, 1, c, cut_row(scroll, tilesets, 1, c, r, left, right, camr, dc1, dr1), camr, dc1, dr1);
             int pri0 = (t0 >> 16) & 0xFF, pri1 = (t1 >> 16) & 0xFF;
