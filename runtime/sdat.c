@@ -130,3 +130,57 @@ const SdatFile *sdat_wave_arcs(int *count) {
     *count = wave_arc_count;
     return wave_arcs;
 }
+
+int sdat_is_effect(const SdatSeq *q) { return !strncmp(q->name, "SE_", 3); }
+
+/* Sequence q's bank plays from wave archive `arc` (its first; -1: unknown, any does). */
+static int uses_arc(const SdatSeq *q, int arc) {
+    int count;
+    const SdatFile *banks = sdat_banks(&count);
+    return arc < 0 || (q->bank >= 0 && q->bank < count && banks[q->bank].wave_arcs[0] == arc);
+}
+
+/* The music or effect sequences (by name: BGM_*, SE_*) whose data is at `addr` in game memory, up to `max`, their
+ * number returned. Many effects have the same sequence and the same bank, and differ only in the wave archive the
+ * bank plays (its samples): those whose bank plays `arc` (the one the loaded bank links to) come first; then the one
+ * the game asked for (archive number `asked`, -1 unknown: some effects are the very same archive entry on the DS, and
+ * only the number tells them apart); then the longest (one sequence's data can begin another's). */
+static uint8_t at_addr(uint32_t addr, const uint8_t *bytes, uint32_t k) { return bytes ? bytes[k] : rt_r8(addr + k); }
+
+/* bytes (len long), if not NULL, stands for game memory at addr (beyond it nothing matches): music_identify_check. */
+int sdat_identify(uint32_t addr, const uint8_t *bytes, uint32_t len, int arc, int asked, const SdatSeq **found,
+                    int max) {
+    int count, n = 0;
+    const SdatSeq *seqs = sdat_seqs(&count);
+#define ASKED(q) ((q)->number == asked)
+#define BEFORE(a, b) (uses_arc(a, arc) != uses_arc(b, arc) ? uses_arc(a, arc)                                         \
+                      : ASKED(a) != ASKED(b)                ? ASKED(a)                                                 \
+                                                            : (a)->size > (b)->size)
+    for (int i = 0; i < count; i++) {
+        const SdatSeq *q = &seqs[i];
+        if (strncmp(q->name, "BGM_", 4) && !sdat_is_effect(q)) continue;
+        if (bytes && q->size > len) continue;
+        uint32_t k = 0;
+        while (k < q->size && at_addr(addr, bytes, k) == q->data[k]) k++;
+        if (k < q->size) continue;
+        int at;
+        if (n < max) at = n++;
+        else if (BEFORE(q, found[max - 1])) at = max - 1;
+        else continue;
+        while (at > 0 && BEFORE(q, found[at - 1])) found[at] = found[at - 1], at--;
+        found[at] = q;
+    }
+#undef BEFORE
+#undef ASKED
+    return n;
+}
+
+/* The game's sequence players (the sound library's, 16 of 0x44 bytes, set up by main 0x020127a8): at +0x38 the
+ * archive number of the sequence a player plays, written before the driver prepares it; at +0x3c its player number. */
+#define SEQ_PLAYERS GAME_ADDR(0x0206b2a4u, 0x0206b2c4u)
+
+/* The archive number of the sequence the game asked player pno to play, -1 if the table does not hold it. */
+int sdat_asked_number(int pno) {
+    uint32_t p = SEQ_PLAYERS + 0x44u * (uint32_t)pno;
+    return rt_r8(p + 0x3c) == (uint32_t)pno ? (int)rt_r16(p + 0x38) : -1;
+}

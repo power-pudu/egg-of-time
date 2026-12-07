@@ -5,6 +5,7 @@
 #include "dispatch.h"
 #include "movie.h"
 #include "rt.h"
+#include "sdat.h"
 #include "sound.h"
 
 int movie_draw(SDL_Renderer *ren) {
@@ -27,12 +28,21 @@ void rt_movie_play_scene(CPU *cpu) {
     SDL_SetAtomicInt(&game_playing, 0);
 }
 
-void music_prepare(int pno, uint32_t seq_data, uint32_t bank) { (void)pno, (void)seq_data, (void)bank; }
+/* Without media nothing is replaced, but which players play a BGM is still known (the ROM's sound archive names
+ * them): Fast forward music at Normal speed keeps those at their pitch (snd.c). Without it, nothing was a BGM and
+ * the music sped up whatever the setting (Android). */
+static int is_bgm[16];
+void music_prepare(int pno, uint32_t seq_data, uint32_t bank) {
+    (void)bank;
+    if (pno < 0 || pno >= 16) return;
+    const SdatSeq *found[1];
+    is_bgm[pno] = sdat_identify(seq_data, NULL, 0, -1, sdat_asked_number(pno), found, 1) && !sdat_is_effect(found[0]);
+}
 void music_stop(int pno) { (void)pno; }
 void music_end(int pno) { (void)pno; }
 void music_reset(void) {}
 int music_replaced(int pno) { (void)pno; return 0; }
-int music_is_bgm(int pno) { (void)pno; return 0; }
+int music_is_bgm(int pno) { return pno >= 0 && pno < 16 && is_bgm[pno]; }
 void music_player(int pno, int running, int db) { (void)pno, (void)running, (void)db; }
 void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int effects_muted) {
     (void)out, (void)frames, (void)speed, (void)effect_speed, (void)effects_muted;

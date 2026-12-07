@@ -24,3 +24,12 @@ typedef struct SdatFile {
 const SdatSeq *sdat_seqs(int *count);
 const SdatFile *sdat_banks(int *count);
 const SdatFile *sdat_wave_arcs(int *count);
+
+/* A sound effect's sequence (SE_*), not a BGM's. */
+int sdat_is_effect(const SdatSeq *q);
+/* The BGM or effect sequences whose data is at addr in game memory (or bytes, len long, if not NULL), the likeliest
+ * first: those whose bank plays wave archive arc (-1: any), then the archive number asked (-1: unknown), then the
+ * longest; up to max in found, their number returned. */
+int sdat_identify(uint32_t addr, const uint8_t *bytes, uint32_t len, int arc, int asked, const SdatSeq **found, int max);
+/* The archive number of the sequence the game asked player pno to play, -1 if its table does not hold it. */
+int sdat_asked_number(int pno);
