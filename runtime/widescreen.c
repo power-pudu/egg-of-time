@@ -1691,6 +1691,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * walls of the elevator ride (location 0x1a2, BG3 at HOFS 0 scrolling down its own ring against the camera) are
      * no picture, and held still they were gone from the screen. */
     picture_bgs = (pic1 && !((io_get16(0x1c) | io_get16(0x1e)) & 0x1F8)) << 3 | (pic2 && !((io_get16(0x10) | io_get16(0x12)) & 0x1F8));
+    /* Nor a layer the HDMA sways line by line: its scroll register is not where it is drawn. Leaving the menu in the
+     * Dimensional Vortex, the fog's (BG0, a 16-line wave, scrolling on its own) starts again from 0: taken for a
+     * picture until it passed 8, its rows beyond the screen showed it reflected, zigzags the screen never shows. */
+    picture_bgs &= ~ws_hdma_bgs();
     view_bgs &= ~(pic1 << 3 | pic2);
     /* A layer drifting on its own may still go with the camera: the fog inside Arris Dome (2300 A.D.), BG0
      * following the room's scroll and a row every 8 frames off it. Left out of the shift for being off its
