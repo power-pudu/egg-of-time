@@ -1094,10 +1094,63 @@ static int world_margin; /* this frame's margin columns in the world map, 0 else
 static int world_rows;   /* and its rows above and below the screen (zoom out) */
 
 /* A piece's row must be told from 8 bits, and a piece (16 rows) above the view can show as well as one below. Zoomed
- * out the two ends take what does not fit evenly, a few of a piece's rows at the view's edge. */
-int ws_world_sprite_limit(int rows) {
+ * out the view and a piece above it are more than 256 rows: by default the two ends take what does not fit evenly, a
+ * few of a piece's rows at the view's edge. The 256 rows told apart (limit - 256..limit - 1, from the DS screen's top)
+ * follow the pieces instead, as the frame before had them: as many as they can, so a big sprite passing an
+ * edge stays whole (the Black Omen, 9 pieces tall, went piece by piece at the view's top, then all of it, its shadow
+ * left). The pieces' tests, their placing and the drawing all read the frame's limit. */
+static int even_limit(int rows) {
     int end = SCREEN_H + rows, over = end + rows + 15 - 256;
     return over > 0 ? end - over / 2 : end;
+}
+static int piece_limit;           /* this frame's, while the pieces are tested and placed (0: not chosen) */
+static int placed_limit;          /* the one the last pieces were placed with */
+static int shown_limit;           /* and the pieces in OAM (rt_ws_world_oam) */
+enum { PIECES_MAX = 128 };
+static int16_t piece_rows[PIECES_MAX]; /* the rows of the pieces tested this frame within the view */
+static int piece_n;
+
+/* The frame's limit, from the pieces the last frame had: the one keeping the most of their rows in the view, the
+ * even split if it keeps as many (with pieces at both ends beyond 256 rows, a piece at the view's bottom, the Omen's shadow, was
+ * dropped for the even split while one was at the top). */
+enum { PIECE_AHEAD = 8 }; /* rows beyond the view's edges counted as in it: pieces about to come in (a few rows a
+                            * frame), known before they show (the Omen's shadow, coming in at the bottom as the
+                            * camera went down, was cut a frame for a piece leaving at the top) */
+static int piece_shown(int y) { /* a piece's rows in the view, with those about to be */
+    int end = SCREEN_H + world_rows + PIECE_AHEAD, start = -world_rows - PIECE_AHEAD;
+    int bottom = y + 16 < end ? y + 16 : end, top = y > start ? y : start;
+    return bottom - top;
+}
+static int choose_limit(void) {
+    int even = even_limit(world_rows), best = even, kept = 0;
+    for (int i = 0; i < piece_n; i++) kept += piece_rows[i] >= even - 256 && piece_rows[i] < even ? piece_shown(piece_rows[i]) : 0;
+    for (int j = 0; j < 2 * piece_n; j++) { /* windows starting at a piece, or ending at one */
+        int limit = j < piece_n ? piece_rows[j] + 256 : piece_rows[j - piece_n] + 16, n = 0;
+        for (int i = 0; i < piece_n; i++) n += piece_rows[i] >= limit - 256 && piece_rows[i] < limit ? piece_shown(piece_rows[i]) : 0;
+        if (n > kept || (n == kept && best != even && abs(limit - even) < abs(best - even))) best = limit, kept = n;
+    }
+    if (!piece_n) return even;
+    /* Those pieces kept with room both ways, as they move on, the even split's too (against the last frame's
+     * bottom piece, the next frame's was left out as it came down). */
+    int top = INT32_MAX, bottom = INT32_MIN;
+    for (int i = 0; i < piece_n; i++) {
+        if (piece_rows[i] < best - 256 || piece_rows[i] >= best) continue;
+        if (piece_rows[i] < top) top = piece_rows[i];
+        if (piece_rows[i] > bottom) bottom = piece_rows[i];
+    }
+    return top > bottom ? even : (bottom + 1 + top + 256 + 1) / 2;
+}
+
+/* A piece tested (its row from the DS screen's top): kept for the next frame's choice while within the view or about
+ * to be. */
+static void piece_seen(int y) {
+    if (!piece_limit) piece_limit = even_limit(world_rows);
+    if (y + 16 <= -world_rows - PIECE_AHEAD || y >= SCREEN_H + world_rows + PIECE_AHEAD || piece_n == PIECES_MAX) return;
+    piece_rows[piece_n++] = (int16_t)y;
+}
+
+int ws_world_sprite_limit(int rows) {
+    return rows == world_rows && shown_limit ? shown_limit : even_limit(rows);
 }
 
 /* The SNES-style code's 16-bit compare (main 0x020305ac, r0 = the accumulator's address, r1 = the operand): sets
@@ -1123,7 +1176,9 @@ void rt_ws_snes_cmp(CPU *cpu) {
         m = (m + 2 * w) & 0xFFFF;
     }
     if (world_rows && R[14] == SPRITE_Y_TEST && rt_overlay_resident(5)) { /* within what 8 bits can tell */
-        a = (a - (uint32_t)world_dy - 15 + 256 - (uint32_t)ws_world_sprite_limit(world_rows)) & 0xFFFF;
+        int y = (int16_t)(a - (uint32_t)world_dy - 15);
+        piece_seen(y);
+        a = (uint32_t)(y + 256 - piece_limit) & 0xFFFF;
         m = 256;
     }
     uint32_t d = a + (~m & 0xFFFF) + 1;
@@ -1136,8 +1191,47 @@ static void game_world_sprite(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADD
 
 void rt_ws_world_sprite(CPU *cpu) {
     if (world_margin && !cpu->resume_pc && (int16_t)R[2] < world_dx - 128) R[2] = (uint32_t)((int16_t)R[2] + 512) & 0xFFFF;
-    if (world_rows && !cpu->resume_pc && (int16_t)R[3] >= ws_world_sprite_limit(world_rows) + world_dy) R[3] = (uint32_t)((int16_t)R[3] - 256) & 0xFFFF;
+    if (world_rows && !cpu->resume_pc) {
+        int limit = piece_limit ? piece_limit : even_limit(world_rows);
+        placed_limit = limit;
+        if ((int16_t)R[3] >= limit + world_dy) R[3] = (uint32_t)((int16_t)R[3] - 256) & 0xFFFF;
+    }
     game_world_sprite(cpu);
+}
+
+/* The world map's sprites to OAM (ov002 0x0211c9f0: the pieces made DS sprites, then copied to OAM, main 0x02034f40):
+ * the OAM then has the pieces placed with placed_limit, which the drawing reads from here on. Taken at the start of
+ * the frame drawn instead, a frame's pieces were drawn with the next frame's limit when it moved, and pieces below
+ * the view showed at its top (the Black Omen's wings and shadow, as it came up from below). */
+/* The trees by the Black Omen (ov002 0x0211b8b4, each frame, r0 = the world map, its era's case at +0): while the
+ * Epoch (+0x22a8 X, +0x22b0 Y) is in a box by the Omen, X 0x198..0x2c0 and Y 0x108..0x1f0 (0x1f8 in cases 1 and 2),
+ * the trees' map tiles lose their priority bit and the Omen's shadow is put behind them; out of it, the tiles get it
+ * back. The tiles change at once, the sprites the frame after: leaving the box, the trees came over the shadow for a
+ * frame, a square of trees in it, below the 4:3 screen but in the view zoomed out. Leaving it, the tiles are left
+ * to the next frame, when the shadow shows in front. */
+static void game_world_prio(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0211b8b4u, 0x0211b8d4u)); } /* the original */
+void rt_ws_world_prio(CPU *cpu) {
+    static int was_in;
+    uint32_t map = R[0], era = rt_r32(map);
+    if (!cpu->resume_pc && era <= 2) {
+        int x = rt_r16(map + 0x22a8), y = rt_r16(map + 0x22b0);
+        int in = x >= 0x198 && x <= 0x2c0 && y >= 0x108 && y <= (era ? 0x1f8 : 0x1f0), left = was_in && !in;
+        was_in = in;
+        if (left) return; /* r0 and the flags are the caller's to drop (void, called for its effects) */
+    }
+    game_world_prio(cpu);
+}
+
+static void game_world_oam(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0211c9f0u, 0x0211ca10u)); } /* the original */
+void rt_ws_world_oam(CPU *cpu) {
+    int fresh = !cpu->resume_pc;
+    game_world_oam(cpu);
+    if (!fresh) return;
+    shown_limit = world_rows ? placed_limit : 0;
+    /* The next frame's limit, from this frame's pieces (by the game's frames: one may take two VBlanks, and chosen at
+     * each VBlank from the pieces since, the limit came from half a frame's pieces, the Omen's shadow at the view's
+     * bottom left out). */
+    piece_limit = world_rows ? choose_limit() : 0, piece_n = 0;
 }
 
 /* World map clouds (ov002 0x0210b85c, each frame while the clouds drift: bit 1 of the flags byte its literal at +0x1ac
@@ -1884,6 +1978,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     }
     oam_x = view_x, oam_y = view_y;
     view_x = next_x, view_y = next_y;
+    if (!world_rows) shown_limit = 0;
     if (ss_in_field()) set_screen_view(field_margin);
     tent_back = 0;
     /* The Steam release's edges of the room on screen (steam_edges.c). Not beside a radial picture, or where a layer

@@ -65,6 +65,12 @@ ov002 0211cc20 rt_ws_world_sprite wrap jp=0211cc40
 # (Y); the counter is kept for camera smoothing to draw them between their whole pixels (runtime/widescreen.c).
 ov002 0210b85c rt_ws_world_clouds wrap jp=0210b87c
 
+# World map sprites to OAM: the 8-bit Y's window the pieces were placed with, kept for drawing them (runtime/widescreen.c).
+ov002 0211c9f0 rt_ws_world_oam wrap jp=0211ca10
+
+# World map: the trees by the Black Omen take their priority back a frame late, with the shadow (runtime/widescreen.c).
+ov002 0211b8b4 rt_ws_world_prio wrap jp=0211b8d4
+
 # World map fog (600 AD, BG0): its line-by-line scroll table, built going round its wave one read late, built
 # again as meant (runtime/widescreen.c).
 ov002 0210bc7c rt_ws_world_frame wrap jp=0210bc9c
