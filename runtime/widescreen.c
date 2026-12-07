@@ -1286,7 +1286,10 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
  * L at half the leader's pace, on the Dactyls its pace was shared between the axes. While the leader moves on both
  * axes, a member goes toward its point on each by as much as the leader did on it, no more and no less (the Dactyls' own pace, 3, 1, 2 pixels a frame, wobbled against the leader's). Once
  * a frame, as the world map places its sprites (in every era; once a step on the Dactyls, they jumped every 4th frame). */
-static int toward(int from, int to, int step) {
+static int toward(int from, int moved, int to, int step) {
+    /* A point far off is across the map's wrap (the leader went past its end and came out at the other): the game
+     * takes the member the short way, through the wrap; taken toward it, it crossed the whole map and was lost. */
+    if (abs(to - from) > 64) return from + moved;
     return to > from ? from + (to - from < step ? to - from : step) : from - (from - to < step ? from - to : step);
 }
 
@@ -1308,7 +1311,7 @@ static void world_followers(void) {
         int x = (int16_t)var16(b + 0x14), y = (int16_t)var16(b + 0x18), tx = (int16_t)var16(b + 0x2a), ty = (int16_t)var16(b + 0x2c);
         int mx = x - last[k][0], my = y - last[k][1];
         if (on && (mx || my) && abs(mx) <= 16 && abs(my) <= 16) {
-            int nx = toward(last[k][0], tx, sx), ny = toward(last[k][1], ty, sy);
+            int nx = toward(last[k][0], mx, tx, sx), ny = toward(last[k][1], my, ty, sy);
             if (nx != x) set_var16(b + 0x14, (uint16_t)(x = nx));
             if (ny != y) set_var16(b + 0x18, (uint16_t)(y = ny));
         }
