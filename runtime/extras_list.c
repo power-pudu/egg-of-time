@@ -48,6 +48,13 @@
  * count at +0xc, the chosen one at +0x510, its list widget at *(+8); row i's title string u16 *(+0x51c)[2i] in
  * map.msg. Its rows are drawn by ov009 0x0213a210, its frame ov009 0x021395dc (r0: the page).
  *
+ * The menu's Bestiary (ov018) lists its monsters in the same scene layout (count, chosen one, list widget as above), four
+ * shown from row 38: row i is the record at +0x79d2 + 20i (u16 the monster, +4 u16 its seen bit at 0x02072088 +
+ * 0x24d3, main 0x0202e4f8), its name string the monster in ex_mon.msg, a boss's (from the u16 at +0x79c2 on) from
+ * string 0xa0, with a "!" mark (a sprite, ov018 0x0219dfc8). Its frame is ov018 0x0219c858 (r0: the scene), its rows
+ * drawn by ov018 0x0219dd68. On one screen its cards are drawn apart (beast_row): the panel's width, the mark a badge
+ * at the right end, a long name on two lines.
+ *
  * Game thread: the compose (ss_compose) and the scene's input (rt_ct_theater_input). Main thread: the finger, through
  * game_list.c. */
 #include "extras_list.h"
@@ -84,13 +91,23 @@
 #define ITEM_KINDS 0x0214188eu   /* ov009: 10 bytes by kind (u16 kind, +4 its locked icon, +6 its icon) */
 #define CAN_EQUIP GAME_ADDR(0x020403ecu, 0x0204041cu)      /* (character, item): 1 if they equip it */
 #define LOCKED_WEAPONS GAME_ADDR(0x0204018cu, 0x020401bcu) /* (0): u16 by weapon, the item a locked row stands for */
+#define BEAST_RECORDS 0x79d2u  /* the Bestiary's (ov018): 20 bytes by row, u16 the monster, +4 u16 its seen bit */
+#define BEAST_FIRST_BOSS 0x79c2u /* u16: the first boss (bosses listed after the monsters: names from string 0xa0, a "!" mark) */
+#define BEASTS_SEEN (EXTRAS_SEEN + 0x4du) /* bits by monster (main 0x0202e4f8: 0x02072088 + 0x24d3) */
 
 enum { MAX_SHOWN = 5, NUM_W = 32, TITLE_W = XL_W - NUM_W, MAX_ROWS = 260, STATES = 5, TONES = 7 };
 /* Pictures in a row: the Dojo's faces, cells FACE wide (with their shadow) from column FACE_X of the band, rows
  * FACE_Y..; the Item Encyclopedia's icon, one cell from ICON_X; a mask's value for their pixels (the letters' are 1-6).
  * Kept by key: a character (0..6), or ICON_KEYS + found * 128 + the icon. */
 enum { FACE_X = 40, FACE_Y = 6, FACE = 16, FACE_CELLS = 3, IN_FACE = 0xFF, CHARACTERS = 7, ICON_X = 56 };
-enum { ICON_KEYS = 8, ICONS = 128, PICTURES = ICON_KEYS + 2 * ICONS };
+/* The Bestiary's mark of a boss ("!"), a cell BEAST_ICON_W wide from column BEAST_ICON_X. */
+enum { BEAST_ICON_X = 37, BEAST_ICON_W = 22, CELL_MAX = 22 };
+/* On one screen its cards are BEAST_CARD_W wide (the panel's width): the number's cell and the button's left bevel as
+ * the game's (columns 0 to BEAST_ICON_X - 1), the name moved left over the mark's place, the mark at the button's right
+ * end (BEAST_BADGE_R columns from its edge) as a badge; a name too long for the card on two lines BEAST_LINE rows
+ * apart. */
+enum { BEAST_CARD_W = 136, BEAST_BADGE_R = 3, BEAST_LINE = 10, BEAST_END = 4 /* the button's right bevel */ };
+enum { ICON_KEYS = 8, ICONS = 128, BEAST_ICON = ICON_KEYS + 2 * ICONS, PICTURES = BEAST_ICON + 1 };
 enum { PLAIN, CHOSEN, LOCKED, DIMMED, LIT }; /* the last two: the Music Box's rows while a track plays */
 
 typedef struct Page {
@@ -112,7 +129,7 @@ static struct {
     uint32_t steel[STATES][XL_W * GL_PITCH];
     uint32_t colour[STATES][TONES]; /* by mask value: the number's 1-3, the title's 4-6 */
     int have_face[PICTURES];
-    uint32_t face[PICTURES][FACE * FACE];
+    uint32_t face[PICTURES][CELL_MAX * FACE];
 } X = {.l = {.bx = XL_X, .bw = XL_W}};
 
 /* The Item Encyclopedia's icons, made by its input for the items it lists. */
@@ -123,7 +140,10 @@ static struct {
 } I;
 
 /* The rows a page shows: four (from row 38, under its tabs) or five (from row 14). */
-#define X_SHOWN(kind) ((kind) == XL_DOJO || (kind) == XL_ITEMS || (kind) == XL_ENDINGS || (kind) == XL_ATLAS ? 4 : 5)
+#define X_SHOWN(kind) \
+    ((kind) == XL_DOJO || (kind) == XL_ITEMS || (kind) == XL_ENDINGS || (kind) == XL_ATLAS || (kind) == XL_BESTIARY ? 4 : 5)
+/* Pages whose titles start at a column (right of an icon), not centred: their buttons cut at the right end. */
+#define LEFT_ALIGNED(kind) ((kind) == XL_ITEMS || (kind) == XL_BESTIARY)
 
 static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(bits + (uint32_t)(i >> 3)) >> (i & 7) & 1); }
 
@@ -140,16 +160,19 @@ static void put_in(const Page *p, int fs, const int *g, int n, int x, int y, int
 /* The key of the picture in cell k of row i (the Dojo's k-th user, the Item Encyclopedia's icon), -1 if none. */
 static int user_in(const Page *p, int i, int k);
 static int cell_key(const Page *p, int i, int k) {
-    if (p->kind == XL_ITEMS) return k ? -1 : p->icon[i];
+    if (p->kind == XL_ITEMS || p->kind == XL_BESTIARY) return k ? -1 : p->icon[i];
     return p->kind == XL_DOJO ? user_in(p, i, k) : -1;
 }
 
-static int cell_x(const Page *p, int k) { return p->kind == XL_ITEMS ? ICON_X : FACE_X + k * FACE; }
+static int cell_x(const Page *p, int k) {
+    return p->kind == XL_ITEMS ? ICON_X : p->kind == XL_BESTIARY ? BEAST_ICON_X : FACE_X + k * FACE;
+}
+static int cell_w(const Page *p) { return p->kind == XL_BESTIARY ? BEAST_ICON_W : FACE; }
 
 /* The cell column x of a band is in (-1: none). */
 static int cell_at(const Page *p, int x) {
-    int k = p->kind == XL_ITEMS ? 0 : (x - FACE_X) / FACE;
-    return x >= cell_x(p, k) && x < cell_x(p, k) + FACE && k < FACE_CELLS ? k : -1;
+    int k = p->kind == XL_ITEMS || p->kind == XL_BESTIARY ? 0 : (x - FACE_X) / FACE;
+    return x >= cell_x(p, k) && x < cell_x(p, k) + cell_w(p) && k < FACE_CELLS ? k : -1;
 }
 
 /* Row i's number and title (or "???") as pixel values into a band-sized mask, at the places given: the number
@@ -165,11 +188,11 @@ static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int 
         put_in(p, fs, g, n, (nx - gl_text_width(p->msg, fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
     n = p->open[i] ? gl_text_glyphs(p->msg, tfs, p->string[i], g) : gl_text_number(p->msg, tfs, "???", g);
     if (!p->open[i] && p->kind == XL_DOJO) tcx2 = TITLE_W; /* without faces, its "???" on the whole button */
-    int tx = p->kind == XL_ITEMS ? tcx2 : (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1;
+    int tx = LEFT_ALIGNED(p->kind) ? tcx2 : (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1;
     if (n > 0) put_in(p, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask);
     for (int k = 0; k < FACE_CELLS && cell_key(p, i, k) >= 0; k++) /* a cell by picture */
         for (int y = FACE_Y; y < FACE_Y + FACE; y++)
-            memset(&mask[y * XL_W + cell_x(p, k)], IN_FACE, FACE);
+            memset(&mask[y * XL_W + cell_x(p, k)], IN_FACE, (size_t)cell_w(p));
 }
 
 /* The character in face cell k of row i (its k-th user), -1 if none. */
@@ -231,8 +254,8 @@ static int match(const uint32_t *bottom) {
         int h = gl_text_height(X.p.msg, tfs);
         if (!h) continue;
         for (int ty = GL_GAP; ty + h <= GL_GAP + GL_BUTTON_H; ty++)
-            for (int tcx = X.p.kind == XL_ITEMS ? 0 : X.p.kind == XL_ATLAS ? TITLE_W - 64 : TITLE_W - 16;
-                 tcx <= (X.p.kind == XL_ITEMS ? 64 : TITLE_W + 80); tcx++) {
+            for (int tcx = LEFT_ALIGNED(X.p.kind) ? 0 : X.p.kind == XL_ATLAS ? TITLE_W - 64 : TITLE_W - 16;
+                 tcx <= (LEFT_ALIGNED(X.p.kind) ? 64 : TITLE_W + 80); tcx++) {
                 uint32_t want[STATES][TONES] = {{0}};
                 for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, tfs, -100, 0, ty, tcx, masks[k]);
                 int total, same = agreement(bottom, masks, rows, n, want, state, NUM_W, XL_W, &total);
@@ -285,8 +308,8 @@ static void keep_faces(const uint32_t *bottom) {
         row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask[0]);
         if (agreement(bottom, mask, &k, 1, want, &st, 0, XL_W, &total) * 100 < total * 95) continue;
         for (int j = 0, c; j < FACE_CELLS && (c = cell_key(&X.p, i, j)) >= 0; j++) {
-            for (int y = 0; y < FACE; y++)
-                memcpy(&X.face[c][y * FACE], &band(bottom, k)[(FACE_Y + y) * 256 + cell_x(&X.p, j)], FACE * 4);
+            for (int y = 0, w = cell_w(&X.p); y < FACE; y++)
+                memcpy(&X.face[c][y * w], &band(bottom, k)[(FACE_Y + y) * 256 + cell_x(&X.p, j)], (size_t)w * 4);
             X.have_face[c] = 1;
         }
     }
@@ -329,12 +352,14 @@ static int read_page(int kind, uint32_t obj, Page *p) {
     int row = (int)rt_r16(list + 0x578);
     if (row < 0 || row >= X_SHOWN(kind) || row > cur) return 0;
     if (kind == XL_ITEMS && I.count != count) return 0; /* its icons not made yet */
+    int first_boss = kind == XL_BESTIARY ? (int)rt_r16(obj + BEAST_FIRST_BOSS) : 0;
     p->kind = kind;
     p->msg = kind == XL_MUSIC     ? "bgm.msg"
              : kind == XL_DOJO    ? "tech.msg"
              : kind == XL_ITEMS   ? "item.msg"
              : kind == XL_ENDINGS ? "ex_ending.msg"
              : kind == XL_ATLAS   ? "map.msg"
+             : kind == XL_BESTIARY ? "ex_mon.msg"
                                   : "ex_illust.msg";
     p->count = count, p->cur = cur, p->top = cur - row;
     p->off = kind == XL_MUSIC && rt_r16(obj + LIST_ON) == 0; /* the Dojo's is off too while it loads a tech */
@@ -346,6 +371,12 @@ static int read_page(int kind, uint32_t obj, Page *p) {
             if (item != I.item[i]) return 0; /* another tab: its icons not made yet */
             p->open[i] = (item & 0xfff) != 0xfff, p->icon[i] = I.icon[i];
             p->string[i] = sort < 6 ? (int)rt_r16(ITEM_NAMES + 2u * (uint32_t)sort) + (item & 0xfff) : 0;
+        } else if (kind == XL_BESTIARY) {
+            uint32_t rec = obj + BEAST_RECORDS + 20u * (uint32_t)i;
+            int beast = (int)rt_r16(rec);
+            p->open[i] = (uint8_t)bit(BEASTS_SEEN, (int)rt_r16(rec + 4), 0x800);
+            p->string[i] = beast < first_boss ? beast : beast - first_boss + 0xa0;
+            p->icon[i] = (int16_t)(p->open[i] && beast >= first_boss ? BEAST_ICON : -1);
         } else if (kind == XL_ATLAS) {
             p->string[i] = (int)rt_r16(titles + 4u * (uint32_t)i), p->open[i] = 1;
         } else if (kind == XL_ENDINGS) {
@@ -364,14 +395,15 @@ static int read_page(int kind, uint32_t obj, Page *p) {
  * Encyclopedia's (its titles left-aligned) from the button's right end. */
 static int cut_for(const Page *p) {
     if (p->kind != XL_GALLERY && p->kind != XL_DOJO && p->kind != XL_ITEMS && p->kind != XL_ENDINGS &&
-        p->kind != XL_ATLAS)
+        p->kind != XL_ATLAS && p->kind != XL_BESTIARY)
         return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
         int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
         if (n > 0) wmax = SDL_max(wmax, gl_text_width(p->msg, X.tfs, g, n));
     }
-    if (p->kind == XL_ITEMS) return SDL_clamp(TITLE_W - 4 - X.tcx2 - wmax, 0, XL_MAX_CUT) & ~1;
+    if (p->kind == XL_BESTIARY) return XL_W - BEAST_CARD_W; /* its cards drawn apart (beast_row) */
+    if (LEFT_ALIGNED(p->kind)) return SDL_clamp(TITLE_W - 4 - X.tcx2 - wmax, 0, XL_MAX_CUT) & ~1;
     int c0 = X.tcx2 / 2, from = p->kind == XL_DOJO ? FACE_X - NUM_W + FACE_CELLS * FACE + 4
                                : p->kind == XL_ATLAS ? 8 - NUM_W /* the whole button, clear of the chosen one's frame */
                                                       : 4; /* on the button */
@@ -408,6 +440,58 @@ static int first_col(void) { return X.p.kind == XL_GALLERY || X.p.kind == XL_ITE
 
 int xl_width(void) { return XL_W - X.cut - first_col(); }
 
+/* The Bestiary's card of row i as a mask BEAST_CARD_W wide: the number as the game's, the name from the mark's place
+ * (on two lines, broken at the space that best balances them, when it would reach the badge or the card's end). */
+static void beast_mask(int i, uint8_t *mask) {
+    enum { W = BEAST_CARD_W };
+    const Page *p = &X.p;
+    int g[48], n, sp[1];
+    char num[8];
+    memset(mask, 0, W * GL_PITCH);
+    SDL_snprintf(num, sizeof num, "%03d", i + 1);
+    if ((n = gl_text_number(p->msg, X.fs, num, g)) > 0)
+        gl_text_put(p->msg, X.fs, g, n, (X.nx - gl_text_width(p->msg, X.fs, g, n)) >> 1, X.ny, mask, W, GL_PITCH);
+    n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
+    if (n <= 0) return;
+    int x0 = BEAST_ICON_X + 4, x1 = W - BEAST_END - 2 - (p->icon[i] >= 0 ? BEAST_ICON_W + BEAST_BADGE_R : 0);
+    static uint8_t t[W * GL_PITCH];
+    int lines = 1, cut = n, space = gl_text_number(p->msg, X.tfs, " ", sp) == 1 ? sp[0] : -1;
+    if (gl_text_width(p->msg, X.tfs, g, n) > x1 - x0) {
+        int best = 1 << 30;
+        for (int k = 1; k < n - 1; k++) {
+            if (g[k] != space) continue;
+            int w = SDL_max(gl_text_width(p->msg, X.tfs, g, k), gl_text_width(p->msg, X.tfs, g + k + 1, n - k - 1));
+            if (w < best) best = w, cut = k;
+        }
+        if (cut < n) lines = 2;
+    }
+    for (int l = 0; l < lines; l++) {
+        const int *lg = l ? g + cut + 1 : g;
+        int ln = lines == 1 ? n : l ? n - cut - 1 : cut, y = X.ty + (lines == 1 ? 0 : (2 * l - 1) * BEAST_LINE / 2);
+        memset(t, 0, sizeof t);
+        gl_text_put(p->msg, X.tfs, lg, ln, x0, y, t, x1, GL_PITCH);
+        for (int r = 0; r < GL_PITCH; r++)
+            for (int c = 0; c < x1; c++)
+                if (t[r * x1 + c]) mask[r * W + c] = (uint8_t)(t[r * x1 + c] + 3);
+    }
+}
+
+/* Row r of the Bestiary's card of row i (in state s) at d: the steel of the game's button, its middle drawn across
+ * the card's, the letters, and the badge (the game's mark, as kept) at its right end. */
+static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask) {
+    enum { W = BEAST_CARD_W, MID0 = BEAST_ICON_X + BEAST_ICON_W, MID1 = XL_W - BEAST_END };
+    const uint32_t *st = &X.steel[s][r * XL_W];
+    for (int x = 0; x < W; x++) {
+        int sx = x < BEAST_ICON_X ? x : x >= W - BEAST_END ? XL_W - (W - x)
+                                                            : MID0 + (x - BEAST_ICON_X) * (MID1 - MID0) / (W - BEAST_END - BEAST_ICON_X);
+        int v = mask[r * W + x];
+        d[x] = v ? X.colour[s][v] : st[sx];
+    }
+    int ch = X.p.icon[i], fy = r - FACE_Y;
+    if (ch >= 0 && X.have_face[ch] && fy >= 0 && fy < FACE)
+        memcpy(&d[W - BEAST_END - BEAST_BADGE_R - BEAST_ICON_W], &X.face[ch][fy * BEAST_ICON_W], BEAST_ICON_W * 4);
+}
+
 void xl_place(int x0) {
     X.l.mx = x0;
     publish();
@@ -420,23 +504,28 @@ void xl_draw(uint32_t *main) {
     for (int y = X.l.my0; y < X.l.my1; y++) {
         int c = y - X.l.my0 + off, i = c / GL_PITCH, r = c % GL_PITCH;
         if (i >= X.p.count) continue;
-        if (i != mi) row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask), mi = i;
+        int beast = X.p.kind == XL_BESTIARY;
+        if (i != mi) (beast ? beast_mask(i, mask) : row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask)), mi = i;
         int s = state_of(&X.p, i);
         for (int t = 0; !X.have[s] && t < STATES; t++) s = t; /* a state not seen yet: the first one kept */
         uint32_t *d = &main[y * 256 + X.l.mx];
+        if (beast) {
+            beast_row(d, i, s, r, mask);
+            continue;
+        }
         const uint32_t *st = &X.steel[s][r * XL_W];
         const uint8_t *m = &mask[r * XL_W];
         /* the number's cell and the button's left part (with the faces) as they are, its right part moved left by
          * the cut; the title by half the cut (the Item Encyclopedia's: the cut at the button's right end, the
          * titles left of it) */
-        int items = X.p.kind == XL_ITEMS, whole = X.p.kind == XL_ATLAS; /* the Atlas: the cut in the whole button */
+        int items = LEFT_ALIGNED(X.p.kind), whole = X.p.kind == XL_ATLAS; /* the Atlas: the cut in the whole button */
         int left = items ? XL_W - 4 - X.cut : whole ? (XL_W - X.cut) / 2 : NUM_W + (TITLE_W - X.cut) / 2;
         int c0 = first_col(), w = XL_W - X.cut;
         for (int x = c0; x < w; x++) {
             int sx = x < left ? x : x + X.cut, mx = items ? sx : x < NUM_W && !whole ? x : x + X.cut / 2, ch, k;
             uint32_t px = m[mx] && m[mx] != IN_FACE ? X.colour[s][m[mx]] : st[sx];
             if (m[sx] == IN_FACE && (k = cell_at(&X.p, sx)) >= 0 && (ch = cell_key(&X.p, i, k)) >= 0 && X.have_face[ch])
-                px = X.face[ch][(r - FACE_Y) * FACE + sx - cell_x(&X.p, k)];
+                px = X.face[ch][(r - FACE_Y) * cell_w(&X.p) + sx - cell_x(&X.p, k)];
             d[x - c0] = px;
         }
     }
@@ -445,8 +534,7 @@ void xl_draw(uint32_t *main) {
 /* A page's frame (r0: its scene's base + 4): a row tapped outside those shown is made the chosen one first (its
  * place written, the rows drawn by the game's routine rows_draw), then touched there by main.c, as a finger chooses
  * it. */
-static void page_input(CPU *cpu, uint32_t rows_draw, uint32_t frame) {
-    uint32_t base = R[0], obj = base - 4;
+static void scene_input(CPU *cpu, uint32_t rows_draw, const char *module, uint32_t frame, uint32_t base, uint32_t obj) {
     int i = X.on ? gl_take_pick() : -1;
     if (X.p.off) i = -1; /* the list is the game's to leave alone then */
     uint32_t list = rt_r32(obj + TH_LIST);
@@ -462,8 +550,15 @@ static void page_input(CPU *cpu, uint32_t rows_draw, uint32_t frame) {
         }
         gl_touch_row(i - t);
     }
-    rt_call_wrapped(cpu, "ov009", frame);
+    rt_call_wrapped(cpu, module, frame);
 }
+
+static void page_input(CPU *cpu, uint32_t rows_draw, uint32_t frame) { scene_input(cpu, rows_draw, "ov009", frame, R[0], R[0] - 4); }
+
+/* ov018 0x0219c858, the Bestiary's frame (r0: its scene); its rows drawn by ov018 0x0219dd68 (r0 the scene, once
+ * the chosen monster changes). */
+RT_API void rt_ct_bestiary_input(CPU *cpu);
+void rt_ct_bestiary_input(CPU *cpu) { scene_input(cpu, 0x0219dd68u, "ov018", 0x0219c858u, R[0], R[0]); }
 
 /* ov009 0x02125bc8, the Theater's frame; its rows drawn by ov009 0x021271d4. */
 RT_API void rt_ct_theater_input(CPU *cpu);

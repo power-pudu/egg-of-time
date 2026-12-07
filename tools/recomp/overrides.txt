@@ -104,3 +104,5 @@ ov009 02130c7c rt_ct_items_input wrap
 ov009 02135124 rt_ct_endings_input wrap
 ov009 0213577c rt_ct_ending_tab
 ov009 021395dc rt_ct_atlas_input wrap
+# The menu's Bestiary, likewise (its rows drawn by ov018 0x0219dd68).
+ov018 0219c858 rt_ct_bestiary_input wrap

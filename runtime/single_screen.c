@@ -1989,7 +1989,7 @@ static void bestiary_right(uint32_t *main, int lx, int rx, int y, const uint32_t
     blit_bestiary_text(main, rx - w, y, top, b - w, c - 6, w, BESTIARY_LINE);
 }
 
-static void compose_bestiary(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     /* Top screen's panel: lines centred on rows 33 (No., BOSS), 45 (name), 61, 73, 85 (HP, Defense, Magic
      * Defense), 97, 109, 121 (EXP, TP, G), 137 and 151 (Treasure: and its item), 165 and 179 (Charm: and its item);
      * the labels from x 124, the values right-aligned to x 245; its granite clear of text at x 190-249, rows 136-147. */
@@ -2023,8 +2023,19 @@ static void compose_bestiary(uint32_t *main, const uint32_t *top, const uint32_t
         blit_bestiary_text(main, PL, y, top, PL, cl - 6, lw, BESTIARY_LINE);
         bestiary_right(main, PL + lw + 4, PR - 2, y, top, cl + 14, PL, PR);
     }
-    /* The list: each of the bottom screen's four buttons (bands of 28 rows from row 40) 22 rows tall: the number's
-     * cell (x 16-47), the name (x 76-179), the button's end (x 200-207). Copied, a tap on one touches the game's. */
+    /* The list under the panel: the whole list drawn from the game's data (extras_list.c), scrolled under the finger,
+     * its buttons narrowed to the panel's width; until it is read, the game's four buttons (bands of 28 rows from row
+     * 40) BESTIARY_ROW rows tall: the number's cell (x 16-47), the name (x 76-179), the button's end (x 200-207). */
+    enum { LX = 120, FIRST_Y = 38 };
+    if (xl_frame(XL_BESTIARY, sc.obj, bottom, LX, BESTIARY_LIST_Y, SCREEN_H)) {
+        int lw = xl_width();
+        xl_place(SCREEN_W - lw);
+        for (int y = BESTIARY_LIST_Y; y < SCREEN_H; y++) /* the backdrop under it, beside a narrower list */
+            blit(main, LX, y, bottom, 0, 24 + (y - BESTIARY_LIST_Y) % 12, SCREEN_W - LX, 1);
+        xl_draw(main);
+        add_tap(SCREEN_W - lw, BESTIARY_LIST_Y, SCREEN_W, SCREEN_H, SS_TAP_LIST, 0, FIRST_Y - BESTIARY_LIST_Y);
+        return;
+    }
     for (int i = 0; i < 4; i++) {
         int sy = 40 + 28 * i, dy = BESTIARY_LIST_Y + BESTIARY_ROW * i;
         blit(main, 120, dy, bottom, 16, sy, 32, BESTIARY_ROW);
@@ -2478,7 +2489,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (sc.kind != SCENE_SHOP) shop_list_leave();
     extras_ready = 0;
     if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO &&
-        sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS && sc.kind != SCENE_ATLAS)
+        sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS && sc.kind != SCENE_ATLAS && sc.kind != SCENE_BESTIARY)
         xl_leave();
     *from = SS_FROM_NONE;
     read_design_backdrop();
@@ -2583,7 +2594,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         compose_shop(sc, main, top, bottom);
         break;
     case SCENE_BESTIARY:
-        compose_bestiary(main, top, bottom);
+        compose_bestiary(sc, main, top, bottom);
         break;
     case SCENE_ARENA:
         compose_arena(main, top, bottom);
