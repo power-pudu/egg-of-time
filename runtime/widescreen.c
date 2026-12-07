@@ -628,6 +628,9 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
             if (void_row(scroll, tilesets, left, right, r, 0)) { to = r - 1; break; }
         }
     }
+    /* The rows the game draws above the bounds' top are the room's: Frog's opening of the Magic Mountain (location
+     * 0xa3) pans the BGs 2 metatiles above it, and the rows beyond the screen there were cut black. */
+    if (from == top && view < top * 16) from = view < 0 ? 0 : view >> 4;
     *y0 = from * 16 - view;
     *y1 = (to + 1) * 16 - view;
     /* The game's own rows are never beyond: a void row inside the view, or the camera past the bounds of a room taller
@@ -662,9 +665,9 @@ int ws_room_rows(int *y0, int *y1) {
     if (row_period[0] || !room_rows(y0, y1, &top_void, &bottom_void)) return 0; /* repeating: not clipped */
     if (short_room) return 1;
     uint32_t scroll = rt_r32(SCROLL), tilesets = rt_r32(TILESETS);
-    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), top = rt_r8(scroll + 0x18), bottom = rt_r8(scroll + 0x19);
+    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), bottom = rt_r8(scroll + 0x19);
     int view = room_view(1), last = rt_r8(scroll + 0x1b), shown = view + view_y;
-    for (int r = top - 1; !top_void && r >= 0 && r * 16 + 16 > shown - field_rows && *y0 == (r + 1) * 16 - view; r--) {
+    for (int r = (*y0 + view) / 16 - 1; !top_void && r >= 0 && r * 16 + 16 > shown - field_rows && *y0 == (r + 1) * 16 - view; r--) {
         if (void_row(scroll, tilesets, left, right, r, 1)) break;
         *y0 = r * 16 - view;
     }
