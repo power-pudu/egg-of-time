@@ -1170,6 +1170,37 @@ void rt_ws_world_clouds(CPU *cpu) {
     cloud_age = 3;
 }
 
+/* The 600 AD world map's fog (BG0) waves line by line: ov002 0x0210bc7c fills its scroll table for the HDMA, a line
+ * at a time, from a wave of 128 halfwords at the room's +0x8925, starting part way into it and going round. It goes
+ * round one read late (0x0210c15c: cmp, movhi where movhs was meant), reading the halfword past the wave's end (0)
+ * for one line, and every line after it a line late: a line of the fog out of place across the screen, where the
+ * fog is cut (line 96 at most starts; on the DS too). The table is built again as meant, if it is exactly what the
+ * late wrap gave. */
+enum { WAVE_N = 128, WAVE_LINES = 192 };
+static void game_world_frame(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0210bc7cu, 0x0210bc9cu)); } /* the original */
+void rt_ws_world_frame(CPU *cpu) {
+    int fresh = !cpu->resume_pc;
+    game_world_frame(cpu);
+    if (!fresh || RT_JAPAN) return; /* the Japanese addresses are not known */
+    uint32_t room = rt_r32(ROOM);
+    if (!ram_ptr(room)) return;
+    /* The world map's scene (0x0211ea74: the current scene, 0x0207b60c, as the world map's): its HDMA tables at
+     * +0x1dfb6, 0x380 bytes apart, the fog's the second. */
+    uint32_t table = rt_r32(0x0207b60cu) + 0x1dfb6u + 0x380u, wave = room + 0x8925u;
+    if (!ram_ptr(table) || !ram_ptr(table + 2 * WAVE_LINES) || !ram_ptr(wave + 2 * WAVE_N + 1)) return;
+    uint16_t w[WAVE_N + 1], t[WAVE_LINES];
+    for (int i = 0; i <= WAVE_N; i++) w[i] = (uint16_t)(rt_r8(wave + 2u * (uint32_t)i) | rt_r8(wave + 2u * (uint32_t)i + 1) << 8);
+    for (int i = 0; i < WAVE_LINES; i++) t[i] = (uint16_t)rt_r16(table + 2u * (uint32_t)i);
+    for (int start = 0; start <= WAVE_N; start++) { /* the start the late wrap built this table from */
+        int ok = 1;
+        for (int i = 0, k = start; ok && i < WAVE_LINES; i++, k = k == WAVE_N ? 0 : k + 1) ok = t[i] == w[k];
+        if (!ok) continue;
+        if (start + WAVE_LINES <= WAVE_N) return; /* it never went round */
+        for (int i = 0; i < WAVE_LINES; i++) rt_w16(table + 2u * (uint32_t)i, w[(start + i) % WAVE_N]);
+        return;
+    }
+}
+
 /* Diagonal walking on the world map. Its walk (ov005, a script compiled to code) reads the keys once a step: it
  * tests Up, Down, Left and Right in that order, takes the first held, sets that axis's step (+/-1) and clears the
  * other's. 0x02124008 then turns both steps into the point ahead the move is tested at (0x02123cb4 reads the map

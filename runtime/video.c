@@ -4401,12 +4401,14 @@ static void draw_engine_rows(Engine *e, int line) {
                 e->ref_x[i] += (int16_t)reg16(e, 0x22 + 0x10 * i), e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
             continue;
         }
-        /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. */
-        int as = row_line(e, y);
+        /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. So is line 0:
+         * its entry is written at line 262's HBlank, and the game's frame may write the register after it (the 600 AD
+         * world map's fog, BG0's scroll set line by line: line 0 at the frame's own scroll, out of its wave). */
+        int as = row_line(e, y), hdma = as != line || as == 0;
         static WsHdmaSaved saved;
-        if (as != line) ws_hdma_line(as, &saved);
+        if (hdma) ws_hdma_line(as, &saved);
         PROF(e->id ? PROF_LINE_B : PROF_LINE_A, draw_engine_line(e, y, &frame[e->id][FROW(e, y)]));
-        if (as != line) ws_hdma_restore(&saved);
+        if (hdma) ws_hdma_restore(&saved);
     }
 }
 

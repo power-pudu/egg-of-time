@@ -65,6 +65,10 @@ ov002 0211cc20 rt_ws_world_sprite wrap jp=0211cc40
 # (Y); the counter is kept for camera smoothing to draw them between their whole pixels (runtime/widescreen.c).
 ov002 0210b85c rt_ws_world_clouds wrap jp=0210b87c
 
+# World map fog (600 AD, BG0): its line-by-line scroll table, built going round its wave one read late, built
+# again as meant (runtime/widescreen.c).
+ov002 0210bc7c rt_ws_world_frame wrap jp=0210bc9c
+
 # World map diagonal walking: both axes' steps when two directions are held, a blocked diagonal tested again along
 # each axis alone (runtime/widescreen.c).
 ov005 02124008 rt_ws_world_walk wrap jp=02124008
