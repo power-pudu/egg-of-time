@@ -226,7 +226,8 @@ static int repeat_row(uint32_t scroll, int L, int r) {
 /* Layer 1 on its own camera (a sky at its own speed): its picture can lie between rows of one tile all across,
  * filler the game never shows (the sky over Magus's castle, location 0xa5: 4 rows of it above the clouds), which the
  * zoomed out view showed as a flat band at its top, and the Steam release's edges black there. Such a row shows the
- * nearest row of the picture toward the layer's camera: sky_row, by layer 1's tile row (sky_rows: rows known). */
+ * picture wrapped round (its 32 rows there fill the BG's 256-line ring, as the game made it); the nearest row of it
+ * repeated showed the clouds' ends twice: sky_row, by layer 1's tile row (sky_rows: rows known). */
 static int16_t sky_row[256];
 static int sky_rows;
 
@@ -247,11 +248,10 @@ static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
         for (int c = 1; c < w && f; c++) f = room_tile(scroll, tilesets, 1, c, r) == t;
         flat[r] = (uint8_t)f;
     }
-    for (int r = 0; r < n; r++) {
-        int y = r, step = r < own ? 1 : -1;
-        while (y != own && flat[y]) y += step;
-        sky_row[r] = (int16_t)y;
-    }
+    int a = own, b = own; /* the picture: the rows round the camera's up to the filler */
+    while (a > 0 && !flat[a - 1]) a--;
+    while (b < n - 1 && !flat[b + 1]) b++;
+    for (int r = 0; r < n; r++) sky_row[r] = (int16_t)(flat[r] ? a + ((r - a) % (b - a + 1) + (b - a + 1)) % (b - a + 1) : r);
     sky_rows = n;
 }
 
