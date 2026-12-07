@@ -69,6 +69,10 @@ ov002 0210b85c rt_ws_world_clouds wrap jp=0210b87c
 # each axis alone (runtime/widescreen.c).
 ov005 02124008 rt_ws_world_walk wrap jp=02124008
 ov005 02123c44 rt_ws_world_blocked wrap jp=02123c44
+# A member following the leader, on foot and on the Dactyls: corrected for a diagonal walk right as it moves,
+# before it is drawn.
+ov005 0212ca5c rt_ws_world_follow_walk wrap jp=0212ca5c
+ov005 02130e70 rt_ws_world_follow_fly wrap jp=02130e70
 
 # Cutscene players (r0 = the movie's path): an MP4 in mods/cutscenes plays instead while Mods is on
 # (runtime/movie.c). 0x02198da0 is the variant that also draws on the bottom screen.
