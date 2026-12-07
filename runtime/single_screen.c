@@ -2154,7 +2154,7 @@ static void bestiary_stats(uint32_t *main, const uint32_t *top, const uint32_t *
     }
 }
 
-static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *bottom) {
+static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     /* The list under the panel: the whole list drawn from the game's data (extras_list.c), scrolled under the finger,
      * its buttons narrowed to the panel's width; until it is read, the game's four buttons (bands of 28 rows from row
      * 40) BESTIARY_ROW rows tall: the number's cell (x 16-47), the name (x 76-179), the button's end (x 200-207). */
@@ -2165,6 +2165,9 @@ static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *bottom) {
     if (xl_frame(XL_BESTIARY, sc.obj, bottom, LX, BESTIARY_LIST_Y, SCREEN_H)) {
         int lw = xl_width();
         xl_place(SCREEN_W - lw);
+        for (int y = BESTIARY_LIST_Y; y < SCREEN_H; y++) /* the top screen's backdrop beside the panel (its fade to
+                                                       * x 119) continued at its lightest behind the list */
+            for (int x = LX; x < SCREEN_W; x++) main[y * SCREEN_W + x] = top[(24 + (y - 24) % 12) * SCREEN_W + LX - 1];
         xl_draw(main);
         add_tap(SCREEN_W - lw, BESTIARY_LIST_Y, SCREEN_W, SCREEN_H, SS_TAP_LIST, 0, FIRST_Y - BESTIARY_LIST_Y);
         return;
@@ -2183,7 +2186,7 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
     cp(main, bottom, 24 * SCREEN_W * 4); /* the tabs over the title */
     if (bestiary_tab(bottom)) bestiary_reflow(main, top);
     else bestiary_stats(main, top, bottom);
-    bestiary_list(sc, main, bottom);
+    bestiary_list(sc, main, top, bottom);
 }
 
 /* Shops (see the top). Top screen: title rows 0-23, the members in two columns of 128 (the party at the left, the

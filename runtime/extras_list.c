@@ -491,6 +491,7 @@ static void beast_mask(int i, uint8_t *mask) {
 
 /* Row r of the Bestiary's card of row i (in state s) at d: the steel of the game's button, its middle drawn across
  * the card's, the letters, and the badge (the game's mark, as kept) at its right end. */
+static int saturated(uint32_t p);
 static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask) {
     enum { W = BEAST_CARD_W, MID0 = BEAST_ICON_X + BEAST_ICON_W, MID1 = XL_W - BEAST_END };
     const uint32_t *st = &X.steel[s][r * XL_W];
@@ -498,6 +499,8 @@ static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask) {
         int sx = x < BEAST_ICON_X ? x : x >= W - BEAST_END ? XL_W - (W - x)
                                                             : MID0 + (x - BEAST_ICON_X) * (MID1 - MID0) / (W - BEAST_END - BEAST_ICON_X);
         int v = mask[r * W + x];
+        if (!v && (r < GL_GAP || r >= GL_GAP + GL_BUTTON_H) && !saturated(st[sx]))
+            continue; /* between buttons: the screen's backdrop seen (the chosen one's frame drawn) */
         d[x] = v ? X.colour[s][v] : st[sx];
     }
     int ch = X.p.icon[i], fy = r - FACE_Y;
