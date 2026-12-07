@@ -1201,6 +1201,7 @@ void rt_ws_world_walk(CPU *cpu) {
         else if (dx && !dy && sy) set_var16(at + 0x20, (uint16_t)(sy * speed)), walk_diagonal = 2;
     }
     rt_call_wrapped(cpu, "ov005", WALK_STEPS);
+    if (!cpu->resume_pc && !walk_again) world_followers();
 }
 
 void rt_ws_world_blocked(CPU *cpu) {
@@ -1279,31 +1280,39 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
     return 0;
 }
 
-/* The party following on the world map: each member walks after a point of the leader's trail (its block +0x2a,
- * +0x2c; the leader's block +0x40 and +0x80 theirs, X +0x14, Y +0x18), a pixel a frame on one axis, the other once
- * that one is reached. The game's leader walks one axis at a time, so its trail never leaves a member off on both;
- * walking diagonally (rt_ws_world_walk) it does, and a member walked an L there at half the leader's pace, left
- * behind. A member that stepped on one axis with its point off on the other too steps on that one as well, as far.
- * Once a frame (the clouds' routine runs every frame on the world map). */
+/* The party following on the world map: each member goes after a point of the leader's trail (its block +0x2a,
+ * +0x2c; the leader's block +0x40 and +0x80 theirs, X +0x14, Y +0x18). On foot a pixel a frame on one axis, the
+ * other once that one is reached; on the Dactyls homing in on it at a set pace however it lies. Walking diagonally
+ * (rt_ws_world_walk) the leader goes its pace on both axes at once, and a member was left behind: on foot it walked an
+ * L at half the leader's pace, on the Dactyls its pace was shared between the axes. While the leader moves on both
+ * axes, a member goes toward its point on each by as much as the leader did on it, where the game moved it less. Once
+ * a frame: the walk runs each step, the clouds' routine each frame (not in 65,000,000 B.C.). */
+static int toward(int from, int moved, int to, int step) {
+    int want = to > from ? (to - from < step ? to - from : step) : -(from - to < step ? from - to : step);
+    return abs(want) > abs(moved) && (!moved || (want > 0) == (moved > 0)) ? from + want : from + moved;
+}
+
 static void world_followers(void) {
     static uint64_t frame;
     static uint32_t last_obj;
-    static int16_t last[2][2];
+    static int16_t last[3][2]; /* the leader, the members */
     if (frame == rt_frame_count) return;
     frame = rt_frame_count;
-    if (!rt_overlay_resident(5)) return;
+    if (!rt_overlay_resident(5) || !walk_lead) return;
     uint32_t obj = walk_object();
     if (obj >> 24 != 0x02) return;
-    if (!walk_lead) return;
     uint32_t lead = obj + walk_lead;
-    for (int k = 0; k < 2; k++) {
-        uint32_t b = lead + 0x40u * (uint32_t)(k + 1);
+    int lx = (int16_t)var16(lead + 0x14), ly = (int16_t)var16(lead + 0x18);
+    int sx = abs(lx - last[0][0]), sy = abs(ly - last[0][1]), on = last_obj == obj && sx && sy && sx <= 16 && sy <= 16;
+    last[0][0] = (int16_t)lx, last[0][1] = (int16_t)ly;
+    for (int k = 1; k < 3; k++) {
+        uint32_t b = lead + 0x40u * (uint32_t)k;
         int x = (int16_t)var16(b + 0x14), y = (int16_t)var16(b + 0x18), tx = (int16_t)var16(b + 0x2a), ty = (int16_t)var16(b + 0x2c);
         int mx = x - last[k][0], my = y - last[k][1];
-        if (last_obj == obj && (!mx) != (!my) && abs(mx + my) <= 2) {
-            int s = abs(mx + my);
-            if (!mx && tx != x) x += tx > x ? (s < tx - x ? s : tx - x) : -(s < x - tx ? s : x - tx), set_var16(b + 0x14, (uint16_t)x);
-            else if (!my && ty != y) y += ty > y ? (s < ty - y ? s : ty - y) : -(s < y - ty ? s : y - ty), set_var16(b + 0x18, (uint16_t)y);
+        if (on && (mx || my) && abs(mx) <= 16 && abs(my) <= 16) {
+            int nx = toward(last[k][0], mx, tx, sx), ny = toward(last[k][1], my, ty, sy);
+            if (nx != x) set_var16(b + 0x14, (uint16_t)(x = nx));
+            if (ny != y) set_var16(b + 0x18, (uint16_t)(y = ny));
         }
         last[k][0] = (int16_t)x, last[k][1] = (int16_t)y;
     }
