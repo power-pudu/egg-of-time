@@ -2748,6 +2748,22 @@ static int room_bld_seen[2];
  * theirs not even that. The Telepod's room (0x8) has its warp swirl drifting on BG0 under the room; its ring beside
  * the screen, never written by the game, showed through the holes of the Steam release's trees, single pixels
  * moving every 16 rows. A layer repeating in front of them (a fog drifting over a room) goes on. */
+/* Each run of the edges' columns takes the pixel of the room's column next to it (the left run the room's first
+ * column, the right run its last); a run with no room column beside it is cleared. */
+static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, int width) {
+    for (int x = 0; x < width;) {
+        if (!edge[x]) { x++; continue; }
+        int end = x;
+        while (end < width && edge[end]) end++;
+        int from = x > 0 ? x - 1 : end < width ? end : -1; /* the room's column beside the run */
+        for (int i = x; i < end; i++) {
+            line[i] = from >= 0 ? line[from] : 0;
+            if (hd) hd->src[i] = from >= 0 ? hd->src[from] : 0, hd->pal[i] = from >= 0 ? hd->pal[from] : 0;
+        }
+        x = end;
+    }
+}
+
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
 static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept,
                            uint16_t (*under)[VIDEO_LINE_MAX], int under_bgs) {
@@ -2810,6 +2826,11 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
                 int q = reg16(e, 0x08 + 2 * s) & 3;
                 if ((drawn >> s & 1) && (p < q || (p == q && bg < s))) hide = 0;
             }
+        }
+        uint16_t bld = reg16(e, 0x50); /* as steam_line */
+        if (hide && !(under_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+            extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+            continue;
         }
         for (int x = 0; x < width && hide; x++) /* a box's BG keeps the box: its room layer (under) is hidden there */
             if (edge[x]) ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
@@ -2882,6 +2903,14 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
                 int q = reg16(e, 0x08 + 2 * s) & 3;
                 if ((drawn >> s & 1) && (p < q || (p == q && bg < s))) hide = 0;
             }
+        }
+        /* A layer blended with the room that the edges have none of (layer 2's tree shadows: the Steam release keeps
+         * no map of it past the room) goes on beside the room as the room's nearest column shows it on this line,
+         * instead of ending in a straight cut at the room's side. */
+        uint16_t bld = reg16(e, 0x50);
+        if (hide && !(under_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+            extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+            continue;
         }
         for (int x = 0; x < width && hide; x++) /* a box's BG keeps the box: its room layer (under) is hidden there */
             if (edge[x]) ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
