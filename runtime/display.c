@@ -520,12 +520,29 @@ static int wide_view(void) { return (ss_enabled() || screen_elsewhere()) && main
 
 #define WIDE_MARGIN_MAX (96 + VIDEO_SLIDE_MAX) /* 21:9 at 192 rows, with camera smoothing's hidden columns */
 
+/* The part of the renderer's output the picture may use (render pixels): all of it, but on Android only the window's
+ * safe area, clear of the display's cutout and rounded corners (a dual-screen handheld's top screen cropped the
+ * picture's edges). */
+static SDL_Rect output_area(SDL_Renderer *ren) {
+    int ww, wh;
+    SDL_GetRenderOutputSize(ren, &ww, &wh);
+    SDL_Rect r = {0, 0, ww, wh};
+#ifdef __ANDROID__
+    SDL_Window *win = SDL_GetRenderWindow(ren);
+    SDL_Rect s;
+    int pw, ph;
+    if (win && SDL_GetWindowSafeArea(win, &s) && SDL_GetWindowSize(win, &pw, &ph) && pw > 0 && ph > 0 && s.w > 0 && s.h > 0)
+        r = (SDL_Rect){s.x * ww / pw, s.y * wh / ph, s.w * ww / pw, s.h * wh / ph};
+#endif
+    return r;
+}
+
 /* The chosen aspect ratio. */
 static float view_ratio(void) {
     float ratio = aspect_ratios[SETTING(SET_ASPECT)];
     if (ratio == 0) {
-        int ww, wh;
-        SDL_GetRenderOutputSize(primary.ren, &ww, &wh);
+        SDL_Rect a = output_area(primary.ren);
+        int ww = a.w, wh = a.h;
         ratio = wh > 0 ? (float)ww / wh : 4.0f / 3;
     }
     return ratio;
@@ -584,9 +601,11 @@ static int menu_rect(const View *v, SDL_FRect *r) {
     int x, y, w, h, cw, ch, ww, wh;
     if (!layer_rect(v, &x, &y, &w, &h)) return 0;
     content_size(v, &cw, &ch);
-    SDL_GetRenderOutputSize(v->ren, &ww, &wh);
+    SDL_Rect a = output_area(v->ren);
+    ww = a.w, wh = a.h;
+    (void)wh;
     SDL_FRect d = dest_rect(v);
-    *r = (SDL_FRect){0, d.y + (float)y * d.h / ch, (float)ww, (float)h * d.h / ch};
+    *r = (SDL_FRect){(float)a.x, d.y + (float)y * d.h / ch, (float)ww, (float)h * d.h / ch};
     return r->h > 0;
 }
 
@@ -594,15 +613,19 @@ static int menu_rect(const View *v, SDL_FRect *r) {
 static SDL_FRect dest_rect(const View *v) {
     int cw, ch, ww, wh;
     content_size(v, &cw, &ch);
-    SDL_GetRenderOutputSize(v->ren, &ww, &wh);
+    SDL_Rect a = output_area(v->ren);
+    ww = a.w, wh = a.h;
     int integer = SETTING(SET_FILTER) == FILTER_PIXEL && !view_shader(v);
-    if (view_layout(v) == LAYOUT_PORTRAIT) return fit_portrait((float)ww, (float)wh, integer); /* at the top: the pad below */
+    if (view_layout(v) == LAYOUT_PORTRAIT) { /* at the top: the pad below */
+        SDL_FRect r = fit_portrait((float)ww, (float)wh, integer);
+        return (SDL_FRect){r.x + a.x, r.y + a.y, r.w, r.h};
+    }
     float h = SDL_min((float)wh, (float)ww * ch / cw);
     if (integer && h >= ch) {
         h = SDL_floorf(h / ch) * ch; /* integer scaling */
     }
     float w = h * cw / ch;
-    return (SDL_FRect){SDL_floorf((ww - w) / 2), SDL_floorf((wh - h) / 2), w, h};
+    return (SDL_FRect){a.x + SDL_floorf((ww - w) / 2), a.y + SDL_floorf((wh - h) / 2), w, h};
 }
 
 /* Internal resolution: N times the layout's native size. */
