@@ -2005,10 +2005,11 @@ static int bestiary_tab(const uint32_t *bottom) {
     return best;
 }
 
-/* A pixel of the panel's text or of an element's icon (coloured), not of its granite. */
+/* A pixel of the panel's text or of an element's icon (coloured, or warm as the pale square behind one), not of its
+ * granite (a cool grey, its blue never below its red). */
 static int bestiary_ink(uint32_t p) {
     int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
-    return bestiary_text(p) || SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 48;
+    return bestiary_text(p) || SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 48 || r > b + 8;
 }
 
 /* The top screen's panel: a box x 121-254, rows 24-190, its frame 4 wide (rows 24-27 and 187-190, columns 121-124
