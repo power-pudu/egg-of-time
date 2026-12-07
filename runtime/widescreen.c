@@ -1839,6 +1839,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         static const int layer_of[4] = {2, -1, -1, 1}; /* BG1: priority tiles; BG2: the room itself */
         static int off[4]; /* frames each BG has been off its ring origin */
         for (int bg = 0; bg < 4; bg++) {
+            /* A BG on BG2's own map and tiles shows the room's layer 0, no layer of its own: after Magus's fight
+             * (location 0xac) the scene's wave leaves BG3 on BG2's map, off layer 1's ring origin; taken for a layer
+             * scrolling on its own, it repeated, and the Steam room edges went black for the rest of the scene. */
+            if (bg != 2 && ((io_get16(0x08 + 2 * bg) ^ io_get16(0x0c)) & 0x1F3C) == 0) {
+                off[bg] = 0;
+                continue;
+            }
             int s = layer_of[bg] < 0 ? 0 : scrolls_alone(bg, scroll, layer_of[bg]);
             /* Off its origin two frames running (DRIFT_STEPS): Dalton's beam (location 0x19e) moves BG0 to its effect
              * map, scroll and ring origin a frame apart; taken for a layer moving on its own, it repeated, BG3 blended
