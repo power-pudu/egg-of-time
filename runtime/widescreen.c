@@ -1584,6 +1584,12 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
     int fresh = here != rates.room;
     if (fresh) memset(&rates, 0, sizeof rates), rates.room = here, sideways_bgs = 0;
     rates.free = free;
+    static int last_cam[2];
+    int cam_moved[2];
+    for (int a = 0; a < 2; a++) {
+        int c = (int16_t)rt_r16(CAMERA + 2 * a);
+        cam_moved[a] = c != last_cam[a], last_cam[a] = c;
+    }
     for (int a = 0; a < 2; a++) {
         int d[4], ok[4];
         for (int bg = 0; bg < 4; bg++) {
@@ -1601,7 +1607,10 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
                 sideways_bgs |= (ok[bg] && d[bg] && (io_get16(0x08 + 2 * bg) & 0xC000) == 0x4000 && ((bld >> 6) & 3) == 1 && (bld >> bg & 1)) << bg;
             rates.still_n[a]++;
         }
-        if (ok[2] && d[2]) {
+        /* Only while the camera moves: a scene panning layer 0 with the camera held is no camera's motion. Frog's
+         * opening of the Magic Mountain (location 0xa3) scrolls BG2 80 px with the mountain's BG3 still; learnt as a
+         * layer far behind, BG3 kept none of the view's shift while the party went by all of it, 70 px off the cave. */
+        if (ok[2] && d[2] && cam_moved[a]) {
             for (int bg = 0; bg < 4; bg++) {
                 if (!ok[bg]) continue;
                 /* BG0's drift known from the room's counter (field_fog_step): its step taken out as it is, from the
