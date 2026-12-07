@@ -2165,8 +2165,6 @@ static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *bottom) {
     if (xl_frame(XL_BESTIARY, sc.obj, bottom, LX, BESTIARY_LIST_Y, SCREEN_H)) {
         int lw = xl_width();
         xl_place(SCREEN_W - lw);
-        for (int y = BESTIARY_LIST_Y; y < SCREEN_H; y++) /* the backdrop under it, beside a narrower list */
-            blit(main, LX, y, bottom, 0, 24 + (y - BESTIARY_LIST_Y) % 12, SCREEN_W - LX, 1);
         xl_draw(main);
         add_tap(SCREEN_W - lw, BESTIARY_LIST_Y, SCREEN_W, SCREEN_H, SS_TAP_LIST, 0, FIRST_Y - BESTIARY_LIST_Y);
         return;
