@@ -510,6 +510,15 @@ void xl_place(int x0) {
     publish();
 }
 
+/* A state not seen yet drawn as a kept one framed alike: a plain row never with the chosen one's frame (a list held
+ * scrolling from rows locked or chosen only shows the game's rows still for no frame to keep a plain one from). */
+static int kept_state(int s) {
+    static const int framed[] = {CHOSEN, LIT, PLAIN, LOCKED, DIMMED}, plain[] = {PLAIN, LOCKED, DIMMED, CHOSEN, LIT};
+    const int *order = s == CHOSEN || s == LIT ? framed : plain;
+    for (int t = 0; !X.have[s] && t < STATES; t++) s = order[t];
+    return s;
+}
+
 void xl_draw(uint32_t *main) {
     if (!X.on) return;
     static uint8_t mask[XL_W * GL_PITCH];
@@ -520,7 +529,7 @@ void xl_draw(uint32_t *main) {
         int beast = X.p.kind == XL_BESTIARY;
         if (i != mi) (beast ? beast_mask(i, mask) : row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask)), mi = i;
         int s = state_of(&X.p, i);
-        for (int t = 0; !X.have[s] && t < STATES; t++) s = t; /* a state not seen yet: the first one kept */
+        s = kept_state(s);
         uint32_t *d = &main[y * 256 + X.l.mx];
         if (beast) {
             beast_row(d, i, s, r, mask);
