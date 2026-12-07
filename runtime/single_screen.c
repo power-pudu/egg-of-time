@@ -2078,14 +2078,16 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
     int split = 0, h = 0;
     while (split < n && h * 2 < total) h += SDL_max(lh[split] + 4, BESTIARY_LINE), split++;
     int box_end = BESTIARY_LIST_Y;
-    /* the monster (its rows with colour, x 0-119) centred under the boxes, the cut-off rows its backdrop's */
+    /* the monster (its rows with colour, x 0-119) centred under the boxes, one too tall for them its bottom at the
+     * screen's (Lavos's eye, not its spikes); the cut-off rows its backdrop's */
     int m0 = SCREEN_H, m1 = 24;
     for (int y = 24; y < SCREEN_H; y++)
         for (int x = 0; x < 120; x++) {
             uint32_t p = top[y * SCREEN_W + x];
             if ((p & 0xFF) != ((p >> 8) & 0xFF) || (p & 0xFF) != ((p >> 16) & 0xFF)) { m0 = SDL_min(m0, y), m1 = y + 1; break; }
         }
-    int shift = m0 < m1 ? box_end + SDL_max(0, (SCREEN_H - box_end - (m1 - m0)) / 2) - m0 : box_end - 24;
+    int shift = m0 >= m1 ? box_end - 24 : m1 - m0 > SCREEN_H - box_end ? SCREEN_H - m1
+              : box_end + (SCREEN_H - box_end - (m1 - m0)) / 2 - m0;
     for (int y = SCREEN_H - 1; y >= box_end; y--) {
         int sy = y - shift;
         if (sy < 24 || sy >= SCREEN_H) sy = 24 + ((sy - 24) % 12 + 12) % 12;
