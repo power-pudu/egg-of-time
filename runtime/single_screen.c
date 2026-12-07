@@ -49,7 +49,8 @@
  *     of "Defaults": it opens the runtime's menu, as in Game Settings.
  *   - Its Bestiary page: the monster and its panel on the top screen, the tabs, a list of four (number, name) and
  *     the count discovered on the bottom one. The main screen shows the top screen with the tabs over its title,
- *     and under the monster the list as lines of text, the selected one framed, then the count.
+ *     the monster in its full height, the panel's text packed in two columns at its top and the list's four buttons
+ *     under it, the share discovered beside the name.
  *   - Shops (ov012): each member's sprite, name and attack and defense (now and with the item highlighted) on the
  *     top screen; Buy / Sell / Equip, the categories, the gold, the item's panel, the list or the quantity on the
  *     bottom one, with the item's description in the help bar. The main screen shows the bottom screen moved up into
@@ -1965,22 +1966,71 @@ static void compose_arena_result(uint32_t *main, const uint32_t *top, const uint
         cp(&main[y * SCREEN_W], &bottom[sy[k] * SCREEN_W], (size_t)h[k] * SCREEN_W * 4);
 }
 
+/* The panel's text packed into two columns over its granite, from rows 24 to BESTIARY_LIST_Y - 1, the list of four
+ * under it (x 120-255), the monster in the full height beside them. A panel line of text: glyph rows c - 6..c + 4
+ * of the top screen (c: the line's centre). */
+enum { BESTIARY_LIST_Y = 104, BESTIARY_LINE = 11, BESTIARY_ROW = 22 };
+
+/* The columns x0..x1 - 1 of the top screen's line at centre c holding the panel's text: *a.. *b - 1, 0 if none. */
+static int bestiary_span(const uint32_t *top, int c, int x0, int x1, int *a, int *b) {
+    *a = x1, *b = x0;
+    for (int y = c - 6; y < c + 5; y++)
+        for (int x = x0; x < x1; x++)
+            if (bestiary_text(top[y * SCREEN_W + x])) *a = SDL_min(*a, x), *b = SDL_max(*b, x + 1);
+    return *a < *b;
+}
+
+/* The text of the top screen's line at centre c, columns x0..x1 - 1, put with its right end at column rx (its left
+ * end no further left than lx), on main row y. */
+static void bestiary_right(uint32_t *main, int lx, int rx, int y, const uint32_t *top, int c, int x0, int x1) {
+    int a, b;
+    if (!bestiary_span(top, c, x0, x1, &a, &b)) return;
+    int w = SDL_min(b - a, rx - lx);
+    blit_bestiary_text(main, rx - w, y, top, b - w, c - 6, w, BESTIARY_LINE);
+}
+
 static void compose_bestiary(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    /* Top screen's panel: lines centred on rows 33 (No., BOSS), 45 (name), 61, 73, 85 (HP, Defense, Magic
+     * Defense), 97, 109, 121 (EXP, TP, G), 137 and 151 (Treasure: and its item), 165 and 179 (Charm: and its item);
+     * the labels from x 124, the values right-aligned to x 245; its granite clear of text at x 190-249, rows 136-147. */
+    enum { PL = 124, PR = 250, MID = 208, SPLIT = 192, /* labels (with their shadow) end before SPLIT, values start after */
+           GX = 190, GY = 136, GW = 60, GH = 12 };
     cp(main, top, SCREEN_W * SCREEN_H * 4);
     cp(main, bottom, 24 * SCREEN_W * 4); /* the tabs over the title */
-    for (int y = 134; y < SCREEN_H; y++) blit(main, 0, y, top, 0, 24 + (y - 134) % 10, 120, 1); /* backdrop under the monster */
-    for (int i = 0; i < 4; i++) {
-        int sy = 49 + 28 * i, y = 138 + 11 * i;
-        blit_bestiary_text(main, 6, y, bottom, 22, sy, 26, 8);  /* number */
-        blit_bestiary_text(main, 30, y, bottom, 78, sy, 88, 8); /* name */
-        uint32_t c = bottom[(40 + 28 * i + 10) * SCREEN_W + 16];
-        if (cyan(c)) { /* the cursor: a frame round the line, in its colour (it pulses) */
-            for (int x = 1; x <= 118; x++) main[(y - 2) * SCREEN_W + x] = main[(y + 8) * SCREEN_W + x] = c;
-            for (int v = y - 2; v <= y + 8; v++) main[v * SCREEN_W + 1] = main[v * SCREEN_W + 118] = c;
-        }
+    for (int y = 28; y < BESTIARY_LIST_Y; y++) /* the panel's granite, its text taken out */
+        for (int x = PL; x < PR; x++) main[y * SCREEN_W + x] = top[(GY + (y - 28) % GH) * SCREEN_W + GX + (x - PL) % GW];
+    int y = 27;
+    blit_bestiary_text(main, PL, y, top, PL, 27, PR - PL, BESTIARY_LINE); /* No. and BOSS */
+    blit_bestiary_text(main, PL, y += BESTIARY_LINE, top, PL, 39, PR - PL, BESTIARY_LINE); /* the name */
+    { /* the share discovered (the bottom screen's "n %", rows 176-183 at x 176-211) at the name's right */
+        int a, b, end = bestiary_span(top, 45, PL, PR, &a, &b) ? b : PL;
+        bestiary_right(main, end + 6, PR - 2, y, bottom, 182, 176, 212);
     }
-    blit_bestiary_text(main, 4, 182, bottom, 4, 176, 86, 8);    /* Discovered: n */
-    blit_bestiary_text(main, 84, 182, bottom, 176, 176, 36, 8); /* n % */
+    for (int k = 0; k < 3; k++) { /* HP | EXP, Defense | TP, Magic Defense | G */
+        int cl = 61 + 12 * k, cr = 97 + 12 * k, a, b;
+        y += BESTIARY_LINE;
+        int lw = bestiary_span(top, cl, PL, SPLIT, &a, &b) ? b - PL : 0; /* the label's end */
+        bestiary_right(main, PL + lw + 2, MID - 4, y, top, cl, SPLIT, PR);
+        blit_bestiary_text(main, PL, y, top, PL, cl - 6, lw, BESTIARY_LINE);
+        lw = bestiary_span(top, cr, PL, SPLIT, &a, &b) ? b - PL : 0;
+        blit_bestiary_text(main, MID, y, top, PL, cr - 6, lw, BESTIARY_LINE);
+        bestiary_right(main, MID + lw + 2, PR - 2, y, top, cr, SPLIT, PR);
+    }
+    for (int k = 0; k < 2; k++) { /* Treasure: and Charm:, each with its item on its line */
+        int cl = 137 + 28 * k, a, b;
+        y += BESTIARY_LINE;
+        int lw = bestiary_span(top, cl, PL, PR, &a, &b) ? b - PL : 0;
+        blit_bestiary_text(main, PL, y, top, PL, cl - 6, lw, BESTIARY_LINE);
+        bestiary_right(main, PL + lw + 4, PR - 2, y, top, cl + 14, PL, PR);
+    }
+    /* The list: each of the bottom screen's four buttons (bands of 28 rows from row 40) 22 rows tall: the number's
+     * cell (x 16-47), the name (x 76-179), the button's end (x 200-207). Copied, a tap on one touches the game's. */
+    for (int i = 0; i < 4; i++) {
+        int sy = 40 + 28 * i, dy = BESTIARY_LIST_Y + BESTIARY_ROW * i;
+        blit(main, 120, dy, bottom, 16, sy, 32, BESTIARY_ROW);
+        blit(main, 152, dy, bottom, 76, sy, 96, BESTIARY_ROW);
+        blit(main, 248, dy, bottom, 200, sy, 8, BESTIARY_ROW);
+    }
 }
 
 /* Shops (see the top). Top screen: title rows 0-23, the members in two columns of 128 (the party at the left, the
