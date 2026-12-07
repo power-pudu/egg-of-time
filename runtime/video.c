@@ -2843,6 +2843,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
     static uint8_t edge[VIDEO_LINE_MAX]; /* the column is the edges' */
     int drawn = 0;                       /* the BGs they are drawn on */
     memset(edge, 0, (size_t)width);
+    int apart = ws_layers_apart();
     for (int bg = 1; bg < 4; bg++) {
         int ox, oy, box = margin_bg(e, bg); /* a text box's lines: the margins keep the layer as the frame started */
         uint16_t cnt = box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg);
@@ -2859,7 +2860,10 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
                 continue;
             }
             int32_t code = se_at(bg, wx, wy);
-            if (code == SE_OUT) continue;
+            /* Layer 0 moved off layer 1 by the scene (Frog's opening of the Magic Mountain, location 0xa3: BG2 10
+             * columns off the mountain's BG3): the edges' BG2 is empty beside the room where their BG3 has the
+             * mountain, and cleared the cliffs of the room map's own layer 0 there to black boxes. */
+            if (code == SE_OUT || (!code && apart)) continue;
             edge[x] = 1, drawn |= 1 << bg;
             /* On a text box's lines the screen's columns of the box's BG show the room's layer as the frame started
              * (under): the edges go there, the box's own line kept. */

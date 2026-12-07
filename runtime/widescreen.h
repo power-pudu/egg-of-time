@@ -41,6 +41,9 @@ int ws_view_span(int *x0, int *x1);
 /* BG bg shows the Steam release's room edges this frame: *x, *y the world pixel at the screen's top-left on it (the
  * view's shift at a room's end in it). */
 int ws_steam_bg(int bg, int *x, int *y);
+/* The scene has moved layer 0 off layer 1 (they share a camera): the Steam release's edges, whose BGs split the
+ * room's layers as they stand together, leave the room map's tiles where they have none. */
+int ws_layers_apart(void);
 /* In the field: the rows the room covers, y0..y1-1 from the top of the DS screen; 0 elsewhere. */
 int ws_room_rows(int *y0, int *y1);
 /* Zoomed out, the room has fewer rows than the view: the rows beyond it are black bands. */

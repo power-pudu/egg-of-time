@@ -223,6 +223,28 @@ static int repeat_row(uint32_t scroll, int L, int r) {
     return r;
 }
 
+/* Layer L's tile at tile column c, row r: layer 1's dc1, dr1 off layer 0's place. */
+static uint32_t fill_tile(uint32_t scroll, uint32_t tilesets, int L, int c, int r, int camr, int dc1, int dr1) {
+    int dc = L == 1 ? dc1 : 0, dr = L == 1 ? dr1 : 0;
+    return room_tile(scroll, tilesets, L, c + dc, map_row(scroll, L, repeat_row(scroll, L, r + dr), camr + dr));
+}
+
+/* The row layer L's fill takes for tile column c, row r above the room's bounds. A row there that the layer draws only
+ * in part ends in a straight cut where the camera never went: Frog's opening of the Magic Mountain (location 0xa3)
+ * raises the camera 4 rows above the bounds with layer 0 moved 10 columns off the mountain's layer 1, and zoomed out,
+ * the rows above showed black boxes beside the cliffs, which neither the DS map nor the Steam release fills. Such a
+ * cell takes the nearest row below it that the column fills. A row the layer leaves empty all across (a room's void
+ * above) stays empty. */
+static int cut_row(uint32_t scroll, uint32_t tilesets, int L, int c, int r, int left, int right, int camr, int dc1, int dr1) {
+    int top = rt_r8(scroll + 0x18) * 2;
+    if (r >= top || fill_tile(scroll, tilesets, L, c, r, camr, dc1, dr1) & 0x3FF) return r;
+    int any = 0;
+    for (int x = left; x <= right && !any; x++) any = fill_tile(scroll, tilesets, L, x, r, camr, dc1, dr1) & 0x3FF;
+    if (!any) return r;
+    for (int y = r + 1; y <= top; y++) if (fill_tile(scroll, tilesets, L, c, y, camr, dc1, dr1) & 0x3FF) return y;
+    return r;
+}
+
 static uint16_t map_entry(int L, uint32_t t) {
     uint32_t b0 = t & 0xFF, b1 = (t >> 8) & 0xFF, pal = b1 >> 4;
     if (L == 2) pal = rt_r8(PAL_REMAP + pal);
@@ -529,6 +551,8 @@ int ws_view_span(int *x0, int *x1) {
     }
     return 1;
 }
+
+int ws_layers_apart(void) { return steam_ready && !own_l1 && (layer_dc[1] || layer_dr[1]); }
 
 int ws_steam_bg(int bg, int *x, int *y) {
     if (!steam_ready || !(steam_bgs >> bg & 1)) return 0;
@@ -1969,8 +1993,8 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
              * row 32 away, and written last, the bottom guard row stood in the top row (location 0x178: lights
              * at the view's top, gone as the camera brought those rows into the 4:3 view). The shown row keeps it. */
             if ((r < shown_top && r + 32 <= bottom) || (r > shown_bottom && r - 32 >= top)) continue;
-            uint32_t t0 = room_tile(scroll, tilesets, 0, c, map_row(scroll, 0, repeat_row(scroll, 0, r), camr));
-            uint32_t t1 = room_tile(scroll, tilesets, 1, c + dc1, map_row(scroll, 1, repeat_row(scroll, 1, r + dr1), camr + dr1));
+            uint32_t t0 = fill_tile(scroll, tilesets, 0, c, cut_row(scroll, tilesets, 0, c, r, left, right, camr, dc1, dr1), camr, dc1, dr1);
+            uint32_t t1 = fill_tile(scroll, tilesets, 1, c, cut_row(scroll, tilesets, 1, c, r, left, right, camr, dc1, dr1), camr, dc1, dr1);
             int pri0 = (t0 >> 16) & 0xFF, pri1 = (t1 >> 16) & 0xFF;
             for (int L = 0; L < 3; L++) {
                 static const int bg_of[3] = {2, 3, 0};
