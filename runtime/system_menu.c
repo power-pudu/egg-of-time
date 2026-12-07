@@ -52,6 +52,7 @@
 #include "steam_edges.h"
 #include "steam_text.h"
 #include "system_menu.h"
+#include "touch_menu.h"
 #include "ui_font.h"
 #include "ui_panel.h"
 #include "ui_text.h"
@@ -173,8 +174,16 @@ static int page_rows(int *rows) {
 }
 
 /* The cursor moved by dir rows on its page. */
+/* The keys step through the rows as shown: the touch screen shows them by section (Game, Screens, Picture...), not
+ * in the page's order, and the cursor jumped between sections, seemingly at random (Android, a D-pad). */
 static void cursor_step(int dir) {
     int rows[ROW_COUNT], n = page_rows(rows), at = 0;
+    if (tmenu_wanted())
+        for (int i = 1; i < n; i++) /* stable: by section, the page's order within one */
+            for (int j = i; j > 0 && sysmenu_section_of(rows[j - 1]) > sysmenu_section_of(rows[j]); j--) {
+                int t = rows[j];
+                rows[j] = rows[j - 1], rows[j - 1] = t;
+            }
     for (int r = 0; r < n; r++) if (rows[r] == cursor) at = r;
     cursor = rows[(at + dir + n) % n];
 }
