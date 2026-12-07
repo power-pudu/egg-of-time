@@ -48,6 +48,7 @@
  * only), and the picture is shown shifted from it by what the wider view would pass the room by. A room smaller than
  * the view stays centred in it. The room's BGs (their scroll), the sprite view and the room's clip all move by that
  * shift; the text box, the UI and the battle effects' windows are in screen coordinates and stay. */
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -289,9 +290,15 @@ static int bg_holds_layer(int bg, uint32_t scroll, uint32_t tilesets, int L) {
     uint32_t dispcnt = io_get32(0), cnt = io_get16(0x08 + 2 * bg);
     uint32_t base = 0x06000000u + ((dispcnt >> 27) & 7) * 0x10000u + ((cnt >> 8) & 0x1F) * 0x800u;
     int cells = 0, same = 0, pri_cells = 0, pri_empty = 0;
+    /* Only the rows within the room's bounds (+0x18, +0x19: metatiles): beyond them the game's ring need not show the
+     * map. Frog's opening of the Magic Mountain (location 0xa3) pans the BGs 2 metatiles above the bounds' top; layer
+     * 1's rows there are not the map's on BG3, it was taken for a picture, and the margins showed its ring's streaks. */
+    int top = rt_r8(scroll + 0x18) * 2, bottom = rt_r8(scroll + 0x19) * 2 + 1;
+    if (camr + SCREEN_H / 8 <= top || camr > bottom) top = INT_MIN, bottom = INT_MAX; /* a view all beyond them: every row */
     for (int k = 1; k < 31; k++) {
         int slot = (oc + k) & 63;
         for (int r = 0; r < SCREEN_H / 8; r++) {
+            if (camr + r < top || camr + r > bottom) continue;
             uint32_t t = room_tile(scroll, tilesets, L, camc + k, camr + r);
             const uint8_t *p = video_vram_ptr(base + (uint32_t)(slot >> 5) * 0x800u + (uint32_t)((orow + r) & 31) * 64 + (uint32_t)(slot & 31) * 2);
             uint16_t v = 0;
@@ -402,6 +409,28 @@ static uint32_t room_print(uint32_t scroll) {
     return h;
 }
 
+/* The room's place on screen, along axis (0 x, 1 y), in pixels: the camera's (CAMERA), unless a scene pans the BGs
+ * with it held. Frog's opening of the Magic Mountain (location 0xa3) moves layer 0's camera (+4, +8: its top-left
+ * tile) and the BGs 80 px right and 32 up with CAMERA still at 0, 48: taken at CAMERA, the view's shift kept the view
+ * at the room's left end, its right side went past the Steam room edges into black and the ring's streaks, and BG3,
+ * the layer's rows above the bounds in its view, was taken for a picture. A pan is layer 0's camera leaving CAMERA's
+ * tile after agreeing with it in this room (room_print): at Giga Gaia's summit (0x18d) they never agree, CAMERA held
+ * apart while the ground slides under the sky, and it stays the view. The place is then BG2's, from layer 0's camera
+ * and BG2's scroll against its ring origin (+0x8e, +0x8f; a tile ahead in RAM for a frame at each tile). */
+static int room_view(int axis) {
+    static uint32_t agreed[2];
+    int cam = (int16_t)rt_r16(CAMERA + 2 * axis);
+    uint32_t scroll = rt_r32(SCROLL);
+    if (!ram_ptr(scroll)) return cam;
+    int tile = rt_r16(scroll + 4 + 4 * axis), ofs = io_get16(0x18 + 2 * axis) & 511, ring = axis ? 31 : 63;
+    uint32_t print = room_print(scroll);
+    if (tile == cam >> 3) agreed[axis] = print;
+    if (agreed[axis] != print || tile == cam >> 3) return cam;
+    int d = (((ofs >> 3) - rt_r8(scroll + 0x8e + axis) + 1) & ring) - 1; /* BG2 on its ring origin, or a tile off it */
+    if ((io_get16(0x0c) >> 14) != 1 || d > 1) return cam;
+    return (tile + d) * 8 + (ofs & 7);
+}
+
 /* The location of the room on screen, for the tables keyed by location: the game sets the next scene's location
  * before its room. Leaving the End of Time for the parked Epoch (0x1d9), the location read 0x1d9 for 17 frames of the
  * fade while the End of Time still showed: as a narrow room its view jumped 488 px and its BGs repeated into the
@@ -475,7 +504,7 @@ int ws_room_span(int *x0, int *x1) {
     if (narrow >= 0 && right > narrow) right = narrow;
     if (right < left) return 0;
     /* The view's left in the map: the camera's (BG0's scroll can move on its own, an animated layer). */
-    int view = (int16_t)rt_r16(CAMERA);
+    int view = room_view(0);
     *x0 = left * 16 - view;
     *x1 = (right + 1) * 16 - view;
     return 1;
@@ -484,7 +513,7 @@ int ws_room_span(int *x0, int *x1) {
 int ws_view_span(int *x0, int *x1) {
     if (!ws_room_span(x0, x1)) return 0;
     if (steam_ready) { /* the room and its edges */
-        int a, b, view = (int16_t)rt_r16(CAMERA);
+        int a, b, view = room_view(0);
         se_span(&a, &b);
         *x0 = a - view < *x0 ? a - view : *x0, *x1 = b - view > *x1 ? b - view : *x1;
     }
@@ -569,7 +598,7 @@ static void void_beyond_ends(int *left_void, int *right_void) {
     uint32_t scroll = rt_r32(SCROLL), tilesets = rt_r32(TILESETS);
     if (!ram_ptr(scroll) || !ram_ptr(tilesets) || room_copy.of != rt_r32(ROOM)) return;
     int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), top = rt_r8(scroll + 0x18), bottom = rt_r8(scroll + 0x19);
-    int view = (int16_t)rt_r16(CAMERA + 2);
+    int view = room_view(1);
     int from = (view - field_rows) >> 4, to = (view + SCREEN_H - 1 + field_rows) >> 4;
     from = from < top ? top : from, to = to > bottom ? bottom : to;
     if (right < left || to < from) return;
@@ -589,7 +618,7 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     if (!ram_ptr(scroll) || !ram_ptr(tilesets) || room_copy.of != rt_r32(ROOM)) return 0;
     int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), top = rt_r8(scroll + 0x18), bottom = rt_r8(scroll + 0x19);
     if (bottom < top || right < left) return 0;
-    int view = (int16_t)rt_r16(CAMERA + 2), middle = (view + SCREEN_H / 2) >> 4;
+    int view = room_view(1), middle = (view + SCREEN_H / 2) >> 4;
     int from = top, to = bottom;
     if (middle >= top && middle <= bottom && !void_row(scroll, tilesets, left, right, middle, 0)) {
         for (int r = middle - 1; r >= top; r--) {
@@ -634,7 +663,7 @@ int ws_room_rows(int *y0, int *y1) {
     if (short_room) return 1;
     uint32_t scroll = rt_r32(SCROLL), tilesets = rt_r32(TILESETS);
     int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), top = rt_r8(scroll + 0x18), bottom = rt_r8(scroll + 0x19);
-    int view = (int16_t)rt_r16(CAMERA + 2), last = rt_r8(scroll + 0x1b), shown = view + view_y;
+    int view = room_view(1), last = rt_r8(scroll + 0x1b), shown = view + view_y;
     for (int r = top - 1; !top_void && r >= 0 && r * 16 + 16 > shown - field_rows && *y0 == (r + 1) * 16 - view; r--) {
         if (void_row(scroll, tilesets, left, right, r, 1)) break;
         *y0 = r * 16 - view;
@@ -751,7 +780,7 @@ int ws_radial(WsRadial *r) {
     if (!ram_ptr(scroll) || rt_r8(scroll + 0x19) < rt_r8(scroll + 0x18)) return 0;
     for (size_t i = 0; i < sizeof radial_rooms / sizeof *radial_rooms; i++) {
         if (room_location() != radial_rooms[i].location) continue;
-        int view = (int16_t)rt_r16(CAMERA + 2); /* the room's rows (+0x18, +0x19: top, bottom metatiles, inclusive) */
+        int view = room_view(1); /* the room's rows (+0x18, +0x19: top, bottom metatiles, inclusive) */
         r->y0 = rt_r8(scroll + 0x18) * 16 - view, r->y1 = (rt_r8(scroll + 0x19) + 1) * 16 - view;
         return radial_rooms[i].bgs;
     }
@@ -2210,4 +2239,3 @@ void ws_hdma_restore(const WsHdmaSaved *saved) {
         for (int i = 0; i < w->halves; i++) rt_w16(w->dst + 2 * (uint32_t)i, w->old[i]);
     }
 }
-
