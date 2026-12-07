@@ -229,7 +229,7 @@ static int repeat_row(uint32_t scroll, int L, int r) {
  * picture wrapped round (its 32 rows there fill the BG's 256-line ring, as the game made it); the nearest row of it
  * repeated showed the clouds' ends twice: sky_row, by layer 1's tile row (sky_rows: rows known). */
 static int16_t sky_row[256];
-static int sky_rows;
+static int sky_rows, sky_top; /* sky_top: the picture's first tile row */
 
 static uint32_t room_print(uint32_t scroll);
 static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
@@ -251,6 +251,7 @@ static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
     int a = own, b = own; /* the picture: the rows round the camera's up to the filler */
     while (a > 0 && !flat[a - 1]) a--;
     while (b < n - 1 && !flat[b + 1]) b++;
+    sky_top = a;
     for (int r = 0; r < n; r++) sky_row[r] = (int16_t)(flat[r] ? a + ((r - a) % (b - a + 1) + (b - a + 1)) % (b - a + 1) : r);
     sky_rows = n;
 }
@@ -2146,6 +2147,19 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
             if (!fills) at_lo = at_hi = 1;
             next_y = view_shift(lo, hi, SCREEN_H, limit_rows, at_lo, at_hi);
             short_room = at_lo && at_hi && hi - lo < SCREEN_H + 2 * limit_rows;
+            /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
+             * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
+             * goes down so far as the sky's top, while the room has rows below for it. Filled, the filler showed the
+             * clouds repeated. */
+            if (sky_rows && ss_in_field() && ram_ptr(rt_r32(SCROLL))) {
+                int above = rt_r16(rt_r32(SCROLL) + 0x10) * 8 + (io_get16(0x1e) & 7) - sky_top * 8; /* sky over the screen */
+                int rate = rates.room ? rates.rate[3][1] : 256;
+                if (above >= 0 && above < limit_rows && rate > 0) {
+                    int need = ((limit_rows - above) * 256 + rate - 1) / rate, room = hi - SCREEN_H - limit_rows;
+                    if (need > room) need = room;
+                    if (need > next_y) next_y = need;
+                }
+            }
         }
     }
     if (held_bgs && field) next_y = view_y; /* a held scene: the shift stays */
