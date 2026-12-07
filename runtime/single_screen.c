@@ -2042,8 +2042,9 @@ static void bestiary_box(uint32_t *main, const uint32_t *top, int x0, int x1, in
 /* Elements and Techs: their lines (any number, an icon's line taller) found down the top screen's panel (a blank row
  * between lines), put in their order BESTIARY_LINE rows apart (an icon's line more) in two boxes like the panel side
  * by side across the top (the first half by height in the left one), a line too wide for its box closed up at its
- * widest gap (a label and its value); the monster under them beside the list, which stays in its place. */
-static void bestiary_reflow(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+ * widest gap (a label and its value); the boxes always down to the list (a list scrolled under shorter ones showed
+ * between), the monster under them beside the list, which stays in its place. */
+static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
     enum { X0 = BP_X0 + BP_F, X1 = BP_X1 - BP_F, Y0 = BP_Y0 + BP_F, Y1 = BP_Y1 - BP_F, BOX = SCREEN_W / 2,
            IN = BOX - 2 * BP_F - 2, TOP = BP_Y0 + BP_F + 1, MAXL = 24 };
     int ly[MAXL], lh[MAXL], n = 0, total = 0;
@@ -2065,11 +2066,8 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top, const uint32_t 
     for (int k = 0; k < n; k++) total += SDL_max(lh[k] + 4, BESTIARY_LINE);
     int split = 0, h = 0;
     while (split < n && h * 2 < total) h += SDL_max(lh[split] + 4, BESTIARY_LINE), split++;
-    int hr = 0;
-    for (int k = split; k < n; k++) hr += SDL_max(lh[k] + 4, BESTIARY_LINE);
-    int box_end = SDL_min(TOP + SDL_max(h, hr) + BP_F + 1, BESTIARY_LIST_Y);
-    /* the monster (its rows with colour, x 0-119) centred under the boxes, the cut-off rows its backdrop's; the list's
-     * backdrop above the list beside it */
+    int box_end = BESTIARY_LIST_Y;
+    /* the monster (its rows with colour, x 0-119) centred under the boxes, the cut-off rows its backdrop's */
     int m0 = SCREEN_H, m1 = 24;
     for (int y = 24; y < SCREEN_H; y++)
         for (int x = 0; x < 120; x++) {
@@ -2082,8 +2080,6 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top, const uint32_t 
         if (sy < 24 || sy >= SCREEN_H) sy = 24 + ((sy - 24) % 12 + 12) % 12;
         blit(main, 0, y, top, 0, sy, 120, 1);
     }
-    for (int y = box_end; y < BESTIARY_LIST_Y; y++)
-        blit(main, 120, y, bottom, 0, 24 + (y - box_end) % 12, SCREEN_W - 120, 1);
     bestiary_box(main, top, 0, BOX, 24, box_end);
     bestiary_box(main, top, BOX, SCREEN_W, 24, box_end);
     for (int k = 0, y = TOP; k < n; y += SDL_max(lh[k] + 4, BESTIARY_LINE), k++) {
@@ -2174,7 +2170,7 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
     /* The panel: Attributes at its known places, Elements and Techs (any number of lines) reflowed. */
     cp(main, top, SCREEN_W * SCREEN_H * 4);
     cp(main, bottom, 24 * SCREEN_W * 4); /* the tabs over the title */
-    if (bestiary_tab(bottom)) bestiary_reflow(main, top, bottom);
+    if (bestiary_tab(bottom)) bestiary_reflow(main, top);
     else bestiary_stats(main, top, bottom);
     bestiary_list(sc, main, bottom);
 }
