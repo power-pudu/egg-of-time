@@ -2555,7 +2555,10 @@ static void engine_frame_start(Engine *e) {
             ws_fill_margins(e->margin, e->rows, SDL_max(shown_margin, 0), shown_rows, fill, SDL_GetAtomicInt(&steam_edges));
             ws_view_shift(&e->view_x, &e->view_y, &e->view_bgs);
             for (int bg = 0; bg < 4; bg++) ws_bg_shift(bg, &e->bg_dx[bg], &e->bg_dy[bg]), e->drift_dy[bg] = ws_drift_dy(bg);
-            e->drift_bgs = (uint8_t)ws_drift_bgs();
+            /* Only a layer blended over the room (Death Peak's snow): the Fair portal's lights drift too, behind the
+             * trees, and kept over the Steam edges they showed through the gaps in their trees (as #50, beside them). */
+            uint16_t bld = reg16(e, 0x50);
+            e->drift_bgs = (uint8_t)(((bld >> 6) & 3) == 1 ? ws_drift_bgs() & bld : 0);
             ws_sprite_lag(&e->obj_dx, &e->obj_dy);
             win_ext_on = e->margin && ws_window_lines(win_lines, win_under_menu);
             if (win_ext_on) window_margins();
