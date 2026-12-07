@@ -1133,7 +1133,10 @@ void rt_ws_snes_cmp(CPU *cpu) {
 /* World map sprite piece to DS (ov002 0x0211cc20, r2 = X, signed 16-bit). Of X and X + 512 (and Y and Y - 256), the
  * one within the view, shifted at the map's ends. */
 static void game_world_sprite(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0211cc20u, 0x0211cc40u)); } /* the original */
+static void world_followers(void);
+
 void rt_ws_world_sprite(CPU *cpu) {
+    if (!cpu->resume_pc) world_followers(); /* once a frame, in every era (the party's positions before its sprites) */
     if (world_margin && !cpu->resume_pc && (int16_t)R[2] < world_dx - 128) R[2] = (uint32_t)((int16_t)R[2] + 512) & 0xFFFF;
     if (world_rows && !cpu->resume_pc && (int16_t)R[3] >= ws_world_sprite_limit(world_rows) + world_dy) R[3] = (uint32_t)((int16_t)R[3] - 256) & 0xFFFF;
     game_world_sprite(cpu);
@@ -1153,8 +1156,6 @@ typedef struct CloudStep { uint16_t hofs, vofs; uint8_t kx, ky; int16_t lag_x, l
 static CloudStep cloud_steps[2];
 static int cloud_age; /* frames ws_world_clouds may still use them */
 static void game_world_clouds(CPU *cpu) { rt_call_wrapped(cpu, "ov002", GAME_ADDR(0x0210b85cu, 0x0210b87cu)); } /* the original */
-static void world_followers(void);
-
 void rt_ws_world_clouds(CPU *cpu) {
     uint32_t entry = GAME_ADDR(0x0210b85cu, 0x0210b87cu), obj = rt_r32(rt_r32(entry + 0x1a8)), flags = rt_r32(entry + 0x1ac);
     uint32_t at = obj + 0x22 + (rt_r8(obj + 0x4e) | rt_r8(obj + 0x4f) << 8); /* before the routine: the caller's index */
@@ -1163,7 +1164,6 @@ void rt_ws_world_clouds(CPU *cpu) {
         cloud_steps[0].lag_x = (int16_t)(rt_r8(obj + 0x1bf1) | rt_r8(obj + 0x1bf2) << 8),
         cloud_steps[0].lag_y = (int16_t)(rt_r8(obj + 0x1bf3) | rt_r8(obj + 0x1bf4) << 8);
     game_world_clouds(cpu);
-    world_followers();
     if (!fresh || !(rt_r8(flags) & 2)) return;
     unsigned c = rt_r8(at);
     cloud_steps[1] = cloud_steps[0];
@@ -1201,7 +1201,6 @@ void rt_ws_world_walk(CPU *cpu) {
         else if (dx && !dy && sy) set_var16(at + 0x20, (uint16_t)(sy * speed)), walk_diagonal = 2;
     }
     rt_call_wrapped(cpu, "ov005", WALK_STEPS);
-    if (!cpu->resume_pc && !walk_again) world_followers();
 }
 
 void rt_ws_world_blocked(CPU *cpu) {
@@ -1285,11 +1284,10 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
  * other once that one is reached; on the Dactyls homing in on it at a set pace however it lies. Walking diagonally
  * (rt_ws_world_walk) the leader goes its pace on both axes at once, and a member was left behind: on foot it walked an
  * L at half the leader's pace, on the Dactyls its pace was shared between the axes. While the leader moves on both
- * axes, a member goes toward its point on each by as much as the leader did on it, where the game moved it less. Once
- * a frame: the walk runs each step, the clouds' routine each frame (not in 65,000,000 B.C.). */
-static int toward(int from, int moved, int to, int step) {
-    int want = to > from ? (to - from < step ? to - from : step) : -(from - to < step ? from - to : step);
-    return abs(want) > abs(moved) && (!moved || (want > 0) == (moved > 0)) ? from + want : from + moved;
+ * axes, a member goes toward its point on each by as much as the leader did on it, no more and no less (the Dactyls' own pace, 3, 1, 2 pixels a frame, wobbled against the leader's). Once
+ * a frame, as the world map places its sprites (in every era; once a step on the Dactyls, they jumped every 4th frame). */
+static int toward(int from, int to, int step) {
+    return to > from ? from + (to - from < step ? to - from : step) : from - (from - to < step ? from - to : step);
 }
 
 static void world_followers(void) {
@@ -1310,7 +1308,7 @@ static void world_followers(void) {
         int x = (int16_t)var16(b + 0x14), y = (int16_t)var16(b + 0x18), tx = (int16_t)var16(b + 0x2a), ty = (int16_t)var16(b + 0x2c);
         int mx = x - last[k][0], my = y - last[k][1];
         if (on && (mx || my) && abs(mx) <= 16 && abs(my) <= 16) {
-            int nx = toward(last[k][0], mx, tx, sx), ny = toward(last[k][1], my, ty, sy);
+            int nx = toward(last[k][0], tx, sx), ny = toward(last[k][1], ty, sy);
             if (nx != x) set_var16(b + 0x14, (uint16_t)(x = nx));
             if (ny != y) set_var16(b + 0x18, (uint16_t)(y = ny));
         }
