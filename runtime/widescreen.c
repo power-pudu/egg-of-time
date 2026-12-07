@@ -383,6 +383,8 @@ static int bg_follows(int bg, uint32_t scroll, int L) {
 
 #define CURRENT_SCENE GAME_ADDR(0x0207088cu, 0x020708acu)
 
+static int room_view(int axis);
+
 int ws_camera(int *x, int *y) {
     /* The world map: the view's place in the world, layer 3's (x wraps at 0x600, y at 0x400). Layers 1-3 share it,
      * but where a layer scrolls on its own its place does too: Zeal's layers 1 and 2 are clouds drifting a pixel every
@@ -398,8 +400,11 @@ int ws_camera(int *x, int *y) {
         return x0 < 0x600 && y0 < 0x400;
     }
     if (!ss_in_field()) return 0;
-    *x = (int16_t)rt_r16(CAMERA);
-    *y = (int16_t)rt_r16(CAMERA + 2);
+    /* The view the room is drawn from: a scene that scrolls the BGs with the camera held (Frog's opening of the Magic
+     * Mountain, location 0xa3: up to the cave) moves it as a camera would, and the smoothing that took the held camera
+     * left that pan in steps of the game's frames. */
+    *x = room_view(0);
+    *y = room_view(1);
     return 1;
 }
 
@@ -646,7 +651,9 @@ static void void_beyond_ends(int *left_void, int *right_void) {
  * reaches: a void row coming into reach as the camera moved cut the rows there at once, and the view, centred on a
  * room smaller than it, jumped by half of it (the camera wiggled walking down a hall, location 0x1e8). *top_void, *bottom_void (when not NULL): beyond that end of
  * the rows is the void (between rooms, or the map beyond the bounds). */
+static int above_top; /* room_rows: the view is above the bounds' top, where a scene panned it */
 static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
+    above_top = 0;
     if (!ss_in_field() || outside_frames >= OUTSIDE_FRAMES) return 0;
     uint32_t scroll = rt_r32(SCROLL), tilesets = rt_r32(TILESETS);
     if (!ram_ptr(scroll) || !ram_ptr(tilesets) || room_copy.of != rt_r32(ROOM)) return 0;
@@ -663,8 +670,11 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
         }
     }
     /* The rows the game draws above the bounds' top are the room's: Frog's opening of the Magic Mountain (location
-     * 0xa3) pans the BGs 2 metatiles above it, and the rows beyond the screen there were cut black. */
-    if (from == top && view < top * 16) from = view < 0 ? 0 : view >> 4;
+     * 0xa3) pans the BGs 2 metatiles above it, and the rows beyond the screen there were cut black. The view's shift
+     * stays as it was there (above_top): recomputed on rows cut at the view's metatile row, it took up the pan within
+     * each row and moved by 8 px at once at each step (with camera smoothing, the pan went in jumps). */
+    above_top = from == top && view < top * 16;
+    if (above_top) from = view < 0 ? 0 : view >> 4;
     *y0 = from * 16 - view;
     *y1 = (to + 1) * 16 - view;
     /* The game's own rows are never beyond: a void row inside the view, or the camera past the bounds of a room taller
@@ -2088,6 +2098,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         }
     }
     if (held_bgs && field) next_y = view_y; /* a held scene: the shift stays */
+    if (above_top && field && limit && limit_rows) next_y = view_y; /* a scene's pan above the room: the view goes with it */
     set_sprite_view(field_margin, field_rows, next_x, next_y);
     /* The world map's shift is this frame's: its BGs' scroll is the camera's above. Its sprites are in the 4:3 screen's
      * coordinates, moved by all of it. */
