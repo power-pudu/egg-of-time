@@ -1989,14 +1989,78 @@ static void bestiary_right(uint32_t *main, int lx, int rx, int y, const uint32_t
     blit_bestiary_text(main, rx - w, y, top, b - w, c - 6, w, BESTIARY_LINE);
 }
 
-static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
-    /* Top screen's panel: lines centred on rows 33 (No., BOSS), 45 (name), 61, 73, 85 (HP, Defense, Magic
-     * Defense), 97, 109, 121 (EXP, TP, G), 137 and 151 (Treasure: and its item), 165 and 179 (Charm: and its item);
-     * the labels from x 124, the values right-aligned to x 245; its granite clear of text at x 190-249, rows 136-147. */
+/* The bottom screen's tab chosen: 0 Attributes, 1 Elements, 2 Techs, the one whose icon (x c - 12..c + 11, rows 2-21,
+ * c 120, 160, 200) is drawn white. */
+static int bestiary_tab(const uint32_t *bottom) {
+    int best = 0, most = -1;
+    for (int t = 0; t < 3; t++) {
+        int n = 0, c = 120 + 40 * t;
+        for (int y = 2; y < 22; y++)
+            for (int x = c - 12; x < c + 12; x++) {
+                uint32_t p = bottom[y * SCREEN_W + x];
+                n += (p & 0xFF) >= 200 && ((p >> 8) & 0xFF) >= 200 && ((p >> 16) & 0xFF) >= 200;
+            }
+        if (n > most) most = n, best = t;
+    }
+    return best;
+}
+
+/* A pixel of the panel's text or of an element's icon (coloured), not of its granite. */
+static int bestiary_ink(uint32_t p) {
+    int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
+    return bestiary_text(p) || SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 48;
+}
+
+/* Elements and Techs: their lines (any number, an icon's line taller) found down the top screen's panel (x 122-251,
+ * rows 26-189, a blank row between lines), put in their order BESTIARY_LINE rows apart (an icon's line more) in two
+ * columns over the screen's width from row 26 (the first half by height at the left), on the panel's granite; the
+ * monster beside the list under them. */
+static void bestiary_reflow(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    enum { X0 = 122, X1 = 252, Y0 = 26, Y1 = 190, TOP = 26, GX = 190, GY = 165, GW = 60, GH = 12, MAXL = 24 };
+    int ly[MAXL], lh[MAXL], n = 0, total = 0;
+    for (int y = Y0; y < Y1 && n < MAXL;) {
+        int ink = 0;
+        for (int x = X0; x < X1 && !ink; x++) ink = bestiary_ink(top[y * SCREEN_W + x]);
+        if (!ink) { y++; continue; }
+        int y1 = y;
+        for (; y1 < Y1; y1++) {
+            int any = 0;
+            for (int x = X0; x < X1 && !any; x++) any = bestiary_ink(top[y1 * SCREEN_W + x]);
+            if (!any) break;
+        }
+        ly[n] = y, lh[n] = y1 - y, total += SDL_max(lh[n], BESTIARY_LINE - 1) + 1, n++;
+        y = y1;
+    }
+    int split = 0, h = 0;
+    while (split < n && h * 2 < total) h += SDL_max(lh[split], BESTIARY_LINE - 1) + 1, split++;
+    int bottom_y = TOP + h;
+    for (int k = split, hr = 0; k < n; k++) hr += SDL_max(lh[k], BESTIARY_LINE - 1) + 1, bottom_y = SDL_max(bottom_y, TOP + hr);
+    bottom_y = SDL_min(bottom_y + 2, BESTIARY_LIST_Y);
+    /* the monster moved down under the columns, beside the list */
+    for (int y = SCREEN_H - 1; y >= bottom_y; y--)
+        blit(main, 0, y, top, 0, 24 + y - bottom_y, 120, 1);
+    for (int y = bottom_y; y < BESTIARY_LIST_Y; y++) /* the list's backdrop above it, beside the monster */
+        blit(main, 120, y, bottom, 0, 24 + (y - bottom_y) % 12, SCREEN_W - 120, 1);
+    for (int y = 24; y < bottom_y; y++)
+        for (int x = 0; x < SCREEN_W; x++) main[y * SCREEN_W + x] = top[(GY + (y - 24) % GH) * SCREEN_W + GX + x % GW];
+    for (int k = 0, y = TOP; k < n; y += SDL_max(lh[k], BESTIARY_LINE - 1) + 1, k++) {
+        if (k == split) y = TOP;
+        int dx = k < split ? 0 : 128;
+        for (int r = 0; r < lh[k] && y + r < bottom_y; r++)
+            for (int x = X0; x < X1; x++) {
+                const uint32_t *pp = &top[(ly[k] + r) * SCREEN_W + x];
+                if (bestiary_ink(*pp)) put_text(&main[(y + r) * SCREEN_W + dx + x - X0], pp);
+            }
+    }
+}
+
+/* Attributes: the panel's lines at known places, packed in two columns at the right. Top screen's panel: lines
+ * centred on rows 33 (No., BOSS), 45 (name), 61, 73, 85 (HP, Defense, Magic Defense), 97, 109, 121 (EXP, TP, G),
+ * 137 and 151 (Treasure: and its item), 165 and 179 (Charm: and its item); the labels from x 124, the values
+ * right-aligned to x 245; its granite clear of text at x 190-249, rows 136-147. */
+static void bestiary_stats(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     enum { PL = 124, PR = 250, MID = 208, SPLIT = 192, /* labels (with their shadow) end before SPLIT, values start after */
            GX = 190, GY = 136, GW = 60, GH = 12 };
-    cp(main, top, SCREEN_W * SCREEN_H * 4);
-    cp(main, bottom, 24 * SCREEN_W * 4); /* the tabs over the title */
     for (int y = 28; y < BESTIARY_LIST_Y; y++) /* the panel's granite, its text taken out */
         for (int x = PL; x < PR; x++) main[y * SCREEN_W + x] = top[(GY + (y - 28) % GH) * SCREEN_W + GX + (x - PL) % GW];
     int y = 27;
@@ -2023,6 +2087,9 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
         blit_bestiary_text(main, PL, y, top, PL, cl - 6, lw, BESTIARY_LINE);
         bestiary_right(main, PL + lw + 4, PR - 2, y, top, cl + 14, PL, PR);
     }
+}
+
+static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *bottom) {
     /* The list under the panel: the whole list drawn from the game's data (extras_list.c), scrolled under the finger,
      * its buttons narrowed to the panel's width; until it is read, the game's four buttons (bands of 28 rows from row
      * 40) BESTIARY_ROW rows tall: the number's cell (x 16-47), the name (x 76-179), the button's end (x 200-207). */
@@ -2045,6 +2112,15 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
         blit(main, 152, dy, bottom, 76, sy, 96, BESTIARY_ROW);
         blit(main, 248, dy, bottom, 200, sy, 8, BESTIARY_ROW);
     }
+}
+
+static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
+    /* The panel: Attributes at its known places, Elements and Techs (any number of lines) reflowed. */
+    cp(main, top, SCREEN_W * SCREEN_H * 4);
+    cp(main, bottom, 24 * SCREEN_W * 4); /* the tabs over the title */
+    if (bestiary_tab(bottom)) bestiary_reflow(main, top, bottom);
+    else bestiary_stats(main, top, bottom);
+    bestiary_list(sc, main, bottom);
 }
 
 /* Shops (see the top). Top screen: title rows 0-23, the members in two columns of 128 (the party at the left, the
