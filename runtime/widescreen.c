@@ -149,6 +149,12 @@ static void layer_offsets(uint32_t scroll, uint32_t room) {
     int h[2] = {io_get16(0x14) & 511, io_get16(0x18) & 511}, v[2] = {io_get16(0x16) & 511, io_get16(0x1a) & 511};
     if (room != last_room) {
         memset(layer_dc, 0, sizeof layer_dc), memset(layer_dr, 0, sizeof layer_dr);
+        /* A loaded state's room: its layers are where their ring origins put them against layer 0's, their steps
+         * not seen. Loaded after Frog's opening of the Magic Mountain (location 0xa3) had moved layer 0 80 px off
+         * the mountain's layer 1, layer 1 was looked up at layer 0's place, taken for a picture, and the margins
+         * showed its ring's streaks. */
+        for (int L = 1; L < 3 && room_loaded; L++)
+            layer_dc[L] = ((now[L][0] - now[0][0] + 32) & 63) - 32, layer_dr[L] = ((now[L][1] - now[0][1] + 16) & 31) - 16;
         bg1_dx = bg1_dy = 0;
     } else {
         bg1_dx += (((h[0] - last_h[0] + 256) & 511) - 256) - (((h[1] - last_h[1] + 256) & 511) - 256);
