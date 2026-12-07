@@ -284,8 +284,12 @@ static void keep_states(const uint32_t *bottom) {
         for (int y = 0; y < GL_PITCH; y++)
             for (int x = 0; x < XL_W; x++) {
                 int got = 0;
-                for (int k = 0; k < n && !got; k++)
-                    if (!masks[k][y * XL_W + x]) X.steel[s][y * XL_W + x] = band(bottom, rows[k])[y * 256 + x], got = 1;
+                for (int k = 0; k < n && !got; k++) {
+                    uint32_t p = band(bottom, rows[k])[y * 256 + x];
+                    int letter = 0; /* a pixel in a letter's tone: the game's own letters (a row it is drawing anew) */
+                    for (int t = 1; t < TONES && !letter; t++) letter = want[0][t] && p == want[0][t];
+                    if (!masks[k][y * XL_W + x] && !letter) X.steel[s][y * XL_W + x] = p, got = 1;
+                }
                 if (!got) /* letters on every row there: the plain steel, else (and in a picture's cell, on this
                            * state's button) the pixel beside */
                     X.steel[s][y * XL_W + x] = s != PLAIN && X.have[PLAIN] && masks[0][y * XL_W + x] != IN_FACE
