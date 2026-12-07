@@ -281,20 +281,29 @@ static void keep_states(const uint32_t *bottom) {
         int same = agreement(bottom, masks, rows, n, want, state, 0, XL_W, &total);
         if (!total || same * 100 < total * 95) continue; /* not as matched (the game drawing it anew) */
         memcpy(X.colour[s], want[0], sizeof X.colour[s]);
+        /* The steel never from 2 pixels round any letter of ours: the game's letters there can be others than ours
+         * (a row it is drawing anew, or a frame behind ours, its number placed otherwise) and would stay behind every
+         * card; there the steel beside, from the left (the button's face is plain round its letters). */
+        static uint8_t near[XL_W * GL_PITCH];
+        memset(near, 0, sizeof near);
+        for (int k = 0; k < n; k++)
+            for (int y = 0; y < GL_PITCH; y++)
+                for (int x = 0; x < XL_W; x++) {
+                    int v = masks[k][y * XL_W + x];
+                    if (!v || v == IN_FACE) continue;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                            if (y + dy >= 0 && y + dy < GL_PITCH && x + dx >= 0 && x + dx < XL_W) near[(y + dy) * XL_W + x + dx] = 1;
+                }
         for (int y = 0; y < GL_PITCH; y++)
             for (int x = 0; x < XL_W; x++) {
-                int got = 0;
-                for (int k = 0; k < n && !got; k++) {
-                    uint32_t p = band(bottom, rows[k])[y * 256 + x];
-                    int letter = 0; /* a pixel in a letter's tone: the game's own letters (a row it is drawing anew) */
-                    for (int t = 1; t < TONES && !letter; t++) letter = want[0][t] && p == want[0][t];
-                    if (!masks[k][y * XL_W + x] && !letter) X.steel[s][y * XL_W + x] = p, got = 1;
-                }
-                if (!got) /* letters on every row there: the plain steel, else (and in a picture's cell, on this
-                           * state's button) the pixel beside */
-                    X.steel[s][y * XL_W + x] = s != PLAIN && X.have[PLAIN] && masks[0][y * XL_W + x] != IN_FACE
-                                                   ? X.steel[PLAIN][y * XL_W + x]
-                                                   : x ? X.steel[s][y * XL_W + x - 1] : 0;
+                int i = y * XL_W + x, got = 0;
+                for (int k = 0; k < n && !got && !near[i]; k++)
+                    if (!masks[k][i]) X.steel[s][i] = band(bottom, rows[k])[y * 256 + x], got = 1;
+                if (!got) /* by letters: the steel beside (in a picture's cell, on this state's button, the plain
+                           * steel) */
+                    X.steel[s][i] = s != PLAIN && X.have[PLAIN] && masks[0][i] == IN_FACE ? X.steel[PLAIN][i]
+                                  : x ? X.steel[s][i - 1] : 0;
             }
         X.have[s] = 1;
     }
