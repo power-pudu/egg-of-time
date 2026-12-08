@@ -1497,12 +1497,14 @@ static void field_fog_step(uint32_t scroll) {
     int counting = now.fx != fog_steps[0].fx || now.fy != fog_steps[0].fy;
     idle = counting ? 0 : idle + 1;
     fog_steps[2] = fog_steps[1], fog_steps[1] = fog_steps[0], fog_steps[0] = now;
-    /* BG0 showing layer 2 (its scroll the frame before's), blended over the room, no window cutting it: a fog. The
-     * room past Arris Dome's fog counts on with BG0 its portal's lights, shown through a window: taken for the fog,
-     * they were drawn whole over the room. */
+    /* BG0 showing layer 2 (its scroll the frame before's), blended over the room, shown outside the windows: a fog.
+     * The room past Arris Dome's fog counts on with BG0 its portal's lights, shown through a window only: taken for
+     * the fog, they were drawn whole over the room. The smoke over Laruba Ruins (location 0x124) is shown outside the
+     * OBJ window the room has on: taken for no fog, its drift was seen only after its first whole steps, and its
+     * margins held the room map's cells, bare of smoke, for about a second. */
     uint16_t bld = io_get16(0x50);
     int shown = (io_get16(0x10) & 0x1FF) == fog_steps[1].hofs && (io_get16(0x12) & 0x1FF) == fog_steps[1].vofs &&
-                ((bld >> 6) & 3) == 1 && (bld & 1) && !(io_get32(0) & 0xE000);
+                ((bld >> 6) & 3) == 1 && (bld & 1) && (!(io_get32(0) & 0xE000) || (io_get16(0x4a) & 1));
     if (idle > 16 || !shown) { /* no count going on: no drifting layer 2 */
         fog_age = fog_known = 0;
         return;
@@ -1940,7 +1942,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     }
     prev_cam = last_cam, last_cam = cam, last_vofs[0] = vofs[0], last_vofs[1] = vofs[1], last_room_vofs = room_vofs;
     if (drift & 1) ok1 = 0;
-    if (drift & 2) ok2 = 0;
+    /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
+     * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
+     * cells, the sides bare of smoke for about a second. */
+    if ((drift & 2) || fog_known) ok2 = 0;
     /* A picture of its own wider than the screen (Lavos's ripples): never the room's. Filled while the room settled,
      * its margins showed the room map's tiles for those frames, darker than the picture in the fade to him. */
     int wide = ws_wide_picture_bgs();
@@ -1951,10 +1956,16 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * layer 1's cells into BG2's map, and the room's rows above and below flashed blue for a frame. */
     if (on_bg2_map(3)) ok1 = 0;
     if (on_bg2_map(0)) ok2 = 0;
-    tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
+    tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | fog_known | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
     /* Or with the location ahead of the room BG2 shows: the edges are the shown room's, on its BGs (Lavos's warp after
      * Magus's fight: BG3 is the warp's, and drawn on it with its origin, the hall's edges were bars of other tiles). */
     int ahead = shown_loc >= 0 && shown_loc != room_location();
+    /* Unless BG2 holds the location's own room by now: entering Laruba Ruins (location 0x124) from 0x1f3, the edges
+     * stayed 0x1f3's, never taken over (shown_held is found below this), and the sides stayed black. */
+    if (ahead && ok0) {
+        copy_room_rows(scroll, room);
+        if (bg_holds_layer(2, scroll, tilesets, 0)) ahead = 0;
+    }
     if (keep_edges || ahead) {
         memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
         /* A BG gone to another map or tiles since is no layer of the shown room (the warp's BG3, blended over BG2):
