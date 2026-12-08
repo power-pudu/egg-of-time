@@ -317,7 +317,7 @@ static int encode_string(const Msg *m, int s, int ref_slot, const char *ref_line
 static int ends_sentence(const uint8_t *b, size_t len) {
     static uint16_t c[TOKENS];
     int n = slot_codes(b, len, c);
-    while (n > 0 && (c[n - 1] >= 0x16E && c[n - 1] < CODE_EXTRA || c[n - 1] + 1 == letter_code(' '))) n--;
+    while (n > 0 && ((c[n - 1] >= 0x16E && c[n - 1] < CODE_EXTRA) || c[n - 1] + 1 == letter_code(' '))) n--;
     return n > 0 && (c[n - 1] + 1 == letter_code('.') || c[n - 1] + 1 == letter_code('!') || c[n - 1] + 1 == letter_code('?'));
 }
 
