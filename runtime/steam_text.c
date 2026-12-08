@@ -313,9 +313,19 @@ static int encode_string(const Msg *m, int s, int ref_slot, const char *ref_line
     return n < 0 ? -1 : (int)keep + n;
 }
 
+/* 1 when a slot's text ends a sentence (its last letter . ! or ?, the control codes after it aside). */
+static int ends_sentence(const uint8_t *b, size_t len) {
+    static uint16_t c[TOKENS];
+    int n = slot_codes(b, len, c);
+    while (n > 0 && (c[n - 1] >= 0x16E && c[n - 1] < CODE_EXTRA || c[n - 1] + 1 == letter_code(' '))) n--;
+    return n > 0 && (c[n - 1] + 1 == letter_code('.') || c[n - 1] + 1 == letter_code('!') || c[n - 1] + 1 == letter_code('?'));
+}
+
 /* Which Steam line each string of a file is (-1: none), from the language learned in (its slot): line i is
  * string i when the counts agree; else the lines whose bytes equal a string's pair up in order (the longest such
- * sequence), and between two pairs as many lines as strings pair up in order too. map: m->strings entries. */
+ * sequence), and between two pairs as many lines as strings pair up in order too, unless one is a sentence and the
+ * other not: the name entry's Space, Delete and Accept buttons (menu 138-140) lie where the Steam text has its own
+ * messages (Enter a name., ...), and showed their first words. map: m->strings entries. */
 static void map_lines(const Msg *m, const Lines *l, int slot, int *map) {
     for (int s = 0; s < m->strings; s++) map[s] = s < l->count && l->count == m->strings ? s : -1;
     if (l->count == m->strings) return;
@@ -344,7 +354,13 @@ static void map_lines(const Msg *m, const Lines *l, int slot, int *map) {
         int anchor = s < n && j < k && eq[(size_t)s * (size_t)k + (size_t)j];
         if (anchor || s == n || j == k) {
             if (s - ps == j - pj) {
-                for (int i = 0; i < s - ps; i++) map[ps + i] = pj + i; /* a gap of as many lines as strings */
+                for (int i = 0; i < s - ps; i++) { /* a gap of as many lines as strings, where both are sentences or neither */
+                    size_t sl;
+                    const char *why;
+                    const uint8_t *sb = msg_slot(m, ps + i, slot, &sl);
+                    int len = encode(l->at[pj + i], buf, sizeof buf, &why);
+                    if (len <= 0 || ends_sentence(sb, sl) == ends_sentence(buf, (size_t)len)) map[ps + i] = pj + i;
+                }
             }
             if (!anchor) break;
             map[s] = j;
