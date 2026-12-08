@@ -153,7 +153,7 @@
 #include "video.h"
 #include "vpad.h"
 
-enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS, SCENE_MAP_VIEW };
+enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_LAVOS_FALL, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS, SCENE_MAP_VIEW };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
 static uint32_t title_held; /* keys held since before the title started: not a press */
 #define TITLE_STATE 0x4a  /* title scene: current state (halfword); +0x48 holds the requested one */
@@ -230,6 +230,7 @@ static Scene current(void) {
     if (vt == 0x02121544u && rt_overlay_resident(2) && rt_overlay_resident(5)) sc.kind = SCENE_MAP_VIEW; /* the world map's whole era map */
     if (vt == 0x02148574u && rt_overlay_resident(11)) sc.kind = SCENE_RACE; /* ov011: the race against Johnny (Lab 32) */
     if (vt == 0x02148d3cu && rt_overlay_resident(11)) sc.kind = SCENE_EPOCH_RIDE; /* ov011: the Epoch's cockpit over the lava */
+    if (vt == 0x02148b48u && rt_overlay_resident(11)) sc.kind = SCENE_LAVOS_FALL; /* ov011: Lavos falling through space to the planet */
     if (vt == GAME_ADDR(0x02158290u, 0x021582f0u) && rt_overlay_resident(12)) sc.kind = SCENE_AGES; /* ov012: the age selector (time travel) */
     if (vt == 0x02127c40u && rt_overlay_resident(6)) sc.kind = SCENE_CREDITS; /* ov006: the staff credits */
     if (vt == 0x0212792cu && rt_overlay_resident(6)) sc.kind = SCENE_CLEAR;   /* ov006: the game Clear screen */
@@ -2566,6 +2567,7 @@ int ss_in_warp(void) { return current().kind == SCENE_WARP; }
 int ss_in_overworld(void) { return current().kind == SCENE_OVERWORLD; }
 int ss_in_race(void) { return current().kind == SCENE_RACE; }
 int ss_in_epoch_ride(void) { return current().kind == SCENE_EPOCH_RIDE; }
+int ss_in_lavos_fall(void) { return current().kind == SCENE_LAVOS_FALL; }
 int ss_bottom_shift(int *rows) {
     *rows = AGES_SELECTOR_ROWS;
     return ss_enabled() && current().kind == SCENE_AGES ? AGES_SHIFT : 0;
@@ -2655,7 +2657,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
                  !rt_overlay_resident(3) /* a battle */ && map_panel_shown(bottom);
     SDL_SetAtomicInt(&minimap_rows, map_ok ? video_box_top() : 0);
     int play = sc.kind == SCENE_FIELD || sc.kind == SCENE_WARP || sc.kind == SCENE_OVERWORLD || sc.kind == SCENE_RACE ||
-               sc.kind == SCENE_EPOCH_RIDE;
+               sc.kind == SCENE_EPOCH_RIDE || sc.kind == SCENE_LAVOS_FALL;
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));

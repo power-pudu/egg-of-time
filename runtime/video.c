@@ -143,6 +143,8 @@ typedef struct Engine {
     int obj_origin; /* sprite X counts from this many columns left of the screen (widescreen.c) */
     int edge_bgs;    /* BGs whose screen's side columns go on across the margins (the Epoch's dashboard, single_screen.c) */
     int obj_stretch; /* the sprites' screen columns are stretched across the margins (the warp, single_screen.c) */
+    int obj_spread;  /* the sprites' places are spread from the screen's middle across the margins, at their own size
+                      * (Lavos's fall, single_screen.c) */
     int repeat_256; /* 256-wide text BGs repeat into the margins (the race's sky, single_screen.c) */
     int view_x, view_y, view_bgs; /* the view's shift from the camera at the room's ends, the BGs it moves (ws_view_shift) */
     int bg_dx[4], bg_dy[4];       /* each of those BGs' share of it (ws_bg_shift) */
@@ -1137,6 +1139,12 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
         if (ly >= bh) continue;
         int ox = a1 & 0x1FF;
         if (ox >= 256) ox -= 512;
+        /* Lavos's fall: its stars are 8x8 sprites flying out from the screen's middle, each dropped at the DS screen's
+         * edge, so beside the screen there were none. Their places are spread over the widened view, the stars kept
+         * at their size. Larger sprites are pieces of one picture (the planet, 16x16 tiles from the screen's
+         * bottom-left corner): spread, they came apart in strips; they go whole with their side of the screen. */
+        if (e->obj_spread && bw == 8 && bh == 8) ox = (ox + 4 - SCREEN_W / 2) * (SCREEN_W + 2 * m) / SCREEN_W + SCREEN_W / 2 - 4;
+        else if (e->obj_spread) ox += ox + bw / 2 < SCREEN_W / 2 ? -m : m;
         ox += m - e->obj_origin;        /* buffer column */
         if (!ui) ox += e->obj_dx;
         if (ox + bw <= 0) ox += 512;   /* X wraps at 512: beyond the left edge is the right one */
@@ -2508,7 +2516,7 @@ static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
         if ((odd ^= 1)) *y0 = SCREEN_H, *y1 = -1;
         return;
     }
-    if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride()) return;
+    if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride() && !ss_in_lavos_fall()) return;
     if (ss_enabled() && (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */)
         *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H, /* map_panel_shown's rows above and below it */
         *x0 = SS_MAP_X, *x1 = SS_MAP_X + SS_MAP_W;
@@ -2611,6 +2619,7 @@ static void engine_frame_start(Engine *e) {
             e->obj_origin = ws_sprite_origin(); /* sprites placed from the left margin (widened view) */
             e->obj_rows = ws_sprite_rows();
             e->obj_stretch = e->margin && ss_in_warp();
+            e->obj_spread = e->margin && ss_in_lavos_fall();
             e->edge_bgs = e->margin && ss_in_epoch_ride() ? 1 : 0; /* BG0: the cockpit */
             e->repeat_256 = e->margin && ss_in_race();
             e->shown_bgs = e->shown_now, e->shown_now = 0;
