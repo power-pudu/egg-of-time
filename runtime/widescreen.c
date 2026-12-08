@@ -335,6 +335,10 @@ static void fill_put(int bg, int slot, int row, uint16_t v) {
 }
 
 /* The kept cells of these BGs given back, where the game has not written them since. */
+/* The location whose room's layer 0 BG2 held in the last fill (fill_field_margins), or -1; the location the Steam
+ * room edges are of (ws_fill_margins): the room BG2 shows. */
+static int shown_held = -1, shown_loc = -1;
+
 /* A BG on BG2's own map and tiles: it shows the room's layer 0, no layer of its own. */
 static int on_bg2_map(int bg) {
     return ((io_get16(0x08 + 2 * bg) ^ io_get16(0x0c)) & 0x1F3C) == 0;
@@ -1772,6 +1776,7 @@ void ws_bg_shift(int bg, int *x, int *y) {
 
 static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs;
+    shown_held = -1;
     repeat_bgs = picture_bgs = view_bgs = steam_bgs = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
@@ -1799,6 +1804,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * were (Giga Gaia's summit, 0x18d, laid out anew for the battle: the room repeated beside the screen for a frame).
      * They stay as last frame's while the BG that had them is on its last origin. */
     static int kept_ox[4], kept_oy[4], kept_bgs;
+    static uint16_t kept_cnt[4]; /* the BGs' maps and tiles then */
     int keep_edges = same_room && kept_bgs && bg_near_at(2, last_origin[0] & 0xFF, last_origin[0] >> 8) &&
                      !bg_near_at(2, origin[0] & 0xFF, origin[0] >> 8);
     memcpy(last_origin, origin, sizeof origin);
@@ -1945,14 +1951,23 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (on_bg2_map(3)) ok1 = 0;
     if (on_bg2_map(0)) ok2 = 0;
     tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
-    if (keep_edges) {
+    /* Or with the location ahead of the room BG2 shows: the edges are the shown room's, on its BGs (Lavos's warp after
+     * Magus's fight: BG3 is the warp's, and drawn on it with its origin, the hall's edges were bars of other tiles). */
+    int ahead = shown_loc >= 0 && shown_loc != room_location();
+    if (keep_edges || ahead) {
         memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
+        /* A BG gone to another map or tiles since is no layer of the shown room (the warp's BG3, blended over BG2):
+         * taken for one, its nearest column was stretched over the edges in bars. */
+        if (ahead)
+            for (int bg = 0; bg < 4; bg++)
+                if ((io_get16(0x08 + 2 * bg) ^ kept_cnt[bg]) & 0x1F3C) view_bgs &= ~(1 << bg);
         return;
     }
     kept_bgs = 0;
     if (!ok0 && !ok1 && !ok2) return;
     copy_room_rows(scroll, room);
     ok0 = ok0 && bg_holds_layer(2, scroll, tilesets, 0);
+    shown_held = ok0 ? room_location() : -1;
     own_l1 = 0;
     int held1 = ok1 && bg_holds_layer(3, scroll, tilesets, 1);
     if (ok1 && !held1 && (rt_r16(scroll + 0xc) != rt_r16(scroll + 4) || rt_r16(scroll + 0x10) != rt_r16(scroll + 8))) {
@@ -2055,6 +2070,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     int held_bg1 = ok0 && !okhi && (bg1_dx || bg1_dy) && (io_get16(0x0a) >> 14) == 1;
     if (held_bg1 && (steam_bgs & 4)) steam_ox[1] = steam_ox[2] + bg1_dx, steam_oy[1] = steam_oy[2] + bg1_dy, steam_bgs |= 2;
     memcpy(kept_ox, steam_ox, sizeof kept_ox), memcpy(kept_oy, steam_oy, sizeof kept_oy), kept_bgs = steam_bgs;
+    for (int bg = 0; bg < 4; bg++) kept_cnt[bg] = io_get16(0x08 + 2 * bg);
     for (int c = left; c <= right; c++) {
         for (int r = top; r <= bottom; r++) {
             /* The game's own: its columns, the rows of the 4:3 view and the 25th that a fine scroll shows. Told by their
@@ -2143,7 +2159,15 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     uint32_t tilesets = rt_r32(TILESETS);
     if (field && steam && ram_ptr(scroll) && ram_ptr(tilesets) && ram_ptr(rt_r32(tilesets + 0xc))) {
         uint32_t chr = 0x06000000u + ((io_get32(0) >> 24) & 7) * 0x10000u + ((io_get16(0x0c) >> 2) & 15) * 0x4000u; /* BG2's */
-        steam_ready = se_room(room_location(), rt_r8(scroll + 0x16), rt_r8(scroll + 0x17), rt_r32(tilesets + 0xc), chr);
+        /* The location BG2 shows: one whose room BG2 does not hold, with the room's bounds and tiles as they were, is a
+         * scene's next location set ahead of its room. Lavos's warp after Magus's fight (0xac) sets the prehistoric
+         * mountain's (0x10f) with its map for the whole effect, BG2 still showing the castle's hall: the edges went
+         * to 0x10f's map, which Steam lays out otherwise, and the pillars beside the screen were gone. */
+        static uint32_t shown_key;
+        int loc = room_location(), left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17);
+        uint32_t key = (uint32_t)left ^ (uint32_t)right << 8 ^ rt_r32(tilesets + 0xc) ^ chr;
+        if (shown_held == loc || key != shown_key || shown_loc < 0) shown_loc = loc, shown_key = key;
+        steam_ready = se_room(shown_loc, left, right, rt_r32(tilesets + 0xc), chr, shown_loc == loc);
     }
     fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);

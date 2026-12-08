@@ -703,7 +703,7 @@ static int fits(int location, int right) {
     return answer;
 }
 
-int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr) {
+int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr, int in_ram) {
     if (!se_available()) return 0;
     /* Leaving a room, the game sets the next scene's location some frames before its room (the Telepod's room, 0x8,
      * read the fair's 0x1b7 for 15 frames): a location whose edges do not fit the room on screen is not its own, and
@@ -718,8 +718,11 @@ int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr)
         room.held = 0, room.built = 0;
     }
     if (room.held < SETTLE_FRAMES) room.held++;
-    int want = room.held < SETTLE_FRAMES ? 1 : 2;
-    if (room.built < want) {
+    /* The room's tiles only while they are its own: Lavos's warp after Magus's fight (0xac) loads the prehistoric
+     * mountain's (0x10f) metatiles and tiles under the hall still on screen, and drawn with them, the hall's edges
+     * went black. The pictures then, and the room's tiles again once its own are back. */
+    int want = room.held < SETTLE_FRAMES || !in_ram ? 1 : 2;
+    if (room.built < want || (room.built == 2 && !in_ram)) {
         uint64_t t = SDL_GetTicksNS();
         build_room(want == 2);
         if (getenv("EGG_STEAM_LOG")) rt_log("Steam room edges: built in %.1f ms", (double)(SDL_GetTicksNS() - t) / 1e6);

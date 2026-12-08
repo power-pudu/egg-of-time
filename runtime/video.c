@@ -2329,6 +2329,32 @@ static void window_beyond(void) {
     sym_seen = sym_now;
 }
 
+/* In the field, a window as wide as the screen on some line frames the whole scene, no shape of an effect: its inside
+ * goes over every margin, on its lines and on the rows beyond the screen it reaches. Lavos's warp after Magus's fight
+ * (location 0xac) shows BG2, the hall, only inside WIN1, a disc just past the screen's corners; carried on as that
+ * disc, the pillars beside the screen were black. */
+static void window_frame(void) {
+    if (!ss_in_field() || rt_overlay_resident(3)) return;
+    int x[2];
+    for (int w = 0; w < 2; w++) {
+        int full = 0, first = -1, last = -1;
+        for (int y = win_top; y < SCREEN_H; y++) {
+            if (win_span(y, w, &x[0], &x[1]) <= 0) continue;
+            if (first < 0) first = y;
+            last = y;
+            full |= x[0] < 0 && x[1] >= SCREEN_W;
+        }
+        if (!full) continue;
+        for (int y = first; y <= last; y++)
+            if (win_span(y, w, &x[0], &x[1]) > 0) win_ext[y][w][0] = -0x7FFF, win_ext[y][w][1] = 0x7FFF;
+        for (int end = 0; end < 2; end++) {
+            if (end ? last < beyond_last : first > (beyond_first ? beyond_first : win_top)) continue;
+            for (int i = 0; i < EDGE_ROWS; i++) beyond[end][i][w][0] = -0x7FFF, beyond[end][i][w][1] = 0x7FFF;
+            beyond_on[end] |= (uint8_t)(1 << w);
+        }
+    }
+}
+
 enum { BAND_MIN = 48, BATTLE_TOP = 46, BATTLE_BOTTOM = 166 }; /* the lines between the battle menu and the text box */
 enum { BEAM_LINES = 4 }; /* an effect this many lines tall or less is a beam, drawn on its own lines */
 enum { BEAM_WIDTH = 8 }; /* an effect this many columns wide or less on every line is a beam too (a laser's line) */
@@ -2566,6 +2592,7 @@ static void engine_frame_start(Engine *e) {
             top_box_rows = top_box_now, top_box_now = 0;
             if (win_ext_on && !e->band_rows) window_beyond();
             else beyond_on[0] = beyond_on[1] = sym_seen = 0, beyond_last = SCREEN_H - 1, beyond_first = 0;
+            if (win_ext_on) window_frame();
             e->hdma_bgs = e->margin ? (uint8_t)ws_hdma_bgs() : 0;
             /* A BG swaying line by line in a wave (Death Peak's snow, BG0's HOFS a 16-line wave that moves each frame): the
              * rows beyond the screen go on with the wave, drawn as the screen's line whole periods away. Drawn as its
@@ -2828,7 +2855,7 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
             }
         }
         uint16_t bld = reg16(e, 0x50); /* as steam_line */
-        if (hide && !(under_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+        if (hide && !(under_bgs >> bg & 1) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
             continue;
         }
@@ -2911,9 +2938,10 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         }
         /* A layer blended with the room that the edges have none of (layer 2's tree shadows: the Steam release keeps
          * no map of it past the room) goes on beside the room as the room's nearest column shows it on this line,
-         * instead of ending in a straight cut at the room's side. */
+         * instead of ending in a straight cut at the room's side. Only a layer of the room (view_bgs): an effect's own
+         * layer blended over it (Lavos's warp after Magus's fight, BG3) has no room column to go on from. */
         uint16_t bld = reg16(e, 0x50);
-        if (hide && !(under_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+        if (hide && !(under_bgs >> bg & 1) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
             continue;
         }
