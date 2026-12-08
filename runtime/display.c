@@ -107,6 +107,8 @@ static const char *const onoff_names[] = {"off", "on"};
 static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": the parchment (as when it was on / off) */
 static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
+static const char *const second_names[] = {"auto", "bottom", "game"};
+static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)"};
 static const char *const yesno_names[] = {"no", "yes"};
 static const char *const yesno_labels[] = {"No", "Yes"};
 static const char *const filter_names[] = {"pixel", "sharp", "smooth", "lcd"};
@@ -149,7 +151,13 @@ static Setting settings[SET_COUNT] = {
     [SET_WINDOW] = {"window", "Window mode", 3, WINDOW_BORDERLESS, window_names, window_labels},
     [SET_LAYOUT] = {"layout", "Layout", LAYOUT_COUNT, EGG_SINGLE_SCREEN ? LAYOUT_TOP : LAYOUT_STACKED, layout_names, layout_labels}, /* also F2 */
     /* The other DS screen in a window of its own, for a second monitor; the main window shows the top only. */
+#ifdef __ANDROID__
+    /* A display beside the phone's (EggActivity): the DS bottom screen there, or the game as the PC shows it with the
+     * phone showing the bottom screen and the pad (a TV); Auto: the game on a plugged in or cast display. */
+    [SET_SECOND] = {"seconddisplay", "Second display", 3, 0, second_names, second_labels},
+#else
     [SET_SECOND] = {"secondscreen", "Second screen window", 2, 0, onoff_names, onoff_labels},
+#endif
     [SET_RESOLUTION] = {"resolution", "Internal resolution", RES_MAX + 1, 0, res_names, NULL},
     [SET_ASPECT] = {"aspect", "Aspect ratio", 5, ASPECT_16_9, aspect_names, aspect_labels},
     /* Zoom out: more rows in the same place, in the field and the world map (video.c). */
@@ -1484,13 +1492,12 @@ int display_init(void) {
     if (SETTING(SET_WINDOW) != WINDOW_WINDOWED) last_full = SETTING(SET_WINDOW);
     if (!force_windowed) apply_window_mode(win, SETTING(SET_WINDOW));
     if (!create_textures(&primary, 7)) return 0;
-#ifdef __ANDROID__
-    SETTING(SET_SECOND) = 0; /* not listed there (display_setting_shown) */
-#endif
+#ifndef __ANDROID__ /* Android: the activity's second display, told once the game's loop runs (main.c) */
     if (SETTING(SET_SECOND)) {
         if (!open_second()) SETTING(SET_SECOND) = 0;
         resize_window();
     }
+#endif
     apply_orientation();
     return 1;
 }
@@ -1617,7 +1624,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload_second = 1;
     }
     if (!movie) draw_screens(&primary);
-    if (!movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
+    vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
+    if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
     draw_code_hint();
     draw_message();
     draw_popup();
@@ -1712,7 +1720,7 @@ int display_setting_shown(int id) {
     case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
 #ifdef __ANDROID__
     case SET_WINDOW: return 0; /* always full screen (apply_window_mode) */
-    case SET_SECOND: return 0; /* one window: a second display takes the bottom screen by itself (second_display.c) */
+    case SET_SECOND: return 1; /* the activity's second display (EggActivity), no window of its own */
 #endif
     case SET_LANGUAGE: return !RT_JAPAN;
     case SET_LANGUAGE_JP: return RT_JAPAN;
@@ -1798,6 +1806,10 @@ void display_setting_set(int id, int v) {
         break;
     case SET_LAYOUT: resize_window(), apply_orientation(); break;
     case SET_SECOND:
+#ifdef __ANDROID__
+        android_set_second_mode(v);
+        break;
+#endif
         if (v && !secondary.win && !open_second()) settings[id].value = 0;
         if (!v && secondary.win) close_second();
         resize_window();

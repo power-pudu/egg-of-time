@@ -30,19 +30,42 @@ public class EggActivity extends SDLActivity {
     }
 
     /* A second display (a dual-screen device's second screen; also Developer options' simulated displays): the DS
-     * bottom screen goes there, drawn by the runtime (runtime/second_display.c) on this Presentation's surface. */
+     * bottom screen goes there, drawn by the runtime (runtime/second_display.c) on this Presentation's surface.
+     * A TV (System Settings > Second display: Game, or Auto and a wired or wireless external display) gets the game
+     * instead, as the PC shows it: SDL's layout moves onto the Presentation, and the phone shows the bottom screen
+     * with the virtual pad over it, drawn by the runtime as the second display's picture. */
     private DisplayManager displays;
     private DisplayManager.DisplayListener displayListener;
     private Presentation presentation;
+    private boolean tv;           /* the Presentation holds SDL's layout */
+    private SurfaceView phoneView; /* the phone's view meanwhile */
+    private static volatile int secondMode; /* the setting: 0 Auto, 1 Bottom screen, 2 Game (TV) */
 
     static native void nativeSecondSurface(android.view.Surface surface);
     static native void nativeSecondTouch(boolean down, float x, float y);
+    static native void nativeTvMode(boolean on);
+    /* Every finger on the phone in TV mode: action 0 down, 1 move, 2 up; x, y in the view's pixels, w x h its size. */
+    static native void nativePhoneTouch(int action, int id, float x, float y, float w, float h);
 
     private static void passSurface(android.view.Surface surface) {
         try {
             nativeSecondSurface(surface);
         } catch (UnsatisfiedLinkError e) { /* the runtime did not load: SDL shows its own error */
         }
+    }
+
+    private static void passTv(boolean on) {
+        try {
+            nativeTvMode(on);
+        } catch (UnsatisfiedLinkError e) {
+        }
+    }
+
+    /* The runtime: the Second display setting (at start and when it changes). */
+    public static void setSecondMode(int mode) {
+        secondMode = mode;
+        final Activity a = SDL.getContext();
+        if (a instanceof EggActivity) a.runOnUiThread(() -> ((EggActivity) a).followDisplays());
     }
 
     @Override
@@ -62,37 +85,88 @@ public class EggActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         if (displays != null && displayListener != null) displays.unregisterDisplayListener(displayListener);
-        if (presentation != null) presentation.dismiss();
-        presentation = null;
+        dropPresentation();
         super.onDestroy();
     }
 
+    /* A display plugged in (HDMI, USB-C) or cast to (Wi-Fi): Display.getType, hidden from apps (TYPE_EXTERNAL 2,
+     * TYPE_WIFI 3; a dual-screen handheld's second screen is built in, a simulated one an overlay). Not known: no. */
+    private static boolean external(Display d) {
+        try {
+            int t = (Integer) Display.class.getMethod("getType").invoke(d);
+            return t == 2 || t == 3;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /* The Presentation gone; SDL's layout back in the activity if it was on the TV. */
+    private void dropPresentation() {
+        Presentation p = presentation;
+        presentation = null;
+        if (p == null) return;
+        if (tv) {
+            tv = false;
+            android.view.ViewParent parent = mLayout != null ? mLayout.getParent() : null;
+            if (parent instanceof android.view.ViewGroup) ((android.view.ViewGroup) parent).removeView(mLayout);
+            p.dismiss();
+            passTv(false);
+            phoneView = null; /* its surface goes with the content: the runtime stops drawing there */
+            if (mLayout != null) setContentView(mLayout);
+            if (mSurface != null) mSurface.requestFocus();
+        } else {
+            p.dismiss(); /* its surface is destroyed: the runtime stops drawing there */
+        }
+    }
+
     /* The first presentation display other than the activity's own gets the Presentation (a dual-screen handheld
-     * reports both its screens as presentation displays, the game's own among them); none, or another one: the old
-     * one goes. */
+     * reports both its screens as presentation displays, the game's own among them); none, or another one, or the
+     * other use of it: the old one goes. */
     private void followDisplays() {
+        if (displays == null) return;
         int own = getWindowManager().getDefaultDisplay().getDisplayId();
         Display d = null;
         for (Display x : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
             if (x.getDisplayId() != own) { d = x; break; }
-        if (presentation != null && (d == null || presentation.getDisplay().getDisplayId() != d.getDisplayId())) {
-            presentation.dismiss(); /* its surface is destroyed: the runtime stops drawing there */
-            presentation = null;
-        }
+        int mode = secondMode;
+        boolean wantTv = d != null && (mode == 2 || (mode == 0 && external(d)));
+        if (presentation != null && (d == null || presentation.getDisplay().getDisplayId() != d.getDisplayId() || tv != wantTv))
+            dropPresentation();
         if (d == null || presentation != null) return;
         Presentation p = new Presentation(this, d);
-        p.setCancelable(false); /* Back on the second screen does not take the bottom screen away */
+        p.setCancelable(false); /* Back on the second screen does not take it away */
         /* Never the focused window: keys (a gamepad's buttons) stay with the activity, where SDL reads them; touches
          * still reach it. */
         p.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         p.setOnDismissListener(x -> { if (presentation == p) presentation = null; });
+        if (wantTv && mLayout != null) {
+            passTv(true); /* before SDL's surface moves: the runtime's touch-first parts stand down */
+            android.view.ViewParent parent = mLayout.getParent();
+            if (parent instanceof android.view.ViewGroup) ((android.view.ViewGroup) parent).removeView(mLayout);
+            p.setContentView(mLayout);
+            phoneView = phoneSurface();
+            setContentView(phoneView);
+            phoneView.requestFocus();
+            tv = true;
+        } else {
+            p.setContentView(bottomSurface(p));
+        }
+        try {
+            p.show();
+            presentation = p;
+        } catch (WindowManager.InvalidDisplayException e) { /* gone meanwhile */
+            if (tv) {
+                presentation = p;
+                dropPresentation();
+            }
+        }
+    }
+
+    /* The bottom screen's view on a second display: its first finger is the DS touch screen's. */
+    private SurfaceView bottomSurface(Presentation p) {
         SurfaceView view = new SurfaceView(p.getContext());
-        view.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder h) { passSurface(h.getSurface()); }
-            @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {}
-            @Override public void surfaceDestroyed(SurfaceHolder h) { passSurface(null); }
-        });
-        view.setOnTouchListener((v, e) -> { /* the first finger: the DS touch screen's */
+        view.getHolder().addCallback(surfaceCallback());
+        view.setOnTouchListener((v, e) -> {
             int a = e.getActionMasked();
             try {
                 nativeSecondTouch(a != android.view.MotionEvent.ACTION_UP && a != android.view.MotionEvent.ACTION_CANCEL, e.getX(0), e.getY(0));
@@ -100,12 +174,51 @@ public class EggActivity extends SDLActivity {
             }
             return true;
         });
-        p.setContentView(view);
-        try {
-            p.show();
-            presentation = p;
-        } catch (WindowManager.InvalidDisplayException e) { /* gone meanwhile */
-        }
+        return view;
+    }
+
+    /* The phone's view in TV mode: the bottom screen and the pad, every finger passed on; the focused view, so a
+     * gamepad's keys and sticks reach SDL as they would through its own surface. */
+    private SurfaceView phoneSurface() {
+        SurfaceView view = new SurfaceView(this);
+        view.getHolder().addCallback(surfaceCallback());
+        view.setFocusable(true);
+        view.setFocusableInTouchMode(true);
+        view.setOnKeyListener((v, code, e) -> SDLActivity.handleKeyEvent(v, code, e, null));
+        view.setOnGenericMotionListener(SDLActivity.getMotionListener());
+        view.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked(), i = e.getActionIndex();
+            float w = v.getWidth(), h = v.getHeight();
+            try {
+                switch (a) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    nativePhoneTouch(0, e.getPointerId(i), e.getX(i), e.getY(i), w, h);
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    for (int k = 0; k < e.getPointerCount(); k++) nativePhoneTouch(1, e.getPointerId(k), e.getX(k), e.getY(k), w, h);
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_POINTER_UP:
+                    nativePhoneTouch(2, e.getPointerId(i), e.getX(i), e.getY(i), w, h);
+                    break;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    for (int k = 0; k < e.getPointerCount(); k++) nativePhoneTouch(2, e.getPointerId(k), e.getX(k), e.getY(k), w, h);
+                    break;
+                }
+            } catch (UnsatisfiedLinkError err) {
+            }
+            return true;
+        });
+        return view;
+    }
+
+    private static SurfaceHolder.Callback surfaceCallback() {
+        return new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { passSurface(h.getSurface()); }
+            @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {}
+            @Override public void surfaceDestroyed(SurfaceHolder h) { passSurface(null); }
+        };
     }
 
     /* The ROM the app was opened with (ACTION_VIEW: a frontend's launch), as SDL opens it: a content:// URI as it is,

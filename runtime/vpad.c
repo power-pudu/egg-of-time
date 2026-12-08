@@ -9,9 +9,14 @@
  *     load, System Settings, Fast forward), host actions rather than DS keys.
  * Sizes follow the display's content scale (Android: dp), a button about 9 mm across on any phone. Every finger is its
  * own (multi-touch): one steers while another presses. A finger keeps what it landed on until it lifts. A key or
- * gamepad press hides the pad until the screen is touched again. */
+ * gamepad press hides the pad until the screen is touched again.
+ *
+ * TV mode (second_display_tv: the game on a TV, the bottom screen on the phone): the pad is drawn over the phone's
+ * picture instead (vpad_phone_frame), shown throughout (menus are steered with it: the TV's have no touch), with its
+ * System Settings button; the stick starts only beside the bottom screen, which a finger landing on it touches. */
 #include "display.h"
 #include "rt.h"
+#include "second_display.h"
 #include "single_screen.h"
 #include "system_menu.h"
 #include "ui_font.h"
@@ -53,8 +58,13 @@ int vpad_enabled(void) {
 }
 
 /* A DS-mode battle on one screen: the battle UI takes the screen, the pad keeps its Save/Load/Fast forward buttons. */
-static int in_battle(void) { return !ss_pad_wanted() && ss_battle_ui_wanted(); }
-static int shown(void) { return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open(); }
+static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && ss_battle_ui_wanted(); }
+static int shown(void) {
+    if (second_display_tv()) return vpad_enabled() && !device_used;
+    return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open();
+}
+/* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
+static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }
 
 #define STRIP_NEED 4.8f /* units: the pad's height in Portrait's strip (L/R over A/B/X/Y) */
 
@@ -72,10 +82,10 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
         shapes[B_SELECT] = (Shape){mid - 0.75f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
         shapes[B_START] = (Shape){mid + 0.75f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
         int n = 0;
-        for (int b = B_SAVE; b < B_COUNT; b++) n += display_setting_get(extra_setting[b]) != 0;
+        for (int b = B_SAVE; b < B_COUNT; b++) n += extra_on(b);
         float room = w - 2 * (2.1f * u + 0.15f * u), step = n ? SDL_min(1.45f * u, room / (float)n) : 0; /* between L and R */
         for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
-            int on = display_setting_get(extra_setting[b]) != 0;
+            int on = extra_on(b);
             shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, SDL_min(0.55f * u, step - 0.15f * u), on}; /* never taller than wide (big buttons: little room) */
             k += on;
         }
@@ -91,9 +101,9 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
     shapes[B_SELECT] = (Shape){w / 2 - 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
     shapes[B_START] = (Shape){w / 2 + 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
     int n = 0;
-    for (int b = B_SAVE; b < B_COUNT; b++) n += display_setting_get(extra_setting[b]) != 0;
+    for (int b = B_SAVE; b < B_COUNT; b++) n += extra_on(b);
     for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
-        int on = display_setting_get(extra_setting[b]) != 0;
+        int on = extra_on(b);
         shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * 1.45f * u, 0.45f * u, 1.3f * u, 0.55f * u, on};
         k += on;
     }
@@ -103,7 +113,7 @@ void vpad_lay_out_battle(float w, float h, float u) {
     (void)h;
     for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0;
     for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
-        if (b == B_MENU || !display_setting_get(extra_setting[b])) continue;
+        if (b == B_MENU || !extra_on(b)) continue;
         shapes[b] = (Shape){w - 0.3f * u - 0.65f * u, 0.3f * u + 0.275f * u + (float)k * 0.7f * u, 1.3f * u, 0.55f * u, 1};
         k++;
     }
@@ -140,6 +150,21 @@ static Finger *finger(SDL_FingerID id, int add) {
 
 static float stick_radius(void) { return 1.1f * unit; }
 
+/* TV mode: (x, y) of the pad's output is on the phone's bottom screen picture. */
+static int on_picture(float x, float y) {
+    int sw, sh;
+    second_display_size(&sw, &sh);
+    SDL_FRect r = second_display_picture();
+    if (sw <= 0 || out_w <= 0) return 0;
+    float k = out_w / (float)sw;
+    return x >= r.x * k && x < (r.x + r.w) * k && y >= r.y * k && y < (r.y + r.h) * k;
+}
+
+int vpad_owns(SDL_FingerID id) {
+    Finger *f = finger(id, 0);
+    return f && (f->role == ROLE_STICK || f->role == ROLE_BUTTON);
+}
+
 void vpad_event(const SDL_Event *e) {
     if (!vpad_enabled()) return;
     switch (e->type) {
@@ -162,6 +187,7 @@ void vpad_event(const SDL_Event *e) {
         *f = (Finger){e->tfinger.fingerID, ROLE_NONE, -1, x, y};
         if (b >= 0) f->role = ROLE_BUTTON, f->button = b, pressed_until[b] = SDL_GetTicks() + PRESS_MS;
         else if (in_battle()) f->role = ROLE_HELD; /* the battle UI's: no stick */
+        else if (second_display_tv() && on_picture(x, y)) f->role = ROLE_HELD; /* the bottom screen's touch */
         else if (x < out_w / 2 && y >= strip && !steering) f->role = ROLE_STICK, stick_x = x, stick_y = y; /* Portrait: the strip's */
         else f->role = ROLE_HELD;
         return;
@@ -244,6 +270,7 @@ static void fill(SDL_Renderer *ren, const Shape *s, float grow, SDL_FColor c) {
 }
 
 static SDL_Texture *label_tex; /* the labels, one a row (ui_font), white on clear */
+static SDL_Renderer *label_ren; /* the renderer it was made for (TV mode: the phone's) */
 static int label_w[B_COUNT];
 #define LABEL_ROW 10
 
@@ -275,7 +302,8 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
         return;
     }
-    if (!label_tex) make_labels(ren);
+    if (label_tex && label_ren != ren) SDL_DestroyTexture(label_tex), label_tex = NULL;
+    if (!label_tex) make_labels(ren), label_ren = ren;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     float o = display_pad_opacity();
     const SDL_FColor rim = {1, 1, 1, 0.45f * o}, body = {0.1f, 0.1f, 0.12f, 0.45f * o}, lit = {0.85f, 0.85f, 0.9f, 0.6f * o};
@@ -302,4 +330,50 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
         fill(ren, &(Shape){stick_x, stick_y, 2 * r, 2 * r, 1}, 0, (SDL_FColor){0.1f, 0.1f, 0.12f, 0.35f * o});
         fill(ren, &(Shape){stick_x + dx, stick_y + dy, unit, unit, 1}, 0, (SDL_FColor){0.85f, 0.85f, 0.9f, 0.55f * o});
     }
+}
+
+/* TV mode: the pad drawn on a canvas of half the phone's size by SDL's software renderer, sent to the second display
+ * as its overlay when it changed (the phone's picture is drawn by second_display.c's own GPU context). */
+void vpad_phone_frame(void) {
+    static SDL_Surface *canvas;
+    static SDL_Renderer *soft;
+    static uint32_t *last;
+    int sw, sh;
+    second_display_size(&sw, &sh);
+    if (!second_display_tv() || sw <= 0 || sh <= 0) {
+        if (soft) {
+            if (label_ren == soft) SDL_DestroyTexture(label_tex), label_tex = NULL, label_ren = NULL;
+            SDL_DestroyRenderer(soft), soft = NULL;
+            SDL_DestroySurface(canvas), canvas = NULL;
+            SDL_free(last), last = NULL;
+        }
+        return;
+    }
+    int w = sw / 2, h = sh / 2;
+    if (canvas && (canvas->w != w || canvas->h != h)) {
+        if (label_ren == soft) SDL_DestroyTexture(label_tex), label_tex = NULL, label_ren = NULL;
+        SDL_DestroyRenderer(soft), soft = NULL;
+        SDL_DestroySurface(canvas), canvas = NULL;
+        SDL_free(last), last = NULL;
+    }
+    if (!canvas) {
+        canvas = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ABGR8888);
+        soft = canvas ? SDL_CreateSoftwareRenderer(canvas) : NULL;
+        last = SDL_calloc((size_t)w * h, 4);
+        if (!soft || !last) {
+            SDL_DestroyRenderer(soft), soft = NULL;
+            SDL_DestroySurface(canvas), canvas = NULL;
+            SDL_free(last), last = NULL;
+            return;
+        }
+    }
+    SDL_SetRenderDrawBlendMode(soft, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(soft, 0, 0, 0, 0);
+    SDL_RenderClear(soft);
+    vpad_draw(soft, 0.5f * SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay())); /* the phone's dp, at half size */
+    SDL_RenderPresent(soft);
+    size_t n = (size_t)w * h * 4;
+    if (canvas->pitch != w * 4 || !SDL_memcmp(last, canvas->pixels, n)) return; /* nothing changed */
+    SDL_memcpy(last, canvas->pixels, n);
+    second_display_overlay(canvas->pixels, w, h);
 }

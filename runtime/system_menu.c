@@ -82,7 +82,11 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_LANGUAGE_JP] = "Game text. Applies at the next start.",
     [SET_WINDOW] = "How the game window is shown.",
     [SET_LAYOUT] = "Which screens are shown, and how.",
+#ifdef __ANDROID__
+    [SET_SECOND] = "A TV or second screen: the bottom screen, or the game (the phone shows the bottom screen and the pad).",
+#else
     [SET_SECOND] = "The other screen in its own window.",
+#endif
     [SET_RESOLUTION] = "Size the screens are drawn at.",
     [SET_ASPECT] = "Wider shows more of the world.",
     [SET_ZOOM] = "More of the world, at a smaller scale.",

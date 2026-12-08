@@ -333,6 +333,16 @@ void android_set_portrait(int on) {
     if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (cls) (*env)->DeleteLocalRef(env, cls);
 }
+
+void android_set_second_mode(int mode) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass cls = NULL;
+    jmethodID m = env ? method(env, &cls, "setSecondMode", "(I)V") : NULL;
+    if (m) (*env)->CallStaticVoidMethod(env, cls, m, (jint)mode);
+    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+}
 #else
 void android_set_portrait(int on) { (void)on; }
+void android_set_second_mode(int mode) { (void)mode; }
 #endif

@@ -21,6 +21,7 @@
 
 #include "battle_ui.h"
 #include "rt.h"
+#include "second_display.h"
 #include "ui_font.h"
 #include "ui_panel.h"
 #include "ui_text.h"
@@ -66,7 +67,7 @@ static uint32_t scratch[SCRATCH_W * 192]; /* 192 rows: ui_draw_text_in clips to 
 
 int tmenu_wanted(void) {
 #ifdef __ANDROID__
-    return 1;
+    return !second_display_tv(); /* TV mode: the TV's menu, steered by keys (the phone's pad, a gamepad) */
 #else
     static int wanted = -1;
     if (wanted < 0) wanted = getenv("EGG_TOUCH_MENU") && atoi(getenv("EGG_TOUCH_MENU"));

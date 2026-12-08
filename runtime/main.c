@@ -562,11 +562,20 @@ int main(int argc, char **argv) {
     Uint64 bui_touch_until = 0;
     uint32_t pad_prev = 0;
     float tap_wx = 0, tap_wy = 0;
+    /* The Second display setting to the activity, which may move SDL's surface onto a TV: only now that this thread
+     * reads events (SDL gives the old surface up when its thread pauses, waiting half a second; at start-up, still
+     * building the game, it did not, and the TV stayed black). */
+    android_set_second_mode(display_setting_get(SET_SECOND));
     while (running && !SDL_GetAtomicInt(&game_finished)) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             display_event(&e);
             vpad_event(&e);
+            if ((e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_UP ||
+                 e.type == SDL_EVENT_FINGER_CANCELED) && e.tfinger.touchID == SD_PHONE_TOUCH) {
+                second_display_finger(&e, vpad_owns(e.tfinger.fingerID)); /* TV mode: the phone's, the pad's first */
+                continue;
+            }
             if (e.type == SDL_EVENT_QUIT) running = 0;
             else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
             else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && sysmenu_is_open() &&

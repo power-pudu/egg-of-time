@@ -26,4 +26,7 @@ int android_view_rom(char *out, size_t n);
 /* The activity turned upright (Portrait) or to landscape, either way up; nothing off Android. */
 void android_set_portrait(int on);
 
+/* The Second display setting to the activity (0 Auto, 1 Bottom screen, 2 Game: EggActivity.setSecondMode). */
+void android_set_second_mode(int mode);
+
 #endif

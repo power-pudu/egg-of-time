@@ -24,5 +24,9 @@ void vpad_lay_out(float w, float h, float u, float strip_y);
 /* In a DS-mode battle on one screen (the battle UI's): only the extra buttons Quick save, Quick load and Fast forward, each
  * when its setting is on, in a column in the top-right corner. */
 void vpad_lay_out_battle(float w, float h, float u);
+/* A finger is the pad's (on a button or steering): not a touch of the screen under it. */
+int vpad_owns(SDL_FingerID id);
+/* TV mode (second_display_tv), display thread, each frame: the pad drawn over the phone's picture. */
+void vpad_phone_frame(void);
 /* Tests: button b's box as last laid out; 0 when it is not shown. */
 int vpad_shape(int b, SDL_FRect *r);

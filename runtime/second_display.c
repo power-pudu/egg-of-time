@@ -43,10 +43,17 @@ void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, in
         SDL_memcpy(f->pic, px, (size_t)w * h * 4);
         f->k = hd && room(&f->hd, &f->hd_have, hd_n) ? k : 0;
         if (f->k) SDL_memcpy(f->hd, hd, hd_n * 4), f->hd_rect = hd_rect;
-        f->w = w, f->h = h, f->linear = linear, f->lcd = lcd;
+        f->w = w, f->h = h, f->linear = linear, f->lcd = lcd, f->has_pic = 1;
         fresh = 1;
         SDL_SignalCondition(wake);
     }
+    SDL_UnlockMutex(lock);
+}
+
+void sd_poke(void) {
+    if (!lock) return;
+    SDL_LockMutex(lock);
+    if (open_) fresh = 1, SDL_SignalCondition(wake);
     SDL_UnlockMutex(lock);
 }
 
@@ -58,6 +65,7 @@ const SdFrame *sd_take(void) {
     if (open_) {
         f = &frames[writer_at];
         writer_at ^= 1, fresh = 0; /* the writer goes on in the other frame */
+        frames[writer_at].has_pic = 0;
     }
     SDL_UnlockMutex(lock);
     return f;
@@ -96,6 +104,57 @@ static ANativeWindow *window;
 static SDL_Mutex *drawn_lock;
 static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; drawn_lock) */
 static SDL_AtomicInt touch_down, touch_at; /* the finger: down on the picture, and its point (x | y << 16) */
+static SDL_AtomicInt tv, surf_w, surf_h;  /* TV mode; the surface's size as last drawn */
+/* The overlay (TV mode: the pad), under drawn_lock: its pixels and a count of its changes. */
+static uint32_t *ov_px;
+static int ov_w, ov_h, ov_serial;
+
+int second_display_tv(void) { return SDL_GetAtomicInt(&tv); }
+
+void second_display_size(int *w, int *h) { *w = SDL_GetAtomicInt(&surf_w), *h = SDL_GetAtomicInt(&surf_h); }
+
+SDL_FRect second_display_picture(void) {
+    SDL_FRect r = {0, 0, 0, 0};
+    if (!drawn_lock) return r;
+    SDL_LockMutex(drawn_lock);
+    r = drawn_at;
+    SDL_UnlockMutex(drawn_lock);
+    return r;
+}
+
+void second_display_overlay(const uint32_t *px, int w, int h) {
+    if (!SDL_GetAtomicInt(&on) || !drawn_lock) return;
+    SDL_LockMutex(drawn_lock);
+    if (!px) {
+        ov_w = ov_h = 0;
+    } else if ((size_t)w * h <= (size_t)ov_w * ov_h || (SDL_free(ov_px), ov_px = SDL_malloc((size_t)w * h * 4))) {
+        SDL_memcpy(ov_px, px, (size_t)w * h * 4), ov_w = w, ov_h = h;
+    } else {
+        ov_w = ov_h = 0;
+    }
+    ov_serial++;
+    SDL_UnlockMutex(drawn_lock);
+    sd_poke();
+}
+
+/* The finger on the bottom screen (TV mode): the first the pad has not taken, while it stays down. */
+static SDL_FingerID touch_finger;
+
+void second_display_finger(const SDL_Event *e, int pad_owned) {
+    SDL_FingerID id = e->tfinger.fingerID;
+    if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
+        if (id == touch_finger) touch_finger = 0, SDL_SetAtomicInt(&touch_down, 0);
+        return;
+    }
+    if (e->type == SDL_EVENT_FINGER_DOWN && !touch_finger && !pad_owned) touch_finger = id;
+    if (id != touch_finger || !drawn_lock) return;
+    int px = 0, py = 0, in;
+    SDL_LockMutex(drawn_lock);
+    in = sd_map_touch(drawn_at, e->tfinger.x * (float)SDL_GetAtomicInt(&surf_w), e->tfinger.y * (float)SDL_GetAtomicInt(&surf_h), &px, &py);
+    SDL_UnlockMutex(drawn_lock);
+    if (in) SDL_SetAtomicInt(&touch_at, px | py << 16);
+    SDL_SetAtomicInt(&touch_down, in);
+}
 
 int second_display_touch(int *x, int *y) {
     if (!SDL_GetAtomicInt(&on) || !SDL_GetAtomicInt(&touch_down)) return 0;
@@ -156,9 +215,9 @@ static int draw_thread(void *unused) {
     static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
-    GLuint tex[2]; /* the picture, its HD layer */
-    glGenTextures(2, tex);
-    for (int i = 0; i < 2; i++) {
+    GLuint tex[3]; /* the picture, its HD layer, the overlay */
+    glGenTextures(3, tex);
+    for (int i = 0; i < 3; i++) {
         glBindTexture(GL_TEXTURE_2D, tex[i]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -167,17 +226,38 @@ static int draw_thread(void *unused) {
     }
     rt_log("second display: drawing on %d x %d", ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
     const SdFrame *f;
+    int filter = GL_NEAREST, k = 0, lcd = 0, have_pic = 0, ov_seen = -1, ov_on = 0;
+    SDL_Rect part = {0, 0, 0, 0};
+    uint32_t *ov_copy = NULL;
+    size_t ov_have = 0;
     while ((f = sd_take())) { /* this thread's frame until the next take: uploaded without the lock */
-        int filter = f->linear ? GL_LINEAR : GL_NEAREST, k = f->k, lcd = f->lcd;
-        SDL_Rect part = f->hd_rect;
-        glBindTexture(GL_TEXTURE_2D, tex[0]); /* ABGR words: R, G, B, A bytes */
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, f->w, f->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->pic);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-        if (k) glBindTexture(GL_TEXTURE_2D, tex[1]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, part.w * k, part.h * k, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->hd);
+        if (f->has_pic) {
+            filter = f->linear ? GL_LINEAR : GL_NEAREST, k = f->k, lcd = f->lcd, part = f->hd_rect, have_pic = 1;
+            glBindTexture(GL_TEXTURE_2D, tex[0]); /* ABGR words: R, G, B, A bytes */
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, f->w, f->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->pic);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            if (k) glBindTexture(GL_TEXTURE_2D, tex[1]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, part.w * k, part.h * k, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->hd);
+        }
+        int ow = 0, oh = 0, ov_new = 0; /* the overlay, copied out under the lock when it changed */
+        SDL_LockMutex(drawn_lock);
+        if (ov_serial != ov_seen) {
+            ov_seen = ov_serial, ow = ov_w, oh = ov_h, ov_new = 1;
+            size_t n = (size_t)ow * oh;
+            if (n > ov_have) SDL_free(ov_copy), ov_copy = SDL_malloc(n * 4), ov_have = ov_copy ? n : 0;
+            if (n && n <= ov_have) SDL_memcpy(ov_copy, ov_px, n * 4);
+            else ow = oh = 0;
+        }
+        SDL_UnlockMutex(drawn_lock);
+        if (ov_new) {
+            ov_on = ow > 0;
+            if (ov_on) glBindTexture(GL_TEXTURE_2D, tex[2]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, ov_copy);
+        }
+        if (!have_pic) continue;
         EGLint sw = 0, sh = 0;
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
+        SDL_SetAtomicInt(&surf_w, sw), SDL_SetAtomicInt(&surf_h, sh);
         SDL_FRect r = fit_aspect((float)sw, (float)sh, 256, 192, filter == GL_NEAREST);
         SDL_LockMutex(drawn_lock);
         drawn_at = r; /* for the touches */
@@ -205,9 +285,18 @@ static int draw_thread(void *unused) {
             glUseProgram(grid);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
+        if (ov_on) { /* the overlay over the whole surface (premultiplied) */
+            glViewport(0, 0, sw, sh);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            glUseProgram(prog);
+            glBindTexture(GL_TEXTURE_2D, tex[2]);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
         eglSwapBuffers(dpy, surf); /* waits for this display only */
     }
-    glDeleteTextures(2, tex);
+    SDL_free(ov_copy);
+    glDeleteTextures(3, tex);
     glDeleteProgram(prog);
     glDeleteProgram(grid);
 done:
@@ -230,6 +319,10 @@ static void stop(void) {
     ANativeWindow_release(window);
     window = NULL;
     sd_free();
+    SDL_LockMutex(drawn_lock);
+    SDL_free(ov_px), ov_px = NULL, ov_w = ov_h = 0;
+    SDL_UnlockMutex(drawn_lock);
+    SDL_SetAtomicInt(&surf_w, 0), SDL_SetAtomicInt(&surf_h, 0);
     rt_log("second display: stopped");
 }
 
@@ -243,6 +336,25 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondTouch(JNIEnv *
     }
     if (in) SDL_SetAtomicInt(&touch_at, px | py << 16);
     SDL_SetAtomicInt(&touch_down, in);
+}
+
+JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeTvMode(JNIEnv *env, jclass cls, jboolean tv_on) {
+    (void)env, (void)cls;
+    SDL_SetAtomicInt(&tv, tv_on != 0);
+    rt_log("second display: TV mode %s", tv_on ? "on" : "off");
+}
+
+JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativePhoneTouch(JNIEnv *env, jclass cls, jint action, jint id, jfloat x, jfloat y,
+                                                                      jfloat w, jfloat h) {
+    (void)env, (void)cls;
+    static const Uint32 types[3] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP};
+    if (action < 0 || action > 2 || w <= 0 || h <= 0) return;
+    SDL_Event e = {0};
+    e.type = types[action];
+    e.tfinger.touchID = SD_PHONE_TOUCH, e.tfinger.fingerID = (SDL_FingerID)id + 1;
+    e.tfinger.x = SDL_clamp(x / w, 0.0f, 1.0f), e.tfinger.y = SDL_clamp(y / h, 0.0f, 1.0f);
+    e.tfinger.pressure = action == 2 ? 0.0f : 1.0f;
+    SDL_PushEvent(&e);
 }
 
 JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv *env, jclass cls, jobject surface) {
@@ -262,6 +374,11 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
 
 #else
 int second_display_on(void) { return 0; }
+int second_display_tv(void) { return 0; }
+void second_display_finger(const SDL_Event *e, int pad_owned) { (void)e, (void)pad_owned; }
+void second_display_size(int *w, int *h) { *w = *h = 0; }
+SDL_FRect second_display_picture(void) { return (SDL_FRect){0, 0, 0, 0}; }
+void second_display_overlay(const uint32_t *px, int w, int h) { (void)px, (void)w, (void)h; }
 void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
     (void)px, (void)w, (void)h, (void)linear, (void)hd, (void)k, (void)hd_rect, (void)lcd;
 }

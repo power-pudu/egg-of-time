@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
 /* Any thread: a second display's surface is held (the bottom screen goes there). */
@@ -20,16 +21,33 @@ int second_display_touch(int *x, int *y);
 /* The bottom screen's point (256 x 192) at (x, y) of a display whose picture is at pic; 0 off the picture. */
 int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py);
 
+/* TV mode (Android: System Settings > Second display, EggActivity): the game on a TV as the PC shows it, and the
+ * second display's picture on the phone's own screen, the virtual pad over it. Any thread. */
+int second_display_tv(void);
+/* The phone's fingers come as SDL finger events of this touch device (x, y over the phone's screen, 0 to 1). */
+#define SD_PHONE_TOUCH ((SDL_TouchID)0x45474754)
+/* Main thread, each such event: a finger the pad has not taken (pad_owned 0) touches the bottom screen. */
+void second_display_finger(const SDL_Event *e, int pad_owned);
+/* The phone's screen size (pixels), 0 before it is drawn on, and where the picture is on it (pixels). */
+void second_display_size(int *w, int *h);
+SDL_FRect second_display_picture(void);
+/* Display thread: what goes over the picture on the whole of the phone's screen (w x h ABGR, premultiplied, as SDL's
+ * software renderer blends onto a clear canvas; scaled to it); copied; NULL: nothing. */
+void second_display_overlay(const uint32_t *px, int w, int h);
+
 /* The frame hand-off between the display thread and the drawer (every platform, for tests): a frame and its HD layer
  * (hd: hd_rect.w * k by hd_rect.h * k pixels, k 0 for none). */
 typedef struct SdFrame {
     uint32_t *pic, *hd;
     size_t pic_have, hd_have;
     int w, h, linear, k, lcd;
+    int has_pic; /* a picture came: else only the overlay changed (the last picture drawn again) */
     SDL_Rect hd_rect;
 } SdFrame;
 /* Opens it (1), ready for frames. */
 int sd_open(void);
+/* Wakes the drawer to draw again without a new picture (the overlay changed). */
+void sd_poke(void);
 /* Copies a frame in, for the drawer to take; ignored while closed. Never waits for the drawer's drawing. */
 void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd);
 /* The drawer: waits for a frame newer than the last taken and returns it (its own until the next take); NULL once
