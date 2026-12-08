@@ -1978,7 +1978,16 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     kept_bgs = 0;
     if (!ok0 && !ok1 && !ok2) return;
     copy_room_rows(scroll, room);
-    ok0 = ok0 && bg_holds_layer(2, scroll, tilesets, 0);
+    /* Layer 0 seen held in this room stays held for two frames it is not, as layers 1 and 2 below: as the black
+     * tyranno dies (location 0x12d) the game writes its cells out of the room map a frame apart from BG2's, and for
+     * those two frames the edges were left off BG1 and BG2, the tower's ring repeated beside the screen. */
+    static uint32_t held0_room;
+    static int unheld0;
+    int held0 = ok0 && bg_holds_layer(2, scroll, tilesets, 0);
+    if (held0) held0_room = here, unheld0 = 0;
+    else if (ok0 && held0_room == here && ++unheld0 < 3) held0 = 1;
+    else held0_room = 0;
+    ok0 = held0;
     shown_held = ok0 ? room_location() : -1;
     own_l1 = 0;
     int held1 = ok1 && bg_holds_layer(3, scroll, tilesets, 1);
@@ -2081,6 +2090,18 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * went black. */
     int held_bg1 = ok0 && !okhi && (bg1_dx || bg1_dy) && (io_get16(0x0a) >> 14) == 1;
     if (held_bg1 && (steam_bgs & 4)) steam_ox[1] = steam_ox[2] + bg1_dx, steam_oy[1] = steam_oy[2] + bg1_dy, steam_bgs |= 2;
+    /* Layer 1's ring origin in RAM is the next frame's, BG3's scroll this one's: as the black tyranno dies (location
+     * 0x12d) the game moves the origin 16 rows a frame before BG3, and for that frame BG3 was no layer 1, its edges
+     * gone and the tower's ring repeated beside the screen. A BG3 still on last frame's origin in the same room keeps
+     * last frame's edges, moved as its scroll moved. */
+    static int l1_col = -1, l1_row, l1_hofs, l1_vofs;
+    static uint32_t l1_room;
+    int hofs3 = io_get16(0x1c), vofs3 = io_get16(0x1e);
+    if (!(steam_bgs & 8) && l1_col >= 0 && l1_room == here && (io_get16(0x0e) >> 14) == 1 && bg_near_at(3, l1_col, l1_row))
+        steam_ox[3] = kept_ox[3] + (((hofs3 - l1_hofs) + 256 & 511) - 256), steam_oy[3] = kept_oy[3] + (((vofs3 - l1_vofs) + 128 & 255) - 128), steam_bgs |= 8;
+    else if (ok1) l1_col = rt_r8(scroll + 0x90), l1_row = rt_r8(scroll + 0x91), l1_room = here;
+    else l1_col = -1;
+    l1_hofs = hofs3, l1_vofs = vofs3;
     memcpy(kept_ox, steam_ox, sizeof kept_ox), memcpy(kept_oy, steam_oy, sizeof kept_oy), kept_bgs = steam_bgs;
     for (int bg = 0; bg < 4; bg++) kept_cnt[bg] = io_get16(0x08 + 2 * bg);
     for (int c = left; c <= right; c++) {
