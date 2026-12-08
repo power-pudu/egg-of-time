@@ -1585,6 +1585,11 @@ static int fit_rays(int w, int below_menu) {
     if (n < FIT_MIN_POINTS || !fit_edge(py, px, n, taken, &a, mark)) return 0;
     for (int k = 0; k < n; k++) taken[k] = mark[k];
     if (!fit_edge(py, px, n, taken, &b, mark)) b = a;
+    /* Two parallel sides are a column, no rays from a centre: the Skyway's pillar of light (the world map, WIN0 from
+     * line 0 down on every other frame, WIN1 on the others) fitted on WIN0's frames alone, and its rows above the
+     * screen, carried from the fitted edges, were a pixel wider than WIN1's frames had them: a step at the screen's
+     * top that jittered. */
+    else if (SDL_fabsf(a.dx - b.dx) < 1e-3f) return 0;
     /* The part of each line with the window on it (-1: none fits, -2: empty). */
     int8_t part[SCREEN_H];
     int lines = 0, fitted = 0;
