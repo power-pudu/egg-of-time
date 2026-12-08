@@ -2207,15 +2207,29 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
              * goes down so far as the sky's top, while the room has rows below for it. Filled, the filler showed the
              * clouds repeated. */
-            if (sky_rows && ss_in_field() && ram_ptr(rt_r32(SCROLL))) {
-                int above = rt_r16(rt_r32(SCROLL) + 0x10) * 8 + (io_get16(0x1e) & 7) - sky_top * 8; /* sky over the screen */
+            /* The camera's row from the frame before: the scroll in RAM is the next frame's, BG3's fine pixels this one's.
+             * Walking up to Azala (location 0x12d), at the row's change they were 8 lines apart, and the view jumped 16
+             * rows down for a frame. */
+            static int sky_cam_row = -1, sky_cam_loc = -1, sky_need = -1, sky_room_v;
+            if (sky_cam_loc != room_location()) sky_cam_row = sky_need = -1, sky_cam_loc = room_location();
+            int cam_row = ram_ptr(rt_r32(SCROLL)) ? rt_r16(rt_r32(SCROLL) + 0x10) : -1, drawn_row = sky_cam_row >= 0 ? sky_cam_row : cam_row;
+            sky_cam_row = cam_row;
+            if (sky_rows && ss_in_field() && cam_row >= 0) {
+                int above = drawn_row * 8 + (io_get16(0x1e) & 7) - sky_top * 8; /* sky over the screen */
                 int rate = rates.room ? rates.rate[3][1] : 256;
                 if (above >= 0 && above < limit_rows && rate > 0) {
                     int need = ((limit_rows - above) * 256 + rate - 1) / rate, room = hi - SCREEN_H - limit_rows;
+                    /* The sky's whole pixels move a pixel each two of the room's at half its rate: the view went in steps
+                     * of 2 lines every other frame against the room's line a frame, and the tower shook by 2 as the view
+                     * reached Azala. It goes on by the room's move while that keeps within the sky's step. */
+                    int room_v = io_get16(0x1a) & 0x1FF, step = (256 + rate - 1) / rate;
+                    int on = sky_need + ((sky_room_v - room_v + 256) & 511) - 256;
+                    if (sky_need >= 0 && on - need <= step && need - on <= step) need = on;
                     if (need > room) need = room;
+                    sky_need = need, sky_room_v = room_v;
                     if (need > next_y) next_y = need;
-                }
-            }
+                } else sky_need = -1;
+            } else sky_need = -1;
         }
     }
     if (held_bgs && field) next_y = view_y; /* a held scene: the shift stays */
