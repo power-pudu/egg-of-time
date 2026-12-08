@@ -2228,7 +2228,11 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);
     WsRadial radial;
-    if ((repeat_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
+    /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
+     * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
+     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. */
+    steam_bgs &= ~repeat_bgs;
+    if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
     int lo, hi;
     short_room = 0;
