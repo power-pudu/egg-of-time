@@ -2964,8 +2964,18 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
             continue;
         }
-        for (int x = 0; x < width && hide; x++) /* a box's BG keeps the box: its room layer (under) is hidden there */
-            if (edge[x]) ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
+        /* A repeating layer the edges hold a layer of goes on where theirs has a tile: the Blackbird's clouds
+         * (location 0x16a) drift on BG3 behind the plane, and beside it, where the Steam release has them too, the
+         * margins went black. */
+        int rox, roy, own = hide && (e->repeat_bgs >> bg & 1) && ws_steam_repeat(bg, &rox, &roy);
+        for (int x = 0; x < width && hide; x++) { /* a box's BG keeps the box: its room layer (under) is hidden there */
+            if (!edge[x]) continue;
+            if (own) {
+                int32_t code = se_at(ws_map_source(bg), rox + x - m, roy + y);
+                if (code && code != SE_OUT) continue;
+            }
+            ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
+        }
     }
 }
 

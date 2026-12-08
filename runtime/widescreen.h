@@ -41,6 +41,9 @@ int ws_view_span(int *x0, int *x1);
 /* BG bg shows the Steam release's room edges this frame: *x, *y the world pixel at the screen's top-left on it (the
  * view's shift at a room's end in it). */
 int ws_steam_bg(int bg, int *x, int *y);
+/* A BG holding a layer of the edges that repeats into the margins instead (not drawn with them): the room's world
+ * origin (layer 0's), where to look up the edges' tiles of its layer. */
+int ws_steam_repeat(int bg, int *x, int *y);
 /* A BG's map zoomed by the scene beside the screen: the cell its steps reach for the screen's pixel sx, sy (the BG's
  * world pixel wx, wy moved there): 1 the zoomed map's entry, 2 the room's edges at wx, wy; 0 not zoomed. */
 int ws_map_zoom(int bg, int sx, int sy, int *wx, int *wy, uint16_t *entry);

@@ -80,6 +80,7 @@ static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn furth
 /* The Steam release's room edges (steam_edges.c), this frame: they are ready for the room (and Import extended maps is on),
  * the BGs that show them (the filled layers' BGs but BG0), and by BG the world pixel at the screen's top-left. */
 static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
+static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
 
 /* The room map's metatile rows (room + 0x1000: 0x100 a row) as the field last had them. */
 static struct {
@@ -613,7 +614,18 @@ int ws_view_span(int *x0, int *x1) {
     return 1;
 }
 
-int ws_layers_apart(void) { return steam_ready && !own_l1 && (layer_dc[1] || layer_dr[1]); }
+/* Layer 1 moved off layer 0 by the scene, where it has edges: a layer 1 repeating into the margins (the Blackbird's
+ * clouds, location 0x16a) has none, and its drift is no move of the room's. Taken for one, the cells the edges leave
+ * empty beside the plane kept BG2's ring: the plane's insides and half a fin beside the screen, where the Steam
+ * release has the clouds. */
+int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && (layer_dc[1] || layer_dr[1]); }
+
+int ws_steam_repeat(int bg, int *x, int *y) {
+    bg = ws_map_source(bg);
+    if (!steam_ready || !(steam_repeat >> bg & 1)) return 0;
+    *x = steam_ox[2], *y = steam_oy[2]; /* its own scroll is its drift: the room's place is layer 0's */
+    return 1;
+}
 
 int ws_steam_bg(int bg, int *x, int *y) {
     bg = ws_map_source(bg);
@@ -1785,7 +1797,7 @@ void ws_bg_shift(int bg, int *x, int *y) {
 static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs;
     shown_held = -1;
-    repeat_bgs = picture_bgs = view_bgs = steam_bgs = 0;
+    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = 0;
     pan_was = pan_above, pan_above = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
@@ -2231,7 +2243,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
      * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. */
-    steam_bgs &= ~repeat_bgs;
+    steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0, steam_bgs &= ~repeat_bgs;
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
     int lo, hi;
