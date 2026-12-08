@@ -107,8 +107,10 @@ static const char *const onoff_names[] = {"off", "on"};
 static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": the parchment (as when it was on / off) */
 static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
+#ifdef __ANDROID__
 static const char *const second_names[] = {"auto", "bottom", "game"};
 static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)"};
+#endif
 static const char *const yesno_names[] = {"no", "yes"};
 static const char *const yesno_labels[] = {"No", "Yes"};
 static const char *const filter_names[] = {"pixel", "sharp", "smooth", "lcd"};
