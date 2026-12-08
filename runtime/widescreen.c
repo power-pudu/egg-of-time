@@ -81,6 +81,7 @@ static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn furth
  * the BGs that show them (the filled layers' BGs but BG0), and by BG the world pixel at the screen's top-left. */
 static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
 static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
+static int listed_bgs; /* the BGs repeat_rooms repeats in this room */
 
 /* The room map's metatile rows (room + 0x1000: 0x100 a row) as the field last had them. */
 static struct {
@@ -1895,9 +1896,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* Rooms whose layer scrolls on its own from the start: it repeats from the room's first frame, not once seen off
      * its ring origin after the room settles (the Epoch's flight, 0x1b0: BG3's clouds start at VOFS 0, their origin,
      * and for 6 frames of the fade-in the margins were black around the 4:3 picture). */
+    listed_bgs = 0;
     if (one_screen)
         for (size_t i = 0; i < sizeof repeat_rooms / sizeof *repeat_rooms; i++)
-            if (room_location() == repeat_rooms[i].location) repeat_bgs |= repeat_rooms[i].bgs;
+            if (room_location() == repeat_rooms[i].location) repeat_bgs |= listed_bgs = repeat_rooms[i].bgs;
     /* A layer scrolling on its own is no room layer, even while its scroll passes its ring origin (the stars of a
      * one-screen battle room, every 256 frames for 12): moved by the view's shift then, it jumped up and back. */
     view_bgs &= ~repeat_bgs;
@@ -2253,14 +2255,12 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
-     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. A layer of theirs that repeats
-     * blended with another still turns them all off: the parked Epoch (location 0x1d9) has BG3 blended with the water
-     * on BG0, both repeating, and the edges kept on BG1 and BG2 showed the Steam release's wing beside the screen on the
-     * text box's lines. */
-    uint16_t bld = io_get16(0x50);
-    int blended = ((bld >> 6) & 3) == 1 ? (bld | bld >> 8) & 0xF : 0;
+     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. A layer of theirs that a
+     * room repeats from its first frame (repeat_rooms) still turns them all off: the parked Epoch (location 0x1d9)
+     * has BG3 blended with the water on BG0, both repeating, and the edges kept on BG1 and BG2 showed the Steam
+     * release's wing beside the screen on the text box's lines and through the white fade to the world map. */
     steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0;
-    if (repeat_bgs & steam_bgs & blended & 0xE) steam_ready = 0;
+    if (repeat_bgs & steam_bgs & listed_bgs & 0xE) steam_ready = 0;
     steam_bgs &= ~repeat_bgs;
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
