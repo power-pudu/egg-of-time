@@ -2253,8 +2253,15 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
-     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. */
-    steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0, steam_bgs &= ~repeat_bgs;
+     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. A layer of theirs that repeats
+     * blended with another still turns them all off: the parked Epoch (location 0x1d9) has BG3 blended with the water
+     * on BG0, both repeating, and the edges kept on BG1 and BG2 showed the Steam release's wing beside the screen on the
+     * text box's lines. */
+    uint16_t bld = io_get16(0x50);
+    int blended = ((bld >> 6) & 3) == 1 ? (bld | bld >> 8) & 0xF : 0;
+    steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0;
+    if (repeat_bgs & steam_bgs & blended & 0xE) steam_ready = 0;
+    steam_bgs &= ~repeat_bgs;
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
     int lo, hi;
