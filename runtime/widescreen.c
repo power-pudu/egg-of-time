@@ -256,10 +256,12 @@ static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
     sky_rows = n;
 }
 
-static int pan_above; /* fill_field_margins: a scene's pan above the bounds, the rows above the view taking its top */
+static int pan_above; /* fill_field_margins: a scene's pan above the bounds, the rows above taking the pan's top */
+static int pan_was; /* and the frame before */
+static const int *pan_top_shown; /* by BG, the highest world row on the screen's top in the pan */
 
 int ws_steam_y(int bg, int y) {
-    if (pan_above && y < steam_oy[bg]) y = steam_oy[bg] + ((y - steam_oy[bg]) & 7); /* the edges' too */
+    if (pan_above && y < pan_top_shown[bg]) y = pan_top_shown[bg] + ((y - pan_top_shown[bg]) & 7); /* the edges' too */
     int r = y >> 3;
     return bg == 3 && r >= 0 && r < sky_rows ? sky_row[r] * 8 + (y & 7) : y;
 }
@@ -1784,7 +1786,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs;
     shown_held = -1;
     repeat_bgs = picture_bgs = view_bgs = steam_bgs = 0;
-    pan_above = 0;
+    pan_was = pan_above, pan_above = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
     uint32_t scroll = rt_r32(SCROLL), room = rt_r32(ROOM), tilesets = rt_r32(TILESETS);
@@ -2111,8 +2113,16 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* A scene panning the camera above the bounds' top, outside them for good (outside_frames), shows a shot of its
      * own: the map rows above it are other scenery the game never draws there. Over the sky at the Tyrano Lair's
      * cliffs (location 0x105, the camera at 0, 160 against bounds from 768, 304) they were cliffs above the sky, black
-     * beyond the map's left edge; the rows above the view take its top row, the sky going on. */
-    pan_above = outside_frames >= OUTSIDE_FRAMES && room_view(1) < rt_r8(scroll + 0x18) * 16;
+     * beyond the map's left edge; the rows above the view take the highest row the pan has shown, the sky going on.
+     * Not the view's own top row: as the camera pans down, the sky's dithered lower rows repeated up in stripes. */
+    static int pan_top_row, pan_top_y[4];
+    pan_above = outside_frames >= OUTSIDE_FRAMES && room_view(1) < (int)rt_r8(scroll + 0x18) * 16;
+    if (pan_above && !pan_was) pan_top_row = camr, memcpy(pan_top_y, steam_oy, sizeof pan_top_y);
+    if (pan_above) {
+        pan_top_row = camr < pan_top_row ? camr : pan_top_row;
+        for (int bg = 0; bg < 4; bg++) pan_top_y[bg] = steam_oy[bg] < pan_top_y[bg] ? steam_oy[bg] : pan_top_y[bg];
+    }
+    pan_top_shown = pan_top_y;
     for (int c = left; c <= right; c++) {
         for (int r = top; r <= bottom; r++) {
             /* The game's own: its columns, the rows of the 4:3 view and the 25th that a fine scroll shows. Told by their
@@ -2130,7 +2140,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
             if ((r < shown_top && r + 32 <= bottom && (r + 32 <= shown_bottom || cam_up)) ||
                 (r > shown_bottom && r - 32 >= top && (r - 32 >= shown_top || !cam_up)))
                 continue;
-            int fr = pan_above && r < camr ? camr : r;
+            int fr = pan_above && r < pan_top_row ? pan_top_row : r;
             uint32_t t0 = fill_tile(scroll, tilesets, 0, c, cut_row(scroll, tilesets, 0, c, fr, left, right, camr, dc1, dr1), camr, dc1, dr1);
             uint32_t t1 = fill_tile(scroll, tilesets, 1, c, cut_row(scroll, tilesets, 1, c, fr, left, right, camr, dc1, dr1), camr, dc1, dr1);
             int pri0 = (t0 >> 16) & 0xFF, pri1 = (t1 >> 16) & 0xFF;
