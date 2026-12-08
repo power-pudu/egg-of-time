@@ -497,7 +497,11 @@ static void save_settings(void) {
  * main window does not. */
 /* The other screen elsewhere: in the PC's second window, or on an Android second display. */
 static int screen_elsewhere(void) { return secondary.win || second_display_on(); }
-static int view_layout(const View *v) { return v == &primary && !screen_elsewhere() ? SETTING(SET_LAYOUT) : LAYOUT_TOP; }
+/* TV mode: the TV lies flat, Portrait (stacked upright) shows stacked there. */
+static int view_layout(const View *v) {
+    int l = v == &primary && !screen_elsewhere() ? SETTING(SET_LAYOUT) : LAYOUT_TOP;
+    return l == LAYOUT_PORTRAIT && second_display_tv() ? LAYOUT_STACKED : l;
+}
 static int view_swapped(const View *v) { return !second_display_on() && (swapped ^ (v == &secondary)); } /* a second display keeps the bottom screen */
 
 /* Top-only shows the main screen. */
@@ -662,10 +666,10 @@ static void submit_second(const uint32_t *bottom);
 /* Display thread, each frame: a second display that came or went (Android): the main window shows the top screen alone
  * meanwhile, both screens as the DS has them, landscape; then the Layout setting again. 1 while one is on. */
 static int second_display_follow(void) {
-    static int was;
-    int now = second_display_on();
-    if (now != was) {
-        was = now;
+    static int was, was_tv;
+    int now = second_display_on(), tv = second_display_tv(); /* TV mode: the Layout on the TV, as without */
+    if (now != was || tv != was_tv) {
+        was = now, was_tv = tv;
         ss_set_enabled(!now);
         apply_orientation();
         reupload = reupload_second = 1;

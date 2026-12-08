@@ -152,6 +152,7 @@
 #include "ui_font.h"
 #include "video.h"
 #include "vpad.h"
+#include "second_display.h"
 
 enum { SCENE_OTHER, SCENE_LOGOS, SCENE_TITLE, SCENE_SETTINGS, SCENE_NAMING, SCENE_FIELD, SCENE_WARP, SCENE_OVERWORLD, SCENE_MENU, SCENE_EQUIP, SCENE_ITEMS, SCENE_TECHS, SCENE_BESTIARY, SCENE_OPTIONS, SCENE_PARTY, SCENE_SAVE, SCENE_SHOP, SCENE_RACE, SCENE_EPOCH_RIDE, SCENE_LAVOS_FALL, SCENE_AGES, SCENE_ARENA, SCENE_TRAIN, SCENE_TRAIN_ITEMS, SCENE_TRAIN_ERA, SCENE_ARENA_SHOP, SCENE_ARENA_PREP, SCENE_ARENA_BATTLE, SCENE_ARENA_RESULT, SCENE_CREDITS, SCENE_CLEAR, SCENE_EXTRAS, SCENE_THEATER, SCENE_GALLERY, SCENE_MUSIC, SCENE_DOJO, SCENE_ITEM_BOOK, SCENE_ENDINGS, SCENE_ATLAS, SCENE_MAP_VIEW };
 typedef struct Scene { int kind; uint32_t obj; } Scene;
@@ -404,7 +405,7 @@ int ss_enabled(void) { return EGG_SINGLE_SCREEN && !SDL_GetAtomicInt(&turned_off
 void ss_set_enabled(int on) { SDL_SetAtomicInt(&turned_off, !on); }
 int ss_main_alone(void) { return ss_enabled() && display_main_only(); }
 #ifdef __ANDROID__
-int ss_classic_only(void) { return 0; }
+int ss_classic_only(void) { return ss_main_alone() && second_display_tv(); } /* TV mode: no touch there, as on the PC */
 #else
 int ss_classic_only(void) { return ss_main_alone() && !vpad_enabled(); } /* EGG_VPAD=1: as on Android (tests) */
 #endif

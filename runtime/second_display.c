@@ -163,7 +163,7 @@ int second_display_touch(int *x, int *y) {
     return 1;
 }
 
-int second_display_on(void) { return SDL_GetAtomicInt(&on); }
+int second_display_on(void) { return SDL_GetAtomicInt(&on) && !SDL_GetAtomicInt(&tv); }
 
 void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
     if (SDL_GetAtomicInt(&on)) sd_put(px, w, h, linear, hd, k, hd_rect, lcd);
@@ -225,6 +225,7 @@ static int draw_thread(void *unused) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     }
     rt_log("second display: drawing on %d x %d", ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
+    SDL_SetAtomicInt(&surf_w, ANativeWindow_getWidth(window)), SDL_SetAtomicInt(&surf_h, ANativeWindow_getHeight(window)); /* the pad's canvas */
     const SdFrame *f;
     int filter = GL_NEAREST, k = 0, lcd = 0, have_pic = 0, ov_seen = -1, ov_on = 0;
     SDL_Rect part = {0, 0, 0, 0};
@@ -253,24 +254,27 @@ static int draw_thread(void *unused) {
             ov_on = ow > 0;
             if (ov_on) glBindTexture(GL_TEXTURE_2D, tex[2]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, ov_copy);
         }
-        if (!have_pic) continue;
+        int pic = have_pic && !SDL_GetAtomicInt(&tv); /* TV mode: the pad alone, on black */
+        if (!pic && !ov_on) continue;
         EGLint sw = 0, sh = 0;
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &sh);
         SDL_SetAtomicInt(&surf_w, sw), SDL_SetAtomicInt(&surf_h, sh);
         SDL_FRect r = fit_aspect((float)sw, (float)sh, 256, 192, filter == GL_NEAREST);
         SDL_LockMutex(drawn_lock);
-        drawn_at = r; /* for the touches */
+        drawn_at = pic ? r : (SDL_FRect){0}; /* for the touches (TV mode: none on the bottom screen) */
         SDL_UnlockMutex(drawn_lock);
         glViewport(0, 0, sw, sh);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
+        if (pic) {
         glViewport((GLint)r.x, (GLint)(sh - r.y - r.h), (GLsizei)r.w, (GLsizei)r.h);
         glUseProgram(prog);
         glDisable(GL_BLEND);
         glBindTexture(GL_TEXTURE_2D, tex[0]);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        if (k) { /* the HD layer over its part (premultiplied: opaque or clear) */
+        }
+        if (pic && k) { /* the HD layer over its part (premultiplied: opaque or clear) */
             float sx = r.w / 256, sy = r.h / 192;
             glViewport((GLint)(r.x + part.x * sx), (GLint)(sh - r.y - (part.y + part.h) * sy), (GLsizei)(part.w * sx), (GLsizei)(part.h * sy));
             glEnable(GL_BLEND);
@@ -279,7 +283,7 @@ static int draw_thread(void *unused) {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             glViewport((GLint)r.x, (GLint)(sh - r.y - r.h), (GLsizei)r.w, (GLsizei)r.h);
         }
-        if (lcd) { /* the grid multiplied in */
+        if (pic && lcd) { /* the grid multiplied in */
             glEnable(GL_BLEND);
             glBlendFunc(GL_DST_COLOR, GL_ZERO);
             glUseProgram(grid);

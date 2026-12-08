@@ -9,7 +9,8 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
 
-/* Any thread: a second display's surface is held (the bottom screen goes there). */
+/* Any thread: a second display's surface is held and the bottom screen goes there (not in TV mode: the TV shows the
+ * Layout setting's screens, the phone only the pad). */
 int second_display_on(void);
 /* Display thread: the picture to show next, w x h ABGR pixels (the bottom screen, or a larger copy of it); linear:
  * smoothed when scaled up, else nearest; hd (or NULL): HD art and letters at k times over hd_rect of the 256 x 192
