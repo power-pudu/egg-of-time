@@ -2887,7 +2887,12 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
                 x += room1 - wx - 1;
                 continue;
             }
-            int32_t code = se_at(bg, wx, sky_y);
+            /* A map the scene zooms (ws_map_zoom) goes on zooming beside the screen. */
+            int zx = wx, zy = wy;
+            uint16_t zent;
+            int zoomed = ws_map_zoom(bg, x - m + ((e->view_bgs >> bg & 1) ? e->bg_dx[bg] : 0), y + ((e->view_bgs >> bg & 1) ? e->bg_dy[bg] : 0), &zx, &zy, &zent);
+            int32_t code = zoomed == 1 ? (int32_t)zent : se_at(ws_map_source(bg), zoomed ? zx : wx, zoomed ? zy : sky_y);
+            if (zoomed == 2 && code == SE_OUT) code = zent; /* the room itself, off the screen: as the map wraps */
             /* Layer 0 moved off layer 1 by the scene (Frog's opening of the Magic Mountain, location 0xa3: BG2 10
              * columns off the mountain's BG3): the edges' BG2 is empty beside the room where their BG3 has the
              * mountain, and cleared the cliffs of the room map's own layer 0 there to black boxes. */
@@ -2901,7 +2906,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             line[x] = 0;
             if (lhd) lhd->src[x] = 0;
             if (!code) continue;
-            int px = wx & 7, py = wy & 7;
+            int px = zx & 7, py = zy & 7;
             if (code & SE_PICTURE) {
                 uint8_t idx = se_picture(code)[py * 8 + px];
                 if (idx) line[x] = pal16(e->pal + idx * 2u) | OPAQUE;

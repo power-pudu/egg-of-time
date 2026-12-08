@@ -41,6 +41,11 @@ int ws_view_span(int *x0, int *x1);
 /* BG bg shows the Steam release's room edges this frame: *x, *y the world pixel at the screen's top-left on it (the
  * view's shift at a room's end in it). */
 int ws_steam_bg(int bg, int *x, int *y);
+/* A BG's map zoomed by the scene beside the screen: the cell its steps reach for the screen's pixel sx, sy (the BG's
+ * world pixel wx, wy moved there): 1 the zoomed map's entry, 2 the room's edges at wx, wy; 0 not zoomed. */
+int ws_map_zoom(int bg, int sx, int sy, int *wx, int *wy, uint16_t *entry);
+/* The BG whose room layer bg shows: the zoomed BG for a still copy of its map, else bg. */
+int ws_map_source(int bg);
 /* The scene has moved layer 0 off layer 1 (they share a camera): the Steam release's edges, whose BGs split the
  * room's layers as they stand together, leave the room map's tiles where they have none. */
 int ws_layers_apart(void);

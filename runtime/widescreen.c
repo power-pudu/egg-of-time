@@ -611,6 +611,7 @@ int ws_view_span(int *x0, int *x1) {
 int ws_layers_apart(void) { return steam_ready && !own_l1 && (layer_dc[1] || layer_dr[1]); }
 
 int ws_steam_bg(int bg, int *x, int *y) {
+    bg = ws_map_source(bg);
     if (!steam_ready || !(steam_bgs >> bg & 1)) return 0;
     *x = steam_ox[bg], *y = steam_oy[bg];
     return 1;
@@ -2128,8 +2129,11 @@ static int view_shift(int lo, int hi, int size, int pad, int at_lo, int at_hi) {
     return at_lo && lo + pad > 0 ? lo + pad : at_hi && hi - size - pad < 0 ? hi - size - pad : 0;
 }
 
+static void zoom_find(void);
+
 void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, int steam) {
     ws_frame++;
+    zoom_find();
     world_margin = margin > 0 && ss_in_overworld() ? margin : 0;
     world_rows = world_margin ? rows : 0;
     world_dx = world_dy = 0;
@@ -2239,6 +2243,77 @@ void ws_sprite_lag(int *x, int *y) {
  * its corners there thrown to the end of the view. */
 static uint32_t built_at[2], built[2][SCREEN_H];
 static int built_next;
+/* A field scene's map zoomed (Lavos's warp after Magus's fight, location 0xac: the hall pulsing about the screen's
+ * middle): each frame the game samples a 32x32 map of the room on screen into a BG's map, cell by cell along steps of
+ * 8.8 fixed point, wrapping round that map. Beside the screen the Steam room edges stayed still, the hall pulsing in
+ * the DS screen's columns only. The steps are kept with the map sampled and the cells written, and the margins take
+ * the cell the same steps reach there: in the map where it holds it, else the room's edges at that place. */
+typedef struct {
+    int32_t x, y, dxc, dyc, dxr, dyr; /* the first cell's place less a step each way, the steps (x: 1/512, y: 1/256) */
+    int rows;
+    uint16_t src[32 * 32], out[32 * 32];
+} MapZoom;
+static MapZoom zoom_made[2]; /* the last two frames' */
+static int zoom_next;
+static uint32_t zoom_frame[2];
+static MapZoom zoom_shown;   /* the one a BG shows (ws_fill_margins) */
+static int zoom_bg = -1;
+
+static uint16_t snes16(uint32_t a) { return (uint16_t)(rt_r8(a) | rt_r8(a + 1) << 8); } /* SNES-style RAM: any byte */
+
+void rt_ws_map_zoom(CPU *cpu) {
+    rt_call_wrapped(cpu, "ov011", 0x0213d5e4u);
+    uint32_t base = rt_r32(0x0207b520u), out = rt_r32(0x0207b518u) + ((base + 0x1400u) & 0xFFFFu);
+    int rows = rt_r16(0x021483c8u + 8);
+    if (!ram_ptr(base) || !ram_ptr(base + 0xc00u + 0x7FF) || !ram_ptr(out) || rows <= 0 || rows > 32) return;
+    MapZoom *z = &zoom_made[zoom_next];
+    zoom_frame[zoom_next] = ws_frame, zoom_next ^= 1;
+    z->dxc = (int16_t)(snes16(base + 0x1f) << 1), z->dxr = (int16_t)(snes16(base + 0x21) << 1);
+    z->dyc = (int16_t)snes16(base + 0x23), z->dyr = (int16_t)snes16(base + 0x25);
+    z->x = snes16(base + 0x31), z->y = snes16(base + 0x2f), z->rows = rows;
+    /* The place round the map whose middle cell lies within it: the cells beyond go on from there. */
+    int32_t mx = z->x + 14 * z->dxr + 17 * z->dxc, my = z->y + 14 * z->dyr + 17 * z->dyc;
+    z->x -= (mx >> 14) << 14, z->y -= (my >> 13) << 13;
+    for (int i = 0; i < 32 * 32; i++) z->src[i] = rt_r16(base + 0xc00u + 2u * (uint32_t)i);
+    for (int i = 0; i < rows * 32; i++) z->out[i] = rt_r16(out + 2u * (uint32_t)i);
+}
+
+/* Which BG shows a zoomed map made in the last frames (its screen's cells are the ones written), and which show the
+ * map it was sampled from, still (the hall blended over its zoom on BG3, on tiles of the same base). */
+static int zoom_still;
+
+static int map_holds(int bg, const uint16_t *cells, int n) {
+    int same = 0;
+    for (int i = 0; i < n; i++) same += get(bg, i & 31, i >> 5) == cells[i];
+    return same * 8 >= n * 7;
+}
+
+static void zoom_find(void) {
+    zoom_bg = -1, zoom_still = 0;
+    for (int k = 0; k < 2 && zoom_bg < 0; k++) {
+        if (ws_frame - zoom_frame[k] > 2 || !zoom_made[k].rows) continue;
+        for (int bg = 0; bg < 4 && zoom_bg < 0; bg++)
+            if ((io_get32(0) >> (8 + bg) & 1) && map_holds(bg, zoom_made[k].out, zoom_made[k].rows * 32)) zoom_bg = bg, zoom_shown = zoom_made[k];
+    }
+    for (int bg = 0; bg < 4 && zoom_bg >= 0; bg++)
+        if (bg != zoom_bg && (io_get32(0) >> (8 + bg) & 1) && !((io_get16(0x08 + 2 * bg) ^ io_get16(0x08 + 2 * zoom_bg)) & 0x3C) &&
+            map_holds(bg, zoom_shown.src, zoom_shown.rows * 32))
+            zoom_still |= 1 << bg;
+}
+
+int ws_map_source(int bg) { return zoom_still >> bg & 1 ? zoom_bg : bg; }
+
+int ws_map_zoom(int bg, int sx, int sy, int *wx, int *wy, uint16_t *entry) {
+    if (bg != zoom_bg) return 0;
+    const MapZoom *z = &zoom_shown;
+    int c = sx >> 3, r = sy >> 3;
+    int32_t x = z->x + (r + 1) * z->dxr + (c + 1) * z->dxc, y = z->y + (r + 1) * z->dyr + (c + 1) * z->dyc;
+    int mc = x >> 9, mr = y >> 8; /* the map's cell reached, unwrapped */
+    *wx += (mc - c) * 8, *wy += (mr - r) * 8;
+    *entry = z->src[(mr & 31) * 32 + (mc & 31)];
+    return mc >= 0 && mc < 32 && mr >= 0 && mr < 32 ? 1 : 2;
+}
+
 void rt_ws_window_blank(CPU *cpu) {
     uint32_t table = rt_r32(R[0] + 0x1c90);
     if (!cpu->resume_pc && ram_ptr(table) && ram_ptr(table + 4u * (SCREEN_H - 1))) {
