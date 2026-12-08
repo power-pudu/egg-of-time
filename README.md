@@ -396,6 +396,8 @@ their own licenses. See [LICENSE.md](LICENSE.md).
 
 ## Credits
 
+- [GDSeirya](https://github.com/GDSeirya), for all the hard work testing the game and reporting what they
+  found.
 - [ds-decomp](https://github.com/AetiasHax/ds-decomp) and [dsd-ghidra](https://github.com/AetiasHax/dsd-ghidra)
   by AetiasHax, for the analysis the recompiler builds on.
 - [SDL3](https://libsdl.org), [FFmpeg](https://ffmpeg.org) (LGPL, linked dynamically),
