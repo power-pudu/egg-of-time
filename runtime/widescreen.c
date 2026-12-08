@@ -2163,7 +2163,18 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
                 int slot = (rt_r8(scroll + 0x8e + 2 * L) + c - camc) & 63, row = (rt_r8(scroll + 0x8f + 2 * L) + r - camr) & 31;
                 uint32_t t = L == 0 ? t0 : L == 1 ? t1 : room_tile(scroll, tilesets, 2, c, map_row(scroll, 2, repeat_row(scroll, 2, fr), camr));
                 (L ? fill_put : put)(bg_of[L], slot, row, L == 0 && pri0 ? 0 : L == 1 && pri1 ? 0 : map_entry(L, t));
-                if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
+                /* Layer 1 off its place (drifting: BG3 not filled), BG1 beyond the screen keeps what the game drew in
+                 * the screen's nearest row where layer 0 has no priority tile: on the Epoch's flight (location 0xf3)
+                 * BG3 runs through the time tunnel in a loop while the camera holds, and the map's layer 1 above and
+                 * below the screen, parts the game never shows there, stood in grey blocks over the tunnel. Future's
+                 * corridor walls, the same down the rows, go on as before. */
+                int sr = r < camr ? camr : r > camr + SCREEN_H / 8 - 1 ? camr + SCREEN_H / 8 - 1 : r;
+                if (L == 0 && okhi && !ok1 && hi1 && !pri0 && sr != r) {
+                    const uint8_t *p = cell(1, slot, (rt_r8(scroll + 0x8f) + sr - camr) & 31);
+                    uint16_t v = 0;
+                    if (p) memcpy(&v, p, 2);
+                    put(1, slot, row, v);
+                } else if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
             }
         }
     }
