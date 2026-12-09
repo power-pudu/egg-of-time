@@ -3,8 +3,9 @@
  * pool 0's caller is the game thread, pool 1's the side thread (strips_side), which draws the bottom screen's line
  * while the game thread draws the top one's. The helpers, and each caller while it waits, take either pool's chunks.
  * EGG_RENDER_THREADS sets the threads in all (1: the game thread alone; 2: and the side thread; more: and helpers);
- * by default 2 on a PC and the logical cores less one on Android, at most STRIPS_THREADS_MAX. Helpers spin while
- * lines come and sleep once idle. */
+ * by default 2 on a PC and the logical cores less one on Android (at most 4), at most STRIPS_THREADS_MAX. Helpers
+ * spin while lines come and sleep once idle. Unless EGG_RENDER_THREADS is set, only as many draw as the game thread
+ * needs (strips_frame); the others sleep. */
 #ifndef EGG_STRIPS_H
 #define EGG_STRIPS_H
 
@@ -30,6 +31,10 @@ void strips_side_wait(void);
 int strips_sleeping(void);   /* helpers and side thread asleep now (test) */
 int strips_threads(void);    /* all of them, the game thread's included */
 int strips_worker(void);     /* the calling thread's worker number (StripFn) */
+int strips_level(void);      /* threads drawing now, the game thread's not counted */
+/* Once a frame, from the game thread: the time it slept waiting for an interrupt since the last call, and whether
+ * the frame begins behind the host clock. Sets how many threads draw. */
+void strips_frame(Uint64 idle_ns, int behind);
 /* The host's time (SDL_GetTicksNS), for the scheduler: as the side thread last read it while it waits for a job, else
  * read now. Never earlier than a time it gave before. From the game thread. */
 Uint64 strips_ticks_ns(void);

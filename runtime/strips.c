@@ -11,7 +11,13 @@
  * that stay put until done counts it. The side thread waits the same way on its own counter for a strips_side job,
  * and is used only when awake. The atomics are C11's, inlined (SDL's are calls into its library, which a run makes
  * dozens of), and sequentially consistent. A thread that has seen no new job for SPIN_NS sleeps on its semaphore,
- * which the next job posts. */
+ * which the next job posts.
+ *
+ * Spinning while lines come keeps a core busy for each thread through the frame's drawing (on the S24 Ultra, 7
+ * threads: 4.1 cores at the fair against 1 core drawing alone, both at 60 fps; the battery drained and weaker phones
+ * stuttered, the spinning threads taking cores from the game thread). So only as many draw as the game thread needs
+ * (strips_frame): level 0 the game thread alone, 1 and the side thread, 2.. and that many helpers less one. The
+ * threads above the level sleep and are not woken. */
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 
@@ -52,6 +58,9 @@ static void (*side_fn)(void *ctx);
 static void *side_ctx;
 static int side_on, started;
 static atomic_int quit;
+static atomic_int helpers_on; /* helpers below this draw (the level less 1); the others sleep (park) */
+static atomic_int level;            /* set by the game thread (strips_frame), logged by the display's */
+static int level_max, level_fixed;
 static _Thread_local int my_worker; /* the calling thread's worker number: 0 but on the side thread */
 /* The host clock as the side thread last read it, spinning between jobs (clock_live): reading the clock is a system
  * call on some 32-bit ARM kernels (1.3 us on the J7), and the scheduler reads it a thousand times a frame. */
@@ -118,10 +127,19 @@ static void wake(Waiter *w) {
     if (atomic_compare_exchange_strong(&w->sleeping, &one, 0)) SDL_SignalSemaphore(w->wake);
 }
 
+/* Sleeps while the helper is above the level: until strips_run wakes it, the level raised (or to quit). */
+static void park(Waiter *w) {
+    atomic_store(&w->sleeping, 1);
+    int one = 1;
+    if ((w->worker - 2 >= atomic_load(&helpers_on) && !atomic_load(&quit)) || !atomic_compare_exchange_strong(&w->sleeping, &one, 0))
+        SDL_WaitSemaphore(w->wake);
+}
+
 static int helper_main(void *arg) {
     Waiter *w = arg;
     my_worker = w->worker;
     for (int seen = atomic_load(&gen.v);;) {
+        while (w->worker - 2 >= atomic_load(&helpers_on) && !atomic_load(&quit)) park(w), seen = atomic_load(&gen.v);
         if ((seen = await(w, &gen.v, seen, 0)) < 0) return 0;
         while (take_any(w->worker)) {}
     }
@@ -153,6 +171,11 @@ static void stop(Waiter *w) { /* quit is set */
     SDL_DestroySemaphore(w->wake);
 }
 
+static void set_level(int l) {
+    level = l;
+    atomic_store(&helpers_on, SDL_max(l - 1, 0)); /* the parked ones stay asleep, the others are woken by the runs */
+}
+
 void strips_init(void) {
     if (started) return;
     started = 1;
@@ -160,7 +183,9 @@ void strips_init(void) {
     const char *v = SDL_getenv("EGG_RENDER_THREADS");
     if (v && *v) threads = SDL_atoi(v);
 #ifdef __ANDROID__
-    else threads = SDL_GetNumLogicalCPUCores() - 1; /* the J7 (8 cores): 6 threads 45.9 fps, 7 48.4, 8 43.0 */
+    /* At most 4 (a mid-range phone's 2 fast cores and some of its slow ones, the rest left to the display, sound
+     * and the system), and only as many as the level asks for. */
+    else threads = SDL_min(SDL_GetNumLogicalCPUCores() - 1, 4);
 #else
     /* A PC: the game thread and the side thread. More were no faster on a Core Ultra 7 258V (4 + 4 low-power
      * cores), and now and then Windows put the game thread on a low-power core, at a third of its speed. */
@@ -179,11 +204,14 @@ void strips_init(void) {
         if (!start(&helpers[i], helper_main, "strip", 2 + i)) break;
         n_helpers++;
     }
+    level_max = side_on + n_helpers;
+    level_fixed = v && *v; /* a test: all of them, always */
+    set_level(level_fixed ? level_max : SDL_min(1, level_max));
 }
 
 void strips_run(int pool, StripFn fn, void *ctx, int x0, int x1) {
     Pool *p = &pools[pool];
-    int threads = 1 + side_on + n_helpers, worker = my_worker;
+    int on = atomic_load(&helpers_on), threads = 1 + (level >= 1) + on, worker = my_worker;
     if (x1 - x0 < MIN_COLS || threads == 1) {
         if (x1 > x0) fn(ctx, worker, 0, x0, x1);
         return;
@@ -200,14 +228,14 @@ void strips_run(int pool, StripFn fn, void *ctx, int x0, int x1) {
     atomic_store(&p->done.v, 0);
     atomic_store(&p->next.v, next_of(run, 0));
     atomic_fetch_add(&gen.v, 1);
-    for (int i = 0; i < n_helpers; i++) wake(&helpers[i]);
+    for (int i = 0; i < on; i++) wake(&helpers[i]);
     while (take(p, worker)) {}
     while (atomic_load(&p->done.v) < p->n)
         if (!take(&pools[!pool], worker)) SDL_CPUPauseInstruction(); /* the other screen's, while ours finish */
 }
 
 int strips_side(void (*fn)(void *ctx), void *ctx) {
-    if (!side_on) return 0;
+    if (!side_on || level < 1) return 0;
     if (atomic_load(&side.sleeping)) { /* waking takes long: not this time, but awake for the next */
         wake(&side);
         return 0;
@@ -232,6 +260,46 @@ int strips_sleeping(void) {
 }
 
 int strips_threads(void) { return 1 + side_on + n_helpers; }
+int strips_level(void) { return level; }
+
+/* The level follows the game thread's spare time, its sleep waiting for an interrupt (rt_halt), over windows of
+ * ADAPT_FRAMES frames: busier than BUSY_HIGH, or host time dropped (the game slowed down), takes one thread more
+ * at once; idler than BUSY_LOW for calm_need windows in a row, one less. A level that was too few soon after being
+ * taken waits twice as long before it is taken again (up to CALM_MAX windows), so a scene at a level's edge does
+ * not swing between the two; once a level taken holds for DROP_RECENT windows, the wait is back to CALM_MIN. A window much longer than its frames (the game held, the app in the background, a load)
+ * says nothing and is dropped. */
+enum { ADAPT_FRAMES = 30, BUSY_HIGH = 80, BUSY_LOW = 55, CALM_MIN = 6, CALM_MAX = 96, DROP_RECENT = 10 };
+
+void strips_frame(Uint64 idle_ns, int behind) {
+    static Uint64 since, idle;
+    static int frames, late, calm, calm_need = CALM_MIN, windows_since_drop = DROP_RECENT + 1;
+    if (level_fixed || !level_max) return;
+    Uint64 t = strips_ticks_ns();
+    idle += idle_ns, late |= behind;
+    if (!since || ++frames < ADAPT_FRAMES) {
+        if (!since) since = t, idle = 0, late = 0;
+        return;
+    }
+    Uint64 span = t - since;
+    int busy = span && idle < span ? (int)(100 - idle * 100 / span) : 0;
+    int was_late = late;
+    since = t, idle = 0, frames = 0, late = 0;
+    if (span >= (Uint64)ADAPT_FRAMES * 2 * SDL_NS_PER_SECOND / 60) return;
+    if (++windows_since_drop == DROP_RECENT) calm_need = CALM_MIN; /* the level taken held */
+    if (was_late || busy > BUSY_HIGH) {
+        calm = 0;
+        if (level >= level_max) return;
+        if (windows_since_drop < DROP_RECENT) calm_need = SDL_min(calm_need * 2, CALM_MAX);
+        windows_since_drop = DROP_RECENT + 1;
+        set_level(level + 1);
+    } else if (busy >= BUSY_LOW || !level) {
+        calm = 0;
+    } else if (++calm >= calm_need) {
+        calm = 0, windows_since_drop = 0;
+        set_level(level - 1);
+    }
+}
+
 int strips_worker(void) { return my_worker; }
 
 Uint64 strips_ticks_ns(void) {

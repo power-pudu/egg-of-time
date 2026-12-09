@@ -33,6 +33,8 @@ enum { LINE_STARTED, LINE_DRAWN, LINE_HBLANK };
 static int line_phase = LINE_HBLANK;
 
 #define VIDEO_MAX_LAG 192u /* lines */
+static uint64_t halt_ns; /* the game thread's sleep waiting for an interrupt this frame (strips_frame) */
+static int time_dropped; /* host time dropped this frame (sched_now): the host too slow (strips_frame) */
 
 uint64_t sched_now(void) {
     Uint64 t = strips_ticks_ns(); /* the clock is a system call on some phones (strips.h) */
@@ -43,7 +45,7 @@ uint64_t sched_now(void) {
      * from above) began with the text box's BG0/BG1 instead of the clouds', the box drawn into the picture and a line
      * above it. Never before an earlier now: line_done only grows. */
     uint64_t lag_end = (line_done + VIDEO_MAX_LAG) * RT_LINE_CYCLES;
-    if (now > lag_end) now = lag_end, base_ns = t, base_cycles = now;
+    if (now > lag_end) now = lag_end, base_ns = t, base_cycles = now, time_dropped = 1;
     int want = SDL_GetAtomicInt(&speed_wanted);
     if (want > 0 && want != speed) { /* time goes on from here at the new speed */
         base_ns = t;
@@ -347,6 +349,7 @@ void sched_update(void) {
         } else {
             video_line_start(++line_done);
             line_phase = LINE_STARTED;
+            if (line_done % RT_FRAME_LINES == 0) strips_frame(halt_ns, time_dropped), halt_ns = 0, time_dropped = 0;
             /* A frame started after the hold ran out (the game never waited): stop at line 0, or catching up the
              * held lines in this call passes it unseen, and code that busy-waits for VCOUNT 0 (crt0, before
              * interrupts are set up) misses it every frame and never boots. */
@@ -446,7 +449,9 @@ void rt_halt(CPU *cpu) {
         sched_update();
         if (irq_wanted()) break;
         uint64_t cycles = next_event_delay();
+        Uint64 t = strips_ticks_ns();
         SDL_DelayPrecise((Uint64)((double)cycles * (1e9 / RT_CLOCK_HZ) / speed) + 1);
+        halt_ns += strips_ticks_ns() - t;
     }
     game_waiting = 0;
     rt_poll(cpu);

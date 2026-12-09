@@ -26,6 +26,7 @@
 #include "gfx_mod.h"
 #include "resume.h"
 #include "rt.h"
+#include "strips.h"
 #include "single_screen.h"
 #include "sound.h"
 #include "steam_music.h"
@@ -913,8 +914,8 @@ int main(int argc, char **argv) {
                       &still_at, hd.on && !sysmenu_is_open() ? &hd : NULL);
         presented++;
         if (log_fps && SDL_GetTicks() >= fps_at) {
-            rt_log("fps: window %d, drawn %llu, game %llu", presented, (unsigned long long)(shown_serial - drawn_from),
-                   (unsigned long long)(rt_frame_count - game_frames));
+            rt_log("fps: window %d, drawn %llu, game %llu, draw threads %d", presented, (unsigned long long)(shown_serial - drawn_from),
+                   (unsigned long long)(rt_frame_count - game_frames), 1 + strips_level());
             drawn_from = shown_serial;
             presented = 0;
             game_frames = rt_frame_count;
