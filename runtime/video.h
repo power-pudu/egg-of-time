@@ -101,3 +101,6 @@ void video_set_camera_smoothing(int on);
  * the field, after a jump beyond VIDEO_SLIDE_MAX, or when the previous frame was not the field: then *cut is 1),
  * and when the frame was published (SDL_GetTicksNS). */
 uint64_t video_frame_serial(int *camera_dx, int *camera_dy, int *cut, uint64_t *time_ns);
+/* Sleeps until a frame newer than serial is published, or until the host time until_ns (SDL_GetTicksNS; up to a
+ * millisecond after it). From the display thread. */
+void video_wait_frame(uint64_t serial, uint64_t until_ns);

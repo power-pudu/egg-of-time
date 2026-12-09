@@ -243,6 +243,7 @@ static uint32_t ui_placed[VIDEO_LINE_MAX * SCREEN_H];
 static int present_ui_on, present_ui_h;
 static SDL_AtomicInt ui_edges; /* video_set_ui_edges */
 static SDL_Mutex *present_lock;
+static SDL_Condition *present_cond; /* signalled with each frame published (video_wait_frame) */
 static uint64_t present_serial, present_time;
 static int present_dx, present_dy, present_cut; /* camera motion into the published frame; a cut (no motion known) */
 static int camera_known, camera_x, camera_y; /* the field camera at the last frame */
@@ -381,6 +382,7 @@ void video_reset(void) {
         e->obj_ext = i ? &bobj_ext : &aobj_ext;
     }
     if (!present_lock) present_lock = SDL_CreateMutex();
+    if (!present_cond) present_cond = SDL_CreateCondition();
     render_check = SDL_getenv("EGG_RENDER_CHECK") != NULL, render_profile = SDL_getenv("EGG_RENDER_PROFILE") != NULL;
     video_vramcnt_written();
 }
@@ -4709,6 +4711,7 @@ void video_end_frame(void) {
     present_dx = frame_dx, present_dy = frame_dy, present_cut = frame_cut;
     present_time = SDL_GetTicksNS();
     present_serial++;
+    SDL_BroadcastCondition(present_cond);
     SDL_UnlockMutex(present_lock);
 }
 
@@ -4738,6 +4741,16 @@ int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_
     }
     SDL_UnlockMutex(present_lock);
     return w;
+}
+
+void video_wait_frame(uint64_t serial, uint64_t until_ns) {
+    SDL_LockMutex(present_lock);
+    for (Uint64 t; present_serial == serial && (t = SDL_GetTicksNS()) < until_ns;) {
+        Sint32 ms = (Sint32)SDL_min((until_ns - t + SDL_NS_PER_MS - 1) / SDL_NS_PER_MS, 1000);
+        if (!present_cond) SDL_UnlockMutex(present_lock), SDL_Delay((Uint32)ms), SDL_LockMutex(present_lock);
+        else SDL_WaitConditionTimeout(present_cond, present_lock, ms);
+    }
+    SDL_UnlockMutex(present_lock);
 }
 
 uint64_t video_frame_serial(int *camera_dx, int *camera_dy, int *cut, uint64_t *time_ns) {

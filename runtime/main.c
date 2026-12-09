@@ -931,14 +931,8 @@ int main(int argc, char **argv) {
                  * moment a frame lands right on a present, and frames repeat and skip, which a moving camera shows
                  * as a stutter (a state load moves that moment, to just after it). So a frame is presented as it
                  * arrives; the time limit is for when none comes (loading). */
-                uint64_t limit = next_present + frame_ns / 4;
-                int ignore_dx, ignore_dy, ignore_cut;
-                uint64_t ignore_t;
-                while (video_frame_serial(&ignore_dx, &ignore_dy, &ignore_cut, &ignore_t) == shown_serial && t < limit) {
-                    SDL_DelayPrecise(100000);
-                    t = SDL_GetTicksNS();
-                }
-                next_present = t;
+                video_wait_frame(shown_serial, next_present + frame_ns / 4); /* woken as it is published */
+                next_present = SDL_GetTicksNS();
             } else if (next_present > t) {
                 SDL_DelayPrecise(next_present - t);
             }

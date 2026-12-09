@@ -342,7 +342,18 @@ void android_set_second_mode(int mode) {
     if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (cls) (*env)->DeleteLocalRef(env, cls);
 }
+
+int android_max_refresh(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jclass cls = NULL;
+    jmethodID m = env ? method(env, &cls, "maxRefreshRate", "()F") : NULL;
+    float hz = m ? (*env)->CallStaticFloatMethod(env, cls, m) : 0;
+    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), hz = 0;
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    return (int)(hz + 0.5f);
+}
 #else
+int android_max_refresh(void) { return 0; }
 void android_set_portrait(int on) { (void)on; }
 void android_set_second_mode(int mode) { (void)mode; }
 #endif

@@ -29,4 +29,7 @@ void android_set_portrait(int on);
 /* The Second display setting to the activity (0 Auto, 1 Bottom screen, 2 Game: EggActivity.setSecondMode). */
 void android_set_second_mode(int mode);
 
+/* The highest refresh rate (Hz) the screen offers at its present size; 0 if unknown or off Android. */
+int android_max_refresh(void);
+
 #endif

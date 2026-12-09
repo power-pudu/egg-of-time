@@ -245,6 +245,21 @@ public class EggActivity extends SDLActivity {
             && a.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /* The highest refresh rate the phone's screen offers at its present size (a 120 Hz screen in its 60 Hz mode
+     * included), 0 if unknown: the first start's Framerate (display.c). */
+    public static float maxRefreshRate() {
+        Activity a = SDL.getContext();
+        Display d = a != null ? a.getWindowManager().getDefaultDisplay() : null;
+        if (d == null) return 0;
+        Display.Mode now = d.getMode();
+        float best = d.getRefreshRate();
+        for (Display.Mode m : d.getSupportedModes()) {
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight())
+                best = Math.max(best, m.getRefreshRate());
+        }
+        return best;
+    }
+
     /* The Portrait layout: the activity upright, else landscape (either way up, the manifest's sensorLandscape). */
     public static void setPortrait(boolean portrait) {
         final Activity a = SDL.getContext();

@@ -450,7 +450,14 @@ static int lookup(const char *const *names, int n, const char *v) {
     return -1;
 }
 
+#ifdef __ANDROID__
+static int framerate_read; /* the ini has a Framerate (else the first start's: display_init) */
+#endif
+
 static void load_settings(void) {
+#ifdef __ANDROID__
+    framerate_read = 0;
+#endif
     FILE *f = fopen(ini_path, "r");
     if (!f) return;
     char line[1100], key[32];
@@ -473,6 +480,9 @@ static void load_settings(void) {
         for (int i = 0; i < SET_COUNT; i++) {
             if (!strcmp(key, settings[i].key) && (v = lookup(settings[i].names, settings[i].count, val)) >= 0) {
                 settings[i].value = v;
+#ifdef __ANDROID__
+                framerate_read |= i == SET_FRAMERATE;
+#endif
             }
         }
     }
@@ -1472,6 +1482,16 @@ void display_reload_settings(void) {
 int display_init(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();
+#ifdef __ANDROID__
+    /* First start on a phone: its screen's highest rate, for camera smoothing where it has 90 Hz or more, else 60 (a
+     * frame presented as it comes, no more than the game's). */
+    if (!framerate_read) {
+        int hz = android_max_refresh(), fps = hz >= 143 ? 144 : hz >= 119 ? 120 : hz >= 89 ? 90 : 60;
+        for (int i = 0; i < settings[SET_FRAMERATE].count; i++)
+            if (fps_values[i] == fps) SETTING(SET_FRAMERATE) = i;
+        rt_log("display: screen up to %d Hz, framerate %d", hz, fps);
+    }
+#endif
     se_init(steam_path); /* the Steam copy: the menu lists its settings */
     list_steam_languages();
     shader_scan();
