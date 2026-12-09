@@ -117,6 +117,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_FF_SOUND] = "Music only mutes sound effects.",
     [SET_SKIP_LOGOS] = "Starts at the intro movie, without the logos.",
     [SET_SKIP_MOVIE] = "Starts at the title screen, without the movie.",
+    [SET_RESUME] = "Saves where you were to resume at the next start. Off: always the title screen.",
     [SET_PAD_SIZE] = "How big the touch buttons are.",
     [SET_PAD_OPACITY] = "How solid the touch buttons are drawn.",
     [SET_PAD_SAVE] = "A touch button that saves a state, as F5.",

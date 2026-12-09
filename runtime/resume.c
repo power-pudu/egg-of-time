@@ -9,7 +9,8 @@
  *
  * Starting: one whose .sav is unchanged asks the player (resume, or the title screen after a warning, which deletes
  * it); one for another .sav (imported) or that the load refuses is set aside as *.old with a note. System Settings'
- * Quit to title deletes it and powers the game on again. */
+ * Quit to title deletes it and powers the game on again. With System Settings' Resume point off (SET_RESUME) none is
+ * written and none is offered: the game starts at its title screen, and a resume state written before stays as it is. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <string.h>
@@ -88,6 +89,7 @@ void resume_load(void) {
 }
 
 int resume_offer(uint32_t (*extra_keys)(Uint64 now)) {
+    if (!display_setting_get(SET_RESUME)) return 1;
     ResumeStart start = resume_start();
     if (start == RESUME_SET_ASIDE) {
         resume_set_aside();
@@ -135,7 +137,7 @@ void resume_tick(void) {
     if (rt_frame_count < seen || rt_frame_count > seen + 600) written_at_frame = rt_frame_count;
     seen = rt_frame_count;
     if (rt_state_request) return; /* a save or load already asked for */
-    if (!ss_play_started()) { /* the logos and title: nothing to come back to */
+    if (!ss_play_started() || !display_setting_get(SET_RESUME)) { /* the logos and title (nothing to come back to), or Resume point off */
         SDL_SetAtomicInt(&sav_written, 0);
         written_at_frame = rt_frame_count;
         return;
@@ -155,7 +157,7 @@ void resume_tick(void) {
 }
 
 void resume_on_leave(void) {
-    if (!ss_play_started()) return; /* leaving from the title: the resume state, if any, stays as it is */
+    if (!ss_play_started() || !display_setting_get(SET_RESUME)) return; /* leaving from the title: the resume state, if any, stays as it is */
     Uint64 end = SDL_GetTicks() + 3000;
     while (rt_state_request && SDL_GetTicks() < end) SDL_Delay(5); /* one asked for already */
     resume_write();

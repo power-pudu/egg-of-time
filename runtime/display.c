@@ -196,6 +196,8 @@ static Setting settings[SET_COUNT] = {
     /* At power-on, the "Licensed by Nintendo" and Square Enix logos left out, and the intro movie (patches.c). */
     [SET_SKIP_LOGOS] = {"skiplogos", "Skip intro logos", 2, 0, onoff_names, onoff_labels},
     [SET_SKIP_MOVIE] = {"skipintro", "Skip intro movie", 2, 0, onoff_names, onoff_labels},
+    /* The resume point (resume.c): Off writes none and asks nothing at the start; one already written stays. */
+    [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},

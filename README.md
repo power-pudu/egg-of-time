@@ -266,6 +266,10 @@ is closed. It stays on from battle to battle until it is turned off, and works i
 default; F5 and F7 keep working). There is one slot, `rom\CT.state`, next to your in-game saves. States keep working
 after updates and move between Windows and Linux.
 
+Apart from that slot, the game keeps a resume point (`rom\CT.resume`): written every minute of play, when the game
+saves, and on quit, and offered at the next start. System Settings > Resume point Off writes none and always starts at
+the title screen.
+
 ## Controls
 
 Gamepads work out of the box. The DS face buttons map by position: A is the right button, B the bottom one.
