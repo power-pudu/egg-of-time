@@ -547,18 +547,19 @@ static int wide_view(void) { return (ss_enabled() || screen_elsewhere()) && main
 #define WIDE_MARGIN_MAX (96 + VIDEO_SLIDE_MAX) /* 21:9 at 192 rows, with camera smoothing's hidden columns */
 
 /* The part of the renderer's output the picture may use (render pixels): all of it, but on Android only the window's
- * safe area, clear of the display's cutout and rounded corners (a dual-screen handheld's top screen cropped the
- * picture's edges). */
+ * safe area when not in wide single-screen/second-display mode (e.g. portrait, clear of the status bar and cutout). */
 static SDL_Rect output_area(SDL_Renderer *ren) {
     int ww, wh;
     SDL_GetRenderOutputSize(ren, &ww, &wh);
     SDL_Rect r = {0, 0, ww, wh};
 #ifdef __ANDROID__
-    SDL_Window *win = SDL_GetRenderWindow(ren);
-    SDL_Rect s;
-    int pw, ph;
-    if (win && SDL_GetWindowSafeArea(win, &s) && SDL_GetWindowSize(win, &pw, &ph) && pw > 0 && ph > 0 && s.w > 0 && s.h > 0)
-        r = (SDL_Rect){s.x * ww / pw, s.y * wh / ph, s.w * ww / pw, s.h * wh / ph};
+    if (!wide_view()) {
+        SDL_Window *win = SDL_GetRenderWindow(ren);
+        SDL_Rect s;
+        int pw, ph;
+        if (win && SDL_GetWindowSafeArea(win, &s) && SDL_GetWindowSize(win, &pw, &ph) && pw > 0 && ph > 0 && s.w > 0 && s.h > 0)
+            r = (SDL_Rect){s.x * ww / pw, s.y * wh / ph, s.w * ww / pw, s.h * wh / ph};
+    }
 #endif
     return r;
 }
