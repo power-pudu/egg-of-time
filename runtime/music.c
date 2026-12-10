@@ -196,7 +196,8 @@ static Source *open_source(const char *path, int msu, SteamTrack *track, int qui
     if (track) {
         s->loop_start = track->loop_start;
         s->loop_end = track->loop_end;
-        s->once = track->loop_end < 0;
+        /* BGM_12 (Leene's Bell) has no loop points in the Steam material, but loops until the game stops it. */
+        s->once = track->loop_end < 0 && strcmp(path, "BGM_12") != 0;
     } else if (!msu) {
         int64_t start = tag(s->fmt, s->stream, "LOOPSTART"), end = tag(s->fmt, s->stream, "LOOPEND");
         int64_t len = tag(s->fmt, s->stream, "LOOPLENGTH");
