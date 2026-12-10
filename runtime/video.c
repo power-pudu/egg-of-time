@@ -2862,7 +2862,8 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
     }
     for (int bg = 0; bg < 4 && drawn; bg++) {
         if (drawn >> bg & 1) continue;
-        int p = reg16(e, 0x08 + 2 * bg) & 3, hide = !(kept >> bg & 1);
+        int box = margin_bg(e, bg);
+        int p = (box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg)) & 3, hide = !(kept >> bg & 1);
         if (!hide && (e->repeat_bgs >> bg & 1)) {
             hide = 1;
             for (int s = 1; s < 4; s++) { /* in front of s: a lower priority, or the same and a lower number */
@@ -2871,12 +2872,14 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
             }
         }
         uint16_t bld = reg16(e, 0x50); /* as steam_line */
-        if (hide && !(under_bgs >> bg & 1) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+        if (hide && !box && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
             continue;
         }
-        for (int x = 0; x < width && hide; x++) /* a box's BG keeps the box: its room layer (under) is hidden there */
-            if (edge[x]) ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
+        for (int x = 0; x < width && hide; x++) { /* a box's BG keeps the box: its room layer (under) is hidden there */
+            if (!edge[x] || (box && x >= m && x < m + SCREEN_W && !(under_bgs >> bg & 1))) continue;
+            ((under_bgs >> bg & 1) && x >= m && x < m + SCREEN_W ? under[bg] : bgline[bg])[x] = 0;
+        }
     }
 }
 
@@ -2949,7 +2952,8 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
     }
     for (int bg = 0; bg < 4 && drawn; bg++) {
         if (drawn >> bg & 1) continue;
-        int p = reg16(e, 0x08 + 2 * bg) & 3, hide = !(kept >> bg & 1);
+        int box = margin_bg(e, bg);
+        int p = (box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg)) & 3, hide = !(kept >> bg & 1);
         if (!hide && (e->repeat_bgs >> bg & 1)) {
             hide = 1;
             for (int s = 1; s < 4; s++) { /* in front of s: a lower priority, or the same and a lower number */
@@ -2962,7 +2966,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
          * instead of ending in a straight cut at the room's side. Only a layer of the room (view_bgs): an effect's own
          * layer blended over it (Lavos's warp after Magus's fight, BG3) has no room column to go on from. */
         uint16_t bld = reg16(e, 0x50);
-        if (hide && !(under_bgs >> bg & 1) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+        if (hide && !box && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
             continue;
         }
@@ -2971,7 +2975,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
          * margins went black. */
         int rox, roy, own = hide && (e->repeat_bgs >> bg & 1) && ws_steam_repeat(bg, &rox, &roy);
         for (int x = 0; x < width && hide; x++) { /* a box's BG keeps the box: its room layer (under) is hidden there */
-            if (!edge[x]) continue;
+            if (!edge[x] || (box && x >= m && x < m + SCREEN_W && !(under_bgs >> bg & 1))) continue;
             if (own) {
                 int32_t code = se_at(ws_map_source(bg), rox + x - m, roy + y);
                 if (code && code != SE_OUT) continue;
@@ -3455,7 +3459,8 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
+        int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -3821,7 +3826,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (box & e->frame_solid), under, box);
+        int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
