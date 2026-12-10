@@ -2187,7 +2187,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
                     uint16_t v = 0;
                     if (p) memcpy(&v, p, 2);
                     put(1, slot, row, v);
-                } else if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
+                } else if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 && (t1 & 0x3FF) ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
             }
         }
     }
