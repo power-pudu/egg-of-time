@@ -2791,17 +2791,36 @@ static int room_bld_seen[2];
  * theirs not even that. The Telepod's room (0x8) has its warp swirl drifting on BG0 under the room; its ring beside
  * the screen, never written by the game, showed through the holes of the Steam release's trees, single pixels
  * moving every 16 rows. A layer repeating in front of them (a fog drifting over a room) goes on. */
-/* Each run of the edges' columns takes the pixel of the room's column next to it (the left run the room's first
- * column, the right run its last); a run with no room column beside it is cleared. */
+/* Each run of the edges' columns mirrors the room's adjacent columns (ping-ponging if the run is wider than the room),
+ * so dappled blended layers like tree shadows keep their texture instead of smearing 1-px gaps into horizontal seams;
+ * a run with no room column beside it is cleared. */
 static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, int width) {
     for (int x = 0; x < width;) {
         if (!edge[x]) { x++; continue; }
         int end = x;
         while (end < width && edge[end]) end++;
-        int from = x > 0 ? x - 1 : end < width ? end : -1; /* the room's column beside the run */
+        int r0 = 0, r1 = 0; /* the adjacent room span [r0, r1) */
+        if (x > 0) {
+            r1 = x;
+            r0 = r1;
+            while (r0 > 0 && !edge[r0 - 1]) r0--;
+        } else if (end < width) {
+            r0 = end;
+            r1 = r0;
+            while (r1 < width && !edge[r1]) r1++;
+        }
+        int rlen = r1 - r0;
         for (int i = x; i < end; i++) {
-            line[i] = from >= 0 ? line[from] : 0;
-            if (hd) hd->src[i] = from >= 0 ? hd->src[from] : 0, hd->pal[i] = from >= 0 ? hd->pal[from] : 0;
+            int src = -1;
+            if (rlen == 1) src = r0;
+            else if (rlen > 1) {
+                int d = x > 0 ? i - x : end - 1 - i;
+                int p = d % (2 * rlen);
+                if (p >= rlen) p = 2 * rlen - 1 - p;
+                src = x > 0 ? r1 - 1 - p : r0 + p;
+            }
+            line[i] = src >= 0 ? line[src] : 0;
+            if (hd) hd->src[i] = src >= 0 ? hd->src[src] : 0, hd->pal[i] = src >= 0 ? hd->pal[src] : 0;
         }
         x = end;
     }
