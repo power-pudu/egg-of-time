@@ -21,6 +21,10 @@
 #include "ui_text.h"
 
 #define ITEM_BASE 0x0205fb2cu /* main: u16 by kind (id >> 12), its first item's string (main 0x02040204) */
+/* The names the player gave: 16 bytes each, the 7 characters then the Epoch, Shift-JIS (full-width Latin in the USA and
+ * European games). The text's name codes NAME_CODE + k stand for name k (main 0x02038c38: the name's pointer). */
+#define NAMES GAME_ADDR(0x02073150u, 0x02073170u)
+#define NAME_CODE 0x177u
 enum { GLYPHS = 48, SOURCE_COUNT = 2 };
 
 /* A text file of item names and the font its codes are glyphs of. */
@@ -61,6 +65,34 @@ static int load(void) {
 static int lang_slot(const Source *o) { return o->slots < 4 ? 0 : rt_language() == LANGUAGE_ID_FRENCH ? 3 : 1; }
 
 /* The glyphs of string s (at most GLYPHS); their count. */
+/* The glyph of ASCII letter a in the font (its ASCII table, after the header); -1 if it lacks one. */
+static int ascii_glyph(const Source *o, int a) {
+    const uint8_t *t = o->font.data + 12 + 2 * (a & 0xFF);
+    int gl = t[0] | t[1] << 8;
+    return gl < o->font.count ? gl : -1;
+}
+
+/* Name k the player gave (a name code in a text, as the Bestiary's Magus) as glyphs, at most cap: its ASCII and
+ * full-width Latin letters, digits and spaces through the font's ASCII table; their count. */
+static int player_name_glyphs(const Source *o, int k, int *g, int cap) {
+    int n = 0;
+    for (uint32_t a = NAMES + 16u * (uint32_t)k, end = a + 16; a < end && n < cap;) {
+        int c = rt_r8(a++);
+        if (!c) break;
+        if (c >= 0x80) { /* Shift-JIS: two bytes */
+            int w = c << 8 | rt_r8(a++);
+            c = w == 0x8140                  ? ' '
+                : w >= 0x824F && w <= 0x8258 ? '0' + (w - 0x824F)
+                : w >= 0x8260 && w <= 0x8279 ? 'A' + (w - 0x8260)
+                : w >= 0x8281 && w <= 0x829A ? 'a' + (w - 0x8281)
+                                             : -1;
+        }
+        int gl = c >= 0 ? ascii_glyph(o, c) : -1;
+        if (gl >= 0) g[n++] = gl;
+    }
+    return n;
+}
+
 static int name_glyphs(const Source *o, int s, int *g) {
     if (s < 0 || s >= o->strings) return 0;
     uint32_t i = (uint32_t)(s * o->slots + lang_slot(o)), total = (uint32_t)(o->slots * o->strings);
@@ -75,21 +107,19 @@ static int name_glyphs(const Source *o, int s, int *g) {
         else if (p + 2 < b) c = (c & 0x0F) << 12 | (uint32_t)(m[p + 1] & 0x3F) << 6 | (m[p + 2] & 0x3F), p += 3;
         else p++;
         if (p >= b) break; /* the end code */
-        if ((int)c < o->font.count) g[n++] = (int)c; /* control codes (none in names) left out */
+        if ((int)c < o->font.count) g[n++] = (int)c;
+        else if (c >= NAME_CODE && c < NAME_CODE + 8) n += player_name_glyphs(o, (int)(c - NAME_CODE), g + n, GLYPHS - n);
+        /* other control codes left out */
     }
     return n;
 }
 
-/* The glyphs of number v in the font (its ASCII table, after the header); their count, 0 if it lacks a digit. */
+/* The glyphs of number v in the font; their count, 0 if it lacks a digit. */
 static int number_glyphs(const Source *o, int v, int *g) {
     char s[12];
     int n = SDL_snprintf(s, sizeof s, "%d", v);
-    for (int i = 0; i < n; i++) {
-        const uint8_t *t = o->font.data + 12 + 2 * (uint8_t)s[i];
-        int gl = t[0] | t[1] << 8;
-        if (gl >= o->font.count) return 0;
-        g[i] = gl;
-    }
+    for (int i = 0; i < n; i++)
+        if ((g[i] = ascii_glyph(o, (uint8_t)s[i])) < 0) return 0;
     return n;
 }
 
@@ -281,12 +311,8 @@ int gl_text_glyphs(const char *msg, int fs, int s, int *g) {
 int gl_text_number(const char *msg, int fs, const char *digits, int *g) {
     const Source *o = text_source(msg, fs);
     int n = 0;
-    for (; o && digits[n] && n < GLYPHS; n++) {
-        const uint8_t *t = o->font.data + 12 + 2 * (uint8_t)digits[n];
-        int gl = t[0] | t[1] << 8;
-        if (gl >= o->font.count) return 0;
-        g[n] = gl;
-    }
+    for (; o && digits[n] && n < GLYPHS; n++)
+        if ((g[n] = ascii_glyph(o, (uint8_t)digits[n])) < 0) return 0;
     return o ? n : 0;
 }
 
