@@ -1664,19 +1664,17 @@ static void fill_world_margins(int margin, int rows) {
         if (!ram_ptr(map) || x >= 0x600 || y >= 0x400 || (io_get16(0x08 + 2 * L) >> 14) != 1 ||
             (io_get16(0x10 + 4 * L) & 511) != (x & 511) || (io_get16(0x12 + 4 * L) & 255) != (y & 255))
             continue;
-        int own = x >> 4, left = (x + world_dx - margin) >> 4, right = (x + world_dx + SCREEN_W - 1 + margin) >> 4;
+        int own = x >> 4, left = (x + world_dx - margin) >> 3, right = (x + world_dx + SCREEN_W - 1 + margin) >> 3;
         int own_top = y >> 4, own_bottom = (y + SCREEN_H - 1) >> 4;
-        for (int c = left; c <= right; c++) {
-            int wc = (c % 0x60 + 0x60) % 0x60;
-            /* By tile row: zoomed out, a metatile row may show at both edges of the ring, a tile row of it at each. */
+        /* By tile column and row: zoomed out, a metatile may show at both edges of the ring, a tile of it at each. */
+        for (int s = left; s <= right; s++) {
+            int c = s >> 1, wc = (c % 0x60 + 0x60) % 0x60;
             for (int t = (y + world_dy - rows) >> 3; t <= (y + world_dy + SCREEN_H - 1 + rows) >> 3; t++) {
                 int r = t >> 1;
                 if (c >= own && c <= own + 16 && r >= own_top && r <= own_bottom) continue; /* the game's own */
                 uint32_t id = rt_r8(map + (uint32_t)(r & 63) * 0x60 + (uint32_t)wc);
-                uint32_t e = sheet + ((id >> 4) * 2) * 64 + (id & 15) * 4 + (uint32_t)(t & 1) * 64;
-                int slot = (c * 2) & 63, row = t & 31;
-                put(L, slot, row, (uint16_t)rt_r16(e));
-                put(L, slot + 1, row, (uint16_t)rt_r16(e + 2));
+                uint32_t e = sheet + ((id >> 4) * 2) * 64 + (id & 15) * 4 + (uint32_t)(t & 1) * 64 + (uint32_t)(s & 1) * 2;
+                put(L, s & 63, t & 31, (uint16_t)rt_r16(e));
             }
         }
     }

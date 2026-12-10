@@ -12,8 +12,9 @@
 #define VIDEO_SLIDE_ROWS 4
 /* Camera smoothing glides each camera step over the frames since the previous step, up to this many. */
 #define VIDEO_GLIDE_FRAMES 8
-/* Zoom out draws wider still: the BG maps are 512 wide. */
-#define VIDEO_MARGIN_MAX ((512 - SCREEN_W) / 2)
+/* Zoom out draws wider still: the BG maps are 64 tile columns (512) wide, and a picture at a fine scroll shows one
+ * tile column more than its columns / 8, so 504 is the most that does not show a tile column at both its edges. */
+#define VIDEO_MARGIN_MAX ((504 - SCREEN_W) / 2)
 #define VIDEO_LINE_MAX (SCREEN_W + 2 * VIDEO_MARGIN_MAX)
 /* Zoom out's rows: the BG maps are 32 tile rows (256) tall, and a picture at a fine scroll shows one tile row more
  * than its rows / 8, so 248 is the most that does not show a tile row at both its edges. */
