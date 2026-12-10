@@ -197,7 +197,10 @@ static int map_row(uint32_t scroll, int L, int r, int own) {
  * below in the zoomed-out view, the bounds clipped. Each layer's period is the fewest metatile rows after which every
  * row of the bounds is the same again, seen on REPEAT_SEEN rows at least and on half a period (a room that does not
  * repeat matches only on its last few rows, where its top and bottom happen to agree). Layer 1 on its own camera is
- * another picture (a sky): no room repeats then. */
+ * another picture (a sky): no room repeats then. Nor does one with a layer whose map ends above the bounds' bottom:
+ * its rows past its end are its first ones again, the map wrapped round, and matched themselves (Lavos's room,
+ * location 0x1a7: layer 1, Lavos, 16 metatile rows in bounds of 32, the water under it repeating; Lavos stood again
+ * under the zoomed-out view). */
 enum { REPEAT_SEEN = 4 };
 static int row_period[3]; /* by layer, in metatile rows; all 0: the room does not repeat */
 static void find_row_periods(uint32_t scroll, uint32_t tilesets) {
@@ -205,6 +208,7 @@ static void find_row_periods(uint32_t scroll, uint32_t tilesets) {
     int n = bottom - top + 1, all = n > REPEAT_SEEN && right >= left && !own_l1;
     for (int L = 0; L < 3; L++) {
         row_period[L] = 0;
+        all = all && bottom < rt_r8(scroll + 0x1b + 2 * L) + 1;
         for (int p = 1; all && p <= n - REPEAT_SEEN && 2 * (n - p) >= p && !row_period[L]; p++) {
             int same = 1;
             for (int r = top * 2; r + 2 * p <= bottom * 2 + 1 && same; r++)
