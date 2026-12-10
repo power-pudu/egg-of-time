@@ -208,7 +208,7 @@ static void find_row_periods(uint32_t scroll, uint32_t tilesets) {
     int n = bottom - top + 1, all = n > REPEAT_SEEN && right >= left && !own_l1;
     for (int L = 0; L < 3; L++) {
         row_period[L] = 0;
-        all = all && bottom < rt_r8(scroll + 0x1b + 2 * L) + 1;
+        all = all && bottom < (int)rt_r8(scroll + 0x1b + 2 * L) + 1;
         for (int p = 1; all && p <= n - REPEAT_SEEN && 2 * (n - p) >= p && !row_period[L]; p++) {
             int same = 1;
             for (int r = top * 2; r + 2 * p <= bottom * 2 + 1 && same; r++)
@@ -235,7 +235,7 @@ static int repeat_row(uint32_t scroll, int L, int r) {
  * picture wrapped round (its 32 rows there fill the BG's 256-line ring, as the game made it); the nearest row of it
  * repeated showed the clouds' ends twice: sky_row, by layer 1's tile row (sky_rows: rows known). */
 static int16_t sky_row[256];
-static int sky_rows, sky_top; /* sky_top: the picture's first tile row */
+static int sky_rows, sky_top; /* sky_top: the picture's first tile row (-1: none, it goes on round the ring) */
 
 static uint32_t room_print(uint32_t scroll);
 static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
@@ -257,7 +257,11 @@ static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
     int a = own, b = own; /* the picture: the rows round the camera's up to the filler */
     while (a > 0 && !flat[a - 1]) a--;
     while (b < n - 1 && !flat[b + 1]) b++;
-    sky_top = a;
+    /* A picture reaching the map's first row whose last row is no filler goes on above it round the ring, as the game
+     * draws it: it has no top for the view to keep below. Taken for one at row 0, the view went 3 rows down and showed
+     * layer 0's rows below the screen that the game never shows (Lavos's room, location 0x1a7: BG3's water held at
+     * row 0 as the scene fades in, a piece of Lavos at the view's bottom). */
+    sky_top = a == 0 && !flat[n - 1] ? -1 : a;
     for (int r = 0; r < n; r++) sky_row[r] = (int16_t)(flat[r] ? a + ((r - a) % (b - a + 1) + (b - a + 1)) % (b - a + 1) : r);
     sky_rows = n;
 }
@@ -734,6 +738,11 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), top = rt_r8(scroll + 0x18), bottom = rt_r8(scroll + 0x19);
     if (bottom < top || right < left) return 0;
     int view = room_view(1), middle = (view + SCREEN_H / 2) >> 4;
+    /* Lavos's room in Magus's flashback (location 0x1a7): the game parks Lavos in layer 0's map below layers 1 and 2's
+     * ends (tile row 32 on) until it moves him into place, within the bounds. The view stops where they end, so the
+     * parked tiles never show under the screen as the scene fades in. */
+    if (room_location() == 0x1a7)
+        for (int L = 1; L < 3; L++) bottom = bottom < (int)rt_r8(scroll + 0x1b + 2 * L) ? bottom : (int)rt_r8(scroll + 0x1b + 2 * L);
     int from = top, to = bottom;
     if (middle >= top && middle <= bottom && !void_row(scroll, tilesets, left, right, middle, 0)) {
         for (int r = middle - 1; r >= top; r--) {
@@ -2293,7 +2302,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
             if (sky_cam_loc != room_location()) sky_cam_row = sky_need = -1, sky_cam_loc = room_location();
             int cam_row = ram_ptr(rt_r32(SCROLL)) ? rt_r16(rt_r32(SCROLL) + 0x10) : -1, drawn_row = sky_cam_row >= 0 ? sky_cam_row : cam_row;
             sky_cam_row = cam_row;
-            if (sky_rows && ss_in_field() && cam_row >= 0) {
+            if (sky_rows && sky_top >= 0 && ss_in_field() && cam_row >= 0) {
                 int above = drawn_row * 8 + (io_get16(0x1e) & 7) - sky_top * 8; /* sky over the screen */
                 int rate = rates.room ? rates.rate[3][1] : 256;
                 if (above >= 0 && above < limit_rows && rate > 0) {
