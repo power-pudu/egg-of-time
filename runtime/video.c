@@ -4467,8 +4467,12 @@ static void draw_engine_rows(Engine *e, int line) {
         }
         /* A row drawn as another line (effect_rows): with what the game's HDMA writes for that line. So is line 0:
          * its entry is written at line 262's HBlank, and the game's frame may write the register after it (the 600 AD
-         * world map's fog, BG0's scroll set line by line: line 0 at the frame's own scroll, out of its wave). */
-        int as = row_line(e, y), hdma = as != line || as == 0;
+         * world map's fog, BG0's scroll set line by line: line 0 at the frame's own scroll, out of its wave).
+         * A text box's line is always its own: the box is the game's, not the effect's (Magus's flashback in Lavos's
+         * room, location 0x1a7: the water's ripple stretched as a band over the rows, the box's lines took the ripple's
+         * BG0 scroll from the band's lines, its text squashed and sliding out of the box). */
+        int own = y >= 0 && y < SCREEN_H && ((reg16(e, 0x08) != e->frame_bg[0][0] && box_bg(e, 0)) || (reg16(e, 0x0A) != e->frame_bg[1][0] && box_bg(e, 1)));
+        int as = own ? y : row_line(e, y), hdma = as != line || as == 0;
         static WsHdmaSaved saved;
         if (hdma) ws_hdma_line(as, &saved);
         PROF(e->id ? PROF_LINE_B : PROF_LINE_A, draw_engine_line(e, y, &frame[e->id][FROW(e, y)]));
@@ -4817,3 +4821,4 @@ int video_main_tap(int x, int y, int *bx, int *by) {
     SDL_UnlockMutex(present_lock);
     return got;
 }
+
