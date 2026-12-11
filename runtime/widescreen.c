@@ -1980,8 +1980,8 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* A picture of its own wider than the screen (Lavos's ripples): never the room's. Filled while the room settled,
      * its margins showed the room map's tiles for those frames, darker than the picture in the fade to him. */
     int wide = ws_wide_picture_bgs();
-    if (wide >> 3 & 1) ok1 = 0;
-    if (wide & 1) ok2 = 0;
+    if ((wide | repeat_bgs) >> 3 & 1) ok1 = 0;
+    if ((wide | repeat_bgs) & 1) ok2 = 0;
     /* Nor a BG on BG2's own map: the room's layer 0 (after Magus's fight, location 0xac, the wave moves BG3 there
      * for good). Still taken for layer 1 for its two held frames (held_room below), its margins were filled with
      * layer 1's cells into BG2's map, and the room's rows above and below flashed blue for a frame. */
@@ -2272,6 +2272,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * release's wing beside the screen on the text box's lines and through the white fade to the world map. */
     steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0;
     if (repeat_bgs & steam_bgs & listed_bgs & 0xE) steam_ready = 0;
+    if (room_location() == 0x253) steam_ready = 0;
     steam_bgs &= ~repeat_bgs;
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
