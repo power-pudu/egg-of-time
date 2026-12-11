@@ -805,6 +805,8 @@ int ws_room_rows(int *y0, int *y1) {
     for (size_t i = 0; i < sizeof art_rows_rooms / sizeof *art_rows_rooms; i++)
         if (room_location() == art_rows_rooms[i].location) {
             int a0 = art_rows_rooms[i].y0 - view, a1 = art_rows_rooms[i].y1 - view;
+            if (a0 > 0) a0 = 0;
+            if (a1 < SCREEN_H) a1 = SCREEN_H;
             *y0 = *y0 > a0 ? *y0 : a0, *y1 = *y1 < a1 ? *y1 : a1;
         }
     return 1;
