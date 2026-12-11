@@ -627,7 +627,7 @@ int ws_view_span(int *x0, int *x1) {
  * clouds, location 0x16a) has none, and its drift is no move of the room's. Taken for one, the cells the edges leave
  * empty beside the plane kept BG2's ring: the plane's insides and half a fin beside the screen, where the Steam
  * release has the clouds. */
-int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && (layer_dc[1] || layer_dr[1]); }
+int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && (layer_dc[1] || layer_dr[1]) && room_location() != 0x18d; }
 
 int ws_steam_repeat(int bg, int *x, int *y) {
     bg = ws_map_source(bg);
@@ -2123,6 +2123,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * went black. */
     int held_bg1 = ok0 && !okhi && (bg1_dx || bg1_dy) && (io_get16(0x0a) >> 14) == 1;
     if (held_bg1 && (steam_bgs & 4)) steam_ox[1] = steam_ox[2] + bg1_dx, steam_oy[1] = steam_oy[2] + bg1_dy, steam_bgs |= 2;
+    /* Mt. Woe summit (location 0x18d): while Giga Gaia rises on BG2, BG2 scrolls away from BG1/BG3 (leaving its
+     * Steam edges off the summit and exposing Giga Gaia's wrapped shoulders in the margins); and in battle BG3 can
+     * leave layer 1's ring origin and drop out of steam_bgs. Keep BG2 and BG3's Steam edges anchored to the summit. */
+    if (room_location() == 0x18d && (steam_bgs & 4) && (steam_bgs & 8)) steam_oy[2] = steam_oy[3];
+    if (room_location() == 0x18d && !(steam_bgs & 8) && (steam_bgs & 4) && (io_get16(0x0e) >> 14) == 1)
+        steam_ox[3] = steam_ox[2], steam_oy[3] = steam_oy[2], steam_bgs |= 8;
     /* Layer 1's ring origin in RAM is the next frame's, BG3's scroll this one's: as the black tyranno dies (location
      * 0x12d) the game moves the origin 16 rows a frame before BG3, and for that frame BG3 was no layer 1, its edges
      * gone and the tower's ring repeated beside the screen. A BG3 still on last frame's origin in the same room keeps
@@ -2275,7 +2281,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0;
     if (repeat_bgs & steam_bgs & listed_bgs & 0xE) steam_ready = 0;
     if (room_location() == 0x253) steam_ready = 0;
-    steam_bgs &= ~repeat_bgs;
+    steam_bgs &= ~(repeat_bgs & ~(room_location() == 0x18d ? 8 : 0));
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
     next_x = next_y = 0;
     int lo, hi;
