@@ -2891,9 +2891,15 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
                 if ((drawn >> s & 1) && (p < q || (p == q && bg < s))) hide = 0;
             }
         }
-        uint16_t bld = reg16(e, 0x50); /* as steam_line */
-        if (hide && !box && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
-            extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+        uint16_t bld = box ? e->frame_bld[0] : reg16(e, 0x50); /* as steam_line */
+        if (hide && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+            if (box) {
+                extend_into_edges(under[bg], NULL, edge, width);
+                memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
+                memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
+            } else {
+                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+            }
             continue;
         }
         for (int x = 0; x < width && hide; x++) { /* a box's BG keeps the box: its room layer (under) is hidden there */
@@ -2985,9 +2991,15 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
          * no map of it past the room) goes on beside the room as the room's nearest column shows it on this line,
          * instead of ending in a straight cut at the room's side. Only a layer of the room (view_bgs): an effect's own
          * layer blended over it (Lavos's warp after Magus's fight, BG3) has no room column to go on from. */
-        uint16_t bld = reg16(e, 0x50);
-        if (hide && !box && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
-            extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+        uint16_t bld = box ? e->frame_bld[0] : reg16(e, 0x50);
+        if (hide && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+            if (box) {
+                extend_into_edges(under[bg], NULL, edge, width);
+                memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
+                memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
+            } else {
+                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+            }
             continue;
         }
         /* A repeating layer the edges hold a layer of goes on where theirs has a tile: the Blackbird's clouds
