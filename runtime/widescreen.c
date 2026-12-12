@@ -1989,6 +1989,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * layer 1's cells into BG2's map, and the room's rows above and below flashed blue for a frame. */
     if (on_bg2_map(3)) ok1 = 0;
     if (on_bg2_map(0)) ok2 = 0;
+    /* A BG0 shown only inside WIN0/WIN1 (Dalton's pillar of light) is a windowed effect, not the room's layer 2:
+     * filling its zoom-out rows with empty room tiles overwrote its scrolling ring and cut gaps through the beam. */
+    uint32_t wdisp = io_get32(0);
+    if (wdisp & 0x6000) {
+        uint16_t winin = io_get16(0x48), winout = io_get16(0x4a);
+        if (!(winout & 1) && (((wdisp & 0x2000) && (winin & 1)) || ((wdisp & 0x4000) && (winin & 0x100)))) ok2 = 0;
+    }
     tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | fog_known | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
     /* Or with the location ahead of the room BG2 shows: the edges are the shown room's, on its BGs (Lavos's warp after
      * Magus's fight: BG3 is the warp's, and drawn on it with its origin, the hall's edges were bars of other tiles). */
