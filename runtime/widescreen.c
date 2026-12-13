@@ -489,6 +489,11 @@ static const struct { uint16_t location; int16_t y0, y1; } art_rows_rooms[] = {
     {0x18d, 32, 224},
 };
 
+/* Rooms whose view starts at a picture's top below their map's top (ws_fill_margins), y in the room's pixels. */
+static const struct { uint16_t location; int16_t y; } top_rooms[] = {
+    {0x15b, 16}, /* Prison Towers bridge (Dragon Tank): the tower from tile row 2 */
+};
+
 /* Rooms looked at from their left end: the view stops there alone, the scene at the view's left border. */
 static const uint16_t left_rooms[] = {
     0x15b, /* Prison Towers bridge (Dragon Tank): the castle tower sits at the view's left border */
@@ -2346,6 +2351,14 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
             } else sky_need = -1;
         }
     }
+    /* Rooms whose picture starts below their map's top, the Steam release's view starting there: the Prison Towers
+     * bridge (location 0x15b) has its tower from tile row 2, rows 0-1 empty but for the sky, and the DS screen shows
+     * them on its first 16 lines. Shown, the tower ended in a straight cut under a strip of sky. The view starts at
+     * the picture's top (with the rows shown above the screen, zoomed out), the DS screen's first lines above it. */
+    if (field)
+        for (size_t i = 0; i < sizeof top_rooms / sizeof *top_rooms; i++)
+            if (room_location() == top_rooms[i].location && top_rooms[i].y + limit_rows - room_view(1) > next_y)
+                next_y = top_rooms[i].y + limit_rows - room_view(1);
     if (held_bgs && field) next_y = view_y; /* a held scene: the shift stays */
     if (above_top && field && limit && limit_rows) next_y = view_y; /* a scene's pan above the room: the view goes with it */
     set_sprite_view(field_margin, field_rows, next_x, next_y);
