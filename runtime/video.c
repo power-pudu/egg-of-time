@@ -2649,7 +2649,9 @@ static void engine_frame_start(Engine *e) {
             }
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
-            e->view_bgs &= ~e->mirror_bg;
+            /* A clipped silhouette is fixed to the DS screen: the view's shift at a room's end (Prison Towers bridge,
+             * aligned to the left border) moved it by that much, and its map showed wrapped until the game dropped it. */
+            e->view_bgs &= ~(e->mirror_bg | e->clip_bgs);
             e->obj_origin = ws_sprite_origin(); /* sprites placed from the left margin (widened view) */
             e->obj_rows = ws_sprite_rows();
             e->obj_stretch = e->margin && ss_in_warp();
