@@ -740,6 +740,9 @@ void se_room_columns(int *x0, int *x1) {
 int32_t se_at(int bg, int x, int y) {
     if (!room.ready || bg < 1 || bg > 3) return SE_OUT;
     int mc = x >> 4, r = y >> 4;
-    if ((mc >= room.left && mc <= room.right) || mc + room.xoff < 0 || mc + room.xoff >= room.w || r < 0 || r >= room.h) return SE_OUT;
+    if ((mc >= room.left && mc <= room.right) || mc + room.xoff < 0 || mc + room.xoff >= room.w) return SE_OUT;
+    /* Beside the room, above or below its rows: nothing in the Steam release. A shake moving the view past the room's
+     * bottom (Lavos's tremble, location 0x1d3) showed the layer's own map there, its rows round the ring. */
+    if (r < 0 || r >= room.h) return 0;
     return room.grid[bg][(y >> 3) * 2 * room.w + (x >> 3) + 2 * room.xoff];
 }
