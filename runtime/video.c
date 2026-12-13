@@ -2639,12 +2639,15 @@ static void engine_frame_start(Engine *e) {
                 pics |= 1;
             for (int bg = 0; bg < 4; bg++) {
                 if (!(pics >> bg & 1)) continue;
-                int empty = 0, drawn = 0;
-                for (int y = 0; y < 24; y += 8)
+                int empty = 0, drawn = 0; /* its first rows with tiles: it may come in lower (Lavos turning into the next form) */
+                for (int y = 0; y < SCREEN_H && (!drawn || y < 24); y += 8) {
+                    int row_empty = 0, row_drawn = 0;
                     for (int x = 0; x < SCREEN_W; x += 8) {
-                        if (bg_entry(e, bg, dispcnt, x, y) & 0x3FF) drawn = 1;
-                        else empty = 1;
+                        if (bg_entry(e, bg, dispcnt, x, y) & 0x3FF) row_drawn = 1;
+                        else row_empty = 1;
                     }
+                    if (row_drawn) drawn = 1, empty |= row_empty;
+                }
                 if (empty && drawn) e->overlay_bgs &= (uint8_t)~(1u << bg), e->clip_bgs |= (uint8_t)(1u << bg);
             }
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
