@@ -155,6 +155,7 @@ typedef struct Engine {
     int room_clip, room_x0, room_x1; /* Fill screen sides off: black beyond the room's columns room_x0..x1-1 */
     uint8_t wide_bgs; /* BGs drawn as they are beyond the screen's sides, not repeated (ws_wide_picture_bgs: Lavos's ripples) */
     uint8_t held_bgs; /* BGs held still on the screen while the camera moves: no BG past the screen's rows */
+    uint8_t clip_bgs; /* BGs clipped to the 256x192 DS screen (e.g. Lavos's blended silhouette during form changes) */
     int row_period[4]; /* by BG: the lines after which its picture is the same again, above and below the screen too */
     int repeat_bgs; /* BGs whose screen columns repeat into the margins, the others empty beyond the room
                      * (ws_repeat_bgs: a one-screen room's layer scrolling on its own, the clouds of the Epoch's flight),
@@ -876,13 +877,17 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
+    if (m && (e->clip_bgs >> bg & 1)) {
+        y += e->rows;
+        if (y < 0 || y >= SCREEN_H) return;
+    }
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* see Engine.held_bgs */
     int period = m ? e->row_period[bg] : 0;
     if (period && (y < 0 || y >= SCREEN_H)) y = y < 0 ? y + (-y + period - 1) / period * period : y - (y - SCREEN_H + period) / period * period;
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
-        if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, -m, SCREEN_W + m, out, hd);
+        if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (!rest) return;
         if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
             /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
@@ -938,13 +943,17 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
+    if (m && (e->clip_bgs >> bg & 1)) {
+        y += e->rows;
+        if (y < 0 || y >= SCREEN_H) return;
+    }
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* see Engine.held_bgs */
     int period = m ? e->row_period[bg] : 0;
     if (period && (y < 0 || y >= SCREEN_H)) y = y < 0 ? y + (-y + period - 1) / period * period : y - (y - SCREEN_H + period) / period * period;
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
-        bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, -m, SCREEN_W + m, out, hd);
+        bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
             /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
             int h = hofs & 7;
@@ -2621,7 +2630,25 @@ static void engine_frame_start(Engine *e) {
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
             e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF) : 0;
-            e->mirror_bg &= (uint8_t)~e->overlay_bgs;
+            e->clip_bgs = 0;
+            /* A blended picture whose top row has both empty and drawn tiles is a silhouette/figure (Lavos's green
+             * shell during form changes), not a uniform screen haze: stretching its edge pixels creates barcode streaks
+             * in the margins. Clip it to the 256x192 DS screen instead. */
+            uint8_t pics = e->overlay_bgs | e->mirror_bg;
+            if (e->margin && (dispcnt & 0x100) && ((bldcnt >> 6) & 3) == 1 && (bldcnt & 1) && !(reg16(e, 0x10) | reg16(e, 0x12)))
+                pics |= 1;
+            for (int bg = 0; bg < 4; bg++) {
+                if (!(pics >> bg & 1)) continue;
+                int empty = 0, drawn = 0;
+                for (int y = 0; y < 24; y += 8)
+                    for (int x = 0; x < SCREEN_W; x += 8) {
+                        if (bg_entry(e, bg, dispcnt, x, y) & 0x3FF) drawn = 1;
+                        else empty = 1;
+                    }
+                if (empty && drawn) e->overlay_bgs &= (uint8_t)~(1u << bg), e->clip_bgs |= (uint8_t)(1u << bg);
+            }
+            e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
+            e->repeat_bgs &= (uint8_t)~e->clip_bgs;
             e->view_bgs &= ~e->mirror_bg;
             e->obj_origin = ws_sprite_origin(); /* sprites placed from the left margin (widened view) */
             e->obj_rows = ws_sprite_rows();
@@ -3492,7 +3519,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m && !e->clip_bgs) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -3859,7 +3886,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m && !e->clip_bgs) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
