@@ -491,6 +491,7 @@ static const struct { uint16_t location; int16_t y0, y1; } art_rows_rooms[] = {
 
 /* Rooms looked at from their left end: the view stops there alone, the scene at the view's left border. */
 static const uint16_t left_rooms[] = {
+    0x15b, /* Prison Towers bridge (Dragon Tank): the castle tower sits at the view's left border */
     0x16c, /* the Blackbird's wing: the party out of its door, on the plane's side, looks out over the clouds */
 };
 
@@ -618,7 +619,8 @@ int ws_view_span(int *x0, int *x1) {
     if (steam_ready) { /* the room and its edges */
         int a, b, view = room_view(0);
         se_span(&a, &b);
-        *x0 = a - view < *x0 ? a - view : *x0, *x1 = b - view > *x1 ? b - view : *x1;
+        if (!left_room()) *x0 = a - view < *x0 ? a - view : *x0;
+        *x1 = b - view > *x1 ? b - view : *x1;
     }
     return 1;
 }
