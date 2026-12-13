@@ -2319,9 +2319,12 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         if (left_room()) at_lo = 1, at_hi = 0;
         if (ws_view_span(&lo, &hi)) next_x = view_shift(lo, hi, SCREEN_W, limit, at_lo, at_hi);
         if (limit_rows && room_rows(&lo, &hi, &at_lo, &at_hi)) {
+            /* Short only with nothing past both ends: in a cutscene the game can close the bounds round the screen
+             * (Lavos's room after his fight, location 0x1a7: rows 3-14 of 0-17), the room going on past them. */
+            int ends_void = at_lo && at_hi;
             if (!fills) at_lo = at_hi = 1;
             next_y = view_shift(lo, hi, SCREEN_H, limit_rows, at_lo, at_hi);
-            short_room = at_lo && at_hi && hi - lo < SCREEN_H + 2 * limit_rows;
+            short_room = ends_void && hi - lo < SCREEN_H + 2 * limit_rows;
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
              * goes down so far as the sky's top, while the room has rows below for it. Filled, the filler showed the
