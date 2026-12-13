@@ -528,10 +528,20 @@ static int room_view(int axis) {
     int tile = rt_r16(scroll + 4 + 4 * axis), ofs = io_get16(0x18 + 2 * axis) & 511, ring = axis ? 31 : 63;
     int l1 = axis ? layer_dr[1] : layer_dc[1];
     uint32_t print = room_print(scroll);
+    /* A scene drawn where CAMERA is not, still from the room's first frame with every layer together: the Dragon Tank
+     * at the Prison Towers bridge (location 0x15b) has CAMERA at 48 px down and the room drawn from its top row. Taken
+     * at CAMERA, the view saw 48 px of room above the screen that the game does not draw there, and the rows above it
+     * showed the sky's ring over a cut tower. Giga Gaia's summit (0x18d) never agrees either, but its ground slides
+     * with layer 1 apart: CAMERA's. */
+    static uint32_t still_print[2];
+    static int still_tile[2], still[2];
+    if (still_print[axis] != print) still_print[axis] = print, still_tile[axis] = tile, still[axis] = !l1;
+    else if (tile != still_tile[axis] || l1) still[axis] = 0;
     if (tile == cam >> 3) agreed[axis] = print, apart[axis] = l1;
-    if (agreed[axis] != print || tile == cam >> 3 || l1 != apart[axis]) return cam;
     int d = (((ofs >> 3) - rt_r8(scroll + 0x8e + axis) + 1) & ring) - 1; /* BG2 on its ring origin, or a tile off it */
-    if ((io_get16(0x0c) >> 14) != 1 || d > 1) return cam;
+    int on_ring = (io_get16(0x0c) >> 14) == 1 && d <= 1;
+    if (agreed[axis] != print) return still[axis] && on_ring ? (tile + d) * 8 + (ofs & 7) : cam;
+    if (tile == cam >> 3 || l1 != apart[axis] || !on_ring) return cam;
     return (tile + d) * 8 + (ofs & 7);
 }
 
