@@ -1316,6 +1316,13 @@ void video_set_ui_edges(int on) { SDL_SetAtomicInt(&ui_edges, on); }
 /* ---- composition ---- */
 
 static inline int in_range(int v, int a, int b) { return a <= b ? (v >= a && v < b) : (v >= a || v < b); }
+/* Line y in a window's lines v (Y1 << 8 | Y2). One ending at line 191 goes on to the screen's bottom: on the DS that
+ * leaves the screen's last line out, at its edge; zoomed out, the rows below go on with the window (window_beyond),
+ * and the line was a gap a line high across it (Lavos's beams rising from below the floating islands, Y2 0xBF). */
+static inline int in_win_v(int y, uint16_t v) {
+    int a = v >> 8, b = v & 0xFF;
+    return in_range(y, a, a < b && b == SCREEN_H - 1 ? SCREEN_H : b);
+}
 
 static uint16_t blend(uint16_t a, uint16_t b, int eva, int evb) {
     uint16_t r = 0;
@@ -3590,7 +3597,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         uint16_t winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
         uint16_t w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
         if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-        int in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+        int in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
         int ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h); /* the line as the table has it */
         const int16_t *ext0 = ext ? win_ext[wy][0] : NULL, *ext1 = ext ? win_ext[wy][1] : NULL;
         /* Beyond the screen: the windows' shapes carried on (window_beyond), by the line the row has its windows from
@@ -3654,7 +3661,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
              * WIN0 from the monitors down to her blended over the room, was cut at the box's last line. */
             if (win_ext_on) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
             if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
-            in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+            in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
         } else if (pass && box) {
@@ -3663,7 +3670,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
             w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
             if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-            in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+            in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
         }
@@ -3962,7 +3969,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         uint16_t winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
         uint16_t w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
         if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-        int in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+        int in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
         int ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h); /* the line as the table has it */
         const int16_t *ext0 = ext ? win_ext[wy][0] : NULL, *ext1 = ext ? win_ext[wy][1] : NULL;
         /* Beyond the screen: the windows' shapes carried on (window_beyond), by the line the row has its windows from
@@ -4025,7 +4032,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
              * WIN0 from the monitors down to her blended over the room, was cut at the box's last line. */
             if (win_ext_on) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
             if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
-            in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+            in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
         } else if (pass && box) {
@@ -4034,7 +4041,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
             w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
             if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-            in_w0y = win0 && in_range(wy, w0v >> 8, w0v & 0xFF), in_w1y = win1 && in_range(wy, w1v >> 8, w1v & 0xFF);
+            in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
         }
