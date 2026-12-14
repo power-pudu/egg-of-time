@@ -2513,6 +2513,9 @@ static int row_line(const Engine *e, int y) {
         return SDL_clamp(y, 0, SCREEN_H - 1);
     }
     int top = e->band_top, n = e->band_rows, p = e->band_period;
+    /* Beyond the screen, a wave's rows go on with it (line_period); the windows there are the rays' or ring's own
+     * (ray_span, ring_spans). A ring with a period of its own (band_period) keeps that. */
+    if ((e->rays || (e->ring && !p)) && e->line_period && (y < 0 || y >= SCREEN_H)) return y < 0 ? (y % e->line_period + e->line_period) % e->line_period : y - (y - SCREEN_H + e->line_period) / e->line_period * e->line_period;
     if (e->ring) return y >= top && y < top + n ? y : p ? top + ((y - top) % p + p) % p : SDL_clamp(y, top, top + n - 1);
     /* Rays go on beyond their band only where the game blanks them; elsewhere a row is its own line, with what the
      * HDMA writes for it (Lavos's room, location 0x1a7: Schala's light, WIN0 from line 97 down, did not reach the
@@ -2640,7 +2643,9 @@ static void engine_frame_start(Engine *e) {
              * rows beyond the screen go on with the wave, drawn as the screen's line whole periods away. Drawn as its
              * first or last line, they took that one line's sway, which jumped by the wave's height from frame to frame,
              * and the snow there shook against the screen's. */
-            e->line_period = e->rows && !e->band_rows && e->hdma_bgs ? ws_hdma_period(0, SCREEN_H - 1) : 0;
+            /* Rays and rings keep it: their rows are the screen's own lines (row_line), and the clouds under Lavos's beams over the
+             * floating islands (BG2, a 128-line wave) stopped waving beyond the screen whenever a beam showed. */
+            e->line_period = e->rows && (!e->band_rows || e->rays || e->ring) && e->hdma_bgs ? ws_hdma_period(0, SCREEN_H - 1) : 0;
             e->mirror_bg = 0;
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
             for (int bg = 0; bg < 4 && e->margin && !win_ext_on; bg++) e->room_map[bg] = map_key(e, bg, dispcnt);
