@@ -1661,12 +1661,19 @@ static int view_shift(int lo, int hi, int size, int pad, int at_lo, int at_hi);
 
 /* The view's shift (world_dx, world_dy) at the ends of a map smaller than the world's 96 x 64: the view stops at them,
  * as at a room's in the field (only the shown margins: limit, limit_rows). Shown beyond, the map past its end. */
+static int mid3(int a, int b, int c) { return a < b ? (b < c ? b : a < c ? c : a) : (a < c ? a : b < c ? c : b); }
+
 static void world_shift(int limit, int limit_rows) {
     world_dx = world_dy = 0;
     uint32_t base = rt_r32(CURRENT_SCENE), w = base + WORLD;
     if (!ram_ptr(base)) return;
     uint32_t map = rt_r32(w + 0x22b4 + 4 * 3);
-    int x = rt_r16(w + 0x22a4 + 2 * 3), y = rt_r16(w + 0x22ac + 2 * 3), ext[4];
+    /* The camera most layers share: the middle of layers 1-3's. Lavos's beams over the floating islands shake layer 3
+     * alone (the island hit) by up to 4 lines a frame; the view, stopped at the map's top with layer 3's camera, took
+     * the shake back off it, and the clouds and the other islands shook in its place, as they do not on the DS. */
+    int cx[3], cy[3];
+    for (int L = 1; L < 4; L++) cx[L - 1] = rt_r16(w + 0x22a4 + 2 * L), cy[L - 1] = rt_r16(w + 0x22ac + 2 * L);
+    int x = mid3(cx[0], cx[1], cx[2]), y = mid3(cy[0], cy[1], cy[2]), ext[4];
     if (!ram_ptr(map) || x >= 0x600 || y >= 0x400 || !world_extent(map, ext)) return;
     if (ext[0] > 0 || ext[1] < 0x5f) world_dx = view_shift(ext[0] * 16 - x, (ext[1] + 1) * 16 - x, SCREEN_W, limit, 1, 1);
     if (limit_rows && (ext[2] > 0 || ext[3] < 63))
