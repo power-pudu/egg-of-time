@@ -594,10 +594,12 @@ static int picture_256(const Engine *e, int bg, uint32_t dispcnt) {
 
 /* Widescreen: a 256x256 map showing one tile, fully opaque, all over the screen: a flash of colour over the picture
  * (the field's red flash when the party takes damage: BG0 on such a map, blended over the rest). Like the screen,
- * the margins and the rows beyond it show that tile throughout. Kept by frame for the registers it was found with. */
+ * the margins and the rows beyond it show that tile throughout. Kept by frame for the registers it was found with.
+ * A 512x256 map counts by the columns the screen shows: the falling floating islands' sky (location 0x1ee) starts as
+ * BG0's tile on the screen's half of one, the other half empty, and the margins showed black beside the screen. */
 static int solid_256(Engine *e, int bg, uint32_t dispcnt) {
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg) & 0x1FF, vofs = reg16(e, 0x12 + 4 * bg) & 0x1FF;
-    if (cnt & 0xC000) return 0;
+    if (cnt & 0x8000) return 0;
     uint64_t key = (uint64_t)cnt << 32 | (uint32_t)hofs << 16 | vofs;
     if (e->solid_key[bg] == key) return e->solid_val[bg];
     e->solid_key[bg] = key, e->solid_val[bg] = 0;
@@ -606,10 +608,16 @@ static int solid_256(Engine *e, int bg, uint32_t dispcnt) {
         chr += ((dispcnt >> 24) & 7) * 0x10000u;
         scr += ((dispcnt >> 27) & 7) * 0x10000u;
     }
-    uint16_t ent = vr16(e->bg, e->bg_mask, scr + ((vofs & 255) >> 3) * 64);
+    uint32_t wide = cnt & 0x4000 ? 511 : 255; /* a 512-wide map's columns: those the screen shows */
+    uint16_t ent = 0;
     for (int y = 0; y < SCREEN_H + 8; y += 8) { /* the map rows the screen shows (one more when scrolled by part of one) */
         uint32_t row = scr + (((uint32_t)SDL_min(y, SCREEN_H - 1) + vofs) & 255) / 8 * 64;
-        for (uint32_t c = 0; c < 64; c += 2) if (vr16(e->bg, e->bg_mask, row + c) != ent) return 0;
+        for (int x = 0; x < SCREEN_W + 8; x += 8) {
+            uint32_t c = (((uint32_t)SDL_min(x, SCREEN_W - 1) + hofs) & wide) >> 3;
+            uint16_t at = vr16(e->bg, e->bg_mask, row + (c >> 5) * 0x800 + (c & 31) * 2);
+            if (!y && !x) ent = at;
+            else if (at != ent) return 0;
+        }
     }
     int bytes = (cnt & 0x80) ? 64 : 32;
     uint32_t tile = chr + (ent & 0x3FF) * (uint32_t)bytes;
@@ -889,6 +897,11 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
         if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (!rest) return;
+        if (solid && (cnt & 0x4000)) { /* one tile on the screen's columns of a 512-wide map: the margins repeat it */
+            for (int k = 0; k < m; k++)
+                copy_col(out, hd, k, m + ((k - m) & 7)), copy_col(out, hd, m + SCREEN_W + k, m + ((SCREEN_W + k) & 7));
+            return;
+        }
         if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
             /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
             int h = hofs & 7;
@@ -3514,7 +3527,11 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
                 own_bgs |= 1 << bg;
             e->solid_bgs = (uint8_t)(e->solid_bgs & ~(1u << bg));
             e->half_rows[bg] = (uint8_t)(e->rows && !affine ? half_256(e, bg, dispcnt) : 0);
-            if (m && !affine && solid_256(e, bg, dispcnt)) own_bgs |= 1 << bg, e->solid_bgs |= (uint8_t)(1u << bg);
+            /* A 512-wide map's tile is the room's (its sky): the room's ends clip it, as the rest of the room. */
+            if (m && !affine && solid_256(e, bg, dispcnt)) {
+                e->solid_bgs |= (uint8_t)(1u << bg);
+                if (!(reg16(e, 0x08 + 2 * bg) & 0x4000)) own_bgs |= 1 << bg;
+            }
             row[bg] = (own_bgs >> bg & 1) ? by : y;
             /* A map whose rows repeat (a pattern tiled down it: the pillars of a triple tech) goes on there as its
              * pattern does, from the line the window goes on from: repeating that line, the pillars' tops were
@@ -3563,7 +3580,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -3894,7 +3911,11 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                 own_bgs |= 1 << bg;
             e->solid_bgs = (uint8_t)(e->solid_bgs & ~(1u << bg));
             e->half_rows[bg] = (uint8_t)(e->rows && !affine ? half_256(e, bg, dispcnt) : 0);
-            if (m && !affine && solid_256(e, bg, dispcnt)) own_bgs |= 1 << bg, e->solid_bgs |= (uint8_t)(1u << bg);
+            /* A 512-wide map's tile is the room's (its sky): the room's ends clip it, as the rest of the room. */
+            if (m && !affine && solid_256(e, bg, dispcnt)) {
+                e->solid_bgs |= (uint8_t)(1u << bg);
+                if (!(reg16(e, 0x08 + 2 * bg) & 0x4000)) own_bgs |= 1 << bg;
+            }
             row[bg] = (own_bgs >> bg & 1) ? by : y;
             /* A map whose rows repeat (a pattern tiled down it: the pillars of a triple tech) goes on there as its
              * pattern does, from the line the window goes on from: repeating that line, the pillars' tops were
@@ -3935,7 +3956,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
