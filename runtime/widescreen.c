@@ -833,6 +833,11 @@ int ws_room_rows(int *y0, int *y1) {
             if (a1 < SCREEN_H) a1 = SCREEN_H;
             *y0 = *y0 > a0 ? *y0 : a0, *y1 = *y1 < a1 ? *y1 : a1;
         }
+    /* The falling floating islands (location 0x1ee): the camera is 7 lines below the map's top, and as the islands
+     * fall the game rewrites layer 1's first tile row with bits of their cliff tops, which only the screen's top line
+     * shows. Shown above the screen, they stood as a broken edge over the second island. The view starts at the
+     * screen's top, as it ends at its bottom (room_rows). */
+    if (room_location() == 0x1ee && *y0 < 0) *y0 = 0;
     return 1;
 }
 
