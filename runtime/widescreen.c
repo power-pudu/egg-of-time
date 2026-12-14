@@ -2017,6 +2017,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         if (!(winout & 1) && (((wdisp & 0x2000) && (winin & 1)) || ((wdisp & 0x4000) && (winin & 0x100)))) ok2 = 0;
     }
     tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | fog_known | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
+    /* A layer found not to be the room's (a picture, repeating, or BG2's map) gets its kept cells back even once the
+     * room has settled: after Lavos's cutscene (location 0x1a7) BG3's water was filled while the room settled and found
+     * repeating only after, and the ring rows past the screen kept the fill: a band of one row in the loop. */
+    tent_back |= (((wide | repeat_bgs) >> 3 & 1) | on_bg2_map(3)) << 3 | ((wide | repeat_bgs) & 1) | on_bg2_map(0);
     /* Or with the location ahead of the room BG2 shows: the edges are the shown room's, on its BGs (Lavos's warp after
      * Magus's fight: BG3 is the warp's, and drawn on it with its origin, the hall's edges were bars of other tiles). */
     int ahead = shown_loc >= 0 && shown_loc != room_location();
