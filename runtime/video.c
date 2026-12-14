@@ -1861,6 +1861,17 @@ static int ring_matches(const Engine *e, int top, int bottom) {
         }
         bad += miss > RING_MISS;
     }
+    /* Nor past the shape's ends where the game leaves the screen's lines empty: there is no more of it. Lavos's beam
+     * over the floating islands comes down with a rounded head, a capsule 25 lines tall, fitted as an ellipse taller
+     * than it: its arc went on below the head on the empty lines, a chevron under a gap a line high. */
+    for (int k = 1; k <= 3; k++) {
+        for (int end = 0; end < 2; end++) {
+            int y = end ? bottom + k : top - k;
+            if (y < win_top || y >= SCREEN_H - MENU_LINES || win_span(y, 0, &x[0], &x[1]) || win_span(y, 1, &x[0], &x[1])) continue;
+            int n = ring_spans(e, y, sp);
+            for (int i = 0; i < n; i++) if (SDL_min(sp[i][1], SCREEN_W) - SDL_max(sp[i][0], 0) > 2) return 0;
+        }
+    }
     return bad * 20 <= bottom - top + 1;
 }
 
