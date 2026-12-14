@@ -1877,7 +1877,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * filled with their cells kept before it is known whether they drift (filled, the Blackbird's clouds seen from
      * above, BG0 and BG3 moving on their own, took the room's rows for those frames, kept in VRAM as streaks: the
      * game never redraws them): fill_put, give_back. */
-    static uint32_t settle_room;
+    static uint32_t settle_room, settle_place;
     static int settle;
     /* The room map is one buffer for every room: rooms with the same bounds (one screen, 0..15) were taken for one,
      * and the Epoch's flight (location 0x1b0) handed its repeating, drifting clouds to the cave it lands at (0x1da),
@@ -1885,8 +1885,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     uint32_t place = room ^ (uint32_t)room_location() << 20;
     uint32_t here = place ^ room_bounds(scroll);
     /* A loaded state's room has its layers' scroll in place: settling, it showed no repeating layer for 8 frames. */
-    if (here != settle_room) settle_room = here, settle = room_loaded ? ROOM_SETTLE : 0;
+    /* New bounds in the same map keep it settled: after Lavos's fight (location 0x1a7) the scene narrows them round
+     * the screen, and settling anew, BG0 and BG3's water stopped repeating for ~50 frames, the margins black. */
+    if (here != settle_room && (place != settle_place || room_loaded)) settle = room_loaded ? ROOM_SETTLE : 0;
     else if (settle < ROOM_SETTLE) settle++;
+    settle_room = here, settle_place = place;
     room_loaded = 0;
     int settled = settle >= ROOM_SETTLE;
     if (one_screen) {
