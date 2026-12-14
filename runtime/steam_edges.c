@@ -655,7 +655,9 @@ static void build_room(int own_tiles) {
     /* Rows the edges leave empty beside the room, above or below the rows they fill (a tile in every column beside
      * the room), take the nearest filled row's tiles, column by column: the Magic Mountain (location 0xa3) has none in
      * its first two rows beside the room, which the DS screen shows as the scene raises the camera to the cave, and
-     * the zoomed out view had black corners there. */
+     * the zoomed out view had black corners there. Only rows they leave empty all along: a row with some tiles beside
+     * the room has the rest empty in the Steam release too (sky). The falling floating islands (location 0x1ee) have
+     * rows 0-3 of the right side mostly sky; filled from row 4, its ledge showed four times over. */
     int row0 = h, row1 = -1;
     for (int r = 0; r < h; r++) {
         int full = 1;
@@ -664,6 +666,9 @@ static void build_room(int own_tiles) {
     }
     for (int r = 0; r < h && row1 >= 0 && room.grid[1] && room.grid[2] && room.grid[3]; r++) {
         if (r >= row0 && r <= row1) continue;
+        int any = 0;
+        for (int c = 0; c < w && !any; c++) any = edge_cell(ext, w, h, r, c) == 1;
+        if (any) continue;
         int from = r < row0 ? row0 : row1;
         for (int c = 0; c < w; c++) {
             if (edge_cell(ext, w, h, r, c)) continue;
