@@ -640,11 +640,14 @@ int ws_view_span(int *x0, int *x1) {
     return 1;
 }
 
-/* Layer 1 moved off layer 0 by the scene, where it has edges: a layer 1 repeating into the margins (the Blackbird's
+/* Layer 1 moved off layer 0 sideways by the scene, where it has edges. Moved only up or down, the columns beside the
+ * room show its map past the room's sides, never the room: the falling floating islands (location 0x1ee) move layer 0
+ * 16 lines down off layer 1, and kept, BG2's map past the room showed a copy of the falling part beside the screen.
+ * A layer 1 repeating into the margins (the Blackbird's
  * clouds, location 0x16a) has none, and its drift is no move of the room's. Taken for one, the cells the edges leave
  * empty beside the plane kept BG2's ring: the plane's insides and half a fin beside the screen, where the Steam
  * release has the clouds. */
-int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && (layer_dc[1] || layer_dr[1]) && room_location() != 0x18d; }
+int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && layer_dc[1] && room_location() != 0x18d; }
 
 int ws_steam_repeat(int bg, int *x, int *y) {
     bg = ws_map_source(bg);
@@ -760,6 +763,10 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
      * parked tiles never show under the screen as the scene fades in. */
     if (room_location() == 0x1a7)
         for (int L = 1; L < 3; L++) bottom = bottom < (int)rt_r8(scroll + 0x1b + 2 * L) ? bottom : (int)rt_r8(scroll + 0x1b + 2 * L);
+    /* The falling floating islands (location 0x1ee): the bounds go 32 rows down, the map sky below row 12 but for
+     * the part that falls into row 13, and the Steam release's edges end at row 13. Shown, the rows below the screen
+     * had the sky under the island in the middle, land beside it. The view ends at row 12, the screen's bottom. */
+    if (room_location() == 0x1ee && bottom > 12) bottom = 12;
     int from = top, to = bottom;
     if (middle >= top && middle <= bottom && !void_row(scroll, tilesets, left, right, middle, 0)) {
         for (int r = middle - 1; r >= top; r--) {
