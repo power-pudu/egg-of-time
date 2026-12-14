@@ -1703,13 +1703,17 @@ static void fill_world_margins(int margin, int rows) {
             (io_get16(0x10 + 4 * L) & 511) != (x & 511) || (io_get16(0x12 + 4 * L) & 255) != (y & 255))
             continue;
         int own = x >> 4, left = (x + world_dx - margin) >> 3, right = (x + world_dx + SCREEN_W - 1 + margin) >> 3;
-        int own_top = y >> 4, own_bottom = (y + SCREEN_H - 1) >> 4;
+        /* The game's own rows by tile row: a metatile row the screen shows in part has its other half from the ring,
+         * where the game writes the rows below the screen. Zeal's floating island, its layer lowered by the scene as
+         * the Ocean Palace rises (layer 3 off the others' camera): the half row over the screen showed the island's
+         * underside in strips at the view's top. */
+        int own_top = y >> 3, own_bottom = (y + SCREEN_H - 1) >> 3;
         /* By tile column and row: zoomed out, a metatile may show at both edges of the ring, a tile of it at each. */
         for (int s = left; s <= right; s++) {
             int c = s >> 1, wc = (c % 0x60 + 0x60) % 0x60;
             for (int t = (y + world_dy - rows) >> 3; t <= (y + world_dy + SCREEN_H - 1 + rows) >> 3; t++) {
                 int r = t >> 1;
-                if (c >= own && c <= own + 16 && r >= own_top && r <= own_bottom) continue; /* the game's own */
+                if (c >= own && c <= own + 16 && t >= own_top && t <= own_bottom) continue; /* the game's own */
                 uint32_t id = rt_r8(map + (uint32_t)(r & 63) * 0x60 + (uint32_t)wc);
                 uint32_t e = sheet + ((id >> 4) * 2) * 64 + (id & 15) * 4 + (uint32_t)(t & 1) * 64 + (uint32_t)(s & 1) * 2;
                 put(L, s & 63, t & 31, (uint16_t)rt_r16(e));
