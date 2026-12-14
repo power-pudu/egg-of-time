@@ -369,22 +369,40 @@ static VideoStill still_at;
  * EGG_SHOT_MS ms (default 3000) starting EGG_SHOT_FROM ms after start (bring-up aid; EGG_SHOT_MS=1 captures
  * every presented frame). */
 /* Camera smoothing, one axis: the view is shown `lag` pixels from the camera of the frame on screen. A camera step
- * leaves the view where it was (the lag grows by the step), then the lag glides to 0, linearly, over the time the
- * camera took for its previous step: one game frame while walking (2 px a frame), four in a slow pan that moves
- * 1 px every fourth frame, so that pan advances a quarter pixel a frame instead of a pixel then three stops.
- * Longer gaps than VIDEO_GLIDE_FRAMES: the camera was at rest, the step glides over one frame. */
-typedef struct Glide { float from; uint64_t t0, dur, last_step; } Glide;
+ * leaves the view where it was (the lag grows by the step), then the lag goes to 0 at the camera's average speed:
+ * its steps over the last VIDEO_GLIDE_FRAMES frames (fewer since it set off from rest). Walking (2 px a frame) it
+ * goes at 2 px a frame; a slow pan of 1 px every fourth frame advances a quarter pixel a frame instead of a pixel
+ * then three stops. Spread over the gap before each step alone, a pan of uneven steps kept them: Zeal's palace
+ * (location 0x165) pans down by 2, 0, 1, 1 px a frame, which showed as a jump, a stop and two steps where it goes
+ * 1 px a frame on average. A step after a rest longer than VIDEO_GLIDE_FRAMES goes at its own size a frame. */
+enum { GLIDE_STEPS = VIDEO_GLIDE_FRAMES };
+typedef struct Glide {
+    float from, rate;                     /* the lag at t0, and how fast it goes to 0 (pixels a ns) */
+    uint64_t t0, last_step, began;        /* the last step; the step the camera set off with from rest */
+    uint64_t at[GLIDE_STEPS];             /* the recent steps' times, and their sizes */
+    int size[GLIDE_STEPS], n;
+} Glide;
 
 static float glide_lag(const Glide *g, uint64_t t) {
-    if (t >= g->t0 + g->dur) return 0;
-    return t <= g->t0 ? g->from : g->from * (1.0f - (float)(t - g->t0) / (float)g->dur);
+    if (t <= g->t0) return g->from;
+    float left = SDL_fabsf(g->from) - g->rate * (float)(t - g->t0);
+    return left <= 0 ? 0 : g->from < 0 ? -left : left;
 }
 
 static void glide_step(Glide *g, int step, uint64_t t, uint64_t period) {
     if (!step) return;
-    uint64_t frames = g->last_step && t > g->last_step ? (t - g->last_step + period / 2) / period : 0;
+    if (!g->last_step || t <= g->last_step || t - g->last_step > VIDEO_GLIDE_FRAMES * period + period / 2) g->began = t, g->n = 0;
     float lag = SDL_clamp(glide_lag(g, t) - (float)step, (float)-VIDEO_SLIDE_MAX, (float)VIDEO_SLIDE_MAX);
-    *g = (Glide){lag, t, (frames >= 1 && frames <= VIDEO_GLIDE_FRAMES ? frames : 1) * period, t};
+    memmove(g->at + 1, g->at, sizeof g->at - sizeof *g->at), memmove(g->size + 1, g->size, sizeof g->size - sizeof *g->size);
+    g->at[0] = t, g->size[0] = step, g->n = SDL_min(g->n + 1, GLIDE_STEPS);
+    /* The span the speed is taken over: the frames since setting off, the step's own frame with them. */
+    uint64_t span = SDL_clamp(t - g->began + period, period, (uint64_t)VIDEO_GLIDE_FRAMES * period);
+    int sum = 0;
+    for (int i = 0; i < g->n && t - g->at[i] < span; i++) sum += g->size[i];
+    g->from = lag, g->t0 = g->last_step = t;
+    g->rate = (float)SDL_abs(sum) / (float)span;
+    /* Steps that cancel out (a shake) leave no speed: the lag still goes within VIDEO_GLIDE_FRAMES frames. */
+    g->rate = SDL_max(g->rate, SDL_fabsf(lag) / (float)(VIDEO_GLIDE_FRAMES * period));
 }
 
 /* An even beat from ticks that come about every `period` but each a little early or late (the threads' wakeups: game
