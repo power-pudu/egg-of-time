@@ -1868,6 +1868,13 @@ static int ring_matches(const Engine *e, int top, int bottom) {
         }
         bad += miss > RING_MISS;
     }
+    /* A ring has its hole: the game's window leaves its centre out on the line through it. A capsule fitted as one
+     * (the rounded head of Lavos's beam rising from below the floating islands, 8 columns wide, a ring 8.5 and 6.3 about
+     * a centre it covers) went on below the screen as the ring's lower arc, a chevron under the head. */
+    int cl = (int)SDL_lroundf(e->ring_cy), cc = (int)SDL_lroundf(e->ring_cx);
+    if (e->ring_inner > 0 && cl >= top && cl <= bottom && cc >= 0 && cc < SCREEN_W)
+        for (int w = 0; w < 2; w++)
+            if ((e->ring_wins >> w & 1) && win_span(cl, w, &x[0], &x[1]) > 0 && cc >= x[0] && cc < x[1]) return 0;
     /* Nor past the shape's ends where the game leaves the screen's lines empty: there is no more of it. Lavos's beam
      * over the floating islands comes down with a rounded head, a capsule 25 lines tall, fitted as an ellipse taller
      * than it: its arc went on below the head on the empty lines, a chevron under a gap a line high. */
@@ -2516,6 +2523,10 @@ static int row_line(const Engine *e, int y) {
     /* Beyond the screen, a wave's rows go on with it (line_period); the windows there are the rays' or ring's own
      * (ray_span, ring_spans). A ring with a period of its own (band_period) keeps that. */
     if ((e->rays || (e->ring && !p)) && e->line_period && (y < 0 || y >= SCREEN_H)) return y < 0 ? (y % e->line_period + e->line_period) % e->line_period : y - (y - SCREEN_H + e->line_period) / e->line_period * e->line_period;
+    /* A ring's rows on the screen are their own lines, as the game draws them: taken as the band's nearest, the rows
+     * above a ring rising from the bottom took line 171's scroll, and the clouds' wave over the floating islands
+     * jumped for a frame. */
+    if (e->ring && y >= 0 && y < SCREEN_H) return y;
     if (e->ring) return y >= top && y < top + n ? y : p ? top + ((y - top) % p + p) % p : SDL_clamp(y, top, top + n - 1);
     /* Rays go on beyond their band only where the game blanks them; elsewhere a row is its own line, with what the
      * HDMA writes for it (Lavos's room, location 0x1a7: Schala's light, WIN0 from line 97 down, did not reach the
