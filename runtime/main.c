@@ -392,6 +392,13 @@ static float glide_lag(const Glide *g, uint64_t t) {
 static void glide_step(Glide *g, int step, uint64_t t, uint64_t period) {
     if (!step) return;
     if (!g->last_step || t <= g->last_step || t - g->last_step > VIDEO_GLIDE_FRAMES * period + period / 2) g->began = t, g->n = 0;
+    /* A step back against the last one (a shake) is shown as it is, as the DS screen shows it: averaged, the steps
+     * cancelled out, and the Ocean Palace's shake (location 0x182, a pixel either way) barely moved the view. */
+    if (g->n && (step > 0) != (g->size[0] > 0)) {
+        *g = (Glide){.t0 = t, .last_step = t, .began = t, .n = 1};
+        g->at[0] = t, g->size[0] = step; /* the next step back is the shake's too */
+        return;
+    }
     float lag = SDL_clamp(glide_lag(g, t) - (float)step, (float)-VIDEO_SLIDE_MAX, (float)VIDEO_SLIDE_MAX);
     memmove(g->at + 1, g->at, sizeof g->at - sizeof *g->at), memmove(g->size + 1, g->size, sizeof g->size - sizeof *g->size);
     g->at[0] = t, g->size[0] = step, g->n = SDL_min(g->n + 1, GLIDE_STEPS);

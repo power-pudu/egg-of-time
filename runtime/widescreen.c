@@ -2274,6 +2274,23 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
 
 /* How far a view of size + 2 * pad, around a camera's 0..size-1, moves to stay within the room's lo..hi-1, at the
  * ends it stops at (at_lo, at_hi); a room smaller than the view, stopping at both, is centred in it. */
+/* The camera's offset from its rest while it shakes, by axis: once it has stepped back against its last step within
+ * VIDEO_GLIDE_FRAMES frames, and as long as it stays within SHAKE_MAX of the place it rested at (still 4 frames, or
+ * where it went past that). Walking, it never steps back: 0. */
+enum { SHAKE_MAX = 4 };
+static int shake_off(int axis) {
+    static int last[2], rest[2], still[2], dir[2], since[2] = {99, 99};
+    static uint32_t frame[2];
+    int cam = room_view(axis), d = cam - last[axis];
+    if (frame[axis] == ws_frame) return since[axis] < 8 ? cam - rest[axis] : 0; /* once a frame */
+    frame[axis] = ws_frame, last[axis] = cam;
+    since[axis] = d && dir[axis] && (d > 0) != (dir[axis] > 0) ? 0 : (since[axis] < 99 ? since[axis] + 1 : 99);
+    if (d) dir[axis] = d;
+    still[axis] = d ? 0 : still[axis] + 1;
+    if (still[axis] >= 4 || abs(cam - rest[axis]) > SHAKE_MAX) rest[axis] = cam, since[axis] = 99;
+    return since[axis] < 8 ? cam - rest[axis] : 0;
+}
+
 static int view_shift(int lo, int hi, int size, int pad, int at_lo, int at_hi) {
     if (at_lo && at_hi && hi - lo <= size + 2 * pad) return (lo + hi - size) >> 1;
     return at_lo && lo + pad > 0 ? lo + pad : at_hi && hi - size - pad < 0 ? hi - size - pad : 0;
@@ -2347,13 +2364,17 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         int fills = fill && !repeat_bgs;
         if (fills) void_beyond_ends(&at_lo, &at_hi);
         if (left_room()) at_lo = 1, at_hi = 0;
-        if (ws_view_span(&lo, &hi)) next_x = view_shift(lo, hi, SCREEN_W, limit, at_lo, at_hi);
+        /* A shake moves the view with the camera, the shift kept as at the camera's rest: taken from the camera, the
+         * shift took the shake back off it at a room's end. The Ocean Palace (location 0x182) shakes the camera by a
+         * pixel either way at the room's right end, which the DS screen shows; zoomed out, the view held still. */
+        int sx = shake_off(0), sy = shake_off(1);
+        if (ws_view_span(&lo, &hi)) next_x = view_shift(lo + sx, hi + sx, SCREEN_W, limit, at_lo, at_hi);
         if (limit_rows && room_rows(&lo, &hi, &at_lo, &at_hi)) {
             /* Short only with nothing past both ends: in a cutscene the game can close the bounds round the screen
              * (Lavos's room after his fight, location 0x1a7: rows 3-14 of 0-17), the room going on past them. */
             int ends_void = at_lo && at_hi;
             if (!fills) at_lo = at_hi = 1;
-            next_y = view_shift(lo, hi, SCREEN_H, limit_rows, at_lo, at_hi);
+            next_y = view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
             short_room = ends_void && hi - lo < SCREEN_H + 2 * limit_rows;
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
