@@ -3390,6 +3390,11 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
      * window spans are then the HDMA table's for that line (the portal a monster of the Arena of the Ages comes back
      * through: a WIN0 disc showing only its swirl's sprites, 24 rows over them at the room's top end). */
     int vy = y + e->view_y, wy = e->view_y ? row_line(e, vy) : ly;
+    /* A BG's HDMA period (line_period) is its scroll's, not the windows': a row beyond the screen has the windows of
+     * the screen's nearest line. Lavos's beams over the floating islands (BG1 shown in WIN0, BG2's HDMA period 128
+     * lines): the rows above the screen, taken as lines 100-127, fell outside a beam ending at line 120, a gap over the
+     * screen's top, and inside one coming down from line 10, a piece of it at the view's top, cut off from it. */
+    if (e->line_period) wy = SDL_clamp(vy, 0, SCREEN_H - 1);
     int shifted = wy != ly && win_ext_on;
     if (e->track_top && y == SS_MAP_Y) {
         /* The marker as it last was belongs to its map: entering a house, the world map's pins and marker are gone
@@ -3770,6 +3775,11 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
      * window spans are then the HDMA table's for that line (the portal a monster of the Arena of the Ages comes back
      * through: a WIN0 disc showing only its swirl's sprites, 24 rows over them at the room's top end). */
     int vy = y + e->view_y, wy = e->view_y ? row_line(e, vy) : ly;
+    /* A BG's HDMA period (line_period) is its scroll's, not the windows': a row beyond the screen has the windows of
+     * the screen's nearest line. Lavos's beams over the floating islands (BG1 shown in WIN0, BG2's HDMA period 128
+     * lines): the rows above the screen, taken as lines 100-127, fell outside a beam ending at line 120, a gap over the
+     * screen's top, and inside one coming down from line 10, a piece of it at the view's top, cut off from it. */
+    if (e->line_period) wy = SDL_clamp(vy, 0, SCREEN_H - 1);
     int shifted = wy != ly && win_ext_on;
     if (e->track_top && y == SS_MAP_Y) {
         /* The marker as it last was belongs to its map: entering a house, the world map's pins and marker are gone
