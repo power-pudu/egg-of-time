@@ -1991,53 +1991,6 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     settle_room = here, settle_place = place;
     room_loaded = 0;
     int settled = settle >= ROOM_SETTLE;
-    if (one_screen) {
-        /* New bounds in the same map are no new room for what repeats: in Lavos's room (location 0x1a7) the scene
-         * narrows the bounds to rows 3..14 while BG3's ripples go on, and settling anew, the margins went black for
-         * 8 frames. A layer that repeated goes on repeating while it stays off its ring origin; back on it, it does so
-         * only once the room has settled (the Blackbird's hall: BG3 kept the wing's scroll for 3 frames, then went
-         * to its origin). */
-        if (place != repeat_room) seen = 0, repeat_room = place;
-        if (!bg_follows(2, scroll, 0) && bg_near(2, scroll, 0)) repeat_bgs = seen;
-    }
-    if (one_screen && bg_follows(2, scroll, 0)) {
-        static const int layer_of[4] = {2, -1, -1, 1}; /* BG1: priority tiles; BG2: the room itself */
-        static int off[4]; /* frames each BG has been off its ring origin */
-        for (int bg = 0; bg < 4; bg++) {
-            /* A BG on BG2's own map and tiles shows the room's layer 0, no layer of its own: after Magus's fight
-             * (location 0xac) the scene's wave leaves BG3 on BG2's map, off layer 1's ring origin; taken for a layer
-             * scrolling on its own, it repeated, and the Steam room edges went black for the rest of the scene. */
-            if (bg != 2 && on_bg2_map(bg)) {
-                off[bg] = 0;
-                continue;
-            }
-            int s = layer_of[bg] < 0 ? 0 : scrolls_alone(bg, scroll, layer_of[bg]);
-            /* Off its origin two frames running (DRIFT_STEPS): Dalton's beam (location 0x19e) moves BG0 to its effect
-             * map, scroll and ring origin a frame apart; taken for a layer moving on its own, it repeated, BG3 blended
-             * onto it with it, and the margins showed BG3's map beside the room until the room was left. */
-            off[bg] = s == 2 ? off[bg] + (off[bg] < DRIFT_STEPS) : 0;
-            /* Or seen drifting (below): the marble behind location 0x1c1's walkway,
-             * BG3 a row every 4 frames, was off its ring origin by two steps only after a second; till then the
-             * margins showed nothing beside the 4:3 view. */
-            int dr = bg == 3 ? drift & 1 : bg == 0 ? drift >> 1 & 1 : 0;
-            if (((off[bg] >= DRIFT_STEPS || dr) && settled) || ((s == 2 || settled) && s && (seen >> bg & 1))) repeat_bgs |= 1 << bg;
-        }
-        uint16_t bld = io_get16(0x50);
-        if (((bld >> 6) & 3) == 1 && (bld >> 8 & repeat_bgs)) repeat_bgs |= bld & 9; /* BG0, BG3 blended onto them */
-    }
-    /* Rooms whose layer scrolls on its own from the start: it repeats from the room's first frame, not once seen off
-     * its ring origin after the room settles (the Epoch's flight, 0x1b0: BG3's clouds start at VOFS 0, their origin,
-     * and for 6 frames of the fade-in the margins were black around the 4:3 picture). */
-    listed_bgs = 0;
-    if (one_screen)
-        for (size_t i = 0; i < sizeof repeat_rooms / sizeof *repeat_rooms; i++)
-            if (room_location() == repeat_rooms[i].location) repeat_bgs |= listed_bgs = repeat_rooms[i].bgs;
-    /* A layer scrolling on its own is no room layer, even while its scroll passes its ring origin (the stars of a
-     * one-screen battle room, every 256 frames for 12): moved by the view's shift then, it jumped up and back. */
-    view_bgs &= ~repeat_bgs;
-    /* Walking, the origins in RAM are a tile ahead of the frame's scroll for one frame at each tile: that frame shows
-     * a column or row the fill must have written too, so a BG a tile off is filled, by its own scroll. */
-    int ok0 = bg_on_layer(2, scroll, 0), ok1 = bg_on_layer(3, scroll, 1), ok2 = bg_on_layer(0, scroll, 2);
     /* Layers 1 and 2 drifting: BG3's or BG0's scroll moves against BG2's while the camera holds still (the sky behind
      * Azala's tower moves only with the camera; a shaking screen moves BG2 alike; seen from above, the Blackbird's
      * scene pans every BG, the clouds faster than BG2). Their own maps loop seamlessly: the
@@ -2093,6 +2046,55 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         }
     }
     prev_cam = last_cam, last_cam = cam, last_vofs[0] = vofs[0], last_vofs[1] = vofs[1], last_room_vofs = room_vofs;
+    if (one_screen) {
+        /* New bounds in the same map are no new room for what repeats: in Lavos's room (location 0x1a7) the scene
+         * narrows the bounds to rows 3..14 while BG3's ripples go on, and settling anew, the margins went black for
+         * 8 frames. A layer that repeated goes on repeating while it stays off its ring origin; back on it, it does so
+         * only once the room has settled (the Blackbird's hall: BG3 kept the wing's scroll for 3 frames, then went
+         * to its origin). */
+        if (place != repeat_room) seen = 0, repeat_room = place;
+        if (!bg_follows(2, scroll, 0) && bg_near(2, scroll, 0)) repeat_bgs = seen;
+    }
+    if (one_screen && bg_follows(2, scroll, 0)) {
+        static const int layer_of[4] = {2, -1, -1, 1}; /* BG1: priority tiles; BG2: the room itself */
+        static int off[4]; /* frames each BG has been off its ring origin */
+        for (int bg = 0; bg < 4; bg++) {
+            /* A BG on BG2's own map and tiles shows the room's layer 0, no layer of its own: after Magus's fight
+             * (location 0xac) the scene's wave leaves BG3 on BG2's map, off layer 1's ring origin; taken for a layer
+             * scrolling on its own, it repeated, and the Steam room edges went black for the rest of the scene. */
+            if (bg != 2 && on_bg2_map(bg)) {
+                off[bg] = 0;
+                continue;
+            }
+            int s = layer_of[bg] < 0 ? 0 : scrolls_alone(bg, scroll, layer_of[bg]);
+            /* Off its origin two frames running (DRIFT_STEPS): Dalton's beam (location 0x19e) moves BG0 to its effect
+             * map, scroll and ring origin a frame apart; taken for a layer moving on its own, it repeated, BG3 blended
+             * onto it with it, and the margins showed BG3's map beside the room until the room was left. */
+            off[bg] = s == 2 ? off[bg] + (off[bg] < DRIFT_STEPS) : 0;
+            /* Or seen drifting (above): the marble behind location 0x1c1's walkway,
+             * BG3 a row every 4 frames, was off its ring origin by two steps only after a second; till then the
+             * margins showed nothing beside the 4:3 view. Drifting is no scroll left from the last room, which jumps
+             * into place once, so it does not wait for the room to settle: climbing out to the Blackbird's deck
+             * (location 0x16c), the clouds were black beyond the 4:3 view for the first 6 frames of the fade in. */
+            int dr = bg == 3 ? drift & 1 : bg == 0 ? drift >> 1 & 1 : 0;
+            if ((off[bg] >= DRIFT_STEPS && settled) || dr || ((s == 2 || settled) && s && (seen >> bg & 1))) repeat_bgs |= 1 << bg;
+        }
+        uint16_t bld = io_get16(0x50);
+        if (((bld >> 6) & 3) == 1 && (bld >> 8 & repeat_bgs)) repeat_bgs |= bld & 9; /* BG0, BG3 blended onto them */
+    }
+    /* Rooms whose layer scrolls on its own from the start: it repeats from the room's first frame, not once seen off
+     * its ring origin after the room settles (the Epoch's flight, 0x1b0: BG3's clouds start at VOFS 0, their origin,
+     * and for 6 frames of the fade-in the margins were black around the 4:3 picture). */
+    listed_bgs = 0;
+    if (one_screen)
+        for (size_t i = 0; i < sizeof repeat_rooms / sizeof *repeat_rooms; i++)
+            if (room_location() == repeat_rooms[i].location) repeat_bgs |= listed_bgs = repeat_rooms[i].bgs;
+    /* A layer scrolling on its own is no room layer, even while its scroll passes its ring origin (the stars of a
+     * one-screen battle room, every 256 frames for 12): moved by the view's shift then, it jumped up and back. */
+    view_bgs &= ~repeat_bgs;
+    /* Walking, the origins in RAM are a tile ahead of the frame's scroll for one frame at each tile: that frame shows
+     * a column or row the fill must have written too, so a BG a tile off is filled, by its own scroll. */
+    int ok0 = bg_on_layer(2, scroll, 0), ok1 = bg_on_layer(3, scroll, 1), ok2 = bg_on_layer(0, scroll, 2);
     /* BG3 kept on layer 1's ring origin since the room came, every frame: drifting so, it is the game moving layer 1's
      * own camera, streaming the rows it shows (ws_streamed_bgs). */
     static uint32_t on_l1_room;
