@@ -670,8 +670,15 @@ static void build_room(int own_tiles) {
         for (int c = 0; c < w && !any; c++) any = edge_cell(ext, w, h, r, c) == 1;
         if (any) continue;
         int from = r < row0 ? row0 : row1;
+        /* Not beside a room column that is empty there too (sky in the room as beside it): the tidal wave's beach
+         * (location 0x1ed) has its top rows sky across, and filled from the first full row, its ledges stood four
+         * times over above the wave, and the cliff beside it in a column of copies. */
+        int rl = room.left + room.xoff, rr = room.right + room.xoff, sky[2] = {1, 1};
+        for (int plane = 0; plane < 4; plane++)
+            for (int i = 0; i < 2; i++)
+                if (le16(ext + 2 + 2 * ((size_t)plane * w * h + (size_t)r * w + (i ? rr : rl)))) sky[i] = 0;
         for (int c = 0; c < w; c++) {
-            if (edge_cell(ext, w, h, r, c)) continue;
+            if (edge_cell(ext, w, h, r, c) || sky[c > rr]) continue;
             first = c < first ? c : first, last = c > last ? c : last;
             for (int b = 1; b < 4; b++)
                 for (int k = 0; k < 4; k++)

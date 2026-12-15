@@ -80,6 +80,7 @@ static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn furth
 /* The Steam release's room edges (steam_edges.c), this frame: they are ready for the room (and Import extended maps is on),
  * the BGs that show them (the filled layers' BGs but BG0), and by BG the world pixel at the screen's top-left. */
 static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
+static int l1_moved, l1_ox, l1_oy; /* layer 1 off layer 0's ring origin, and BG3's place in the world then */
 static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
 static int listed_bgs; /* the BGs repeat_rooms repeats in this room */
 
@@ -605,13 +606,10 @@ static int view_outside(uint32_t scroll) {
     return x < 0 || y < 0 || x >= map_w || y >= map_h ? OUTSIDE_FRAMES : 1;
 }
 
-int ws_room_span(int *x0, int *x1) {
-    if (!ss_in_field() || outside_frames >= OUTSIDE_FRAMES) return 0;
-    uint32_t scroll = rt_r32(SCROLL);
-    if (!ram_ptr(scroll)) return 0;
-    /* The room's bounds in the map, metatiles (16 px), inclusive: left +0x16, right +0x17 (top +0x18, bottom
-     * +0x19); the camera stays within them. The map can hold more than the room (neighbouring rooms beside a
-     * house's), and wraps at its masks. */
+/* The room's columns, left..right in metatiles (16 px), inclusive: its bounds in the map, left +0x16, right +0x17
+ * (top +0x18, bottom +0x19); the camera stays within them. The map can hold more than the room (neighbouring rooms
+ * beside a house's), and wraps at its masks. 0 when there is none. */
+static int room_columns(uint32_t scroll, int *l, int *r) {
     int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17);
     static int narrow = -1;      /* the narrow room's right bound, -1: none */
     static uint32_t narrow_print; /* and its room_print */
@@ -621,7 +619,15 @@ int ws_room_span(int *x0, int *x1) {
         if (room_location() == narrow_rooms[i].location) narrow = narrow_rooms[i].right, narrow_print = print, found = 1;
     if (!found && print != narrow_print) narrow = -1;
     if (narrow >= 0 && right > narrow) right = narrow;
-    if (right < left) return 0;
+    *l = left, *r = right;
+    return right >= left;
+}
+
+int ws_room_span(int *x0, int *x1) {
+    if (!ss_in_field() || outside_frames >= OUTSIDE_FRAMES) return 0;
+    uint32_t scroll = rt_r32(SCROLL);
+    int left, right;
+    if (!ram_ptr(scroll) || !room_columns(scroll, &left, &right)) return 0;
     /* The view's left in the map: the camera's (BG0's scroll can move on its own, an animated layer). */
     int view = room_view(0);
     *x0 = left * 16 - view;
@@ -652,7 +658,8 @@ int ws_layers_apart(void) { return steam_ready && !own_l1 && (steam_bgs & 8) && 
 int ws_steam_repeat(int bg, int *x, int *y) {
     bg = ws_map_source(bg);
     if (!steam_ready || !(steam_repeat >> bg & 1)) return 0;
-    *x = steam_ox[2], *y = steam_oy[2]; /* its own scroll is its drift: the room's place is layer 0's */
+    if (bg == 3 && l1_moved) *x = l1_ox, *y = l1_oy; /* layer 1 moving on its own camera: where it is */
+    else *x = steam_ox[2], *y = steam_oy[2]; /* its own scroll is its drift: the room's place is layer 0's */
     return 1;
 }
 
@@ -1887,11 +1894,14 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* So does a battle effect on a 512x512 map (the room's are 512x256 rings), drawn where the game's screen has its
      * target: Frog's Water at a room's end fell beside the enemy, on the party. */
     for (int bg = 0; bg < 4; bg++) view_bgs |= ((io_get16(0x08 + 2 * bg) >> 14) == 3) << bg;
-    int x0, x1;
+    int cl, cr;
     /* One screen wide, wherever the camera is: a shaking screen moves it a pixel or two (Lavos's room, location 0x1d3,
      * the party defeated: at x 1 the room spanned -1..255, what repeated was forgotten for that frame and, BG3's
-     * scroll passing its ring origin, not taken up again; the margins went black and back, the view narrowing). */
-    int one_screen = ws_room_span(&x0, &x1) && x1 - x0 == SCREEN_W;
+     * scroll passing its ring origin, not taken up again; the margins went black and back, the view narrowing). Also
+     * with the camera outside the bounds for good: the tidal wave (location 0x1ed) shows the map below a room one
+     * screen wide, its wave on BG3 scrolling on its own, and its map's other half, old rows of the room, stood beside
+     * the screen. */
+    int one_screen = room_columns(scroll, &cl, &cr) && (cr - cl + 1) * 16 == SCREEN_W;
     /* A room's first frames: the game sets the layers' scroll a few frames after the bounds (entering the
      * Blackbird's hall from its wing, BG3 kept the wing's VOFS 403 for 3 frames, then went to 0 with the camera
      * still). Taken for a layer scrolling on its own (repeat_bgs, drift below), BG3 was neither filled nor moved
@@ -2171,6 +2181,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         steam_ox[bg] = (c0 + (L == 1 ? dc1 : 0)) * 8 + fine + vx, steam_oy[bg] = (r0 + (L == 1 ? dr1 : 0)) * 8 + vfine + vy;
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
     }
+    /* Layer 1 on BG3 moving down its map on its own (its ring origin streamed off layer 0's: the tidal wave, location
+     * 0x1ed, rolling in as BG3 scrolls down the room map's wave) is where its edges are: repeating into the margins,
+     * the Steam release's layer 1 beside it went by layer 0's place, and its sky there cut boxes out of the wave. */
+    int h3 = io_get16(0x1c), v3 = io_get16(0x1e);
+    l1_moved = dc1 || dr1;
+    l1_ox = (camc + ((((h3 >> 3) - rt_r8(scroll + 0x90) + 1) & 63) - 1) + dc1) * 8 + (h3 & 7) + bg_shift(3, 0, view_x);
+    l1_oy = (camr + ((((v3 >> 3) - rt_r8(scroll + 0x91) + 1) & 31) - 1) + dr1) * 8 + (v3 & 7) + bg_shift(3, 1, view_y);
     /* BG1 held still while the scene scrolls layer 0 alone (location 0x18d): off layer 0's ring origin, it is not
      * filled, but its edges (the Steam release's ground beside the room is mostly priority tiles) go where it shows
      * the world, BG2's place as far off as BG1's scroll went from BG2's. Without them the ground beside the screen
