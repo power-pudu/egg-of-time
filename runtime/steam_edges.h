@@ -26,7 +26,7 @@ int se_has(const char *name);
  * room's metatile table in RAM (layers 0-1, 2x2 tiles of 3 bytes) and BG2's tile data in VRAM (the room's tiles).
  * metatiles and tiles hold the room's own (in_ram) or the next location's, set ahead of its room: the edges then
  * are the Steam release's pictures. Returns 1 while edges are ready for it. */
-int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr, int in_ram);
+int se_room(int location, int left, int right, int top, int bottom, uint32_t metatiles, uint32_t chr, int in_ram);
 
 /* The world columns the view may show, x0..x1-1 (pixels): the room's, and the edges' past a bound that is the map's
  * side. */

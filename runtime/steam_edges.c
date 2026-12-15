@@ -363,6 +363,7 @@ enum { SLOTS = 6, SET_SIZE = 128 * 64 }; /* a chip set: 128 tiles of 8x8, one co
 static struct {
     int location, left, right;
     uint32_t metatiles, chr;
+    int top, bottom;     /* its rows, as last seen in its own location */
     int held;            /* frames the room has held */
     int built, ready;    /* built: 1 from the Steam pixels, 2 with the room's tiles too; ready: it has edges */
     int w, h, xoff;      /* cells, and the columns left of the map's column 0 */
@@ -715,20 +716,27 @@ static int fits(int location, int right) {
     return answer;
 }
 
-int se_room(int location, int left, int right, uint32_t metatiles, uint32_t chr, int in_ram) {
+int se_room(int location, int left, int right, int top, int bottom, uint32_t metatiles, uint32_t chr, int in_ram) {
     if (!se_available()) return 0;
+    int asked = location;
     /* Leaving a room, the game sets the next scene's location some frames before its room (the Telepod's room, 0x8,
      * read the fair's 0x1b7 for 15 frames): a location whose edges do not fit the room on screen is not its own, and
      * the room keeps its edges. Taken for the room, the fair's 48-column map was laid against the Telepod's 16
-     * columns, its strip far beyond the screen, and the sides went black until the fade. */
-    if (location != room.location && left == room.left && right == room.right && metatiles == room.metatiles && chr == room.chr &&
-        !fits(location, right))
+     * columns, its strip far beyond the screen, and the sides went black until the fade. Not with other rows: that is
+     * another room, whose own edges do not fit it. The Blackbird's deck (location 0x16c, rows 32..47) has the columns
+     * and tile buffers of the cell the party climbs out of (0x173, rows 1..14), kept the cell's edges, and the clouds
+     * beside it had a black stripe. */
+    if (location != room.location && left == room.left && right == room.right && top == room.top && bottom == room.bottom &&
+        metatiles == room.metatiles && chr == room.chr && !fits(location, right))
         location = room.location;
     if (location != room.location || left != room.left || right != room.right || metatiles != room.metatiles || chr != room.chr) {
         forget_room();
         room.location = location, room.left = left, room.right = right, room.metatiles = metatiles, room.chr = chr;
         room.held = 0, room.built = 0;
     }
+    /* A scene can change the rows in the same room. Not from the frame the next room's rows are in with this location
+     * still held (in_ram 0). */
+    if (asked == location && in_ram) room.top = top, room.bottom = bottom;
     if (room.held < SETTLE_FRAMES) room.held++;
     /* The room's tiles only while they are its own: Lavos's warp after Magus's fight (0xac) loads the prehistoric
      * mountain's (0x10f) metatiles and tiles under the hall still on screen, and drawn with them, the hall's edges

@@ -2427,7 +2427,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         int loc = room_location(), left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17);
         uint32_t key = (uint32_t)left ^ (uint32_t)right << 8 ^ rt_r32(tilesets + 0xc) ^ chr;
         if (shown_held == loc || key != shown_key || shown_loc < 0) shown_loc = loc, shown_key = key;
-        steam_ready = se_room(shown_loc, left, right, rt_r32(tilesets + 0xc), chr, shown_loc == loc);
+        steam_ready = se_room(shown_loc, left, right, rt_r8(scroll + 0x18), rt_r8(scroll + 0x19), rt_r32(tilesets + 0xc), chr, shown_loc == loc);
     }
     fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);
