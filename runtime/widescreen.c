@@ -562,17 +562,24 @@ static int room_view(int axis) {
  * fade while the End of Time still showed: as a narrow room its view jumped 488 px and its BGs repeated into the
  * margins, the map scrambled. A new location counts once the room (room_print) differs from the one the location
  * shown was taken in (the room may change before or after the location), or after LOCATION_WAIT frames (a location
- * in the same room); the first one seen (a state loaded) at once. */
+ * in the same room); the first one seen (a state loaded) at once. The print compared with is the room's as it last
+ * held for ROOM_HOLD frames in that location, not as the location was taken: a room loaded over two frames, or whose
+ * bounds or first map row a scene changed since, differed from it for the whole visit, so the next location counted
+ * at once on leaving and the room jumped sideways as it faded, laid out as the next one (#67). A room changed before
+ * its location is newer than that. */
 #define LOCATION_WAIT 60 /* frames */
+#define ROOM_HOLD 30
 static uint32_t ws_frame;
 static int room_location(void) {
     static int last, shown;
-    static uint32_t shown_print, changed_at;
+    static uint32_t shown_print, changed_at, held_print, held_since;
     uint32_t scroll = rt_r32(SCROLL);
     int loc = rt_r16(LOCATION);
     uint32_t print = ram_ptr(scroll) ? room_print(scroll) : 0;
     if (!last) last = shown = loc, shown_print = print;
     if (loc != last) last = loc, changed_at = ws_frame;
+    if (print != held_print) held_print = print, held_since = ws_frame;
+    if (shown == loc && ws_frame - held_since >= ROOM_HOLD) shown_print = print;
     if (shown != loc && (print != shown_print || ws_frame - changed_at >= LOCATION_WAIT)) shown = loc, shown_print = print;
     return shown;
 }
@@ -582,7 +589,9 @@ static int room_location(void) {
 int ws_elevator(void) { return room_location() == 0x7f; }
 
 /* The room is one of left_rooms, and stays one while it holds (room_print): leaving the Blackbird's wing, the
- * location reads the next scene's (0x16e) for a few frames, and the view went back to the middle. */
+ * location reads the next scene's (0x16e) for a few frames, and the view went back to the middle. Nor before it is on
+ * screen (room_location): climbing out of the Blackbird's cell (0x173), the location reads the wing's for the 14
+ * frames of the fade, and the cell jumped 37 px to the left (#67). */
 static int left_room(void) {
     static int held;
     static uint32_t held_print;
@@ -590,7 +599,7 @@ static int left_room(void) {
     if (!ram_ptr(scroll)) return held = 0;
     uint32_t print = room_print(scroll);
     for (size_t i = 0; i < sizeof left_rooms / sizeof *left_rooms; i++)
-        if (rt_r16(LOCATION) == left_rooms[i]) return held = 1, held_print = print, 1;
+        if (room_location() == left_rooms[i]) return held = 1, held_print = print, 1;
     return held = held && print == held_print;
 }
 
