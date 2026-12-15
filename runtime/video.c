@@ -3141,6 +3141,12 @@ static void objline_clear(ObjLine *ol, int width) {
     memset(ol->hd.src, 0, w * sizeof *ol->hd.src), memset(ol->hd.pal, 0, w);
 }
 
+/* Column x is one of the screen's SIDE_COLS side columns. Looked for at the view's columns and at the game's own, which
+ * the view's shift at a room's end moves: on the Blackbird's deck (location 0x16c), looked at from its left end, the
+ * plane covers the view's left side and the room ends before its right one, so at 95% and 100% the clouds never
+ * counted as shown and the view was black beyond the room. */
+static int side_col(int x) { return (x >= 0 && x < SIDE_COLS) || (x >= SCREEN_W - SIDE_COLS && x < SCREEN_W); }
+
 /* A column of the edges with nothing on any layer, over a black backdrop: it shows the void's colour as beyond the
  * room. The Steam release leaves the top and bottom rows beside the Blackbird's cell (location 0x173) empty, black
  * bars in the dark green the room's own map has around it. */
@@ -3420,10 +3426,10 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && (o->ui[x] == 2 || front);
         if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
             ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
-        if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
+        if (!pass && !side && !margin_kept && (side_col(wx) || side_col(vx))) { /* what the screen shows of each BG (repeat_bgs) */
             if (layer[0] < 4) acc->shown |= (uint8_t)(1 << layer[0]);
             if (layer[1] < 4 && blended) acc->shown |= (uint8_t)(1 << layer[1]);
-            if (!beyond && !gap && layer[0] != 4) {
+            if (side_col(wx) && !beyond && !gap && layer[0] != 4) {
                 if (!acc->void_now) acc->void_col = dst[x];
                 acc->void_now |= (uint8_t)(1 | (dst[x] != acc->void_col) << 1);
             }
@@ -4285,10 +4291,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (pass == 2) ui_stays[y * VIDEO_LINE_MAX + x] = dst[x] && !still && (o->ui[x] == 2 || front);
             if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
                 ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
-            if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
+            if (!pass && !side && !margin_kept && (side_col(wx) || side_col(vx))) { /* what the screen shows of each BG (repeat_bgs) */
                 if (layer[0] < 4) e->shown_now |= (uint8_t)(1 << layer[0]);
                 if (layer[1] < 4 && blended) e->shown_now |= (uint8_t)(1 << layer[1]);
-                if (!beyond && !gap && layer[0] != 4) {
+                if (side_col(wx) && !beyond && !gap && layer[0] != 4) {
                     if (!e->void_now) e->void_now_col = dst[x];
                     e->void_now |= (uint8_t)(1 | (dst[x] != e->void_now_col) << 1);
                 }
