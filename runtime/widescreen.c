@@ -82,7 +82,7 @@ static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn furth
 /* The Steam release's room edges (steam_edges.c), this frame: they are ready for the room (and Import extended maps is on),
  * the BGs that show them (the filled layers' BGs but BG0), and by BG the world pixel at the screen's top-left. */
 static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
-static int l1_moved, l1_ox, l1_oy; /* layer 1 off layer 0's ring origin, and BG3's place in the world then */
+static int l1_moved, l1_ox, l1_oy; /* layer 1 on its own camera, off layer 0's place, and BG3's place in the world then */
 static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
 static int listed_bgs; /* the BGs repeat_rooms repeats in this room */
 
@@ -2258,9 +2258,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     }
     /* Layer 1 on BG3 moving down its map on its own (its ring origin streamed off layer 0's: the tidal wave, location
      * 0x1ed, rolling in as BG3 scrolls down the room map's wave) is where its edges are: repeating into the margins,
-     * the Steam release's layer 1 beside it went by layer 0's place, and its sky there cut boxes out of the wave. */
+     * the Steam release's layer 1 beside it went by layer 0's place, and its sky there cut boxes out of the wave.
+     * So from its first pixel (ws_streamed_bgs), before its origin is a tile off: looked up at layer 0's place till
+     * then, the wave's top beside the screen held still for 8 rows as the rest of it rose. */
     int h3 = io_get16(0x1c), v3 = io_get16(0x1e);
-    l1_moved = dc1 || dr1;
+    l1_moved = dc1 || dr1 || ws_streamed_bgs();
     l1_ox = (camc + ((((h3 >> 3) - rt_r8(scroll + 0x90) + 1) & 63) - 1) + dc1) * 8 + (h3 & 7) + bg_shift(3, 0, view_x);
     l1_oy = (camr + ((((v3 >> 3) - rt_r8(scroll + 0x91) + 1) & 31) - 1) + dr1) * 8 + (v3 & 7) + bg_shift(3, 1, view_y);
     /* BG3 streamed by the game (ws_streamed_bgs): the rows above the screen are layer 1's map there, written into the
