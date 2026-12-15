@@ -491,7 +491,7 @@ static const struct { uint16_t location; uint8_t right; } narrow_rooms[] = {
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
- * at 32 for the whole scene: its bottom rows streaks of the ground's edge, its top the moon's tiles in black corners. */
+ * at 32 for the whole scene (CAMERA's rows): its bottom rows streaks of the ground's edge, its top the moon's tiles in black corners. */
 static const struct { uint16_t location; int16_t y0, y1; } art_rows_rooms[] = {
     {0x18d, 32, 224},
 };
@@ -762,6 +762,23 @@ static void void_beyond_ends(int *left_void, int *right_void) {
  * reaches: a void row coming into reach as the camera moved cut the rows there at once, and the view, centred on a
  * room smaller than it, jumped by half of it (the camera wiggled walking down a hall, location 0x1e8). *top_void, *bottom_void (when not NULL): beyond that end of
  * the rows is the void (between rooms, or the map beyond the bounds). */
+/* Rooms with art only in some rows (art_rows_rooms): the rows y0..y1 (from the view's top) keep within it, though
+ * never inside the 192 rows the game draws. The art's rows are the camera's: as Giga Gaia's battle starts the ground
+ * slides 256 px down layer 0's map with the camera held at 32, and taken from the view (layer 0's place) the rows above
+ * the screen showed the ground's top again over the sky. The ground goes on below the screen there, where the view
+ * then goes. */
+static void art_rows(int view, int *y0, int *y1) {
+    for (size_t i = 0; i < sizeof art_rows_rooms / sizeof *art_rows_rooms; i++)
+        if (room_location() == art_rows_rooms[i].location) {
+            int cam = (int16_t)rt_r16(CAMERA + 2);
+            int a0 = art_rows_rooms[i].y0 - cam, a1 = view != cam ? SCREEN_H + 2 * field_rows : art_rows_rooms[i].y1 - cam;
+            if (a0 > 0) a0 = 0;
+            if (a1 < SCREEN_H) a1 = SCREEN_H;
+            *y0 = *y0 > a0 ? *y0 : a0;
+            *y1 = view != cam ? a1 : *y1 < a1 ? *y1 : a1;
+        }
+}
+
 static int above_top; /* room_rows: the view is above the bounds' top, where a scene panned it */
 static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     above_top = 0;
@@ -809,6 +826,7 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     int last = rt_r8(scroll + 0x1b); /* layer 0's map rows - 1 (metatiles) */
     if (top_void) *top_void = from > top || top == 0 || void_row(scroll, tilesets, left, right, top - 1, 1);
     if (bottom_void) *bottom_void = to < bottom || bottom >= last || void_row(scroll, tilesets, left, right, bottom + 1, 1);
+    art_rows(view, y0, y1);
     return 1;
 }
 
@@ -839,13 +857,7 @@ int ws_room_rows(int *y0, int *y1) {
         if (void_row(scroll, tilesets, left, right, r, 1)) break;
         *y1 = (r + 1) * 16 - view;
     }
-    for (size_t i = 0; i < sizeof art_rows_rooms / sizeof *art_rows_rooms; i++)
-        if (room_location() == art_rows_rooms[i].location) {
-            int a0 = art_rows_rooms[i].y0 - view, a1 = art_rows_rooms[i].y1 - view;
-            if (a0 > 0) a0 = 0;
-            if (a1 < SCREEN_H) a1 = SCREEN_H;
-            *y0 = *y0 > a0 ? *y0 : a0, *y1 = *y1 < a1 ? *y1 : a1;
-        }
+    art_rows(view, y0, y1);
     /* The falling floating islands (location 0x1ee): the camera is 7 lines below the map's top, and as the islands
      * fall the game rewrites layer 1's first tile row with bits of their cliff tops, which only the screen's top line
      * shows. Shown above the screen, they stood as a broken edge over the second island. The view starts at the
