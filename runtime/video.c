@@ -865,6 +865,44 @@ static void bg_radial_kept_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint1
     if (x0 < x1) bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
 }
 
+/* The margins of a picture fixed to the screen: the screen reflected (mirror_bg), or its edge columns (overlay_bgs). */
+static void picture_sides(const Engine *e, int bg, uint16_t hofs, uint16_t *out, HdLine *hd) {
+    int m = e->margin, h = hofs & 7; /* at the picture's own sides, which a shaking screen moves by a few columns */
+    if (hofs & 0x1F8) return;
+    if (e->mirror_bg >> bg & 1) {
+        for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
+        for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
+    }
+    if (e->overlay_bgs >> bg & 1) {
+        for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m - h);
+        for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + SCREEN_W - 1 - h);
+    }
+}
+
+/* On a text box's lines, the margins of a picture fixed to the screen: the picture's own there too (as the frame
+ * started, the box in its BG on the screen's columns). Its map past the screen holds what the game never shows: in the
+ * Blackbird's cell (location 0x173) the dimming blended over the room has opaque black there, dark boxes beside the
+ * text box. 0: not such a picture. */
+static int box_picture_sides(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
+    static uint16_t line_by[2][VIDEO_LINE_MAX];
+    static HdLine hd_by[2];
+    uint16_t *line = line_by[e->id];
+    HdLine *lhd = hd ? &hd_by[e->id] : NULL;
+    const uint16_t *f = e->frame_bg[bg];
+    int m = e->margin, right = m + SCREEN_W;
+    if (!((e->mirror_bg | e->overlay_bgs) >> bg & 1) || (e->frame_solid >> bg & 1)) return 0;
+    memset(line, 0, (size_t)(right + m) * sizeof *line);
+    if (lhd) memset(lhd->src, 0, (size_t)(right + m) * sizeof *lhd->src), memset(lhd->pal, 0, (size_t)(right + m));
+    bg_text_cols(e, bg, y, dispcnt, f[0], f[1], f[2], -m, SCREEN_W + m, line, lhd);
+    picture_sides(e, bg, f[1], line, lhd);
+    memcpy(out, line, (size_t)m * sizeof *out), memcpy(out + right, line + right, (size_t)m * sizeof *out);
+    if (lhd) {
+        memcpy(hd->src, lhd->src, (size_t)m * sizeof *hd->src), memcpy(hd->src + right, lhd->src + right, (size_t)m * sizeof *hd->src);
+        memcpy(hd->pal, lhd->pal, (size_t)m), memcpy(hd->pal + right, lhd->pal + right, (size_t)m);
+    }
+    return 1;
+}
+
 /* Text BG bg's line y, in two steps: BG_COLS fetches its columns (bg_text_cols: queued while bg_batch_on), BG_REST
  * does what reads them (copies into the margins) and the radial pictures, whole. Run as BG_COLS for each BG, then
  * bg_batch_run, then BG_REST, the line's columns are fetched in one hand-off; the choices made are the same in both
@@ -909,17 +947,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
                 copy_col(out, hd, k, m + ((k - m) & 7)), copy_col(out, hd, m + SCREEN_W + k, m + ((SCREEN_W + k) & 7));
             return;
         }
-        if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
-            /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
-            int h = hofs & 7;
-            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
-            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
-        }
-        if (m && (e->overlay_bgs >> bg & 1) && !(hofs & 0x1F8)) {
-            int h = hofs & 7; /* its own sides, as reflected */
-            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m - h);
-            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + SCREEN_W - 1 - h);
-        }
+        if (m) picture_sides(e, bg, hofs, out, hd);
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
         }
@@ -933,7 +961,9 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         for (int k = 0; k < m; k++) copy_col(out, hd, k, m), copy_col(out, hd, m + SCREEN_W + k, m + SCREEN_W - 1);
         return;
     }
-    if (cols && margin_bg(e, bg) && frame_shown(e, bg)) {
+    if (margin_bg(e, bg) && frame_shown(e, bg)) {
+        if (rest && box_picture_sides(e, bg, y, dispcnt, out, hd)) return; /* over the map's columns, drawn by now */
+        if (!cols) return;
         const uint16_t *f = e->frame_bg[bg];
         int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
         bg_text_cols(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
@@ -979,17 +1009,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
         bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
-        if (m && (e->mirror_bg >> bg & 1) && !(hofs & 0x1F8)) {
-            /* Reflected at the picture's own sides, which a shaking screen moves by a few columns (hofs). */
-            int h = hofs & 7;
-            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m + (-1 - x - 2 * h));
-            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + (2 * SCREEN_W - 1 - x - 2 * h));
-        }
-        if (m && (e->overlay_bgs >> bg & 1) && !(hofs & 0x1F8)) {
-            int h = hofs & 7; /* its own sides, as reflected */
-            for (int x = -m; x < -h; x++) copy_col(out, hd, m + x, m - h);
-            for (int x = SCREEN_W - h; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + SCREEN_W - 1 - h);
-        }
+        if (m) picture_sides(e, bg, hofs, out, hd);
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
         }
@@ -1003,6 +1023,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         return;
     }
     if (margin_bg(e, bg) && frame_shown(e, bg)) {
+        if (box_picture_sides(e, bg, y, dispcnt, out, hd)) return;
         const uint16_t *f = e->frame_bg[bg];
         int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
         bg_text_cols_ref(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
@@ -2884,6 +2905,8 @@ static int room_bld_seen[2];
  * theirs not even that. The Telepod's room (0x8) has its warp swirl drifting on BG0 under the room; its ring beside
  * the screen, never written by the game, showed through the holes of the Steam release's trees, single pixels
  * moving every 16 rows. A layer repeating in front of them (a fog drifting over a room) goes on. */
+static uint8_t steam_edge[VIDEO_LINE_MAX]; /* this line's columns that are the edges' (steam_line) */
+
 /* Each run of the edges' columns mirrors the room's adjacent columns (ping-ponging if the run is wider than the room),
  * so dappled blended layers like tree shadows keep their texture instead of smearing 1-px gaps into horizontal seams;
  * a run with no room column beside it is cleared. */
@@ -2923,7 +2946,7 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
 static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept,
                            uint16_t (*under)[VIDEO_LINE_MAX], int under_bgs) {
     int m = e->margin, width = SCREEN_W + 2 * m;
-    static uint8_t edge[VIDEO_LINE_MAX]; /* the column is the edges' */
+    uint8_t *edge = steam_edge;
     int drawn = 0;                       /* the BGs they are drawn on */
     memset(edge, 0, (size_t)width);
     for (int bg = 1; bg < 4; bg++) {
@@ -3004,7 +3027,7 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
 static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept,
                        uint16_t (*under)[VIDEO_LINE_MAX], int under_bgs) {
     int m = e->margin, width = SCREEN_W + 2 * m;
-    static uint8_t edge[VIDEO_LINE_MAX]; /* the column is the edges' */
+    uint8_t *edge = steam_edge;
     int drawn = 0;                       /* the BGs they are drawn on */
     memset(edge, 0, (size_t)width);
     int apart = ws_layers_apart();
@@ -3118,6 +3141,13 @@ static void objline_clear(ObjLine *ol, int width) {
     memset(ol->hd.src, 0, w * sizeof *ol->hd.src), memset(ol->hd.pal, 0, w);
 }
 
+/* A column of the edges with nothing on any layer, over a black backdrop: it shows the void's colour as beyond the
+ * room. The Steam release leaves the top and bottom rows beside the Blackbird's cell (location 0x173) empty, black
+ * bars in the dark green the room's own map has around it. */
+static int edge_gap(const Engine *e, const uint8_t *edge, int x, int top, uint16_t color) {
+    return edge && edge[x] && top == 5 && !(color & 0x7FFF) && !e->repeat_bgs;
+}
+
 /* A line's pass, for mixing its columns in strips (mix_strip): what the pixel loop reads that is the line's, and
  * where each chunk keeps what it adds up across columns, merged after in column order (render_engine_line). */
 typedef struct MixAcc {
@@ -3150,6 +3180,7 @@ typedef struct MixCtx {
     int evy;
     int margin_kept;
     int own_bgs;
+    const uint8_t *edge; /* steam_edge, NULL without margins */
     uint16_t w0v;
     uint16_t w1v;
     uint16_t winin;
@@ -3208,6 +3239,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
     int evy = c->evy;
     int margin_kept = c->margin_kept;
     int own_bgs = c->own_bgs;
+    const uint8_t *edge = c->edge;
     uint16_t w0v = c->w0v;
     uint16_t w1v = c->w1v;
     uint16_t winin = c->winin;
@@ -3328,6 +3360,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
          * gap in its map, showed a red square at the top of the picture. */
         if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
             for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
+        int gap = edge_gap(e, edge, x, layer[0], col[0]);
         uint16_t c = col[0];
         if (e->track_top && !pass && x - m == wx) {
             int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
@@ -3390,7 +3423,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
             if (layer[0] < 4) acc->shown |= (uint8_t)(1 << layer[0]);
             if (layer[1] < 4 && blended) acc->shown |= (uint8_t)(1 << layer[1]);
-            if (!beyond && layer[0] != 4) {
+            if (!beyond && !gap && layer[0] != 4) {
                 if (!acc->void_now) acc->void_col = dst[x];
                 acc->void_now |= (uint8_t)(1 | (dst[x] != acc->void_col) << 1);
             }
@@ -3403,6 +3436,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         int tint = solid && (ctl & 0x20) && first && effect == 1;
         int cut = beyond && !e->repeat_bgs && !(layer[0] < 4 && ((own_bgs | e->radial_bgs) >> layer[0] & 1) && !tint);
         if (cut) dst[x] = pass ? 0 : e->void_col;
+        else if (gap && !pass) dst[x] = e->void_col;
         /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
         int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                        (!blended || still_layer(e, layer[1]));
@@ -3750,7 +3784,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         int line_side = (!pass && box) || !on_screen;
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
-        MixCtx mc = {.e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
+        MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
         strips_run(e->id, mix_strip, &mc, e->draw_x0 + m, e->draw_x1 + m);
         for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
             e->shown_now |= acc[k].shown;
@@ -4191,6 +4225,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
              * gap in its map, showed a red square at the top of the picture. */
             if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
                 for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
+            int gap = edge_gap(e, m ? steam_edge : NULL, x, layer[0], col[0]);
             uint16_t c = col[0];
             if (e->track_top && !pass && x - m == wx) {
                 int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
@@ -4253,7 +4288,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (!pass && !side && !margin_kept && (wx < SIDE_COLS || wx >= SCREEN_W - SIDE_COLS)) { /* what the screen shows of each BG (repeat_bgs) */
                 if (layer[0] < 4) e->shown_now |= (uint8_t)(1 << layer[0]);
                 if (layer[1] < 4 && blended) e->shown_now |= (uint8_t)(1 << layer[1]);
-                if (!beyond && layer[0] != 4) {
+                if (!beyond && !gap && layer[0] != 4) {
                     if (!e->void_now) e->void_now_col = dst[x];
                     e->void_now |= (uint8_t)(1 | (dst[x] != e->void_now_col) << 1);
                 }
@@ -4266,6 +4301,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             int tint = solid && (ctl & 0x20) && first && effect == 1;
             int cut = beyond && !e->repeat_bgs && !(layer[0] < 4 && ((own_bgs | e->radial_bgs) >> layer[0] & 1) && !tint);
             if (cut) dst[x] = pass ? 0 : e->void_col;
+            else if (gap && !pass) dst[x] = e->void_col;
             /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
             int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                            (!blended || still_layer(e, layer[1]));
