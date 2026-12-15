@@ -2096,10 +2096,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * a column or row the fill must have written too, so a BG a tile off is filled, by its own scroll. */
     int ok0 = bg_on_layer(2, scroll, 0), ok1 = bg_on_layer(3, scroll, 1), ok2 = bg_on_layer(0, scroll, 2);
     /* BG3 kept on layer 1's ring origin since the room came, every frame: drifting so, it is the game moving layer 1's
-     * own camera, streaming the rows it shows (ws_streamed_bgs). */
+     * own camera, streaming the rows it shows (ws_streamed_bgs). Not in a room whose layer 1 ring the game leaves alone
+     * (+0x37 bit 1, see still2): the clouds at the Blackbird's deck (location 0x16c) start on the ring origin and
+     * drift off it, and for those 8 frames of the fade in the screen's last row of them repeated below it. */
     static uint32_t on_l1_room;
     if (here != on_l1_room) on_l1_room = here, on_l1 = 1;
-    on_l1 = on_l1 && ok1;
+    on_l1 = on_l1 && ok1 && !(rt_r8(scroll + 0x37) & 2);
     if (drift & 1) ok1 = 0;
     /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
      * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
