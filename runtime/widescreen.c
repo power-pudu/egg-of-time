@@ -1130,10 +1130,16 @@ static int battle_hud_cell(const CPU *cpu, uint32_t cell, int row) {
  * DRIFT_STILL frames it has stopped, and goes on from its last place while all its sprites are off the DS screen
  * there, having left it in those moves (one pacing beyond the screen stays put). Moved again, it is drawn where it is.
  * Its moves are in the room (its place from the camera, plus the camera), so the camera scrolling is none of them. Only
- * in DRIFT_LOCATION, the dactyls' scene: elsewhere actors stopped off the DS screen stay where the game has them (a
- * woman in the castle, left beyond the screen as the camera stopped at the room's left end, flew off to the right). */
+ * in drift_rooms: elsewhere actors stopped off the DS screen stay where the game has them (a woman in the castle, left
+ * beyond the screen as the camera stopped at the room's left end, flew off to the right). In a room the party also
+ * walks in, the party alone (party_cell): the view goes with it, so it stops off the screen in a scene only. Parked
+ * there, a character takes its standing pose at once: drawn going on, it slid up at the view's edge on its feet. So it
+ * is out of the view as soon as its pose (cell_pose) is not the one it moved in. */
 #define ACTOR_CELL GAME_ADDR(0x020482d4u, 0x02048304u)
-#define DRIFT_LOCATION 0x127
+static const struct { uint16_t location; uint8_t party; } drift_rooms[] = {
+    {0x127, 0}, /* the dactyls flying off with the party */
+    {0x1a8, 1}, /* the Last Village: Dalton blows the party down off the screen, where it stands up until the fade */
+};
 #define DRIFT_SLOTS 32
 #define DRIFT_SPAN 8
 #define DRIFT_STILL 6
@@ -1145,6 +1151,7 @@ typedef struct Drift {
     int moves;                     /* places kept (up to DRIFT_SPAN + 1) */
     int off, l, t, r, b;           /* its sprites were all off the DS screen; their extent there this frame */
     int on;                        /* it was on the DS screen since these moves began */
+    uint32_t pose;                 /* its pose at its last move (cell_pose) */
 } Drift;
 static Drift drifts[DRIFT_SLOTS], *drawn_drift;
 static int drift_dx, drift_dy; /* the drawn instance's drift (pixels) */
@@ -1162,8 +1169,14 @@ static Drift *drift_of(uint32_t cell) {
     return free;
 }
 
-/* How far to draw the actor's instance from its place (fixed point): its drift this frame. */
-static void drift_by(uint32_t cell, int32_t x, int32_t y, int32_t *dx, int32_t *dy) {
+/* An instance's pose: its first sprite's place, shape and size (attributes 0 and 1), rewritten for each pose. */
+static uint32_t cell_pose(uint32_t cell) {
+    uint32_t sprites = rt_r32(cell + 4);
+    return ram_ptr(sprites) ? rt_r16(sprites) | (uint32_t)rt_r16(sprites + 2) << 16 : 0;
+}
+
+/* How far to draw the actor's instance from its place (fixed point): its drift this frame. party: only the party goes on here. */
+static void drift_by(uint32_t cell, int party, int32_t x, int32_t y, int32_t *dx, int32_t *dy) {
     Drift *d = drift_of(cell);
     drawn_drift = d;
     if (d->seen != ws_frame) { /* its first draw this frame */
@@ -1176,18 +1189,36 @@ static void drift_by(uint32_t cell, int32_t x, int32_t y, int32_t *dx, int32_t *
             if (fresh || ws_frame - d->at[0] >= DRIFT_STILL) d->moves = 0, d->on = 0;
             memmove(d->x + 1, d->x, DRIFT_SPAN * sizeof *d->x), memmove(d->y + 1, d->y, DRIFT_SPAN * sizeof *d->y);
             memmove(d->at + 1, d->at, DRIFT_SPAN * sizeof *d->at);
-            d->x[0] = x, d->y[0] = y, d->at[0] = ws_frame;
+            d->x[0] = x, d->y[0] = y, d->at[0] = ws_frame, d->pose = cell_pose(cell);
             if (d->moves <= DRIFT_SPAN) d->moves++;
         }
         if (drawn && !d->off) d->on = 1; /* not one pacing beyond the screen */
     }
     *dx = *dy = 0;
     uint32_t still = ws_frame - d->at[0], span = d->at[0] - d->at[DRIFT_SPAN];
-    if (d->moves > DRIFT_SPAN && still >= DRIFT_STILL && d->off && d->on && span) {
-        int64_t t = still < 1024 ? still : 1024; /* 1024 frames: far beyond any view */
+    int parked = party && still && cell_pose(cell) != d->pose;
+    if (d->moves > DRIFT_SPAN && (still >= DRIFT_STILL || parked) && d->off && d->on && span) {
+        int64_t t = still < 1024 && !parked ? still : 1024; /* 1024 frames: far beyond any view */
         *dx = (int32_t)((int64_t)(d->x[0] - d->x[DRIFT_SPAN]) * t / span);
         *dy = (int32_t)((int64_t)(d->y[0] - d->y[DRIFT_SPAN]) * t / span);
     }
+}
+
+/* The sprite instance is a party character's: the scene's actors are 0x158 bytes each, their instance at +0x5ae8 from
+ * the scene, the 7 characters first (Crono, Marle, Lucca, Robo, Frog, Ayla, Magus), as the event scripts count them. */
+static int party_cell(uint32_t cell) {
+    uint32_t base = rt_r32(CURRENT_SCENE);
+    if (!ram_ptr(base)) return 0;
+    for (uint32_t i = 0; i < 7; i++)
+        if (rt_r32(base + 0x5ae8u + i * 0x158u) == cell) return 1;
+    return 0;
+}
+
+/* The actor's instance goes on off the DS screen in this room (drift_rooms): 1, or 2 where only the party does. */
+static int drifts_here(uint32_t cell) {
+    for (size_t i = 0; i < sizeof drift_rooms / sizeof *drift_rooms; i++)
+        if (rt_r16(LOCATION) == drift_rooms[i].location) return !drift_rooms[i].party ? 1 : party_cell(cell) ? 2 : 0;
+    return 0;
 }
 
 static void game_draw_cell(CPU *cpu) { rt_call_wrapped(cpu, "main", 0x02019fd4u); } /* the original */
@@ -1220,9 +1251,10 @@ void rt_ws_draw_cell(CPU *cpu) {
     }
     uint32_t height = rt_r32(matrix + 0x14);
     drawn_drift = NULL;
-    if (!cell_ui && cell_known && rt_r16(LOCATION) == DRIFT_LOCATION && called_from(cpu, ACTOR_CELL)) {
+    int drifts = !cell_ui && cell_known && called_from(cpu, ACTOR_CELL) ? drifts_here(R[1]) : 0;
+    if (drifts) {
         int32_t dx, dy, room_x = (int32_t)rt_r32(matrix + 0x10) + FX((int16_t)rt_r16(CAMERA));
-        drift_by(R[1], room_x, (int32_t)height + FX((int16_t)rt_r16(CAMERA + 2)), &dx, &dy);
+        drift_by(R[1], drifts == 2, room_x, (int32_t)height + FX((int16_t)rt_r16(CAMERA + 2)), &dx, &dy);
         if (dx || dy) {
             rt_w32(matrix + 0x10, rt_r32(matrix + 0x10) + (uint32_t)dx), rt_w32(matrix + 0x14, height + (uint32_t)dy);
             cell_y += dy / 4096;
