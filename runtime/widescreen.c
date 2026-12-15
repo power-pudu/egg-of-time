@@ -362,12 +362,16 @@ static int on_bg2_map(int bg) {
     return ((io_get16(0x08 + 2 * bg) ^ io_get16(0x0c)) & 0x1F3C) == 0;
 }
 
+/* A BG the game streams (ws_streamed_bgs) has old cells where they were kept beyond the screen: they are dropped, not
+ * put back. Put back, the tidal wave's first frame of moving (location 0x1ed) showed old rows of the room in the sky. */
+static int ws_streamed_now(void);
 static void give_back(int bgs) {
+    int streamed = ws_streamed_now();
     for (int bg = 0; bg < 4; bg++) {
         if (!(tent.bgs >> bg & 1) || !(bgs >> bg & 1)) continue;
         for (int i = 0; i < 64 * 32; i++) {
             if (!tent.kept[bg][i]) continue;
-            if (get(bg, i >> 5, i & 31) == tent.wrote[bg][i]) put(bg, i >> 5, i & 31, tent.had[bg][i]);
+            if (!(streamed >> bg & 1) && get(bg, i >> 5, i & 31) == tent.wrote[bg][i]) put(bg, i >> 5, i & 31, tent.had[bg][i]);
             tent.kept[bg][i] = 0;
         }
         tent.bgs &= ~(1 << bg);
@@ -1853,6 +1857,7 @@ int ws_drift_bgs(void) { return field_margin ? (drift & 1) << 3 | (drift >> 1 & 
  * in on such a layer; given back to the game, the rows above the screen showed old rows of the room in the sky
  * (water, or the village's fence). */
 int ws_streamed_bgs(void) { return field_margin && (drift & 1) && on_l1 ? 8 : 0; }
+static int ws_streamed_now(void) { return (drift & 1) && on_l1 ? 8 : 0; }
 
 int ws_drift_dy(int bg) {
     if (!field_margin) return 0;
