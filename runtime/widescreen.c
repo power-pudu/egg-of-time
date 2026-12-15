@@ -76,6 +76,8 @@ static int room_loaded;    /* and its room is no room just entered (fill_field_m
 static int view_bgs;       /* the BGs it moves */
 static int world_dx, world_dy; /* the world map's: the view's shift from the camera at the map's ends (0 normally) */
 static int drift;          /* the room's layers 1 (bit 0, BG3) and 2 (bit 1, BG0) drifting on their own (fill_field_margins) */
+static int on_l1; /* BG3 on layer 1's ring origin every frame since the room came */
+enum { STREAM_ABOVE = 6 }; /* ring rows above the screen of a streamed BG3: 32 less the screen's 25, and one spare */
 static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn further than the game sets it (ws_drift_dy) */
 /* The Steam release's room edges (steam_edges.c), this frame: they are ready for the room (and Import extended maps is on),
  * the BGs that show them (the filled layers' BGs but BG0), and by BG the world pixel at the screen's top-left. */
@@ -1846,6 +1848,12 @@ static int bg_shift(int bg, int a, int v) {
 
 int ws_drift_bgs(void) { return field_margin ? (drift & 1) << 3 | (drift >> 1 & 1) : 0; }
 
+/* A drifting BG3 that has kept to layer 1's ring origin: the game streams the rows it shows into the ring as it
+ * moves and leaves the rest, so the ring rows beyond the screen are old ones. The tidal wave (location 0x1ed) rolls
+ * in on such a layer; given back to the game, the rows above the screen showed old rows of the room in the sky
+ * (water, or the village's fence). */
+int ws_streamed_bgs(void) { return field_margin && (drift & 1) && on_l1 ? 8 : 0; }
+
 int ws_drift_dy(int bg) {
     if (!field_margin) return 0;
     return bg == 3 && (drift & 1) ? drift_smooth[0] : bg == 0 && (drift & 2) ? drift_smooth[1] : 0;
@@ -2027,6 +2035,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         }
     }
     prev_cam = last_cam, last_cam = cam, last_vofs[0] = vofs[0], last_vofs[1] = vofs[1], last_room_vofs = room_vofs;
+    /* BG3 kept on layer 1's ring origin since the room came, every frame: drifting so, it is the game moving layer 1's
+     * own camera, streaming the rows it shows (ws_streamed_bgs). */
+    static uint32_t on_l1_room;
+    if (here != on_l1_room) on_l1_room = here, on_l1 = 1;
+    on_l1 = on_l1 && ok1;
     if (drift & 1) ok1 = 0;
     /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
      * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
@@ -2188,6 +2201,16 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     l1_moved = dc1 || dr1;
     l1_ox = (camc + ((((h3 >> 3) - rt_r8(scroll + 0x90) + 1) & 63) - 1) + dc1) * 8 + (h3 & 7) + bg_shift(3, 0, view_x);
     l1_oy = (camr + ((((v3 >> 3) - rt_r8(scroll + 0x91) + 1) & 31) - 1) + dr1) * 8 + (v3 & 7) + bg_shift(3, 1, view_y);
+    /* BG3 streamed by the game (ws_streamed_bgs): the rows above the screen are layer 1's map there, written into the
+     * ring rows the game leaves (it streams the rows coming in at the bottom, and those below the screen repeat the
+     * screen's last row, video.c). Left to the game, they showed old rows of the room in the sky. */
+    if (ws_streamed_bgs())
+        for (int c = left; c <= right; c++)
+            for (int r = camr - STREAM_ABOVE; r < camr; r++) {
+                int slot = (rt_r8(scroll + 0x90) + c - camc) & 63, row = (rt_r8(scroll + 0x91) + r - camr) & 31;
+                uint32_t t1 = fill_tile(scroll, tilesets, 1, c, r, camr, dc1, dr1);
+                put(3, slot, row, (t1 >> 16) & 0xFF ? 0 : map_entry(1, t1));
+            }
     /* BG1 held still while the scene scrolls layer 0 alone (location 0x18d): off layer 0's ring origin, it is not
      * filled, but its edges (the Steam release's ground beside the room is mostly priority tiles) go where it shows
      * the world, BG2's place as far off as BG1's scroll went from BG2's. Without them the ground beside the screen

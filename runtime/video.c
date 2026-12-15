@@ -194,6 +194,8 @@ typedef struct Engine {
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
+    uint8_t stream_bgs;      /* widescreen: BGs whose ring rows past the screen are old (ws_streamed_bgs): the rows
+                              * below it repeat its last whole tile row */
     uint8_t overlay_bgs;     /* widescreen: pictures fixed to the screen blended over the room (a haze, a light): their
                               * margins go on as their edge columns and rows. Reflected, the haze over the snowy cliffs
                               * (location 0x189, BG0 with a clear hole around the party's ledge) showed the hole again
@@ -892,6 +894,11 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* see Engine.held_bgs */
     int period = m ? e->row_period[bg] : 0;
     if (period && (y < 0 || y >= SCREEN_H)) y = y < 0 ? y + (-y + period - 1) / period * period : y - (y - SCREEN_H + period) / period * period;
+    if (m && (e->stream_bgs >> bg & 1) && y >= SCREEN_H) { /* below the screen: its last whole tile row */
+        int dv = cnt & 0x4000 ? e->drift_dy[bg] + ((e->view_bgs >> bg & 1) ? e->bg_dy[bg] : 0) : 0;
+        int g = SCREEN_H - 8 - ((SCREEN_H + vofs + dv) & 7);
+        y = g + (y - g) % 8;
+    }
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
@@ -963,6 +970,11 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     if (m && e->held_bgs && (y < 0 || y >= SCREEN_H)) return; /* see Engine.held_bgs */
     int period = m ? e->row_period[bg] : 0;
     if (period && (y < 0 || y >= SCREEN_H)) y = y < 0 ? y + (-y + period - 1) / period * period : y - (y - SCREEN_H + period) / period * period;
+    if (m && (e->stream_bgs >> bg & 1) && y >= SCREEN_H) { /* below the screen: its last whole tile row */
+        int dv = cnt & 0x4000 ? e->drift_dy[bg] + ((e->view_bgs >> bg & 1) ? e->bg_dy[bg] : 0) : 0;
+        int g = SCREEN_H - 8 - ((SCREEN_H + vofs + dv) & 7);
+        y = g + (y - g) % 8;
+    }
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
@@ -2677,6 +2689,7 @@ static void engine_frame_start(Engine *e) {
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
             e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF) : 0;
+            e->stream_bgs = e->margin ? (uint8_t)ws_streamed_bgs() : 0;
             e->clip_bgs = 0;
             /* A blended picture whose top row has both empty and drawn tiles is a silhouette/figure (Lavos's green
              * shell during form changes), not a uniform screen haze: stretching its edge pixels creates barcode streaks
