@@ -15,6 +15,9 @@ import android.provider.Settings;
 import android.view.Display;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 import org.libsdl.app.SDL;
@@ -89,6 +92,39 @@ public class EggActivity extends SDLActivity {
         super.onDestroy();
     }
 
+    /* The status and navigation bars hidden, until swiped in. SDL hides them once, as the game's window goes full
+     * screen, and again when told they came back; a dual-screen handheld (AYN Thor) showed the gesture bar over the game
+     * all the same (issue #110). Shown, then hidden: asking again for what was already asked is dropped before it
+     * reaches the system. The second display's stay: that window is never the focused one, which is the one heeded. */
+    private final Runnable hideBars = () -> {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = decor.getWindowInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.show(WindowInsets.Type.systemBars());
+            c.hide(WindowInsets.Type.systemBars());
+            return;
+        }
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    };
+
+    /* Now, and once the windows (the Presentation's too) have settled. */
+    private void keepBarsHidden() {
+        View decor = getWindow().getDecorView();
+        decor.removeCallbacks(hideBars);
+        hideBars.run();
+        decor.postDelayed(hideBars, 1000);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) keepBarsHidden();
+    }
+
     /* A display plugged in (HDMI, USB-C) or cast to (Wi-Fi): Display.getType, hidden from apps (TYPE_EXTERNAL 2,
      * TYPE_WIFI 3; a dual-screen handheld's second screen is built in, a simulated one an overlay). Not known: no. */
     private static boolean external(Display d) {
@@ -154,6 +190,7 @@ public class EggActivity extends SDLActivity {
         try {
             p.show();
             presentation = p;
+            keepBarsHidden();
         } catch (WindowManager.InvalidDisplayException e) { /* gone meanwhile */
             if (tv) {
                 presentation = p;
