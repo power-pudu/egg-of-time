@@ -118,6 +118,9 @@ typedef struct Engine {
     int ring;                /* or (a ring) drawn from its circles beyond them, its tables repeating every */
     int band_period;         /* band_period lines (0: the nearest line's) */
     int line_period;         /* no band: the HDMA's BG scroll repeats every line_period lines over the screen (0: it does not) */
+    uint8_t box_line[SCREEN_H]; /* with hdma_bgs: the lines a text box takes BG0/BG1 on (box_waves_find) */
+    uint8_t box_waves;       /* BG0/BG1 (bit per BG) with the room's wave carried on through those lines: */
+    uint16_t box_scroll[2][SCREEN_H][2]; /* their HOFS, VOFS there */
     int lines_top[2], lines_bottom[2]; /* effect_rows: the lines the effect was on this frame and the last */
     int hang;                /* effect_rows: frames running the effect's own top has been the battle menu's edge */
     int rays;                /* effect_rows: the windows (bit per window) drawn as rays beyond the band; RAYS_KEPT: the
@@ -412,6 +415,11 @@ static int box_bg(const Engine *e, int bg) {
 }
 
 static int margin_bg(const Engine *e, int bg) { return e->margin && box_bg(e, bg); }
+
+/* The room's scroll of BG0/BG1 on row y, a text box's: as the frame started, or in the layer's wave (box_waves). */
+static const uint16_t *room_scroll(const Engine *e, int bg, int y) {
+    return (e->box_waves >> bg & 1) && y >= 0 && y < SCREEN_H ? e->box_scroll[bg][y] : &e->frame_bg[bg][1];
+}
 
 /* Whether that layer was shown as the frame started: a room may leave BG0 off, the box's lines turning it on for the
  * box (the Dimensional Vortex's lab, caught by its guards), its room map unused, the font's tiles where it points;
@@ -1062,10 +1070,10 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     if (margin_bg(e, bg) && frame_shown(e, bg)) {
         if (rest && box_picture_sides(e, bg, y, dispcnt, out, hd)) return; /* over the map's columns, drawn by now */
         if (!cols) return;
-        const uint16_t *f = e->frame_bg[bg];
+        const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
         int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
-        bg_text_cols(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
-        bg_text_cols(e, bg, fy, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
+        bg_text_cols(e, bg, fy, dispcnt, f[0], scroll[0], scroll[1], -m, 0, out, hd);
+        bg_text_cols(e, bg, fy, dispcnt, f[0], scroll[0], scroll[1], SCREEN_W, SCREEN_W + m, out, hd);
     }
 }
 
@@ -1128,10 +1136,10 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     }
     if (margin_bg(e, bg) && frame_shown(e, bg)) {
         if (box_picture_sides(e, bg, y, dispcnt, out, hd)) return;
-        const uint16_t *f = e->frame_bg[bg];
+        const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
         int fy = (e->frame_solid >> bg & 1) && (y < 0 || y >= SCREEN_H) ? y & 7 : y; /* a one-tile overlay: its tile's row */
-        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], f[1], f[2], -m, 0, out, hd);
-        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], f[1], f[2], SCREEN_W, SCREEN_W + m, out, hd);
+        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], scroll[0], scroll[1], -m, 0, out, hd);
+        bg_text_cols_ref(e, bg, fy, dispcnt, f[0], scroll[0], scroll[1], SCREEN_W, SCREEN_W + m, out, hd);
     }
 }
 
@@ -2582,7 +2590,7 @@ static void effect_rows(Engine *e) {
     if (all_bottom > bottom && (e->ring_fits & 2) && e->ring_keep && wins == e->ring_wins && fit_ring_one(e, all_top, all_bottom, 1)) {
         e->ring_fits |= 1;
         e->band_top = all_top, e->band_rows = all_bottom - all_top + 1;
-        e->band_period = ws_hdma_period(all_top, all_bottom);
+        e->band_period = ws_hdma_period(all_top, all_bottom, NULL);
         return;
     }
     if (top > bottom) { e->hang = 0; return; }
@@ -2594,7 +2602,7 @@ static void effect_rows(Engine *e) {
     e->ring_wins = wins;
     if (fit_ring(e, top, bottom) && (e->ring_fits |= 1, e->ring_fits & 2 || (e->ring_fits & 0x15) == 0x15 || (e->ring = 0))) {
         e->band_top = top, e->band_rows = bottom - top + 1;
-        e->band_period = ws_hdma_period(top, bottom);
+        e->band_period = ws_hdma_period(top, bottom, NULL);
         return;
     }
     /* The band takes the lines of the frame before too: Lightning II's rays alternate frame by frame between two
@@ -2660,19 +2668,56 @@ static void effect_rows(Engine *e) {
     e->band_top = top, e->band_rows = bottom - top + 1;
 }
 
+/* The screen's line nearest to row y whole periods p of a wave away, not a text box's; -1: none. */
+static int wave_line(const Engine *e, int y, int p) {
+    for (int d = 0; d < 2 * SCREEN_H; d += p) {
+        if (y + d >= 0 && y + d < SCREEN_H && !e->box_line[y + d]) return y + d;
+        if (y - d >= 0 && y - d < SCREEN_H && !e->box_line[y - d]) return y - d;
+    }
+    return -1;
+}
+
+/* A text box's lines have BG0 and BG1 on its own maps and scroll, through the HDMA, which writes nothing of the room's
+ * there. A room's layer swaying in a wave (Death Peak's snow) goes on through them, beside the box, with the scroll of
+ * the room's line whole periods away: with the one the frame started with, they all took line 0's sway, and the snow
+ * there shook (#116). Returns the wave's period (0: none), found from the room's lines alone. */
+static int box_waves_find(Engine *e) {
+    static uint16_t scroll[SCREEN_H][2][2];
+    int boxed = 0;
+    for (int y = 0; y < SCREEN_H; y++) {
+        static WsHdmaSaved saved;
+        ws_hdma_line(y, &saved);
+        e->box_line[y] = (uint8_t)(box_bg(e, 0) | box_bg(e, 1) << 1);
+        for (int bg = 0; bg < 2; bg++) scroll[y][bg][0] = reg16(e, 0x10 + 4 * bg), scroll[y][bg][1] = reg16(e, 0x12 + 4 * bg);
+        ws_hdma_restore(&saved);
+        boxed |= e->box_line[y];
+    }
+    int p = ws_hdma_period(0, SCREEN_H - 1, e->box_line);
+    if (!p || !(boxed & e->hdma_bgs)) return p;
+    e->box_waves = (uint8_t)(boxed & e->hdma_bgs);
+    for (int y = 0; y < SCREEN_H; y++) {
+        int from = wave_line(e, y, p);
+        for (int bg = 0; bg < 2; bg++)
+            for (int k = 0; k < 2; k++) e->box_scroll[bg][y][k] = from < 0 ? e->frame_bg[bg][1 + k] : scroll[from][bg][k];
+    }
+    return p;
+}
+
 /* The line row y is drawn as: the effect's band's line at the same height in the picture (effect_rows), else
  * itself, or the screen's nearest line beyond it. */
 static int row_line(const Engine *e, int y) {
     if (!e->band_rows) {
         int p = e->line_period;
-        if (p && y < 0) return (y % p + p) % p;
-        if (p && y >= SCREEN_H) return y - (y - SCREEN_H + p) / p * p;
-        return SDL_clamp(y, 0, SCREEN_H - 1);
+        int wave = p && (y < 0 || y >= SCREEN_H) ? wave_line(e, y, p) : -1;
+        return wave >= 0 ? wave : SDL_clamp(y, 0, SCREEN_H - 1);
     }
     int top = e->band_top, n = e->band_rows, p = e->band_period;
     /* Beyond the screen, a wave's rows go on with it (line_period); the windows there are the rays' or ring's own
      * (ray_span, ring_spans). A ring with a period of its own (band_period) keeps that. */
-    if ((e->rays || (e->ring && !p)) && e->line_period && (y < 0 || y >= SCREEN_H)) return y < 0 ? (y % e->line_period + e->line_period) % e->line_period : y - (y - SCREEN_H + e->line_period) / e->line_period * e->line_period;
+    if ((e->rays || (e->ring && !p)) && e->line_period && (y < 0 || y >= SCREEN_H)) {
+        int wave = wave_line(e, y, e->line_period);
+        return wave >= 0 ? wave : SDL_clamp(y, 0, SCREEN_H - 1);
+    }
     /* A ring's rows on the screen are their own lines, as the game draws them: taken as the band's nearest, the rows
      * above a ring rising from the bottom took line 171's scroll, and the clouds' wave over the floating islands
      * jumped for a frame. */
@@ -2806,7 +2851,9 @@ static void engine_frame_start(Engine *e) {
              * and the snow there shook against the screen's. */
             /* Rays and rings keep it: their rows are the screen's own lines (row_line), and the clouds under Lavos's beams over the
              * floating islands (BG2, a 128-line wave) stopped waving beyond the screen whenever a beam showed. */
-            e->line_period = e->rows && (!e->band_rows || e->rays || e->ring) && e->hdma_bgs ? ws_hdma_period(0, SCREEN_H - 1) : 0;
+            e->box_waves = 0;
+            int wave = e->hdma_bgs ? box_waves_find(e) : 0;
+            e->line_period = e->rows && (!e->band_rows || e->rays || e->ring) ? wave : 0;
             e->mirror_bg = 0;
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
             for (int bg = 0; bg < 4 && e->margin && !win_ext_on; bg++) e->room_map[bg] = map_key(e, bg, dispcnt);
@@ -3746,10 +3793,10 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         if (on_screen && e->margin && !e->sel_shift && y == top_box_now && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) top_box_now = y + 1;
         for (int bg = 0; bg < 2; bg++) {
             if (!(e->sliding || e->rows) || !enabled[bg] || !margin_bg(e, bg)) continue;
-            const uint16_t *f = e->frame_bg[bg];
+            const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
             memset(under[bg], 0, (size_t)width * sizeof *under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            if (frame_shown(e, bg)) bg_text_cols(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
+            if (frame_shown(e, bg)) bg_text_cols(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
@@ -4126,10 +4173,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         if (on_screen && e->margin && !e->sel_shift && y == top_box_now && ((enabled[0] && box_bg(e, 0)) || (enabled[1] && box_bg(e, 1)))) top_box_now = y + 1;
         for (int bg = 0; bg < 2; bg++) {
             if (!(e->sliding || e->rows) || !enabled[bg] || !margin_bg(e, bg)) continue;
-            const uint16_t *f = e->frame_bg[bg];
+            const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
             memset(under[bg], 0, sizeof under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            if (frame_shown(e, bg)) bg_text_cols_ref(e, bg, uy, dispcnt, f[0], f[1], f[2], 0, SCREEN_W, under[bg], NULL);
+            if (frame_shown(e, bg)) bg_text_cols_ref(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */

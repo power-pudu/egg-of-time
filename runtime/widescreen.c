@@ -2811,15 +2811,18 @@ static uint32_t hdma_entry(uint32_t c, int line, uint32_t *halves) {
     return flags & 8 ? src : src + rt_r32(c + 0x14) * ((uint32_t)line - first);
 }
 
-int ws_hdma_period(int top, int bottom) {
+int ws_hdma_period(int top, int bottom, const uint8_t *skip) {
     uint32_t end = rt_r32(HDMA_END);
     if (end < HDMA_CHANNELS || end > HDMA_CHANNELS + 0x28 * WS_HDMA_MAX) return 0;
     for (int p = 1; bottom - top + 1 - p >= WS_PERIOD_LINES; p++) {
-        int ok = 1;
+        int ok = 1, lines = 0;
+        for (int y = top; y + p <= bottom; y++) lines += !skip || !(skip[y] | skip[y + p]);
+        if (lines < WS_PERIOD_LINES) continue;
         for (uint32_t c = HDMA_CHANNELS; c < end && ok; c += 0x28) {
             uint32_t halves, halves2;
             if ((rt_r32(c + 8) & ~2u) == 0x04000040u || !hdma_entry(c, top, &halves) || !hdma_entry(c, bottom, &halves2)) continue;
             for (int y = top; ok && y + p <= bottom; y++) {
+                if (skip && (skip[y] | skip[y + p])) continue;
                 uint32_t a = hdma_entry(c, y, &halves), b = hdma_entry(c, y + p, &halves);
                 for (uint32_t i = 0; ok && i < halves; i++) ok = rt_r16(a + 2 * i) == rt_r16(b + 2 * i);
             }
