@@ -711,10 +711,12 @@ static int tile_black(uint32_t t) {
  * drifting on its own and blended over the others is an overlay, no part of the room: the fog inside Arris Dome
  * (2300 A.D.), layer 2 over every row of the map, kept the rows below the bounds from being the void, and the zoom out
  * showed them at the room's bottom end, a band of the map the game never draws. (Drifting under the room, a layer
- * is the sky beyond it: the clouds under the Blackbird's wing.) */
+ * is the sky beyond it: the clouds under the Blackbird's wing.) Blended onto the room's layer 0 (BG2, or BG1 for its
+ * priority tiles), that is: as Dalton calls the Golem Boss over the Epoch, the game has every layer a first target with
+ * no second one for a second, and the clouds, taken for an overlay, left the rows above and below the Epoch as void. */
 static int overlays(void) { /* bit 0 layer 1 (BG3), bit 1 layer 2 (BG0) */
     uint16_t bld = io_get16(0x50);
-    return ((bld >> 6) & 3) == 1 ? drift & ((bld >> 3 & 1) | (bld & 1) << 1) : 0;
+    return ((bld >> 6) & 3) == 1 && (bld >> 8 & 6) ? drift & ((bld >> 3 & 1) | (bld & 1) << 1) : 0;
 }
 
 static int void_row(uint32_t scroll, uint32_t tilesets, int left, int right, int r, int beyond) {
