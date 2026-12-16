@@ -316,13 +316,13 @@ original bytes, and caches the result per region until the region is written.
     a layer is drawn as it is beyond the screen's sides and the room's ends (as `own_bgs`), from the room's first frame,
     and never filled from the room map. So is BG0 there, which BG3 is blended onto (BLDCNT 0x014a, 16/16): left out
     beyond the room, the sides were darker than the 4:3 picture through the fade.
-  - Rooms whose bounds hold more than the room (`narrow_rooms`, by location id, the halfword at 0x020720a0: 0x1d0
-    the End of Time, 0x1d9 the parked Epoch, 0x1b0 the Epoch in flight): the parked Epoch's bounds are metatiles
-    0-31, but its map's right half holds a second Epoch (its wing showed in the right margin), so the room ends at
-    15. It stays narrow while the room holds (its bounds and first metatile row, `room_print`): taking off, the
-    location reads the destination (0x1f7) for a few frames before the scene changes, and the wing came back. It has no
-    Steam edges (`narrow_right`): they lie past the map's end, and the view widened to them showed the wing again (#119).
-    The shifts kept for its free layers (`bg_shift`) are left alone outside the field: the age selector's had spoilt BG3's.
+  - The parked Epoch (location 0x1d9, `parked_epoch`): its bounds are metatiles 0-31, but its map's right half holds
+    a second Epoch (its wing showed in the right margin), so the room ends at 15. It has no Steam edges: they lie past
+    that Epoch, and the view widened to them showed the wing. Both go by this room alone, never by what its layers are
+    found doing: the wing came back each time that changed for another room (#119). It is told by the room itself
+    (`room_print`) once seen: taking off, the location reads the destination (0x1f7) for a few frames before the scene
+    changes. While its age selector is open, the shifts kept for its layers (`bg_shift`) are left alone: the selector's
+    had spoilt BG3's, a dark strip in the white fade.
   - Rooms looked at from one end (`end_rooms`): the view stops at that end of the room alone, the scene at that
     border of the view. The Blackbird's right wing (0x16c) is one screen wide, the plane's side and door at its left
     end, and its left wing (0x16d) the same the other way round; centred, the party stood out of the door mid-screen

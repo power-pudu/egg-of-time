@@ -496,10 +496,10 @@ int ws_camera(int *x, int *y) {
 /* The current location (the game's location id, as the SNES game numbers them: 0x1d0 the End of Time). */
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u)
 
-/* Rooms whose bounds hold more than the room: the right bound (metatile column) the room really ends at. */
-static const struct { uint16_t location; uint8_t right; } narrow_rooms[] = {
-    {0x1d9, 15}, /* the Epoch parked (Take off / Get off): its map's right half holds a second Epoch */
-};
+/* The Epoch parked (Take off / Get off): its bounds hold more than the room, its map's right half a second Epoch. The
+ * right bound (metatile column) the room really ends at. See parked_epoch. */
+#define PARKED_EPOCH 0x1d9
+#define PARKED_EPOCH_RIGHT 15
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
@@ -641,22 +641,24 @@ static int view_outside(uint32_t scroll) {
     return x < 0 || y < 0 || x >= map_w || y >= map_h ? OUTSIDE_FRAMES : 1;
 }
 
-/* The right bound the room on screen really ends at (narrow_rooms), or -1. */
-static int narrow_right(uint32_t scroll) {
-    static int narrow = -1;       /* the narrow room's right bound, -1: none */
-    static uint32_t narrow_print; /* and its room_print */
+/* The parked Epoch is the room on screen. Everything that keeps the second Epoch's wing out of the view goes by this
+ * alone, not by what the room's layers are found doing: the wing came back each time that changed for another room
+ * (#119). By the room itself (room_print) once seen: taking off, the location reads the destination (0x1f7) for a few
+ * frames before the scene changes, and again as the age selector gives the room back. */
+static int parked_epoch(uint32_t scroll) {
+    static int seen;
+    static uint32_t seen_print;
     uint32_t print = room_print(scroll);
-    for (size_t i = 0; i < sizeof narrow_rooms / sizeof *narrow_rooms; i++)
-        if (room_location() == narrow_rooms[i].location) return narrow_print = print, narrow = narrow_rooms[i].right;
-    return narrow = print == narrow_print ? narrow : -1;
+    if (room_location() == PARKED_EPOCH) seen = 1, seen_print = print;
+    return seen && print == seen_print;
 }
 
 /* The room's columns, left..right in metatiles (16 px), inclusive: its bounds in the map, left +0x16, right +0x17
  * (top +0x18, bottom +0x19); the camera stays within them. The map can hold more than the room (neighbouring rooms
  * beside a house's), and wraps at its masks. 0 when there is none. */
 static int room_columns(uint32_t scroll, int *l, int *r) {
-    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), narrow = narrow_right(scroll);
-    if (narrow >= 0 && right > narrow) right = narrow;
+    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17);
+    if (parked_epoch(scroll) && right > PARKED_EPOCH_RIGHT) right = PARKED_EPOCH_RIGHT;
     *l = left, *r = right;
     return right >= left;
 }
@@ -1925,14 +1927,15 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
 static int held_bgs;
 void ws_hold_scene(int bgs) { held_bgs = bgs; }
 
+static int in_parked_epoch; /* the field's room, or the last it had, is the parked Epoch */
 static int bg_shift(int bg, int a, int v) {
-    /* Outside the field the BGs are another scene's, and the room's shifts wait for it to come back: choosing an age in
-     * the parked Epoch (location 0x1d9), the selector's BG3 was taken for an effect on a 512x512 map and its shift, -933
+    /* The age selector opened from the parked Epoch: its BGs are no layers of the room, whose shifts wait for it to come
+     * back. The selector's BG3 was taken for an effect on a 512x512 map and its shift, -933
      * for a frame, for the room's. Back in the Epoch, BG3 kept it: a dark strip in the white fade (#119). */
-    if (!field_margin) return v;
+    if (in_parked_epoch && !field_margin) return v;
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
-    int own = rates.room && !effect && !(held_bgs >> bg & 1);
-    int r = own ? rates.rate[bg][a] : 256, p = v * r;
+    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
+    int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
     if (own && (rates.free >> bg & 1)) {
         /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
          * it for a frame and went from none, 14 rows off the room. */
@@ -2517,15 +2520,15 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
-     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it.
-     * A room that ends inside its bounds (narrow_rooms) has none at all: past its end lies another part of the map,
-     * not the room. The parked Epoch (location 0x1d9) has a second Epoch there, whose wing showed beside the screen,
-     * the view's span taken from the edges past the room's end (#119). */
+     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. */
     steam_repeat = steam_bgs & 4 ? (repeat_bgs | free_bgs) & 0xE : 0;
-    if (steam_ready && narrow_right(scroll) >= 0) steam_ready = 0;
     if (room_location() == 0x253) steam_ready = 0;
     steam_bgs &= ~(repeat_bgs & ~(room_location() == 0x18d ? 8 : 0));
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
+    /* The parked Epoch has no edges, whatever the above finds: they lie past the second Epoch, and the view's span
+     * widened to them showed its wing (#119). */
+    in_parked_epoch = field && ram_ptr(scroll) ? parked_epoch(scroll) : in_parked_epoch;
+    if (in_parked_epoch) steam_ready = 0;
     next_x = next_y = 0;
     int lo, hi;
     short_room = 0;
