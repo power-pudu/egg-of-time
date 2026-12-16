@@ -200,6 +200,7 @@ typedef struct Engine {
                               * margins go on as their edge columns and rows. Reflected, the haze over the snowy cliffs
                               * (location 0x189, BG0 with a clear hole around the party's ledge) showed the hole again
                               * beside the screen, the room dark there; its map holds nothing beyond the screen. */
+    int16_t overlay_last[4]; /* those standing in one tile (overlay_end): the last row of the picture; 0: not such a one */
     uint8_t radial_bgs;      /* widescreen: text BGs of a radial picture stretched to the view's edges (see bg_radial) */
     WsRadial radial;         /* and its room, in this frame's view */
     uint8_t radial_built;    /* bit per BG: its picture is in radial_pic this frame */
@@ -865,6 +866,31 @@ static void bg_radial_kept_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint1
     if (x0 < x1) bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
 }
 
+/* The last row (screen lines) of an overlay that stands in one tile, the same down both sides of the screen, or 0 for
+ * another. Such a picture is a SNES screen, 224 lines tall: its map holds 32 lines past the DS's last one, its own as
+ * long as the tile is at their sides too. The light through the Blackbird's grates (BG0: a clear disc in the dark) is
+ * cut by the DS screen 13 lines before it closes, and gone on as its edge rows, it hung below the disc as a column, a
+ * keyhole. Past its rows, above and below, is the tile alone. */
+static int overlay_end(const Engine *e, int bg, uint32_t dispcnt) {
+    enum { PICTURE_H = 224 };
+    if ((reg16(e, 0x10 + 4 * bg) | reg16(e, 0x12 + 4 * bg)) & 0x1F8) return 0; /* scrolled: not the map's top left */
+    uint16_t around = bg_entry(e, bg, dispcnt, 0, 0);
+    if (!(around & 0x3FF)) return 0;
+    int y = 0, end = PICTURE_H - (reg16(e, 0x12 + 4 * bg) & 7);
+    while (y < end && bg_entry(e, bg, dispcnt, 0, y) == around && bg_entry(e, bg, dispcnt, SCREEN_W - 1, y) == around) y++;
+    return y < SCREEN_H ? 0 : y - 1;
+}
+
+/* The row of overlay bg drawn on row y: past the screen its own (overlay_end), else the screen's nearest. */
+static int overlay_row(const Engine *e, int bg, int y) {
+    return SDL_clamp(y, 0, SDL_max(e->overlay_last[bg], SCREEN_H - 1));
+}
+
+/* Row y is past an overlay that stands in one tile: that tile alone, all along it. */
+static int overlay_past(const Engine *e, int bg, int y) {
+    return (e->overlay_bgs >> bg & 1) && e->overlay_last[bg] && (y < 0 || y > e->overlay_last[bg]);
+}
+
 /* The margins of a picture fixed to the screen: the screen reflected (mirror_bg), or its edge columns (overlay_bgs). */
 static void picture_sides(const Engine *e, int bg, uint16_t hofs, uint16_t *out, HdLine *hd) {
     int m = e->margin, h = hofs & 7; /* at the picture's own sides, which a shaking screen moves by a few columns */
@@ -921,7 +947,8 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     }
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
     if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
-    if (m && (e->overlay_bgs >> bg & 1)) y = SDL_clamp(y, 0, SCREEN_H - 1);
+    int past = m && overlay_past(e, bg, y);
+    if (m && (e->overlay_bgs >> bg & 1)) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
@@ -948,6 +975,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
             return;
         }
         if (m) picture_sides(e, bg, hofs, out, hd);
+        for (int x = 0; past && x < SCREEN_W; x++) copy_col(out, hd, m + x, m);
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
         }
@@ -989,7 +1017,8 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     }
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
     if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
-    if (m && (e->overlay_bgs >> bg & 1)) y = SDL_clamp(y, 0, SCREEN_H - 1);
+    int past = m && overlay_past(e, bg, y);
+    if (m && (e->overlay_bgs >> bg & 1)) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
@@ -1010,6 +1039,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
         bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (m) picture_sides(e, bg, hofs, out, hd);
+        for (int x = 0; past && x < SCREEN_W; x++) copy_col(out, hd, m + x, m);
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
             for (int k = 0; k < m; k++) copy_col(out, hd, k, k + SCREEN_W), copy_col(out, hd, m + SCREEN_W + k, m + k);
         }
@@ -2731,6 +2761,8 @@ static void engine_frame_start(Engine *e) {
                 }
                 if (empty && drawn) e->overlay_bgs &= (uint8_t)~(1u << bg), e->clip_bgs |= (uint8_t)(1u << bg);
             }
+            for (int bg = 0; bg < 4; bg++)
+                e->overlay_last[bg] = (int16_t)(e->rows && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
             /* A clipped silhouette is fixed to the DS screen: the view's shift at a room's end (Prison Towers bridge,
