@@ -271,6 +271,46 @@ static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom
     return 0;
 }
 
+#define FOOTER_SIZE 12 /* after the ARM9 program: nitrocode, offset of its build information, offset of its digests */
+#define NITROCODE 0xDEC00621u
+
+static uint32_t le32(const uint8_t *p) {
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void put_le32(uint8_t *p, uint32_t v) {
+    for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i);
+}
+
+/* Where the ARM9 program's footer goes, or 0 when the header's program does not fit the ROM. */
+static size_t footer_at(const uint8_t *rom, size_t size) {
+    uint64_t end = (uint64_t)le32(rom + 0x20) + le32(rom + 0x2C);
+    return end >= 0x200 && end + FOOTER_SIZE <= size ? (size_t)end : 0;
+}
+
+/* Puts the dump's ARM9 footer back into a patched ROM that lost it: old versions of ndstool drop it when they repack a
+ * ROM, so patches made that way do too, and dsd cannot read a ROM without it. The overlay table then starts right
+ * after the program, where the footer goes: it moves to the end of the ROM. 0 when out of memory. */
+static int restore_footer(PatchedRom *rom, const uint8_t footer[FOOTER_SIZE]) {
+    size_t at = footer_at(rom->data, rom->size);
+    if (!at || le32(rom->data + at) == NITROCODE) return 1;
+    size_t table = le32(rom->data + 0x50), table_size = le32(rom->data + 0x54);
+    if (table < at + FOOTER_SIZE && at < table + table_size && table + table_size <= rom->size) {
+        size_t moved = (rom->size + 3) & ~(size_t)3;
+        uint8_t *data = realloc(rom->data, moved + table_size);
+        if (!data) return 0;
+        memset(data + rom->size, 0, moved - rom->size);
+        memcpy(data + moved, data + table, table_size);
+        put_le32(data + 0x50, (uint32_t)moved);
+        put_le32(data + 0x80, (uint32_t)(moved + table_size)); /* the ROM's used size */
+        rom->data = data;
+        rom->size = moved + table_size;
+    }
+    memcpy(rom->data + at, footer, FOOTER_SIZE);
+    rt_log("translation: the patched ROM has no ARM9 footer: restored from your dump");
+    return 1;
+}
+
 /* Carries the patched other version (rom, made from the dump at original) over to the verified ROM with
  * kit/recomp/retarget.py; its result replaces rt_rom.data. 0, or -1 with a message in err. */
 static int retarget(const char *original, const PatchedRom *rom, char *err, size_t err_size) {
@@ -354,7 +394,14 @@ int translation_apply(char *err, size_t err_size) {
             rt_log("translation: patching %s (%.4s)", found.roms.names[0], (const char *)data + 0xC);
         }
     }
+    uint8_t footer[FOOTER_SIZE] = {0};
+    size_t footer_pos = footer_at(rom.data, rom.size);
+    if (footer_pos) memcpy(footer, rom.data + footer_pos, FOOTER_SIZE);
     result = apply_patches(dir, &found.patches, &rom, err, err_size);
+    if (!result && le32(footer) == NITROCODE && !restore_footer(&rom, footer)) {
+        snprintf(err, err_size, "out of memory");
+        result = -1;
+    }
     if (original[0]) {
         if (!result) result = retarget(original, &rom, err, err_size);
         free(rom.data);
