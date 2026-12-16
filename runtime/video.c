@@ -3521,11 +3521,14 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         }
         /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
          * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
-        int cloud = e->clouds && !pass && (src[0][x] & OPAQUE);
+        /* Not on a text box's lines, where BG0 is the box's text: over the fog of the 2300 A.D. domes it went with the
+         * fog, and the box stood empty (#118). The fog is not drawn over the box either (still). */
+        int text = e->clouds && y >= 0 && y < SCREEN_H && box_bg(e, 0) && x - m == wx && (pass || !box);
+        int cloud = e->clouds && !pass && !text && !still && (src[0][x] & OPAQUE);
         /* A sprite in front of them (a place name): in the top layer, drawn over them (the clouds slide between whole pixels:
          * drawn in the picture, under them, its edges took their colour). */
         int front = e->clouds && objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] <= pr[0];
-        if (e->clouds) ctl &= ~1u;
+        if (e->clouds && !text) ctl &= ~1u;
         /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
         int layer[3] = {5, 5, 5};
         uint16_t col[3] = {backdrop, backdrop, backdrop};
@@ -4400,11 +4403,14 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             }
             /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
              * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
-            int cloud = e->clouds && !pass && (src[0][x] & OPAQUE);
+            /* Not on a text box's lines, where BG0 is the box's text: over the fog of the 2300 A.D. domes it went with the
+             * fog, and the box stood empty (#118). The fog is not drawn over the box either (still). */
+            int text = e->clouds && y >= 0 && y < SCREEN_H && box_bg(e, 0) && x - m == wx && (pass || !box);
+            int cloud = e->clouds && !pass && !text && !still && (src[0][x] & OPAQUE);
             /* A sprite in front of them (a place name): in the top layer, drawn over them (the clouds slide between whole pixels:
              * drawn in the picture, under them, its edges took their colour). */
             int front = e->clouds && objs && (ctl & 0x10) && (o->color[x] & OPAQUE) && o->prio[x] <= pr[0];
-            if (e->clouds) ctl &= ~1u;
+            if (e->clouds && !text) ctl &= ~1u;
             /* Top two layers: 0-3 BG, 4 OBJ, 5 backdrop; with HD sources, the third too (under the second). */
             int layer[3] = {5, 5, 5};
             uint16_t col[3] = {backdrop, backdrop, backdrop};
