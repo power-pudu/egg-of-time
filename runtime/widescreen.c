@@ -1582,6 +1582,8 @@ void rt_ws_world_frame(CPU *cpu) {
  * there, 0x02123c44 sets the blocked flag), and blocked, the party stands. Before it: the step on the other axis
  * too, when that axis's key is held as well, so the party walks both ways at once as on the field maps; a
  * diagonal blocked is tested again along each axis alone (the other first, as the field maps slide along a wall).
+ * One open with both cells beside it blocked is blocked too: the party slipped between two walls that meet at a
+ * corner, into places the game keeps shut (#115).
  * The party's variables: from the world's object (the literal at 0x02124008 + 0x18c), at its index (+0x4e): X step
  * +0x1c, Y step +0x20, the point ahead +0x2a, +0x2c (copied to the object's +8, +0xa to be tested). */
 #define WALK_STEPS 0x02124008u
@@ -1607,27 +1609,34 @@ void rt_ws_world_walk(CPU *cpu) {
     rt_call_wrapped(cpu, "ov005", WALK_STEPS);
 }
 
+/* The walk's own test of a step, (dx, dy), leaving what it leaves: the point ahead, what the map has there, the flag. */
+static void walk_test(CPU *cpu, uint32_t obj, uint32_t at, uint16_t dx, uint16_t dy) {
+    uint32_t r4 = R[4], r5 = R[5];
+    set_var16(at + 0x1c, dx), set_var16(at + 0x20, dy);
+    rt_call_game(cpu, WALK_STEPS, 0, 0, 0);
+    rt_call_game(cpu, 0x0212419cu, 0, 0, 0);
+    set_var16(obj + 8, var16(at + 0x2a)), set_var16(obj + 0xa, var16(at + 0x2c));
+    rt_call_game(cpu, 0x02123cb4u, 0, 0, 0);
+    rt_call_game(cpu, 0x02123c44u, 0, 0, 0);
+    R[4] = r4, R[5] = r5;
+}
+
 void rt_ws_world_blocked(CPU *cpu) {
     rt_call_wrapped(cpu, "ov005", 0x02123c44u);
     int added = walk_diagonal;
     if (walk_again || cpu->resume_pc || !added) return;
     walk_diagonal = 0;
     uint32_t flag = rt_r32(0x02122570u + 8 + 0x43c); /* the walk's literal: the flag it tests after this */
-    if (!(rt_r8(flag) & 1)) return;
     uint32_t obj = walk_object(), at = obj + var16(obj + 0x4e);
     uint16_t dx = var16(at + 0x1c), dy = var16(at + 0x20);
+    int open = !(rt_r8(flag) & 1), side_open = 0;
     walk_again = 1;
-    for (int k = 0; k < 2 && (rt_r8(flag) & 1); k++) {
+    for (int k = 0; k < 2 && !side_open; k++) {
         int keep_x = (added == 1) == !k; /* first the axis added, then the game's own */
-        set_var16(at + 0x1c, keep_x ? dx : 0), set_var16(at + 0x20, keep_x ? 0 : dy);
-        uint32_t r4 = R[4], r5 = R[5];
-        rt_call_game(cpu, WALK_STEPS, 0, 0, 0);
-        rt_call_game(cpu, 0x0212419cu, 0, 0, 0);
-        set_var16(obj + 8, var16(at + 0x2a)), set_var16(obj + 0xa, var16(at + 0x2c));
-        rt_call_game(cpu, 0x02123cb4u, 0, 0, 0);
-        rt_call_game(cpu, 0x02123c44u, 0, 0, 0);
-        R[4] = r4, R[5] = r5;
+        walk_test(cpu, obj, at, keep_x ? dx : 0, keep_x ? 0 : dy);
+        side_open = !(rt_r8(flag) & 1);
     }
+    if (open && side_open) walk_test(cpu, obj, at, dx, dy); /* the diagonal it is, no corner in the way */
     walk_again = 0;
 }
 
