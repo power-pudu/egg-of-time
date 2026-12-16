@@ -1604,7 +1604,9 @@ static void submit_second(const uint32_t *bottom) {
             hd = hd_out;
         }
     }
-    second_display_submit(base, w, h, filter != FILTER_PIXEL, hd, k, part, filter == FILTER_LCD);
+    /* Sharp and LCD: the Internal resolution, Auto for this display's own size (internal_scale) */
+    int enlarge = filter == FILTER_PIXEL ? 0 : filter == FILTER_SMOOTH ? 1 : SETTING(SET_RESOLUTION) ? SETTING(SET_RESOLUTION) : SD_AUTO;
+    second_display_submit(base, w, h, enlarge, hd, k, part, filter == FILTER_LCD);
     reupload_second = 0;
 }
 
@@ -1879,6 +1881,7 @@ void display_setting_set(int id, int v) {
         break;
     case SET_VSYNC: SDL_SetRenderVSync(primary.ren, v); break;
     case SET_FRAMESKIP: video_set_frameskip(v); break;
+    case SET_RESOLUTION: reupload_second = 1; break;
     case SET_FILTER:
     case SET_COLOR: reupload = 1; break;
     }

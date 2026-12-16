@@ -12,11 +12,13 @@
 /* Any thread: a second display's surface is held and the bottom screen goes there (not in TV mode: the TV shows the
  * Layout setting's screens, the phone only the pad). */
 int second_display_on(void);
-/* Display thread: the picture to show next, w x h ABGR pixels (the bottom screen, or a larger copy of it); linear:
- * smoothed when scaled up, else nearest; hd (or NULL): HD art and letters at k times over hd_rect of the 256 x 192
+/* Display thread: the picture to show next, w x h ABGR pixels (the bottom screen, or a larger copy of it); enlarge:
+ * 0 hard pixels at a whole scale; else enlarged so many times with hard pixels, then smoothed to the size shown
+ * (SD_AUTO: at least up to that size; 1: smoothed alone); hd (or NULL): HD art and letters at k times over hd_rect of the 256 x 192
  * screen, premultiplied, drawn over it; lcd: the DS pixel grid over the whole. Copied; never waits for the second
  * display's drawing (the latest wins). */
-void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd);
+#define SD_AUTO (-1)
+void second_display_submit(const uint32_t *px, int w, int h, int enlarge, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd);
 /* Any thread: 1 while a finger is down on the second display's picture, with the bottom screen's point under it. */
 int second_display_touch(int *x, int *y);
 /* The bottom screen's point (256 x 192) at (x, y) of a display whose picture is at pic; 0 off the picture. */
@@ -41,7 +43,7 @@ void second_display_overlay(const uint32_t *px, int w, int h);
 typedef struct SdFrame {
     uint32_t *pic, *hd;
     size_t pic_have, hd_have;
-    int w, h, linear, k, lcd;
+    int w, h, enlarge, k, lcd;
     int has_pic; /* a picture came: else only the overlay changed (the last picture drawn again) */
     SDL_Rect hd_rect;
 } SdFrame;
@@ -50,7 +52,7 @@ int sd_open(void);
 /* Wakes the drawer to draw again without a new picture (the overlay changed). */
 void sd_poke(void);
 /* Copies a frame in, for the drawer to take; ignored while closed. Never waits for the drawer's drawing. */
-void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd);
+void sd_put(const uint32_t *px, int w, int h, int enlarge, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd);
 /* The drawer: waits for a frame newer than the last taken and returns it (its own until the next take); NULL once
  * closed. */
 const SdFrame *sd_take(void);

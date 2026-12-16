@@ -694,7 +694,8 @@ original bytes, and caches the result per region until the region is written.
   thread submits (`second_display_submit`, copied under a mutex, the latest wins: the display thread never waits),
   fitted with black bars. The picture is the bottom screen as the main window would show it (`submit_second`: Color,
   Smooth's enlarged copy, HD art and letters at the main window's letter scale, drawn premultiplied over it, the LCD
-  grid as a shader); shaders do not apply. Meanwhile the main window is as with the PC's second window (`screen_elsewhere`:
+  grid as a shader; Sharp and LCD enlarge it with hard pixels to the Internal resolution, Auto for this display's size,
+  before smoothing, in one shader); shaders do not apply. Meanwhile the main window is as with the PC's second window (`screen_elsewhere`:
   top screen alone, single screen mode off, the Layout row hidden, swap ignored) in landscape, with the pad; the display
   or its surface gone (removed, the app in the background), the thread stops and the Layout setting is back. Nothing
   of it starts without such a display. Unlike the PC's second window the main screen keeps no wide field.

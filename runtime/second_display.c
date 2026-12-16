@@ -34,7 +34,7 @@ static int room(uint32_t **buf, size_t *have, size_t n) {
     return *buf != NULL;
 }
 
-void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
+void sd_put(const uint32_t *px, int w, int h, int enlarge, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
     if (!lock) return;
     SDL_LockMutex(lock); /* held while copying: the drawer only swaps under it, it never draws under it */
     SdFrame *f = &frames[writer_at];
@@ -43,7 +43,7 @@ void sd_put(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, in
         SDL_memcpy(f->pic, px, (size_t)w * h * 4);
         f->k = hd && room(&f->hd, &f->hd_have, hd_n) ? k : 0;
         if (f->k) SDL_memcpy(f->hd, hd, hd_n * 4), f->hd_rect = hd_rect;
-        f->w = w, f->h = h, f->linear = linear, f->lcd = lcd, f->has_pic = 1;
+        f->w = w, f->h = h, f->enlarge = enlarge, f->lcd = lcd, f->has_pic = 1;
         fresh = 1;
         SDL_SignalCondition(wake);
     }
@@ -165,8 +165,8 @@ int second_display_touch(int *x, int *y) {
 
 int second_display_on(void) { return SDL_GetAtomicInt(&on) && !SDL_GetAtomicInt(&tv); }
 
-void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
-    if (SDL_GetAtomicInt(&on)) sd_put(px, w, h, linear, hd, k, hd_rect, lcd);
+void second_display_submit(const uint32_t *px, int w, int h, int enlarge, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
+    if (SDL_GetAtomicInt(&on)) sd_put(px, w, h, enlarge, hd, k, hd_rect, lcd);
 }
 
 static GLuint shader(GLenum type, const char *src) {
@@ -193,25 +193,39 @@ static int draw_thread(void *unused) {
         SDL_SetAtomicInt(&on, 0); /* the main window shows the layout again (on was set before this thread started) */
         goto done;
     }
+    /* Coordinates finer than a pixel of a 256 wide picture do not fit mediump's 16 bits. */
+#define HIGHP "\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
     static const char *vs = "attribute vec2 p; varying vec2 t;"
                             "void main() { t = vec2(p.x, -p.y) * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
     /* LCD: the DS pixel grid (as display.c's lcd_grid): per screen pixel, a scanline factor times a subpixel stripe
      * factor per channel; multiplied into what is drawn. t: the place in the 256 x 192 picture. */
-    static const char *lcd_fs = "precision mediump float; varying vec2 t;"
+    static const char *lcd_fs = HIGHP "varying vec2 t;"
                                 "void main() { vec2 f = fract(t * vec2(256.0, 192.0)) * 6.2831853;"
                                 "float row = (16.0 + sin(f.y)) / 17.0;"
                                 "vec3 ph = vec3(1.5707963, 1.5707963 - 2.0943951, 1.5707963 - 4.1887902);"
                                 "gl_FragColor = vec4(row * (4.0 + sin(f.x + ph)) / 5.0, 1.0); }";
-    GLuint prog = glCreateProgram(), grid = glCreateProgram();
+    /* The picture as the main window's internal resolution shows it: enlarged n times with hard pixels, then smoothed to
+     * the size it is shown at. i, f: the enlarged picture's pixel left of the point and how far on to the next; each
+     * one's pixel in the picture, and the texture's own smoothing between the two. */
+    static const char *sharp_fs = HIGHP "varying vec2 t; uniform sampler2D s; uniform vec2 size; uniform float n;"
+                                  "void main() { vec2 p = t * size * n - 0.5, i = floor(p), f = p - i;"
+                                  "vec2 a = floor((i + 0.5) / n), b = floor((i + 1.5) / n);"
+                                  "gl_FragColor = texture2D(s, (mix(a, b, f) + 0.5) / size); }";
+    GLuint prog = glCreateProgram(), grid = glCreateProgram(), sharp = glCreateProgram();
     glAttachShader(prog, shader(GL_VERTEX_SHADER, vs));
     glAttachShader(prog, shader(GL_FRAGMENT_SHADER, "precision mediump float; varying vec2 t; uniform sampler2D s;"
                                                     "void main() { gl_FragColor = texture2D(s, t); }"));
     glAttachShader(grid, shader(GL_VERTEX_SHADER, vs));
     glAttachShader(grid, shader(GL_FRAGMENT_SHADER, lcd_fs));
+    glAttachShader(sharp, shader(GL_VERTEX_SHADER, vs));
+    glAttachShader(sharp, shader(GL_FRAGMENT_SHADER, sharp_fs));
+    glBindAttribLocation(sharp, 0, "p");
     glBindAttribLocation(prog, 0, "p");
     glBindAttribLocation(grid, 0, "p");
     glLinkProgram(prog);
     glLinkProgram(grid);
+    glLinkProgram(sharp);
+    GLint at_size = glGetUniformLocation(sharp, "size"), at_n = glGetUniformLocation(sharp, "n");
     static const GLfloat quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
@@ -227,13 +241,14 @@ static int draw_thread(void *unused) {
     rt_log("second display: drawing on %d x %d", ANativeWindow_getWidth(window), ANativeWindow_getHeight(window));
     SDL_SetAtomicInt(&surf_w, ANativeWindow_getWidth(window)), SDL_SetAtomicInt(&surf_h, ANativeWindow_getHeight(window)); /* the pad's canvas */
     const SdFrame *f;
-    int filter = GL_NEAREST, k = 0, lcd = 0, have_pic = 0, ov_seen = -1, ov_on = 0;
+    int filter = GL_NEAREST, enlarge = 0, pic_w = 0, pic_h = 0, k = 0, lcd = 0, have_pic = 0, ov_seen = -1, ov_on = 0;
     SDL_Rect part = {0, 0, 0, 0};
     uint32_t *ov_copy = NULL;
     size_t ov_have = 0;
     while ((f = sd_take())) { /* this thread's frame until the next take: uploaded without the lock */
         if (f->has_pic) {
-            filter = f->linear ? GL_LINEAR : GL_NEAREST, k = f->k, lcd = f->lcd, part = f->hd_rect, have_pic = 1;
+            enlarge = f->enlarge, pic_w = f->w, pic_h = f->h;
+            filter = enlarge ? GL_LINEAR : GL_NEAREST, k = f->k, lcd = f->lcd, part = f->hd_rect, have_pic = 1;
             glBindTexture(GL_TEXTURE_2D, tex[0]); /* ABGR words: R, G, B, A bytes */
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, f->w, f->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, f->pic);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
@@ -269,10 +284,13 @@ static int draw_thread(void *unused) {
         glClear(GL_COLOR_BUFFER_BIT);
         if (pic) {
         glViewport((GLint)r.x, (GLint)(sh - r.y - r.h), (GLsizei)r.w, (GLsizei)r.h);
-        glUseProgram(prog);
+        float n = enlarge == SD_AUTO ? SDL_max(SDL_ceilf(r.h / (float)pic_h), 1.0f) : (float)enlarge;
+        glUseProgram(n > 1 ? sharp : prog);
+        if (n > 1) glUniform2f(at_size, (float)pic_w, (float)pic_h), glUniform1f(at_n, n);
         glDisable(GL_BLEND);
         glBindTexture(GL_TEXTURE_2D, tex[0]);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glUseProgram(prog);
         }
         if (pic && k) { /* the HD layer over its part (premultiplied: opaque or clear) */
             float sx = r.w / 256, sy = r.h / 192;
@@ -303,6 +321,7 @@ static int draw_thread(void *unused) {
     glDeleteTextures(3, tex);
     glDeleteProgram(prog);
     glDeleteProgram(grid);
+    glDeleteProgram(sharp);
 done:
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
@@ -383,8 +402,8 @@ void second_display_finger(const SDL_Event *e, int pad_owned) { (void)e, (void)p
 void second_display_size(int *w, int *h) { *w = *h = 0; }
 SDL_FRect second_display_picture(void) { return (SDL_FRect){0, 0, 0, 0}; }
 void second_display_overlay(const uint32_t *px, int w, int h) { (void)px, (void)w, (void)h; }
-void second_display_submit(const uint32_t *px, int w, int h, int linear, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
-    (void)px, (void)w, (void)h, (void)linear, (void)hd, (void)k, (void)hd_rect, (void)lcd;
+void second_display_submit(const uint32_t *px, int w, int h, int enlarge, const uint32_t *hd, int k, SDL_Rect hd_rect, int lcd) {
+    (void)px, (void)w, (void)h, (void)enlarge, (void)hd, (void)k, (void)hd_rect, (void)lcd;
 }
 int second_display_touch(int *x, int *y) { (void)x, (void)y; return 0; }
 #endif
