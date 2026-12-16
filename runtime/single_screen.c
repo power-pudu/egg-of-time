@@ -2051,15 +2051,29 @@ static void bestiary_box(uint32_t *main, const uint32_t *top, int x0, int x1, in
     }
 }
 
+/* The n sizes at v made smaller by `over` in all, the widest first, none below its floor in lo. Returns
+ * what is left of `over`. */
+static int bestiary_squeeze(int *v, const int *lo, int n, int over) {
+    for (; over > 0; over--) {
+        int w = -1;
+        for (int i = 0; i < n; i++)
+            if (v[i] > lo[i] && (w < 0 || v[i] - lo[i] > v[w] - lo[w])) w = i;
+        if (w < 0) break;
+        v[w]--;
+    }
+    return SDL_max(over, 0);
+}
+
 /* Elements and Techs: their lines (any number, an icon's line taller) found down the top screen's panel (a blank row
  * between lines), put in their order BESTIARY_LINE rows apart (an icon's line more) in two boxes like the panel side
- * by side across the top (the first half by height in the left one), a line too wide for its box closed up at its
- * widest gap (a label and its value); the boxes always down to the list (a list scrolled under shorter ones showed
- * between), the monster under them beside the list, which stays in its place. */
+ * by side across the top (the first half by height in the left one, its last line moved to the right one if too tall),
+ * a box's lines closer together if too tall for it, a line too wide for its box closed up at its gaps, the widest
+ * first (a label and its value, then its words), then moved left over its indent; the boxes always down to the list (a
+ * list scrolled under shorter ones showed between), the monster under them beside the list, which stays in its place. */
 static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
     enum { X0 = BP_X0 + BP_F, X1 = BP_X1 - BP_F, Y0 = BP_Y0 + BP_F, Y1 = BP_Y1 - BP_F, BOX = SCREEN_W / 2,
            IN = BOX - 2 * BP_F - 2, TOP = BP_Y0 + BP_F + 1, MAXL = 24 };
-    int ly[MAXL], lh[MAXL], n = 0, total = 0;
+    int ly[MAXL], lh[MAXL], adv[MAXL], n = 0, total = 0; /* a line's first row, its rows, the rows to the next line */
     for (int y = Y0; y < Y1 && n < MAXL;) {
         int ink = 0;
         for (int x = X0; x < X1 && !ink; x++) ink = bestiary_ink(top[y * SCREEN_W + x]);
@@ -2076,10 +2090,16 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
         else ly[n] = y, lh[n] = y1 - y, n++;
         y = y1;
     }
-    for (int k = 0; k < n; k++) total += SDL_max(lh[k] + 4, BESTIARY_LINE);
-    int split = 0, h = 0;
-    while (split < n && h * 2 < total) h += SDL_max(lh[split] + 4, BESTIARY_LINE), split++;
-    int box_end = BESTIARY_LIST_Y;
+    for (int k = 0; k < n; k++) total += adv[k] = SDL_max(lh[k] + 4, BESTIARY_LINE);
+    int split = 0, h = 0, box_end = BESTIARY_LIST_Y, room = box_end - BP_F - TOP;
+    while (split < n && h * 2 < total) h += adv[split++];
+    if (split && h - (adv[split - 1] - lh[split - 1]) > room && total - h + adv[split - 1] < h) split--;
+    for (int c = 0; c < 2; c++) {
+        int k0 = c ? split : 0, k1 = c ? n : split, rows = 0;
+        if (k0 == k1) continue;
+        for (int k = k0; k < k1 - 1; k++) rows += adv[k];
+        bestiary_squeeze(adv + k0, lh + k0, k1 - k0 - 1, rows + lh[k1 - 1] - room);
+    }
     /* the monster (its rows with colour, x 0-119) centred under the boxes, one too tall for them its bottom at the
      * screen's (Lavos's eye, not its spikes); the cut-off rows its backdrop's */
     int m0 = SCREEN_H, m1 = 24;
@@ -2097,27 +2117,28 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
     }
     bestiary_box(main, top, 0, BOX, 24, box_end);
     bestiary_box(main, top, BOX, SCREEN_W, 24, box_end);
-    for (int k = 0, y = TOP; k < n; y += SDL_max(lh[k] + 4, BESTIARY_LINE), k++) {
+    for (int k = 0, y = TOP; k < n; y += adv[k], k++) {
         if (k == split) y = TOP;
-        int a = X1, b = X0, gap_at = X1, gap = 0, run = 0;
+        enum { GAP = 2, GAPS = (X1 - X0) / GAP }; /* narrower gaps are in letters, and are kept */
+        int a = X1, b = X0, gaps = 0, run = 0, at[GAPS], was[GAPS], gap[GAPS], lo[GAPS]; /* at: where a gap ends */
         for (int x = X0; x < X1; x++) {
             int ink = 0;
             for (int r = 0; r < lh[k] && !ink; r++) ink = bestiary_ink(top[(ly[k] + r) * SCREEN_W + x]);
             if (ink) {
-                if (b > a && run > gap) gap = run, gap_at = x;
+                if (b > a && run > GAP) at[gaps] = x, was[gaps] = gap[gaps] = run, lo[gaps++] = GAP;
                 a = SDL_min(a, x), b = x + 1, run = 0;
             } else run++;
         }
-        int over = SDL_max(0, (b - X0) - IN); /* columns taken out of the widest gap, at most all but 4 of it */
-        over = SDL_min(over, SDL_max(0, gap - 4));
-        int dx = (k < split ? 0 : BOX) + BP_F + 1 - X0;
-        for (int r = 0; r < lh[k] && y + r < box_end - BP_F; r++)
-            for (int x = a; x < b; x++) {
+        int over = bestiary_squeeze(gap, lo, gaps, (b - X0) - IN);
+        int tx = (k < split ? 0 : BOX) + BP_F + 1 + a - X0 - SDL_min(over, a - X0 + 1);
+        for (int x = a, g = 0; x < b; x++, tx++) {
+            if (g < gaps && x == at[g]) tx -= was[g] - gap[g], g++;
+            for (int r = 0; r < lh[k] && y + r < box_end - BP_F; r++) {
                 const uint32_t *pp = &top[(ly[k] + r) * SCREEN_W + x];
-                int tx = dx + x - (x >= gap_at ? over : 0);
                 if (bestiary_ink(*pp) && tx < (k < split ? BOX : SCREEN_W) - BP_F)
                     put_text(&main[(y + r) * SCREEN_W + tx], pp);
             }
+        }
     }
 }
 
