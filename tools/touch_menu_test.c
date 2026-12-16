@@ -43,6 +43,7 @@ SmRow sysmenu_row(int row, int value_w) {
     if (row == 1) r.count = 4;
     if (row == 2) r.kind = SM_ROW_SWITCH, r.count = 2;
     if (row == 3) r.kind = SM_ROW_ACTION, r.count = 0;
+    if (row == 4) r.kind = SM_ROW_SLIDER, r.count = 21, r.current = 20, r.value = "100%";
     if (row == 5) r.title = long_title;
     return r;
 }
@@ -165,6 +166,21 @@ static void expect_row_hits(void) {
     CHECK(last_press_row == 2 && last_press_keys == KEY_RIGHT, "switch tapped: row %d keys %x", last_press_row, last_press_keys);
     tap(340, 192, l.list.x + 10, row_mid(&l, 3));
     CHECK(last_press_row == 3 && last_press_keys == KEY_A, "action tapped: row %d keys %x", last_press_row, last_press_keys);
+}
+
+static void expect_slider(void) {
+    fresh();
+    TmLayout l;
+    tmenu_layout(340, 192, &l);
+    int y = row_mid(&l, 4), x0 = -1, x1 = -1;
+    for (int x = l.list.x; x < l.list.x + l.list.w; x++)
+        if (tmenu_hit(x, y).what == TM_HIT_SLIDER) x1 = x, x0 = x0 < 0 ? x : x0;
+    CHECK(x1 - x0 > 40, "slider from %d to %d", x0, x1);
+    tap(340, 192, (x0 + x1) / 2, y);
+    CHECK(last_pick_row == 4 && last_pick_value == 10, "middle: row %d value %d", last_pick_row, last_pick_value);
+    touch(340, 192, (x0 + x1) / 2, y, 0, y - 60, 10, 5); /* dragged past its start, off the row */
+    CHECK(last_pick_row == 4 && last_pick_value == 0, "start: row %d value %d", last_pick_row, last_pick_value);
+    CHECK(tmenu_offset() == 0 && last_press_row == -1, "the slider's drag scrolled to %.1f, pressed %d", tmenu_offset(), last_press_row);
 }
 
 static void expect_scroll_limits(void) {
@@ -304,6 +320,7 @@ static void expect_back_answers_no(void) {
 int main(void) {
     expect_layout_sizes();
     expect_row_hits();
+    expect_slider();
     expect_scroll_limits();
     expect_choice_list();
     expect_question();

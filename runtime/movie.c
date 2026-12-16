@@ -348,6 +348,7 @@ static void play_audio(Player *p, AVFrame *f) {
     uint8_t *outp[1] = {(uint8_t *)buf};
     /* void *: the input is const uint8_t ** before FFmpeg 7, const uint8_t *const * since */
     int n = swr_convert(p->swr, outp, max, (void *)f->extended_data, f->nb_samples);
+    SDL_SetAudioStreamGain(p->audio, display_music_volume()); /* mostly music: the Music volume, as it is now */
     if (n > 0 && SDL_PutAudioStreamData(p->audio, buf, n * 2 * (int)sizeof(float))) {
         p->audio_bytes += (uint64_t)n * 2 * sizeof(float);
     }

@@ -212,6 +212,10 @@ connected) also sets the language of this menu, at once; the game
 needs a restart for it: the menu asks whether to restart now (unsaved progress is lost) or keep the change for the
 next start.
 
+**Audio settings** (below Language) has three sliders from 0 to 100%: Master volume, Music volume (music and cutscenes) and
+Effects volume. Left/Right move them 5% at a time, faster while held. On Android they are in the menu's Sound section,
+set by touch. In `eggoftime.ini` they are `volumemaster`, `volumemusic` and `volumeeffects`, in multiples of 5.
+
 **Controls** remaps the buttons: each DS button, fast forward, Save state, Load state and Exit game has a keyboard key and
 a gamepad button. Left/Right pick the column, A waits for the new key or button (Escape cancels). Choosing one that
 another button already uses swaps the two. Save state and Load state start empty and only ever get what you give

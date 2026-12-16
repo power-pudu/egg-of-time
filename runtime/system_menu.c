@@ -26,6 +26,10 @@
  * point at one; once connected, what the copy is used for (display.c's SET_STEAMS), each Yes or No, and with Use
  * Steam translation the translation, among those the copy holds. B or SELECT goes back to the settings.
  *
+ * A on Audio settings (after Language) opens its page: the Master, Music and Effects volumes as sliders, 5% a press of
+ * Left/Right and 10% a repeat while held, stopping at the ends. The touch screen lists them in its Sound section
+ * instead. B or SELECT goes back to the settings.
+ *
  * A on Cheats opens their page: the EXP and TP multipliers and Infinite HP, MP and money (cheats.c), changed with Left/Right
  * like the settings; B or SELECT goes back to the settings.
  *
@@ -70,7 +74,8 @@
 #define ROW_DUMP_AUDIO (SET_COUNT + 5)
 #define ROW_STEAM_PATH (SET_COUNT + 6) /* the Connect Steam version page's first row */
 #define ROW_QUIT (SET_COUNT + 7)   /* Quit to title: the last row */
-#define ROW_COUNT (SET_COUNT + 8)
+#define ROW_AUDIO (SET_COUNT + 8)  /* listed after Language (page_rows) */
+#define ROW_COUNT (SET_COUNT + 9)
 #define ROW_ICONS CTL_COUNT        /* the Controls page's button icons, Left/Right to change */
 #define ROW_RESET (CTL_COUNT + 1) /* the Controls page's last row */
 #define ROWS_SHOWN 8        /* between the header and the footer */
@@ -124,11 +129,15 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_PAD_LOAD] = "A touch button that loads the state, as F7.",
     [SET_PAD_MENU] = "A touch button that opens this menu.",
     [SET_PAD_FF] = "A touch button held for fast forward.",
+    [SET_VOL_MASTER] = "Everything: music, effects and cutscenes.",
+    [SET_VOL_MUSIC] = "Music and cutscenes.",
+    [SET_VOL_EFFECTS] = "Sound effects, the menus' too.",
     [SET_CHEAT_EXP] = "Multiplies the EXP won in battle.",
     [SET_CHEAT_TP] = "Multiplies the TP won in battle.",
     [SET_CHEAT_HP] = "Keeps the party's HP at its maximum.",
     [SET_CHEAT_MP] = "Keeps the party's MP at its maximum.",
     [SET_CHEAT_GOLD] = "Keeps the gold at 9,999,999.",
+    [ROW_AUDIO] = "Volume of the music and sound effects.",
     [ROW_CONTROLS] = "Keyboard keys and gamepad buttons.",
     [ROW_CHEATS] = "EXP and TP multipliers, infinite HP, MP, money.",
     [ROW_CHEEVOS] = "Achievements, here or on retroachievements.org.",
@@ -144,7 +153,7 @@ static SDL_AtomicInt open_now; /* place != SS_MENU_NONE, for the game thread */
 #define PLACE_ANY 0x100 /* opened with F1 where the game offers no place: the game's moving on does not close it */
 static int f1_pressed; /* F1 since the last input */
 static int top;           /* the first row shown (rows: the shown settings, in order) */
-static int cheats_page, steam_page, settings_cursor, settings_top; /* the Cheats and Connect Steam version pages, and the settings' row and top to go back to */
+static int cheats_page, steam_page, audio_page, settings_cursor, settings_top; /* the Cheats, Connect Steam version and Audio settings pages, and the settings' row and top to go back to */
 static int confirm, yes;  /* the question open (CONFIRM_*); Yes is chosen */
 static int quit_asked;    /* A on Quit to title asked to confirm: A again quits, anything else keeps playing */
 static Uint64 dump_since; /* when the graphics or audio dump started */
@@ -155,24 +164,33 @@ static char ch_name[64], ch_password[256];
 static int released_wait; /* a rebinding or typing ended: the menu ignores input until every key is released */
 static uint32_t prev_keys, blocked; /* blocked: held since the menu closed, kept from the game until released */
 static Uint64 repeat_at, resume_until;
+static int repeating; /* this frame's Left/Right is a held key's repeat */
 
-/* The rows of the page shown: the cheats on the Cheats page, the Steam version's on its page, else the settings and
+/* A volume: a slider, which stops at its ends. */
+static int is_volume(int i) { return i >= SET_AUDIOS && i < SET_STEAMS; }
+
+/* The rows of the page shown: the cheats on the Cheats page, the Steam version's and the volumes on theirs, else the settings and
  * the actions after them. */
 static int row_shown(int i) {
     if (cheats_page) return i >= SET_CHEATS && i < SET_COUNT;
+    if (audio_page) return is_volume(i);
     if (steam_page) return i == ROW_STEAM_PATH || (i >= SET_STEAMS && i < SET_CHEATS && display_setting_shown(i));
-    return (i >= SET_COUNT && i != ROW_STEAM_PATH) || (i < SET_STEAMS && display_setting_shown(i));
+    return (i >= SET_COUNT && i != ROW_STEAM_PATH) || (i < SET_AUDIOS && display_setting_shown(i));
 }
 
-/* The page's rows in the order listed (Connect Steam version right after Language); returns how many. */
+/* The page's rows in the order listed (Audio settings, or by touch the volumes themselves, then Connect Steam
+ * version right after Language); returns how many. */
 static int page_rows(int *rows) {
     int n = 0;
     if (steam_page) rows[n++] = ROW_STEAM_PATH;
     for (int i = 0; i < ROW_COUNT; i++) {
-        if (i == ROW_STEAM || i == ROW_STEAM_PATH || !row_shown(i)) continue;
+        if (i == ROW_STEAM || i == ROW_STEAM_PATH || i == ROW_AUDIO || !row_shown(i)) continue;
         rows[n++] = i;
+        if (cheats_page || steam_page || audio_page || (i != SET_LANGUAGE && i != SET_LANGUAGE_JP)) continue;
+        if (!tmenu_wanted()) rows[n++] = ROW_AUDIO;
+        else for (int v = SET_AUDIOS; v < SET_STEAMS; v++) rows[n++] = v;
 #if !defined(__APPLE__) && !defined(__ANDROID__) /* the Steam release is for Windows: no copy to connect on macOS or Android */
-        if (!cheats_page && !steam_page && (i == SET_LANGUAGE || i == SET_LANGUAGE_JP)) rows[n++] = ROW_STEAM;
+        rows[n++] = ROW_STEAM;
 #endif
     }
     return n;
@@ -335,7 +353,7 @@ static uint32_t input(uint32_t keys) {
     if (place == SS_MENU_NONE) {
         if ((f1 || ask) && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
         if (f1 || ask || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
-            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = quit_asked = reset_asked = 0;
+            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = audio_page = quit_asked = reset_asked = 0;
             load_asked = ask && !f1, yes = 0;
             blocked = keys;
             int rows[ROW_COUNT];
@@ -346,10 +364,12 @@ static uint32_t input(uint32_t keys) {
         return (keys & ~blocked) | (now < resume_until ? KEY_START : 0);
     }
     uint32_t dirs = keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT), act = pressed;
+    repeating = 0;
     if (pressed & dirs) {
         repeat_at = now + REPEAT_DELAY_MS;
     } else if (dirs && now >= repeat_at) {
         act |= dirs;
+        repeating = 1;
         repeat_at = now + REPEAT_MS;
     }
     int left = place != PLACE_ANY && ss_menu_place() != place; /* the game moved on */
@@ -357,7 +377,7 @@ static uint32_t input(uint32_t keys) {
         if (typing) typing_end();
         if (controls_capturing()) controls_capture_cancel();
         confirm = CONFIRM_NONE, released_wait = quit_asked = reset_asked = load_asked = 0;
-        act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = 0;
+        act = KEY_B, controls_page = cheevos_page = cheats_page = steam_page = audio_page = 0;
     }
     apply(act, keys, left, now);
     return 0;
@@ -420,8 +440,8 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         cheevos_input(act);
         return;
     }
-    if ((cheats_page || steam_page) && (act & (KEY_B | KEY_SELECT)) && !left) {
-        cheats_page = steam_page = 0, cursor = settings_cursor, top = settings_top;
+    if ((cheats_page || steam_page || audio_page) && (act & (KEY_B | KEY_SELECT)) && !left) {
+        cheats_page = steam_page = audio_page = 0, cursor = settings_cursor, top = settings_top;
         return;
     }
     if (load_asked) { /* the answer to "Load the quick save?": A loads, B keeps playing; both close the menu */
@@ -450,6 +470,8 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
     if (act & KEY_DOWN) cursor_step(1);
     if (cursor == ROW_STEAM) {
         if (act & KEY_A) settings_cursor = cursor, settings_top = top, steam_page = 1, cursor = ROW_STEAM_PATH, top = 0;
+    } else if (cursor == ROW_AUDIO) {
+        if (act & KEY_A) settings_cursor = cursor, settings_top = top, audio_page = 1, cursor = SET_AUDIOS, top = 0;
     } else if (cursor == ROW_STEAM_PATH) {
         if ((act & KEY_A) && !se_available()) display_steam_pick();
     } else if (cursor == ROW_CONTROLS) {
@@ -464,6 +486,10 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         if (act & KEY_A) confirm = CONFIRM_DUMP_AUDIO, yes = 0;
     } else if (cursor == ROW_QUIT) {
         if (act & KEY_A) quit_asked = 1;
+    } else if (is_volume(cursor) && (act & (KEY_LEFT | KEY_RIGHT))) {
+        int v = display_setting_get(cursor), step = repeating ? 2 : 1; /* 10% a repeat, 5% a press */
+        int to = SDL_clamp(v + (act & KEY_RIGHT ? step : -step), 0, display_setting_count(cursor) - 1);
+        if (to != v) set_value(cursor, to);
     } else if (act & (KEY_LEFT | KEY_RIGHT)) {
         int n = display_setting_count(cursor);
         set_value(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
@@ -473,7 +499,7 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
 /* Where the cursor is, on whichever page: when it moves, the game's cursor sound plays (rt_menu_cursor_sound), as it
  * does when Left/Right change a setting's value. */
 static int cursor_at(void) {
-    int page = controls_page ? 1 : cheevos_page ? 2 : cheats_page ? 3 : steam_page ? 4 : 0;
+    int page = controls_page ? 1 : cheevos_page ? 2 : cheats_page ? 3 : steam_page ? 4 : audio_page ? 5 : 0;
     int at = controls_page ? ctl_cursor * 2 + ctl_pad : cheevos_page ? ch_cursor : cursor;
     return place == SS_MENU_NONE ? -1 : confirm ? 0x40000 | yes : page << 16 | at;
 }
@@ -563,6 +589,7 @@ static void centered(uint32_t *s, const char *text, UiRect r, uint32_t color) {
 static const char *row_title(int i) {
     if (i == ROW_STEAM) return ui_text("Connect Steam version");
     if (i == ROW_STEAM_PATH) return ui_text("Steam version path");
+    if (i == ROW_AUDIO) return ui_text("Audio settings");
     if (i == ROW_CONTROLS) return ui_text("Controls");
     if (i == ROW_CHEATS) return ui_text("Cheats");
     if (i == ROW_CHEEVOS) return ui_text("Achievements");
@@ -575,7 +602,7 @@ static const char *row_value(int i, int w) {
     static char buf[16];
     int done, total;
     float share;
-    if (i == ROW_STEAM) return ui_text("{A} Go to Config");
+    if (i == ROW_STEAM || i == ROW_AUDIO) return ui_text("{A} Go to Config");
     if (i == ROW_STEAM_PATH) return fit(ui_text(se_available() ? "Connected!" : "{A} Search folder"), w);
     if (i == ROW_CONTROLS) return ui_text("{A} change");
     if (i == ROW_CHEATS) { /* On while any cheat is */
@@ -872,7 +899,7 @@ void sysmenu_draw(uint32_t *s) {
     } else if (cheevos_page) {
         draw_cheevos(s);
     } else {
-        const char *title = ui_text(cheats_page ? "Cheats" : steam_page ? "Connect Steam version" : "System Settings");
+        const char *title = ui_text(cheats_page ? "Cheats" : steam_page ? "Connect Steam version" : audio_page ? "Audio settings" : "System Settings");
         ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, UI_WHITE);
 
         int rows[ROW_COUNT], n = page_rows(rows), at = 0;
@@ -889,6 +916,13 @@ void sysmenu_draw(uint32_t *s) {
             ui_panel(s, vr, &UI_BUTTON);
             if (sel) ui_frame(s, vr, UI_TEAL);
             ui_draw_text(s, fit(row_title(i), lw - 12), lr.x + 6, ty, sel ? UI_WHITE : UI_GREY);
+            if (is_volume(i)) {
+                const char *p = display_setting_label(i, display_setting_get(i));
+                int tw = ui_text_width("100%");
+                ui_slider_in(s, SCREEN_W, (UiRect){vr.x + 5, y, vr.w - tw - 14, ROW_H}, display_setting_get(i), display_setting_count(i) - 1, sel);
+                ui_draw_text(s, p, vr.x + vr.w - 6 - ui_text_width(p), ty, sel ? UI_YELLOW : UI_WHITE);
+                continue;
+            }
             const char *v = row_value(i, vr.w - (i < SET_COUNT ? 24 : 12)); /* a setting's arrows beside it */
             ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, ty, sel ? UI_YELLOW : UI_WHITE);
             if (sel && i < SET_COUNT) {
@@ -944,6 +978,7 @@ void sysmenu_draw_select_button(uint32_t *s, int x1, int y1) {
 int sysmenu_page(void) {
     return controls_page ? SM_PAGE_CONTROLS : cheevos_page ? SM_PAGE_ACHIEVEMENTS : cheats_page ? SM_PAGE_CHEATS
            : steam_page  ? SM_PAGE_STEAM
+           : audio_page  ? SM_PAGE_AUDIO
                          : SM_PAGE_SETTINGS;
 }
 
@@ -951,6 +986,7 @@ int sysmenu_page(void) {
 static void press(uint32_t keys) {
     if (place == SS_MENU_NONE) return;
     int was = cursor_at();
+    repeating = 0;
     released_wait = 0; /* it waits for a key bound just now to be let go: not for a finger */
     apply(keys, 0, 0, SDL_GetTicks());
     int now = cursor_at();
@@ -964,7 +1000,7 @@ void sysmenu_go(int page) {
     if (controls_capturing()) controls_capture_cancel();
     confirm = CONFIRM_NONE, quit_asked = reset_asked = 0;
     if (sysmenu_page() != SM_PAGE_SETTINGS) press(KEY_B); /* back to the settings */
-    static const int row_of[] = {[SM_PAGE_STEAM] = ROW_STEAM, [SM_PAGE_CHEATS] = ROW_CHEATS, [SM_PAGE_CONTROLS] = ROW_CONTROLS,
+    static const int row_of[] = {[SM_PAGE_STEAM] = ROW_STEAM, [SM_PAGE_AUDIO] = ROW_AUDIO, [SM_PAGE_CHEATS] = ROW_CHEATS, [SM_PAGE_CONTROLS] = ROW_CONTROLS,
                                  [SM_PAGE_ACHIEVEMENTS] = ROW_CHEEVOS};
     if (page != SM_PAGE_SETTINGS) cursor = row_of[page], press(KEY_A);
 }
@@ -1062,7 +1098,7 @@ SmRow sysmenu_row(int row, int value_w) {
         char off[32];
         SDL_strlcpy(off, display_setting_label(row, 0), sizeof off); /* the label's buffer is shared */
         int two = r.count == 2 && (!SDL_strcmp(off, "Off") || !SDL_strcmp(off, "No"));
-        r.kind = two ? SM_ROW_SWITCH : SM_ROW_CHOICE;
+        r.kind = is_volume(row) ? SM_ROW_SLIDER : two ? SM_ROW_SWITCH : SM_ROW_CHOICE;
     }
     return r;
 }
@@ -1122,6 +1158,7 @@ void sysmenu_answer(int yes_chosen) {
 int sysmenu_section_of(int row) {
     switch (sysmenu_page()) {
     case SM_PAGE_STEAM: return SM_SEC_STEAM;
+    case SM_PAGE_AUDIO: return SM_SEC_SOUND;
     case SM_PAGE_CHEATS: return SM_SEC_CHEATS;
     case SM_PAGE_CONTROLS: return SM_SEC_CONTROLS;
     case SM_PAGE_ACHIEVEMENTS: return SM_SEC_ACHIEVEMENTS;
@@ -1131,6 +1168,7 @@ int sysmenu_section_of(int row) {
     case SET_MINIMAP: case SET_MINIMAP_SIZE: case SET_MINIMAP_BG: return SM_SEC_SCREENS;
     case SET_RESOLUTION: case SET_FRAMERATE: case SET_VSYNC: case SET_FRAMESKIP: case SET_FILTER: case SET_SHADER:
     case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;
+    case SET_VOL_MASTER: case SET_VOL_MUSIC: case SET_VOL_EFFECTS: case ROW_AUDIO:
     case SET_MODS: case SET_FF_MUSIC: case SET_FF_SOUND: return SM_SEC_SOUND;
     case SET_PAD_SIZE: case SET_PAD_OPACITY: case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
     case ROW_STEAM: return SM_SEC_STEAM;

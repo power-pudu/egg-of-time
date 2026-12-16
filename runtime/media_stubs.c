@@ -44,8 +44,8 @@ void music_reset(void) {}
 int music_replaced(int pno) { (void)pno; return 0; }
 int music_is_bgm(int pno) { return pno >= 0 && pno < 16 && is_bgm[pno]; }
 void music_player(int pno, int running, int db) { (void)pno, (void)running, (void)db; }
-void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int effects_muted) {
-    (void)out, (void)frames, (void)speed, (void)effect_speed, (void)effects_muted;
+void music_mix(float *out, uint32_t frames, int speed, int effect_speed, float music_gain, float effects_gain) {
+    (void)out, (void)frames, (void)speed, (void)effect_speed, (void)music_gain, (void)effects_gain;
 }
 int music_loop_check(const char *seq, struct SteamTrack *t, int64_t *landed) { (void)seq, (void)t, (void)landed; return 0; }
 double music_open_cost(const char *seq, struct SteamTrack *t) { (void)seq, (void)t; return 0; }

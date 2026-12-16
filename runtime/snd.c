@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #include "display.h"
+#include "movie.h"
 #include "sound.h"
 
 #define SND_FRAME_CYCLES (2728u * 64u) /* about 5.2 ms */
@@ -97,6 +98,7 @@ typedef struct SndAlarm { uint32_t tick, period, id; int active; uint64_t next; 
 
 static ExChannel ex[SPU_CHANNELS];
 static SpuMod ex_mod[SPU_CHANNELS]; /* a sample mod for the channel's note (sound_mod.c), not in save states */
+static uint16_t music_ch; /* channels last started by a BGM's note (or a movie): the Music volume, through their release */
 static Track tracks[TRACKS];
 static Player players[PLAYERS];
 static SndAlarm alarms[SND_ALARMS];
@@ -141,6 +143,8 @@ static uint32_t var_addr(int pno, int var) {
 }
 
 /* ---- ex channels ---- */
+
+static void mark_music(int c, int music) { music_ch = (uint16_t)((music_ch & ~(1u << c)) | (music ? 1u << c : 0)); }
 
 static void ex_unlink(int c) {
     ExChannel *e = &ex[c];
@@ -346,6 +350,7 @@ static void note_on(int ti, Player *p, int key, int velocity, int32_t length) {
         e = &ex[c];
         memset(e, 0, sizeof *e);
         ex_mod[c].id = 0;
+        mark_music(c, music_is_bgm((int)(p - players)));
         if (!ex_set_wave(e, p->bank, &inst)) {
             e->track = e->next = -1;
             return;
@@ -850,19 +855,21 @@ static uint16_t bgm_channels(void) {
  * then sees the music advance slower than itself. The output then goes by the host's clock too: the game falls
  * short of the speed asked when busy (the time it holds is dropped, `ff_hold`; about 1.86x walking in a forest),
  * and output by emulated time ran short of the device's rate, its queue running dry every 0.6 s (the music
- * stuttered). With Fast forward sound at Music only, the other channels are muted meanwhile. */
+ * stuttered). With Fast forward sound at Music only, the other channels are muted meanwhile. The
+ * music's channels play at the Music volume, the others at the Effects volume. */
 static void snd_frame(void) {
     static double bgm_frames; /* BGM frames owed (Normal speed) */
     static uint64_t last_ns;  /* host time of the last frame at Normal speed, 0: none */
     int speed = sched_speed();
     double frame = (double)SND_FRAME_CYCLES / RT_CLOCK_HZ, seconds = frame / speed;
-    int sfx_off = speed > 1 && display_setting_get(SET_FF_SOUND) == FF_SOUND_MUSIC;
+    float music_gain = display_music_volume(), effects_gain = display_effects_volume();
+    if (speed > 1 && display_setting_get(SET_FF_SOUND) == FF_SOUND_MUSIC) effects_gain = 0;
     if (speed == 1 || display_setting_get(SET_FF_MUSIC) != FF_MUSIC_NORMAL) {
         bgm_frames = 0, last_ns = 0;
         players_main(-1);
         ex_main(0xFFFF);
         update_shared_work();
-        spu_render(seconds, speed, 0, sfx_off ? (uint16_t)~bgm_channels() : 0, speed);
+        spu_render(seconds, speed, 0, music_ch, music_gain, effects_gain, speed);
         return;
     }
     uint64_t now = SDL_GetTicksNS();
@@ -877,8 +884,7 @@ static void snd_frame(void) {
         ex_main(bgm_channels());
     }
     update_shared_work();
-    uint16_t bgm = bgm_channels();
-    spu_render(seconds, speed, bgm, sfx_off ? (uint16_t)~bgm : 0, 1);
+    spu_render(seconds, speed, bgm_channels(), music_ch, music_gain, effects_gain, 1);
 }
 
 /* ---- commands ---- */
@@ -897,6 +903,7 @@ static void setup_channel_pcm(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3
     static const float shift_div[4] = {1, 2, 4, 16};
     SpuChannel *s = &spu_ch[a0 & 15];
     s->active = 0;
+    mark_music((int)(a0 & 15), movie_running()); /* a movie the game plays streams its sound here */
     spu_mod[a0 & 15].id = 0;
     s->timer = a0 >> 16;
     s->addr = a1;
@@ -1109,5 +1116,6 @@ void snd_state(RtStateIO *s) {
         for (int i = 0; i < PLAYERS; i++) {
             if (players[i].active && players[i].tracks[0] >= 0) music_prepare(i, tracks[players[i].tracks[0]].base, players[i].bank);
         }
+        music_ch = bgm_channels();
     }
 }

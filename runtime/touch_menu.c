@@ -6,7 +6,7 @@
  * them the section's rows, ROW_H tall, scrolled by dragging and flung on like the battle lists; a footer with the
  * chosen row's description. A setting of a few values steps with the arrows at its value's ends (or a tap on the
  * row: the next); one of more than CHOICES_INLINE values opens a list of them over the rows; an Off/On setting is a
- * switch; an action (Quit to title, a dump, Log in) is pressed as A. The menu's questions show as a panel with Yes and
+ * switch; a volume is a slider, set where the finger touches it and dragged; an action (Quit to title, a dump, Log in) is pressed as A. The menu's questions show as a panel with Yes and
  * No, the only things touchable meanwhile.
  *
  * Nothing changes here: a touch becomes system_menu.c's sysmenu_press, sysmenu_pick, sysmenu_go or sysmenu_answer, the
@@ -191,6 +191,16 @@ static void draw_row(int id, const SmRow *r, int rw, int x, int y) {
         add_hit(clip((UiRect){x + box.x + box.w - 18, y, 21, rh}, lc), TM_HIT_RIGHT, id, r->kind, r->count);
         return;
     }
+    case SM_ROW_SLIDER: {
+        int tw = ui_text_width("100%");
+        UiRect bar = {rw * 45 / 100, 0, rw - rw * 45 / 100 - tw - 10, rh};
+        text(scratch, rw, r->title, 6, ty, bar.x - 9, label);
+        ui_slider_in(scratch, rw, bar, r->current, r->count - 1, r->lit);
+        ui_draw_text_in(scratch, rw, r->value, rw - 6 - ui_text_width(r->value), ty, value);
+        add_hit(whole, TM_HIT_ROW, id, r->kind, r->count);
+        add_hit(clip((UiRect){x + bar.x, y, bar.w, rh}, lc), TM_HIT_SLIDER, id, r->kind, r->count);
+        return;
+    }
     case SM_ROW_SWITCH: {
         UiRect sw = {rw - 43, (rh - 14) / 2, 40, 14};
         int on = r->current != 0;
@@ -272,7 +282,8 @@ static void follow_menu(void) {
     int page = sysmenu_page();
     if (page != SM_PAGE_SETTINGS) {
         static const int sec_of[] = {[SM_PAGE_STEAM] = SM_SEC_STEAM, [SM_PAGE_CHEATS] = SM_SEC_CHEATS,
-                                     [SM_PAGE_CONTROLS] = SM_SEC_CONTROLS, [SM_PAGE_ACHIEVEMENTS] = SM_SEC_ACHIEVEMENTS};
+                                     [SM_PAGE_CONTROLS] = SM_SEC_CONTROLS, [SM_PAGE_ACHIEVEMENTS] = SM_SEC_ACHIEVEMENTS,
+                                     [SM_PAGE_AUDIO] = SM_SEC_SOUND};
         if (T.sec != sec_of[page]) T.sec = sec_of[page], T.offset = 0, T.scroll = (BuiScroll){0};
         return;
     }
@@ -515,6 +526,13 @@ void tmenu_section_step(int dir) {
         }
 }
 
+/* The slider pressed (h) set to where the finger is across it. */
+static void slide(const Hit *h, int x) {
+    int travel = h->r.w - 1 - 2 * UI_SLIDER_PAD, n = h->count - 1;
+    int v = (SDL_clamp(x - h->r.x - UI_SLIDER_PAD, 0, travel) * n + travel / 2) / travel;
+    if (v != sysmenu_row(h->h.index, 8).current) sysmenu_pick(h->h.index, v);
+}
+
 void tmenu_finger(int down, int x, float y, uint64_t ms) {
     if (!sysmenu_is_open()) { /* closed: the next opening starts afresh */
         if (T.was_open) forget();
@@ -531,6 +549,11 @@ void tmenu_finger(int down, int x, float y, uint64_t ms) {
         T.pressed = 1, T.dragged = 0;
         T.start = hit_at(x, (int)y);
         T.in_list = inside(T.lay.list, x, (int)y);
+    }
+    if (T.pressed && T.start.h.what == TM_HIT_SLIDER) {
+        if (down) slide(&T.start, x);
+        else T.pressed = 0;
+        return;
     }
     float *off = choices ? &T.coffset : &T.offset, max = choices ? T.cmax : T.max;
     if (battle_ui_scroll(choices ? &T.cscroll : &T.scroll, off, max, down && T.pressed && T.in_list, y, ms)) T.dragged = 1;

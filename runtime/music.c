@@ -490,8 +490,8 @@ void music_player(int pno, int running, int db) {
     sources[pno]->db = db;
 }
 
-/* Adds a source's next frames to out, `speed` (1 or 2) times faster; 0 once it has nothing more. */
-static int mix_source(Source *s, float *out, uint32_t frames, int speed) {
+/* Adds a source's next frames to out, scaled by volume, `speed` (1 or 2) times faster; 0 once it has nothing more. */
+static int mix_source(Source *s, float *out, uint32_t frames, int speed, float volume) {
     static float buf[SPU_RATE / 10 * 2 * 2];
     if (!fill(s, (int)frames * speed) && !s->once) {
         rt_log("sound mod: playback stopped (decoding failed)");
@@ -500,7 +500,7 @@ static int mix_source(Source *s, float *out, uint32_t frames, int speed) {
     float *p = buf;
     int got = av_audio_fifo_read(s->fifo, (void **)&p, (int)frames * speed) / speed;
     int db = SDL_min(s->db - s->ref_db, 60); /* up to 6 dB above the sequence's own volume */
-    float gain = db <= -723 ? 0.0f : s->gain * (float)SDL_pow(10.0, db / 200.0) / speed;
+    float gain = db <= -723 ? 0.0f : volume * s->gain * (float)SDL_pow(10.0, db / 200.0) / speed;
     for (int k = 0; k < got; k++) { /* fast forward: each output frame averages `speed` of the file's */
         for (int j = 0; j < speed; j++) {
             out[k * 2] += buf[(k * speed + j) * 2] * gain;
@@ -510,8 +510,7 @@ static int mix_source(Source *s, float *out, uint32_t frames, int speed) {
     return got > 0;
 }
 
-void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int effects_muted) {
-    static float silent[SPU_RATE / 10 * 2]; /* muted effects: played, so they end on time, then dropped */
+void music_mix(float *out, uint32_t frames, int speed, int effect_speed, float music_gain, float effects_gain) {
     frames = SDL_min(frames, (uint32_t)SPU_RATE / 10);
     for (int i = 0; i < PLAYERS * 2; i++) {
         Source **slot = i < PLAYERS ? &sources[i] : &tails[i - PLAYERS];
@@ -527,7 +526,7 @@ void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int eff
         }
         if (!s || !s->running) continue;
         int sp = SDL_clamp(s->effect ? effect_speed : speed, 1, 2);
-        if (mix_source(s, s->effect && effects_muted ? silent : out, frames, sp)) continue;
+        if (mix_source(s, out, frames, sp, s->effect ? effects_gain : music_gain)) continue;
         if (i < PLAYERS && s->once) { /* ended before its sequence: silent while the sequence runs on */
             s->running = 0, s->ended = 1;
             continue;
@@ -535,5 +534,4 @@ void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int eff
         close_source(s);
         *slot = NULL;
     }
-    memset(silent, 0, sizeof silent);
 }

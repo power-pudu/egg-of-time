@@ -41,9 +41,10 @@ void spu_open_output(void);    /* host thread, once at startup */
 void spu_reset(void);
 void spu_start(int ch);        /* key on: restart playback with the channel's current settings */
 /* Game thread: mix this much output (host time) and queue it. Fast forward: channels play `speed` times faster
- * (higher), except those in `normal`; the music mods play music_speed times faster. Channels in `muted` are
- * silent. */
-void spu_render(double seconds, int speed, uint16_t normal, uint16_t muted, int music_speed);
+ * (higher), except those in `normal`; the music mods play music_speed times faster. Channels in `music` and the music
+ * mods are scaled by music_gain, the others and the effect mods by effects_gain (0: silent, still played). */
+void spu_render(double seconds, int speed, uint16_t normal, uint16_t music, float music_gain, float effects_gain,
+                int music_speed);
 
 void snd_reset(void);
 void snd_command_list(uint32_t list); /* ARM9 -> ARM7 SOUND message: linked list of SNDCommand */
@@ -59,8 +60,8 @@ int music_replaced(int pno);                    /* the player's sequence is repl
 int music_is_bgm(int pno);                      /* the player's sequence is one of the archive's BGM_* */
 void music_player(int pno, int running, int db); /* every driver frame: playing (not paused), volume in 0.1 dB */
 /* Adds the replacements to float stereo output at SPU_RATE, the music's `speed` and the effects' effect_speed (1
- * or 2) times faster; muted effects play on silent. */
-void music_mix(float *out, uint32_t frames, int speed, int effect_speed, int effects_muted);
+ * or 2) times faster, each scaled by its gain (0: silent, still played so they end on time). */
+void music_mix(float *out, uint32_t frames, int speed, int effect_speed, float music_gain, float effects_gain);
 /* EGG_STEAMMUSIC_CHECK: plays a Steam track (seq, its reference t, given up) as music_mix would, seeks to its loop
  * start and reads one packet: 1 when the packet starts within a block (1024 samples) before the loop start, and
  * *landed its first sample; 0 when the seek failed or landed elsewhere. */

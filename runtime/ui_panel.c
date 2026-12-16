@@ -55,3 +55,19 @@ void ui_frame_in(uint32_t *s, int stride, UiRect r, uint32_t color) {
         }
     }
 }
+
+void ui_slider_in(uint32_t *s, int stride, UiRect r, int value, int max, int lit) {
+    int x0 = r.x + UI_SLIDER_PAD, travel = r.w - 1 - 2 * UI_SLIDER_PAD, at = x0 + travel * value / max, cy = r.y + r.h / 2;
+    for (int y = cy - 2; y <= cy + 1; y++) {
+        for (int x = x0 - 2; x <= x0 + travel + 2; x++) {
+            int edge = y == cy - 2 || y == cy + 1 || x == x0 - 2 || x == x0 + travel + 2;
+            s[y * stride + x] = edge ? ui_rgb(0, 0, 0) : x <= at ? (lit ? UI_TEAL : ui_rgb(16, 122, 108)) : ui_rgb(74, 74, 74);
+        }
+    }
+    for (int y = cy - 5; y <= cy + 4; y++) {
+        for (int x = at - 3; x <= at + 3; x++) {
+            int edge = y == cy - 5 || y == cy + 4 || x == at - 3 || x == at + 3;
+            s[y * stride + x] = edge ? ui_rgb(0, 0, 0) : lit ? UI_WHITE : UI_GREY;
+        }
+    }
+}

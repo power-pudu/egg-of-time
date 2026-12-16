@@ -20,7 +20,7 @@ void tmenu_layout(int w, int h, TmLayout *l);
 
 /* What a point of the layer touches, as the last tmenu_compose drew it. index: the section, the row (a binding's
  * gamepad cell: | 0x100), or the choice. */
-enum { TM_HIT_NONE, TM_HIT_BACK, TM_HIT_SECTION, TM_HIT_ROW, TM_HIT_LEFT, TM_HIT_RIGHT, TM_HIT_CHOICE, TM_HIT_YES, TM_HIT_NO };
+enum { TM_HIT_NONE, TM_HIT_BACK, TM_HIT_SECTION, TM_HIT_ROW, TM_HIT_LEFT, TM_HIT_RIGHT, TM_HIT_CHOICE, TM_HIT_YES, TM_HIT_NO, TM_HIT_SLIDER };
 typedef struct TmHit {
     int what, index;
 } TmHit;
@@ -29,7 +29,7 @@ TmHit tmenu_hit(int x, int y);
 /* Draws the open menu on a w x h layer (ABGR); 0 when the menu is closed (its scroll and choice list forgotten). */
 int tmenu_compose(uint32_t *layer, int w, int h);
 /* The finger, each frame: down at layer point (x, y); ms: now. A press that moved under BUI_DRAG_START rows is a tap,
- * acted on when let go; more drags the rows (or the choice list). A press begun before the menu opened is ignored. */
+ * acted on when let go; more drags the rows (or the choice list). One begun on a slider sets it, following the finger. A press begun before the menu opened is ignored. */
 void tmenu_finger(int down, int x, float y, uint64_t ms);
 /* The phone's Back (as Back tapped); L or R: the previous or next section (dir -1, +1). */
 void tmenu_back(void);

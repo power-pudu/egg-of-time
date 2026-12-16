@@ -24,11 +24,13 @@ void sysmenu_draw(uint32_t *screen);
 void sysmenu_draw_select_button(uint32_t *screen, int x1, int y1);
 
 /* The menu's rows for a second screen drawn for touch (touch_menu.c): the same pages, values and actions as the keys'.
- * Pages: the settings, the Connect Steam version page, Cheats, Controls, Achievements. */
-enum { SM_PAGE_SETTINGS, SM_PAGE_STEAM, SM_PAGE_CHEATS, SM_PAGE_CONTROLS, SM_PAGE_ACHIEVEMENTS };
+ * Pages: the settings, the Connect Steam version page, Cheats, Controls, Achievements, Audio settings (by touch, its
+ * rows are in the Sound section instead). */
+enum { SM_PAGE_SETTINGS, SM_PAGE_STEAM, SM_PAGE_CHEATS, SM_PAGE_CONTROLS, SM_PAGE_ACHIEVEMENTS, SM_PAGE_AUDIO };
 /* A row's kind: a setting of several values or of two (Off/On, No/Yes), an action (A on it), a text field, a
- * heading, an achievement, a control's binding (value: the key, value2: the gamepad button). */
-enum { SM_ROW_CHOICE, SM_ROW_SWITCH, SM_ROW_ACTION, SM_ROW_FIELD, SM_ROW_HEADING, SM_ROW_ACHIEVEMENT, SM_ROW_BINDING };
+ * heading, an achievement, a control's binding (value: the key, value2: the gamepad button), a slider
+ * (a volume: current of count - 1). */
+enum { SM_ROW_CHOICE, SM_ROW_SWITCH, SM_ROW_ACTION, SM_ROW_FIELD, SM_ROW_HEADING, SM_ROW_ACHIEVEMENT, SM_ROW_BINDING, SM_ROW_SLIDER };
 /* The touch screen's sections: the settings page's rows split by what they change (sysmenu_section_of). */
 enum { SM_SEC_GAME, SM_SEC_SCREENS, SM_SEC_PICTURE, SM_SEC_SOUND, SM_SEC_PAD, SM_SEC_STEAM, SM_SEC_CHEATS, SM_SEC_CONTROLS,
        SM_SEC_ACHIEVEMENTS, SM_SEC_TOOLS, SM_SEC_COUNT };

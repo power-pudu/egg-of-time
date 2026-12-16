@@ -718,6 +718,12 @@ original bytes, and caches the result per region until the region is written.
     only while the menu is open); L/R change section; a press begun before the menu opened is not a tap. A text field
     tapped opens the phone's keyboard and stays at the top; a tap elsewhere, or the keyboard closing, ends the typing.
     `tools/touch_menu_test.c` checks its layout and touches on a fake menu.
+  - Audio settings (after Language, a page of its own): Master, Music and Effects volume (`volumemaster`, `volumemusic`,
+    `volumeeffects`: 0 to 100, steps of 5) as sliders, 5% a press, 10% a repeat while held, stopping at the ends. The touch
+    menu lists them in its Sound section instead, dragged (`SM_ROW_SLIDER`). `snd_frame` gives the mixer a gain for the
+    music (the channels in `music_ch`, marked as a BGM's note starts them, so a note still releasing after its track
+    ended keeps its volume; and the music mods) and one for the rest; Fast forward sound at Music only is the second at
+    0. Movies play at the music's gain (`movie.c`). Save states hold no volume, and the audio dump plays at full.
   - Controls (last row, A): the button mapping (`runtime/controls.c`), one keyboard key and one gamepad input
     (button or trigger) per DS button, for fast forward and for Save state and Load state, saved in `controls.ini` (SDL key and gamepad button
     names). A on a cell takes the next key or gamepad press from the event loop (`controls_capture`, before the

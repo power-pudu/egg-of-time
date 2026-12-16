@@ -76,8 +76,8 @@ static inline void dump_music_pno(int pno) { (void)pno; }
 static inline void dump_music_reset(void) {}
 static inline int dump_music_query(int pno) { (void)pno; return 0; }
 static inline void dump_music_player(int pno, int running, int db) { (void)pno, (void)running, (void)db; }
-static inline void dump_music_mix(float *out, uint32_t frames, int speed, int effect_speed, int muted) {
-    (void)out, (void)frames, (void)speed, (void)effect_speed, (void)muted;
+static inline void dump_music_mix(float *out, uint32_t frames, int speed, int effect_speed, float music_gain, float effects_gain) {
+    (void)out, (void)frames, (void)speed, (void)effect_speed, (void)music_gain, (void)effects_gain;
 }
 static inline int dump_mod_sample(uint32_t arc, int index, double rate, uint32_t samples, uint32_t loop, int loops, double *mod_rate) {
     (void)arc, (void)index, (void)rate, (void)samples, (void)loop, (void)loops, (void)mod_rate;
@@ -106,7 +106,8 @@ static inline const int16_t *dump_mod_data(int mod, uint32_t *len, int32_t *loop
 void dump_spu_open_output(void);
 void dump_spu_reset(void);
 void dump_spu_start(int ch);
-void dump_spu_render(double seconds, int speed, uint16_t normal, uint16_t muted, int music_speed);
+void dump_spu_render(double seconds, int speed, uint16_t normal, uint16_t music, float music_gain, float effects_gain,
+                     int music_speed);
 void dump_spu_state(RtStateIO *s);
 void dump_snd_reset(void);
 void dump_snd_command_list(uint32_t list);
@@ -220,7 +221,7 @@ static int play_effect(const SdatSeq *q, const SdatFile *banks, int bank_count, 
     for (; f < frames_max; f++) {
         player_main(0);
         ex_main(0xFFFF);
-        dump_spu_render(frame, 1, 0, 0, 1);
+        dump_spu_render(frame, 1, 0, 0, 1, 1, 1);
         int sounding = players[0].active;
         for (int c = 0; c < SPU_CHANNELS; c++) sounding |= ex[c].active || dump_spu_ch[c].active;
         if (!sounding) {

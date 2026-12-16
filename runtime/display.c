@@ -139,6 +139,10 @@ static const char *const pad_size_names[] = {"50", "60", "70", "80", "90", "100"
 static const char *const pad_size_labels[] = {"50%", "60%", "70%", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%"};
 static const char *const pad_opacity_names[] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"};
 static const char *const pad_opacity_labels[] = {"10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"};
+/* The volumes, 0% to 100% in steps of 5%. */
+#define VOLUMES 21
+static const char *const volume_names[VOLUMES] = {"0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"};
+static const char *const volume_labels[VOLUMES] = {"0%", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
 static const char *const font_size_names[] = {"default", "3", "3.5", "4", "4.5", "5", "5.5", "6", "6.5", "7", "7.5", "8", "8.5", "9", "9.5", "10", "10.5", "11", "11.5", "12", "12.5", "13", "13.5", "14"};
 static const char *const font_size_labels[] = {"Default", "3 px", "3.5 px", "4 px", "4.5 px", "5 px", "5.5 px", "6 px", "6.5 px", "7 px", "7.5 px", "8 px", "8.5 px", "9 px", "9.5 px", "10 px", "10.5 px", "11 px", "11.5 px", "12 px", "12.5 px", "13 px", "13.5 px", "14 px"};
 static const char **shader_names; /* "off", then shader_key() of each listed shader */
@@ -205,6 +209,10 @@ static Setting settings[SET_COUNT] = {
     [SET_PAD_LOAD] = {"padload", "Pad: Quick load", 2, 0, onoff_names, onoff_labels},
     [SET_PAD_MENU] = {"padmenu", "Pad: System Settings", 2, 0, onoff_names, onoff_labels},
     [SET_PAD_FF] = {"padff", "Pad: Fast forward", 2, 0, onoff_names, onoff_labels},
+    /* Master scales both others; Music also the cutscenes' sound (snd.c, movie.c). */
+    [SET_VOL_MASTER] = {"volumemaster", "Master volume", VOLUMES, VOLUMES - 1, volume_names, volume_labels},
+    [SET_VOL_MUSIC] = {"volumemusic", "Music volume", VOLUMES, VOLUMES - 1, volume_names, volume_labels},
+    [SET_VOL_EFFECTS] = {"volumeeffects", "Effects volume", VOLUMES, VOLUMES - 1, volume_names, volume_labels},
     /* The Steam version, read from the player's own copy (steam_edges.c), listed once one is connected. Import extended
      * maps: in widescreen, beside the rooms, the tiles the Steam release draws there. The others are still to come. */
     [SET_STEAM] = {"steamedges", "Import extended maps", 2, 1, yesno_names, yesno_labels},
@@ -1743,6 +1751,10 @@ float display_pad_strip(void) {
 }
 float display_pad_size(void) { return 0.5f + 0.1f * (float)SETTING(SET_PAD_SIZE); }
 float display_pad_opacity(void) { return 0.1f + 0.1f * (float)SETTING(SET_PAD_OPACITY); }
+
+static float volume(int id) { return (float)(SETTING(SET_VOL_MASTER) * SETTING(id)) / ((VOLUMES - 1) * (VOLUMES - 1)); }
+float display_music_volume(void) { return volume(SET_VOL_MUSIC); }
+float display_effects_volume(void) { return volume(SET_VOL_EFFECTS); }
 
 int display_setting_shown(int id) {
     switch (id) {

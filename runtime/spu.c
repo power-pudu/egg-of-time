@@ -238,7 +238,8 @@ static void output(const float *buf, uint32_t frames) {
     }
 }
 
-void spu_render(double seconds, int speed, uint16_t normal, uint16_t muted, int music_speed) {
+void spu_render(double seconds, int speed, uint16_t normal, uint16_t music, float music_gain, float effects_gain,
+                int music_speed) {
     static float buf[SPU_RATE / 10 * 2];
     frac_frames += seconds * SPU_RATE;
     uint32_t frames = (uint32_t)frac_frames;
@@ -251,12 +252,12 @@ void spu_render(double seconds, int speed, uint16_t normal, uint16_t muted, int 
         if (!c->active) continue;
         uint32_t timer = SDL_clamp(c->timer, 0x10u, 0xFFFFu);
         double step = SPU_CLOCK / timer / SPU_RATE * (normal >> ch & 1 ? 1 : speed);
-        float vol = muted >> ch & 1 ? 0 : c->volume; /* muted: still played, so it ends on time */
+        float vol = c->volume * (music >> ch & 1 ? music_gain : effects_gain); /* 0: still played, so it ends on time */
         float gl = vol * (127 - c->pan) / 127.0f, gr = vol * c->pan / 127.0f;
         if (c->format == SPU_PSG) mix_psg(c, ch, buf, frames, gl, gr, step);
         else mix_pcm(c, buf, frames, gl, gr, step);
     }
-    music_mix(buf, frames, music_speed, speed, muted != 0);
+    music_mix(buf, frames, music_speed, speed, music_gain, effects_gain);
     for (uint32_t i = 0; i < frames * 2; i++) buf[i] = SDL_clamp(buf[i] * spu_master, -1.0f, 1.0f);
     output(buf, frames);
 }
