@@ -1924,7 +1924,7 @@ void ws_bg_shift(int bg, int *x, int *y) {
 }
 
 static void fill_field_margins(int margin, int rows, int shown_rows) {
-    int seen = repeat_bgs;
+    int seen = repeat_bgs, pictured = picture_bgs;
     shown_held = -1;
     repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = 0;
     pan_was = pan_above, pan_above = 0;
@@ -2147,6 +2147,14 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         if (ahead)
             for (int bg = 0; bg < 4; bg++)
                 if ((io_get16(0x08 + 2 * bg) ^ kept_cnt[bg]) & 0x1F3C) view_bgs &= ~(1 << bg);
+        /* With the rings laid out anew, a picture fixed to the screen is still one, on the map it had: pressing the
+         * button of a conveyor in the Blackbird's hall (location 0x170), BG0, blank on the screen, was none for a frame,
+         * and the margins showed the rest of its map, the light through the grates left there. */
+        if (keep_edges)
+            for (int bg = 0; bg < 4; bg++)
+                if ((pictured >> bg & 1) && io_get16(0x08 + 2 * bg) == kept_cnt[bg] &&
+                    !((io_get16(0x10 + 4 * bg) | io_get16(0x12 + 4 * bg)) & 0x1F8))
+                    picture_bgs |= 1 << bg, view_bgs &= ~(1 << bg);
         return;
     }
     kept_bgs = 0;
