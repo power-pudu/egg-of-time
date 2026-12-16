@@ -42,6 +42,8 @@ enum { SE_OUT = -1 };
 #define SE_ENTRY 0x10000
 #define SE_PICTURE 0x20000
 int32_t se_at(int bg, int x, int y);
+/* Layer 1's priority tiles alone, which se_at has on BG1 with layer 0's: for a layer 1 placed apart from layer 0. */
+int32_t se_layer1_hi(int x, int y);
 /* The world columns x0..x1-1 of the room itself, where se_at is SE_OUT on every row (x0 == x1: none). */
 void se_room_columns(int *x0, int *x1);
 /* An 8x8 picture's colour indexes, rows of 8 (palette * 16 + colour, 0 transparent; into the BG palette). */

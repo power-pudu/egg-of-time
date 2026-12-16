@@ -422,6 +422,9 @@ original bytes, and caches the result per region until the region is written.
       the falling Blackbird, 0x1e1, was mirrored there). Such a room's place is layer 0's where CAMERA never agrees
       with it (`room_view`): that scene pans the plane with CAMERA at 0, 0, and the view, moved as at a room's left
       end, went past the map's right end, a second wing tip there.
+      A layer 1 held at the map's origin as a picture fixed to the screen (`fixed1`) has its Steam edges at its own
+      place, in a room one screen wide (`l1_fixed`): the hangar behind Dalton's ship (0x16f), rows 0-11 of the map with
+      the camera at row 19. Its priority tiles go with it (`se_layer1_hi`), not on BG1 at layer 0's place.
       Layer 2 the same with BG0: the Blackbird seen from above (0x16e) scrolls BG0's clouds 4 rows a frame over
       BG3's, and every 64 frames, for 3, the fill wrote the room into them, the clouds jumping.
       Drifting is BG3's or BG0's scroll moving against BG2's with the camera still, a few rows a frame, twice

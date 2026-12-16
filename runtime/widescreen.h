@@ -55,6 +55,7 @@ int ws_map_source(int bg);
 int ws_layers_apart(void);
 /* The row y (world pixels on BG bg) the Steam release's edges are read at: a sky's filler rows take its picture's. */
 int ws_steam_y(int bg, int y);
+int ws_layer1_fixed(void); /* layer 1 (BG3) is a picture fixed to the screen, its edges at its own place */
 /* In the field: the rows the room covers, y0..y1-1 from the top of the DS screen; 0 elsewhere. */
 int ws_room_rows(int *y0, int *y1);
 /* Zoomed out, the room has fewer rows than the view: the rows beyond it are black bands. */

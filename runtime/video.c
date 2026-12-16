@@ -3103,7 +3103,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
     uint8_t *edge = steam_edge;
     int drawn = 0;                       /* the BGs they are drawn on */
     memset(edge, 0, (size_t)width);
-    int apart = ws_layers_apart();
+    int apart = ws_layers_apart(), l1_fixed = ws_layer1_fixed();
     for (int bg = 1; bg < 4; bg++) {
         int ox, oy, box = margin_bg(e, bg); /* a text box's lines: the margins keep the layer as the frame started */
         uint16_t cnt = box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg);
@@ -3125,6 +3125,10 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             uint16_t zent;
             int zoomed = ws_map_zoom(bg, x - m + ((e->view_bgs >> bg & 1) ? e->bg_dx[bg] : 0), y + ((e->view_bgs >> bg & 1) ? e->bg_dy[bg] : 0), &zx, &zy, &zent);
             int32_t code = zoomed == 1 ? (int32_t)zent : se_at(ws_map_source(bg), zoomed ? zx : wx, zoomed ? zy : sky_y);
+            /* Layer 1 apart from layer 0: its priority tiles with it, not at BG1's place (layer 0's), where they slid by
+             * as Dalton's ship left its hangar (location 0x16f). */
+            if (l1_fixed && bg == 3 && !code) code = se_layer1_hi(wx, sky_y);
+            else if (l1_fixed && bg == 1 && code > 0 && se_layer1_hi(wx, sky_y) > 0) code = 0;
             if (zoomed == 2 && code == SE_OUT) code = zent; /* the room itself, off the screen: as the map wraps */
             /* Layer 0 moved off layer 1 by the scene (Frog's opening of the Magic Mountain, location 0xa3: BG2 10
              * columns off the mountain's BG3): the edges' BG2 is empty beside the room where their BG3 has the
@@ -3139,7 +3143,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             line[x] = 0;
             if (lhd) lhd->src[x] = 0;
             if (!code) continue;
-            int px = zx & 7, py = zy & 7;
+            int px = zx & 7, py = (zoomed ? zy : sky_y) & 7;
             if (code & SE_PICTURE) {
                 uint8_t idx = se_picture(code)[py * 8 + px];
                 if (idx) line[x] = pal16(e->pal + idx * 2u) | OPAQUE;

@@ -369,7 +369,7 @@ static struct {
     int w, h, xoff;      /* cells, and the columns left of the map's column 0 */
     int x0, x1;          /* the world columns from the first cell beside the room to the last (pixels) */
     int view0, view1;    /* those the view may go to (se_span) */
-    int32_t *grid[4];    /* by BG: (2w x 2h) 8x8 tiles, se_at's codes */
+    int32_t *grid[4];    /* by BG: (2w x 2h) 8x8 tiles, se_at's codes; 0: layer 1's priority tiles (se_layer1_hi) */
     uint8_t *pictures;   /* 64 bytes each */
     SeSource *sources;   /* with HD art loaded: 64 each, where each picture pixel came from */
     int pictures_n, pictures_cap;
@@ -604,7 +604,7 @@ static void build_room(int own_tiles) {
     free(info);
     uint8_t *table = steam_file(name, &table_n);
     room.w = w, room.h = h, room.xoff = beyond / 2;
-    for (int b = 1; b < 4; b++) room.grid[b] = calloc((size_t)4 * w * h, sizeof *room.grid[b]);
+    for (int b = 0; b < 4; b++) room.grid[b] = calloc((size_t)4 * w * h, sizeof *room.grid[b]);
     int first = w, last = -1;
     /* Tiles where layer 1 (plane 3) put a priority tile on BG1: layer 0's tile there goes over it on BG1 as well, as
      * the Steam release draws its planes in order (Frog's place in the Cursed Woods, location 0x8d: layer 1's black
@@ -646,9 +646,11 @@ static void build_room(int own_tiles) {
                     for (int i = 0; i < 3 && own_tiles; i++) own[i] = (uint8_t)rt_r8(room.metatiles + (uint32_t)at + (uint32_t)i);
                     if (own_tiles && !memcmp(own, d, 3) && !entry_blank(entry)) {
                         lay(bg, tx, ty, entry, NULL, NULL);
+                        if (plane == 3 && bg == 1 && room.grid[0]) lay(0, tx, ty, entry, NULL, NULL);
                     } else {
                         corner_pixels(d, px, hd_src);
                         lay(bg, tx, ty, 0, px, hd_src);
+                        if (plane == 3 && bg == 1 && room.grid[0]) lay(0, tx, ty, 0, px, hd_src);
                     }
                 }
             }
@@ -681,7 +683,7 @@ static void build_room(int own_tiles) {
         for (int c = 0; c < w; c++) {
             if (edge_cell(ext, w, h, r, c) || sky[c > rr]) continue;
             first = c < first ? c : first, last = c > last ? c : last;
-            for (int b = 1; b < 4; b++)
+            for (int b = room.grid[0] ? 0 : 1; b < 4; b++)
                 for (int k = 0; k < 4; k++)
                     room.grid[b][(size_t)(2 * r + (k >> 1)) * 2 * w + 2 * c + (k & 1)] = room.grid[b][(size_t)(2 * from + (k >> 1)) * 2 * w + 2 * c + (k & 1)];
         }
@@ -759,8 +761,8 @@ void se_room_columns(int *x0, int *x1) {
     if (room.ready && room.right >= room.left) *x0 = room.left * 16, *x1 = (room.right + 1) * 16;
 }
 
-int32_t se_at(int bg, int x, int y) {
-    if (!room.ready || bg < 1 || bg > 3) return SE_OUT;
+static int32_t grid_at(int bg, int x, int y) {
+    if (!room.ready || !room.grid[bg]) return SE_OUT;
     int mc = x >> 4, r = y >> 4;
     if ((mc >= room.left && mc <= room.right) || mc + room.xoff < 0 || mc + room.xoff >= room.w) return SE_OUT;
     /* Beside the room, above or below its rows: nothing in the Steam release. A shake moving the view past the room's
@@ -768,3 +770,6 @@ int32_t se_at(int bg, int x, int y) {
     if (r < 0 || r >= room.h) return 0;
     return room.grid[bg][(y >> 3) * 2 * room.w + (x >> 3) + 2 * room.xoff];
 }
+
+int32_t se_at(int bg, int x, int y) { return bg < 1 || bg > 3 ? SE_OUT : grid_at(bg, x, y); }
+int32_t se_layer1_hi(int x, int y) { return grid_at(0, x, y); }

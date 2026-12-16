@@ -274,7 +274,14 @@ static int pan_above; /* fill_field_margins: a scene's pan above the bounds, the
 static int pan_was; /* and the frame before */
 static const int *pan_top_shown; /* by BG, the highest world row on the screen's top in the pan */
 
+static int l1_fixed; /* fill_field_margins: layer 1 a picture fixed to the screen, its edges with it */
+int ws_layer1_fixed(void) { return l1_fixed; }
+
 int ws_steam_y(int bg, int y) {
+    if (bg == 3 && l1_fixed) { /* past the screen's rows as the picture goes on there (video.c mirror_bg) */
+        int sy = y - steam_oy[3];
+        return (sy < 0 ? -1 - sy : sy >= SCREEN_H ? 2 * SCREEN_H - 1 - sy : sy) + steam_oy[3];
+    }
     if (pan_above && y < pan_top_shown[bg]) y = pan_top_shown[bg] + ((y - pan_top_shown[bg]) & 7); /* the edges' too */
     int r = y >> 3;
     return bg == 3 && r >= 0 && r < sky_rows ? sky_row[r] * 8 + (y & 7) : y;
@@ -1934,7 +1941,7 @@ void ws_bg_shift(int bg, int *x, int *y) {
 static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs, pictured = picture_bgs;
     shown_held = -1;
-    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = 0;
+    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = l1_fixed = 0;
     pan_was = pan_above, pan_above = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
@@ -2281,6 +2288,15 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         /* The screen's top-left in the world, on this BG's layer (layer 1 on its own camera: dc1, dr1). */
         steam_ox[bg] = (c0 + (L == 1 ? dc1 : 0)) * 8 + fine + vx, steam_oy[bg] = (r0 + (L == 1 ? dr1 : 0)) * 8 + vfine + vy;
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
+    }
+    /* Layer 1 held at the map's origin as a picture fixed to the screen (fixed1) has its edges there too, not at the
+     * camera's place: Dalton's hangar (location 0x16f) is layer 1's rows 0-11, behind the ship on layer 0, rows 19-30.
+     * Left out, its walls beside the screen, all on layer 1, were cleared for the empty edges of layer 0: black
+     * sides. In a room one screen wide, whose sides are the picture's: wider (below Death Peak, location 0x106), the
+     * edges start beside the room, not beside the picture. */
+    if (fixed1 && (picture_bgs & 8) && one_screen && !cl) {
+        l1_fixed = 1, steam_bgs |= 8;
+        steam_ox[3] = io_get16(0x1c) & 7, steam_oy[3] = io_get16(0x1e) & 7;
     }
     /* Layer 1 on BG3 moving down its map on its own (its ring origin streamed off layer 0's: the tidal wave, location
      * 0x1ed, rolling in as BG3 scrolls down the room map's wave) is where its edges are: repeating into the margins,
