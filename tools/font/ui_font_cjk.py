@@ -57,7 +57,7 @@ def table_rows():
         text = f.read()
     body = text[text.index("static const Text texts[] = {"):]
     body = body[body.index("{") + 1:body.index("\n};")]
-    return [literal_fields(r) for r in re.findall(r"\{(\"(?:[^{}])*?)\},", body, re.S)]
+    return [literal_fields(r) for r in re.findall(r'\{((?:"(?:[^"\\]|\\.)*"|[^{}"])*)\}', body)]  # braces in strings: {A}
 
 
 def main():

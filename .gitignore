@@ -12,6 +12,8 @@
 
 # Third-party tools downloaded locally
 /tools/dsd/
+# The menu fonts' sources (tools/font/*.py): always needed, do not delete
+/tools/font/fonts/
 
 # Local / generated
 __pycache__/
