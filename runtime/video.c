@@ -201,6 +201,8 @@ typedef struct Engine {
                               * (location 0x189, BG0 with a clear hole around the party's ledge) showed the hole again
                               * beside the screen, the room dark there; its map holds nothing beyond the screen. */
     int16_t overlay_last[4]; /* those standing in one tile (overlay_end): the last row of the picture; 0: not such a one */
+    uint8_t bar_lines[SCREEN_H]; /* by the game's line: a bar of a grate on BG1, gone on in the margins (grate_find) */
+    uint8_t bars;            /* any of them */
     uint8_t radial_bgs;      /* widescreen: text BGs of a radial picture stretched to the view's edges (see bg_radial) */
     WsRadial radial;         /* and its room, in this frame's view */
     uint8_t radial_built;    /* bit per BG: its picture is in radial_pic this frame */
@@ -889,6 +891,42 @@ static int overlay_row(const Engine *e, int bg, int y) {
 /* Row y is past an overlay that stands in one tile: that tile alone, all along it. */
 static int overlay_past(const Engine *e, int bg, int y) {
     return (e->overlay_bgs >> bg & 1) && e->overlay_last[bg] && (y < 0 || y > e->overlay_last[bg]);
+}
+
+/* The bars of a grate looked down through (the Blackbird's, under its light: BG0, overlay_last). The game writes them in
+ * the room's own BG1 map, over its 256 columns alone, so in the wide view they ended at the DS screen's sides, over the
+ * room going on beside them. A bar is a row of one tile all along those columns with the same tile upside down all
+ * along the next: no row of the room's on BG1 is (its dark is one tile, the same way up in each row), and the rest of
+ * the layer goes on as the room. */
+static void grate_find(Engine *e, uint32_t dispcnt) {
+    uint16_t cnt = reg16(e, 0x0A), hofs = reg16(e, 0x14), vofs = reg16(e, 0x16), tile[SCREEN_H / 8 + 1];
+    e->bars = 0;
+    memset(e->bar_lines, 0, sizeof e->bar_lines);
+    if (!e->margin || !((e->overlay_bgs & 1) && e->overlay_last[0]) || !(dispcnt & 0x200) || (cnt & 0xC000) != 0x4000) return;
+    uint32_t scr = ((cnt >> 8) & 0x1F) * 0x800u + (e->id ? 0 : ((dispcnt >> 27) & 7) * 0x10000u);
+    int fine = vofs & 7;
+    for (int r = 0; r <= SCREEN_H / 8; r++) { /* the game's rows, without the view's shift; 0: not one tile */
+        for (int x = 0; x < SCREEN_W; x += 8) {
+            uint32_t xx = (uint32_t)(x + hofs) & 511, yy = (uint32_t)(r * 8 + vofs) & 255;
+            uint16_t ent = vr16(e->bg, e->bg_mask, scr + (xx >> 8) * 0x800 + (yy >> 3) * 64 + ((xx & 255) >> 3) * 2);
+            if (!x) tile[r] = ent & 0x3FF ? ent : 0;
+            else if (ent != tile[r]) tile[r] = 0;
+        }
+    }
+    for (int r = 0; r < SCREEN_H / 8; r++) {
+        if (!tile[r] || tile[r + 1] != (tile[r] ^ 0x800)) continue;
+        for (int y = SDL_max(r * 8 - fine, 0); y < SDL_min(r * 8 - fine + 16, SCREEN_H); y++) e->bar_lines[y] = e->bars = 1;
+    }
+}
+
+/* Row y of BG1: a bar's line goes on past the game's columns to the view's sides, as its tile repeated. */
+static void grate_line(const Engine *e, int y, uint16_t *out, HdLine *hd) {
+    int shift = e->view_bgs >> 1 & 1, m = e->margin, line = y + (shift ? e->bg_dy[1] : 0);
+    if (!e->bars || line < 0 || line >= SCREEN_H || !e->bar_lines[line]) return;
+    int dx = shift ? ((e->bg_dx[1] + 256) & 511) - 256 : 0, mid = SCREEN_W / 2 - dx; /* the game's middle column, on the view */
+    if (mid < -m || mid + 8 > SCREEN_W + m) return;
+    for (int x = -m; x < SCREEN_W + m; x++)
+        if (x + dx < 0 || x + dx >= SCREEN_W) copy_col(out, hd, m + x, m + mid + ((x + dx) & 7));
 }
 
 /* The margins of a picture fixed to the screen: the screen reflected (mirror_bg), or its edge columns (overlay_bgs). */
@@ -2762,12 +2800,13 @@ static void engine_frame_start(Engine *e) {
                 if (empty && drawn) e->overlay_bgs &= (uint8_t)~(1u << bg), e->clip_bgs |= (uint8_t)(1u << bg);
             }
             for (int bg = 0; bg < 4; bg++)
-                e->overlay_last[bg] = (int16_t)(e->rows && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
+                e->overlay_last[bg] = (int16_t)(e->margin && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
             /* A clipped silhouette is fixed to the DS screen: the view's shift at a room's end (Prison Towers bridge,
              * aligned to the left border) moved it by that much, and its map showed wrapped until the game dropped it. */
             e->view_bgs &= ~(e->mirror_bg | e->clip_bgs);
+            grate_find(e, dispcnt);
             e->obj_origin = ws_sprite_origin(); /* sprites placed from the left margin (widened view) */
             e->obj_rows = ws_sprite_rows();
             e->obj_stretch = e->margin && ss_in_warp();
@@ -3667,6 +3706,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
         if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
@@ -4043,6 +4083,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
         if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
             memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
