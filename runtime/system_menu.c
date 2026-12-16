@@ -73,9 +73,10 @@
 #define ROW_DUMP (SET_COUNT + 4)
 #define ROW_DUMP_AUDIO (SET_COUNT + 5)
 #define ROW_STEAM_PATH (SET_COUNT + 6) /* the Connect Steam version page's first row */
-#define ROW_QUIT (SET_COUNT + 7)   /* Quit to title: the last row */
-#define ROW_AUDIO (SET_COUNT + 8)  /* listed after Language (page_rows) */
-#define ROW_COUNT (SET_COUNT + 9)
+#define ROW_QUIT (SET_COUNT + 7)   /* Quit to title */
+#define ROW_EXIT (SET_COUNT + 8)   /* Exit game: the last row */
+#define ROW_AUDIO (SET_COUNT + 9)  /* listed after Language (page_rows) */
+#define ROW_COUNT (SET_COUNT + 10)
 #define ROW_ICONS CTL_COUNT        /* the Controls page's button icons, Left/Right to change */
 #define ROW_RESET (CTL_COUNT + 1) /* the Controls page's last row */
 #define ROWS_SHOWN 8        /* between the header and the footer */
@@ -144,6 +145,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [ROW_DUMP] = "Saves the graphics for mods, as PNG.",
     [ROW_DUMP_AUDIO] = "Saves the sounds for mods, as WAV.",
     [ROW_QUIT] = "Back to the title screen. Deletes the resume point.",
+    [ROW_EXIT] = "Closes the game. Saves the resume point.",
 };
 
 enum { CONFIRM_NONE, CONFIRM_LANGUAGE, CONFIRM_DUMP, CONFIRM_DUMP_AUDIO };
@@ -155,7 +157,7 @@ static int f1_pressed; /* F1 since the last input */
 static int top;           /* the first row shown (rows: the shown settings, in order) */
 static int cheats_page, steam_page, audio_page, settings_cursor, settings_top; /* the Cheats, Connect Steam version and Audio settings pages, and the settings' row and top to go back to */
 static int confirm, yes;  /* the question open (CONFIRM_*); Yes is chosen */
-static int quit_asked;    /* A on Quit to title asked to confirm: A again quits, anything else keeps playing */
+static int quit_asked;    /* A on Quit to title or Exit game asked to confirm: A again quits, anything else keeps playing */
 static Uint64 dump_since; /* when the graphics or audio dump started */
 static int controls_page, ctl_cursor, ctl_pad, ctl_top; /* ctl_pad: the gamepad column is chosen */
 static int cheevos_page, ch_cursor, ch_top; /* the RetroAchievements page, its row and the first row shown */
@@ -448,12 +450,17 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         load_asked = 0, place = SS_MENU_NONE, blocked = keys;
         return;
     }
-    if (quit_asked && act && !left) { /* the answer to "Quit to title?": A quits, any other key keeps playing */
+    if (quit_asked && act && !left) { /* the answer to "Quit to title?", "Exit the game?": A quits, any other key keeps playing */
         quit_asked = 0;
         if ((act & KEY_A) && cursor == ROW_QUIT) {
             resume_quit_to_title();
             place = SS_MENU_NONE;
             blocked = keys;
+        } else if ((act & KEY_A) && cursor == ROW_EXIT) {
+            place = SS_MENU_NONE;
+            blocked = keys;
+            SDL_Event quit = {.type = SDL_EVENT_QUIT}; /* as the window closed: main.c writes the resume point */
+            SDL_PushEvent(&quit);
         }
         return;
     }
@@ -482,7 +489,7 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         if (act & KEY_A) confirm = CONFIRM_DUMP, yes = 0;
     } else if (cursor == ROW_DUMP_AUDIO) {
         if (act & KEY_A) confirm = CONFIRM_DUMP_AUDIO, yes = 0;
-    } else if (cursor == ROW_QUIT) {
+    } else if (cursor == ROW_QUIT || cursor == ROW_EXIT) {
         if (act & KEY_A) quit_asked = 1;
     } else if (is_volume(cursor) && (act & (KEY_LEFT | KEY_RIGHT))) {
         int v = display_setting_get(cursor), step = repeating ? 2 : 1; /* 10% a repeat, 5% a press */
@@ -583,6 +590,12 @@ static void centered(uint32_t *s, const char *text, UiRect r, uint32_t color) {
     ui_draw_text(s, text, r.x + (r.w - ui_text_width(text)) / 2, r.y + 4, color);
 }
 
+/* A row's line in the footer: Exit game's by whether a resume point is kept. */
+static const char *row_description(int i) {
+    if (i == ROW_EXIT && !display_setting_get(SET_RESUME)) return ui_text("Closes the game. Unsaved progress is lost.");
+    return ui_text(descriptions[i]);
+}
+
 /* A row's label and value: a display setting's, or an action's (Controls, Cheats, Achievements, the dumps). */
 static const char *row_title(int i) {
     if (i == ROW_STEAM) return ui_text("Connect Steam version");
@@ -593,6 +606,7 @@ static const char *row_title(int i) {
     if (i == ROW_CHEEVOS) return ui_text("Achievements");
     if (i == ROW_DUMP_AUDIO) return ui_text("Dump audio");
     if (i == ROW_QUIT) return ui_text("Quit to title");
+    if (i == ROW_EXIT) return ui_text("Exit game");
     return ui_text(i == ROW_DUMP ? "Dump graphics" : display_setting_title(i));
 }
 
@@ -608,7 +622,7 @@ static const char *row_value(int i, int w) {
         for (int c = SET_CHEATS; c < SET_COUNT; c++) on |= display_setting_get(c);
         return ui_text(on ? "On" : "Off");
     }
-    if (i == ROW_QUIT) return fit(ui_text(quit_asked && cursor == ROW_QUIT ? "Sure? {A} Yes  {B} No" : "{A} quit"), w);
+    if (i == ROW_QUIT || i == ROW_EXIT) return fit(ui_text(quit_asked && cursor == i ? "Sure? {A} Yes  {B} No" : i == ROW_EXIT ? "{A} exit" : "{A} quit"), w);
     if (i == ROW_CHEEVOS) {
         int st = cheevos_state();
         return st == CHEEVOS_LOGGED_IN ? fit(cheevos_user(), w) : ui_text(st == CHEEVOS_LOGGING_IN ? "Logging in..." : "{A} log in");
@@ -930,7 +944,7 @@ void sysmenu_draw(uint32_t *s) {
         }
     }
 
-    const char *footer = ui_text(descriptions[cursor]);
+    const char *footer = row_description(cursor);
     if (cursor == SET_SHADER && display_shader_path()) footer = fit(display_shader_path(), 208);
     if (confirm) footer = ui_text("{A} confirm.  {B} not now.");
     else if (dumping() && !controls_page && !cheevos_page) footer = ui_text("Closing the menu leaves it running.");
@@ -1089,7 +1103,7 @@ SmRow sysmenu_row(int row, int value_w) {
     r.lit = row == cursor;
     r.title = row_title(row);
     r.value = row_value(row, value_w);
-    r.description = ui_text(descriptions[row]);
+    r.description = row_description(row);
     if (row == SET_SHADER && display_shader_path()) r.description = display_shader_path();
     if (row < SET_COUNT) {
         r.count = display_setting_count(row), r.current = display_setting_get(row);
@@ -1136,6 +1150,11 @@ int sysmenu_question(const char **lines, int max, int *yes_chosen) {
         lines[0] = ui_text("Load the quick save?"), lines[1] = ui_text("Play since it was saved is lost.");
         return 2;
     }
+    if (quit_asked && cursor == ROW_EXIT) {
+        lines[0] = ui_text("Exit the game?");
+        lines[1] = ui_text(display_setting_get(SET_RESUME) ? "Saves the resume point." : "Unsaved progress will be lost.");
+        return 2;
+    }
     if (quit_asked) {
         lines[0] = ui_text("Quit to title?"), lines[1] = ui_text("Deletes the resume point.");
         return 2;
@@ -1174,7 +1193,7 @@ int sysmenu_section_of(int row) {
     case ROW_CONTROLS: return SM_SEC_CONTROLS;
     case ROW_CHEEVOS: return SM_SEC_ACHIEVEMENTS;
     case ROW_DUMP: case ROW_DUMP_AUDIO: return SM_SEC_TOOLS;
-    default: return SM_SEC_GAME; /* Language, the intro's skips, Quit to title, and any setting not placed */
+    default: return SM_SEC_GAME; /* Language, the intro's skips, Quit to title, Exit game, and any setting not placed */
     }
 }
 

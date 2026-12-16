@@ -291,6 +291,9 @@ Apart from that slot, the game keeps a resume point (`rom\CT.resume`): written e
 saves, and on quit, and offered at the next start. System Settings > Resume point Off writes none and always starts at
 the title screen.
 
+At the end of System Settings, Quit to title goes back to the title screen and deletes the resume point, and Exit game
+closes the game, the resume point saved. Both ask first.
+
 ## Controls
 
 Gamepads work out of the box. The DS face buttons map by position: A is the right button, B the bottom one.
