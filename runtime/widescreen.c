@@ -2540,10 +2540,15 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         if (limit_rows && room_rows(&lo, &hi, &at_lo, &at_hi)) {
             /* Short only with nothing past both ends: in a cutscene the game can close the bounds round the screen
              * (Lavos's room after his fight, location 0x1a7: rows 3-14 of 0-17), the room going on past them. */
-            int ends_void = at_lo && at_hi;
+            int ends_void = at_lo && at_hi, shorter = hi - lo < SCREEN_H + 2 * limit_rows;
+            /* Shorter than the view with nothing past its bottom alone: the view stops there, the rows it lacks shown
+             * above, where the map goes on. Centred, Death Peak's ridge (location 0x107, 224 rows ending at the map's
+             * bottom) had a strip of the green backdrop under it (#117). Not the other way round: a room from the map's
+             * top has leftover tiles in the rows under its bounds (locations 0x8, 0x71), and stays centred. */
+            int at_bottom = !fills && shorter && at_hi && !at_lo;
             if (!fills) at_lo = at_hi = 1;
-            next_y = view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
-            short_room = ends_void && hi - lo < SCREEN_H + 2 * limit_rows;
+            next_y = at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
+            short_room = ends_void && shorter;
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
              * goes down so far as the sky's top, while the room has rows below for it. Filled, the filler showed the
