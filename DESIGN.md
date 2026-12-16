@@ -320,7 +320,9 @@ original bytes, and caches the result per region until the region is written.
     the End of Time, 0x1d9 the parked Epoch, 0x1b0 the Epoch in flight): the parked Epoch's bounds are metatiles
     0-31, but its map's right half holds a second Epoch (its wing showed in the right margin), so the room ends at
     15. It stays narrow while the room holds (its bounds and first metatile row, `room_print`): taking off, the
-    location reads the destination (0x1f7) for a few frames before the scene changes, and the wing came back.
+    location reads the destination (0x1f7) for a few frames before the scene changes, and the wing came back. It has no
+    Steam edges (`narrow_right`): they lie past the map's end, and the view widened to them showed the wing again (#119).
+    The shifts kept for its free layers (`bg_shift`) are left alone outside the field: the age selector's had spoilt BG3's.
   - Rooms looked at from one end (`end_rooms`): the view stops at that end of the room alone, the scene at that
     border of the view. The Blackbird's right wing (0x16c) is one screen wide, the plane's side and door at its left
     end, and its left wing (0x16d) the same the other way round; centred, the party stood out of the door mid-screen

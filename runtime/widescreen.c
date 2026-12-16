@@ -85,7 +85,6 @@ static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
 static int l1_moved, l1_ox, l1_oy; /* layer 1 on its own camera, off layer 0's place, and BG3's place in the world then */
 static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
 static int free_bgs;   /* the BGs on a map of their own, off the room's layers for good (fill_field_margins) */
-static int listed_bgs; /* the BGs repeat_rooms repeats in this room */
 
 /* The room map's metatile rows (room + 0x1000: 0x100 a row) as the field last had them. */
 static struct {
@@ -642,18 +641,21 @@ static int view_outside(uint32_t scroll) {
     return x < 0 || y < 0 || x >= map_w || y >= map_h ? OUTSIDE_FRAMES : 1;
 }
 
+/* The right bound the room on screen really ends at (narrow_rooms), or -1. */
+static int narrow_right(uint32_t scroll) {
+    static int narrow = -1;       /* the narrow room's right bound, -1: none */
+    static uint32_t narrow_print; /* and its room_print */
+    uint32_t print = room_print(scroll);
+    for (size_t i = 0; i < sizeof narrow_rooms / sizeof *narrow_rooms; i++)
+        if (room_location() == narrow_rooms[i].location) return narrow_print = print, narrow = narrow_rooms[i].right;
+    return narrow = print == narrow_print ? narrow : -1;
+}
+
 /* The room's columns, left..right in metatiles (16 px), inclusive: its bounds in the map, left +0x16, right +0x17
  * (top +0x18, bottom +0x19); the camera stays within them. The map can hold more than the room (neighbouring rooms
  * beside a house's), and wraps at its masks. 0 when there is none. */
 static int room_columns(uint32_t scroll, int *l, int *r) {
-    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17);
-    static int narrow = -1;      /* the narrow room's right bound, -1: none */
-    static uint32_t narrow_print; /* and its room_print */
-    uint32_t print = room_print(scroll);
-    int found = 0;
-    for (size_t i = 0; i < sizeof narrow_rooms / sizeof *narrow_rooms; i++)
-        if (room_location() == narrow_rooms[i].location) narrow = narrow_rooms[i].right, narrow_print = print, found = 1;
-    if (!found && print != narrow_print) narrow = -1;
+    int left = rt_r8(scroll + 0x16), right = rt_r8(scroll + 0x17), narrow = narrow_right(scroll);
     if (narrow >= 0 && right > narrow) right = narrow;
     *l = left, *r = right;
     return right >= left;
@@ -1924,9 +1926,13 @@ static int held_bgs;
 void ws_hold_scene(int bgs) { held_bgs = bgs; }
 
 static int bg_shift(int bg, int a, int v) {
+    /* Outside the field the BGs are another scene's, and the room's shifts wait for it to come back: choosing an age in
+     * the parked Epoch (location 0x1d9), the selector's BG3 was taken for an effect on a 512x512 map and its shift, -933
+     * for a frame, for the room's. Back in the Epoch, BG3 kept it: a dark strip in the white fade (#119). */
+    if (!field_margin) return v;
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
-    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
-    int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
+    int own = rates.room && !effect && !(held_bgs >> bg & 1);
+    int r = own ? rates.rate[bg][a] : 256, p = v * r;
     if (own && (rates.free >> bg & 1)) {
         /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
          * it for a frame and went from none, 14 rows off the room. */
@@ -2119,10 +2125,9 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* Rooms whose layer scrolls on its own from the start: it repeats from the room's first frame, not once seen off
      * its ring origin after the room settles (the Epoch's flight, 0x1b0: BG3's clouds start at VOFS 0, their origin,
      * and for 6 frames of the fade-in the margins were black around the 4:3 picture). */
-    listed_bgs = 0;
     if (one_screen)
         for (size_t i = 0; i < sizeof repeat_rooms / sizeof *repeat_rooms; i++)
-            if (room_location() == repeat_rooms[i].location) repeat_bgs |= listed_bgs = repeat_rooms[i].bgs;
+            if (room_location() == repeat_rooms[i].location) repeat_bgs |= repeat_rooms[i].bgs;
     /* A layer scrolling on its own is no room layer, even while its scroll passes its ring origin (the stars of a
      * one-screen battle room, every 256 frames for 12): moved by the view's shift then, it jumped up and back. */
     view_bgs &= ~repeat_bgs;
@@ -2512,12 +2517,12 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
-     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it. A layer of theirs that a
-     * room repeats from its first frame (repeat_rooms) still turns them all off: the parked Epoch (location 0x1d9)
-     * has BG3 blended with the water on BG0, both repeating, and the edges kept on BG1 and BG2 showed the Steam
-     * release's wing beside the screen on the text box's lines and through the white fade to the world map. */
+     * every edge turned off, the plane ended at the DS screen's sides, clouds beside it.
+     * A room that ends inside its bounds (narrow_rooms) has none at all: past its end lies another part of the map,
+     * not the room. The parked Epoch (location 0x1d9) has a second Epoch there, whose wing showed beside the screen,
+     * the view's span taken from the edges past the room's end (#119). */
     steam_repeat = steam_bgs & 4 ? (repeat_bgs | free_bgs) & 0xE : 0;
-    if (repeat_bgs & steam_bgs & listed_bgs & 0xE) steam_ready = 0;
+    if (steam_ready && narrow_right(scroll) >= 0) steam_ready = 0;
     if (room_location() == 0x253) steam_ready = 0;
     steam_bgs &= ~(repeat_bgs & ~(room_location() == 0x18d ? 8 : 0));
     if (!(steam_bgs & 0xE) || ws_radial(&radial)) steam_ready = 0;
