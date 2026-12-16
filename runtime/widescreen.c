@@ -606,6 +606,9 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
+/* The Black Omen appearing over the Earth (location 0x1f6), as the Epoch is boarded. */
+int ws_omen_scene(void) { return ss_in_field() && room_location() == 0x1f6; }
+
 /* The end the room is looked at from (end_rooms), or 0. It stays so while it holds (room_print): leaving the
  * Blackbird's wing, the location reads the next scene's (0x16e) for a few frames, and the view went back to the
  * middle. Nor before it is on screen (room_location): climbing out of the Blackbird's cell (0x173), the location reads

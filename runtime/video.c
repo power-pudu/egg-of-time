@@ -209,6 +209,7 @@ typedef struct Engine {
     uint8_t radial_built;    /* bit per BG: its picture is in radial_pic this frame */
     uint8_t radial_screen;   /* those of radial_bgs laid out as another (same_layout): the screen's rows of the room alone */
     uint8_t tile_rows[4];    /* by BG, this frame: the tile rows after which the rows its map shows repeat (map_period) */
+    uint8_t omen;            /* widescreen: the Black Omen appearing over the Earth (ws_omen_scene), its pictures widened (bg_omen) */
     uint8_t radial_kept;     /* the room's other layers (512 x 256 maps), drawn as the DS screen shows them (bg_radial_kept) */
     uint8_t solid_bgs;       /* widescreen, this line: text BGs one opaque tile throughout (see solid_256) */
     uint8_t fill_bgs, fill_now; /* widescreen: text BGs the windows alone show that covered a whole screen line last
@@ -858,6 +859,32 @@ static void bg_radial_kept(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t 
     if (x0 < x1) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, x0, x1, out, hd);
 }
 
+/* Widescreen: the Black Omen appearing over the Earth (location 0x1f6), three pictures 256 wide: BG1 the moon and the
+ * horizon, BG2 the Omen, BG3 the Earth. Beside them the Steam release's edges show the rest of the Omen (steam_line);
+ * without a Steam copy, the Omen and the Earth are reflected at their sides and the horizon goes on as its edge columns.
+ * The sides are the picture's, not the screen's: as the Omen comes in, each line of BG2 sways a few pixels. The Omen's
+ * first 8 columns hold other tiles, which the game hides with WIN0: its last 8 reflected, as the ship is the same on both
+ * sides. */
+static int omen_sway(uint16_t hofs) { return ((hofs + 256) & 511) - 256; }
+static void bg_omen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
+    static uint16_t row_by[2][VIDEO_LINE_MAX];
+    static HdLine row_hd_by[2];
+    uint16_t *row = row_by[e->id];
+    HdLine *row_hd = hd ? &row_hd_by[e->id] : NULL;
+    int m = e->margin, sway = omen_sway(hofs);
+    memset(row, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row);
+    if (row_hd) memset(row_hd->src, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row_hd->src), memset(row_hd->pal, 0, (size_t)(SCREEN_W + 2 * m));
+    bg_text_cols(e, bg, y, dispcnt, cnt, 0, vofs, 0, SCREEN_W, row, row_hd);
+    for (int x = 0; bg == 2 && x < 8; x++) copy_col(row, row_hd, m + x, m + SCREEN_W - 1 - x);
+    for (int x = -m; x < SCREEN_W + m; x++) {
+        int c = x + sway;
+        if (bg == 1) c = SDL_clamp(c, 0, SCREEN_W - 1);
+        else c &= 2 * SCREEN_W - 1, c = c < SCREEN_W ? c : 2 * SCREEN_W - 1 - c;
+        out[m + x] = row[m + c];
+        if (hd) hd->src[m + x] = row_hd->src[m + c], hd->pal[m + x] = row_hd->pal[m + c];
+    }
+}
+
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
 static void bg_radial_kept_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out,
                            HdLine *hd) {
@@ -976,6 +1003,10 @@ enum { BG_COLS = 1, BG_REST = 2 };
 static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd, int steps) {
     int m = e->margin, cols = steps & BG_COLS, rest = steps & BG_REST;
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg), vofs = reg16(e, 0x12 + 4 * bg);
+    if (m && e->omen && bg && (cnt & 0xC000) == 0x4000) {
+        if (rest) bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
     if (m && (e->radial_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000) { /* the room's 512 x 256 maps */
         if (rest) bg_radial(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
@@ -1046,6 +1077,10 @@ static void bg_text(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, H
 static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *out, HdLine *hd) {
     int m = e->margin;
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg), vofs = reg16(e, 0x12 + 4 * bg);
+    if (m && e->omen && bg && (cnt & 0xC000) == 0x4000) {
+        bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
     if (m && (e->radial_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000) { /* the room's 512 x 256 maps */
         bg_radial_ref(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
@@ -2819,6 +2854,7 @@ static void engine_frame_start(Engine *e) {
             e->fill_bgs = e->fill_now, e->fill_now = 0;
             e->void_col = e->void_now == 1 ? e->void_now_col : 0xFF000000u, e->void_now = 0;
             for (int bg = 0; bg < 4; bg++) e->tile_rows[bg] = (uint8_t)(e->margin && (dispcnt & (0x100u << bg)) ? map_period(e, bg, dispcnt) : 0);
+            e->omen = e->margin && ws_omen_scene();
             e->radial_bgs = e->margin ? (uint8_t)ws_radial(&e->radial) : 0;
             e->radial_built = 0;
             /* Beside a radial picture stretched to the view's edges, the room's other layers stay in the room at their
@@ -2907,6 +2943,7 @@ static void engine_frame_start(Engine *e) {
                 int ty = (known && rk && SDL_abs(ry - cy) <= VIDEO_SLIDE_MAX ? ry - cy : 0) - e->view_y;
                 e->radial.x0 += tx, e->radial.x1 += tx, e->radial.y0 += ty, e->radial.y1 += ty;
             }
+            if (e->omen) e->room_x0 = -e->margin, e->room_x1 = SCREEN_W + e->margin;
             e->room_y0 = -e->rows, e->room_y1 = SCREEN_H + e->rows;
             e->short_rows = e->room_clip && shown_rows && ws_short_room() && !e->radial_bgs; /* its rays fill the rows beyond */
             if (e->room_clip && shown_rows && ws_room_rows(&e->room_y0, &e->room_y1)) {
@@ -2941,15 +2978,14 @@ static void engine_frame_start(Engine *e) {
  * an effect's fill, its tiles laid only where the game's screen shows them (Flare's red, BG0 in an oval WIN0: the
  * oval went on into the margins and past its lines, the red stopped at the screen's sides and flat at its top and
  * bottom lines). Where it has no pixel in the margins, a column a whole number of tiles in shows; on a line it has
- * none of, the nearest line a whole number of tiles nearer the screen's middle that has some. Only with
- * windows set line by line, an effect's shape, carried on past the screen (win_ext_on). In a fixed rectangle the BGs are
- * a picture, shown as they are, empty rows too: the Black Omen appearing over the Earth (WIN0 columns 8 to 247), BG1's
- * moon and horizon, taken for a fill, repeated a tile row down over the Earth and the Omen (#114). */
+ * none of, the nearest line a whole number of tiles nearer the screen's middle that has some. Not in
+ * the Black Omen's scene (Engine.omen): BG1's moon and horizon, shown in WIN0 alone, were taken for a fill, a tile row
+ * of them repeated down over the Earth and the Omen (#114). */
 enum { FILL_TILES = 32 };
 static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_t *line) {
     int m = e->margin, x0 = m, x1 = m + SCREEN_W;
     uint32_t win = dispcnt & 0x6000, in = (uint32_t)reg16(e, 0x48) | reg16(e, 0x48) >> 8;
-    if (!win_ext_on || !win || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
+    if (e->omen || !win || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
     if ((dispcnt & 7) >= (bg == 3 ? 1u : bg == 2 ? 2u : 6u)) return; /* text BGs only */
     int all = y >= 0 && y < SCREEN_H, any = 0;
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
@@ -3111,6 +3147,7 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         int ox, oy, box = margin_bg(e, bg); /* a text box's lines: the margins keep the layer as the frame started */
         uint16_t cnt = box ? e->frame_bg[bg][0] : reg16(e, 0x08 + 2 * bg);
         if (!enabled[bg] || (cnt & 0xC080) != 0x4000 || !ws_steam_bg(bg, &ox, &oy)) continue; /* 512x256, 4 bits */
+        if (e->omen && bg == 2) ox = omen_sway(reg16(e, 0x18)); /* the Omen's line sways whole (bg_omen) */
         uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u + (e->id ? 0 : ((dispcnt >> 24) & 7) * 0x10000u);
         int wy = oy + y, room0, room1; /* world columns of the room itself, which has no edges (se_at: SE_OUT) */
         int sky_y = ws_steam_y(bg, wy); /* the row read (a sky's filler: its picture's) */
@@ -3788,6 +3825,9 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             if (!ext1) ext1 = win_ext[wy][1];
             ext = 1;
         }
+        /* The Black Omen's scene: WIN0, columns 8 to 247 there, hides the picture's swaying sides, which go on here. */
+        static const int16_t omen_ext[2] = {-VIDEO_MARGIN_MAX, SCREEN_W + VIDEO_MARGIN_MAX};
+        if (e->omen) w0h = 0x00FF, ext0 = omen_ext;
         /* A ring (effect_rows): its windows from its circles in the margins and on the rows beyond its band. */
         int ring_sp[2][2], ring_n = e->ring ? ring_spans(e, vy, ring_sp) : 0;
         int ring_row = e->ring && (vy < e->band_top || vy >= e->band_top + e->band_rows);
@@ -4165,6 +4205,9 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (!ext1) ext1 = win_ext[wy][1];
             ext = 1;
         }
+        /* The Black Omen's scene: WIN0, columns 8 to 247 there, hides the picture's swaying sides, which go on here. */
+        static const int16_t omen_ext[2] = {-VIDEO_MARGIN_MAX, SCREEN_W + VIDEO_MARGIN_MAX};
+        if (e->omen) w0h = 0x00FF, ext0 = omen_ext;
         /* A ring (effect_rows): its windows from its circles in the margins and on the rows beyond its band. */
         int ring_sp[2][2], ring_n = e->ring ? ring_spans(e, vy, ring_sp) : 0;
         int ring_row = e->ring && (vy < e->band_top || vy >= e->band_top + e->band_rows);
