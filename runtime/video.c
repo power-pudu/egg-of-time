@@ -3178,9 +3178,11 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         /* A layer blended with the room that the edges have none of (layer 2's tree shadows: the Steam release keeps
          * no map of it past the room) goes on beside the room as the room's nearest column shows it on this line,
          * instead of ending in a straight cut at the room's side. Only a layer of the room (view_bgs): an effect's own
-         * layer blended over it (Lavos's warp after Magus's fight, BG3) has no room column to go on from. */
+         * layer blended over it (Lavos's warp after Magus's fight, BG3) has no room column to go on from. Nor one on a
+         * map of its own (free_bgs), which goes on there by itself: the sea under the falling Blackbird (location
+         * 0x1e1, BG3 under BG0's clouds) was mirrored past the room's last column. */
         uint16_t bld = box ? e->frame_bld[0] : reg16(e, 0x50);
-        if (hide && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
+        if (hide && !(e->free_bgs >> bg & 1) && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             if (box) {
                 extend_into_edges(under[bg], NULL, edge, width);
                 memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);

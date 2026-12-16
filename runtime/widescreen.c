@@ -546,7 +546,11 @@ static int room_view(int axis) {
      * at the Prison Towers bridge (location 0x15b) has CAMERA at 48 px down and the room drawn from its top row. Taken
      * at CAMERA, the view saw 48 px of room above the screen that the game does not draw there, and the rows above it
      * showed the sky's ring over a cut tower. Giga Gaia's summit (0x18d) never agrees either, but its ground slides
-     * with layer 1 apart: CAMERA's. */
+     * with layer 1 apart: CAMERA's. Nor does the falling Blackbird (location 0x1e1), CAMERA at 0, 0 as the scene pans the
+     * plane on layer 0 over the sea, layer 1 on a map of its own whose ring the game never scrolls (+0x37 bit 1) and
+     * which so tells nothing of the room's place: layer 0's. Taken at CAMERA, the view moved right as at a room's left
+     * end, past the map's right one, a second wing tip there. */
+    int own1 = rt_r8(scroll + 0x37) & 2;
     static uint32_t still_print[2];
     static int still_tile[2], still[2];
     if (still_print[axis] != print) still_print[axis] = print, still_tile[axis] = tile, still[axis] = !l1;
@@ -554,7 +558,7 @@ static int room_view(int axis) {
     if (tile == cam >> 3) agreed[axis] = print, apart[axis] = l1;
     int d = (((ofs >> 3) - rt_r8(scroll + 0x8e + axis) + 1) & ring) - 1; /* BG2 on its ring origin, or a tile off it */
     int on_ring = (io_get16(0x0c) >> 14) == 1 && d <= 1;
-    if (agreed[axis] != print) return still[axis] && on_ring ? (tile + d) * 8 + (ofs & 7) : cam;
+    if (agreed[axis] != print) return (still[axis] || own1) && on_ring ? (tile + d) * 8 + (ofs & 7) : cam;
     if (tile == cam >> 3 || l1 != apart[axis] || !on_ring) return cam;
     return (tile + d) * 8 + (ofs & 7);
 }

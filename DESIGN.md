@@ -418,6 +418,10 @@ original bytes, and caches the result per region until the region is written.
       A layer 1 whose ring the game never scrolls (scroll structure +0x37, bit 1), once seen off the ring's origin,
       counts so for as long as the room holds (`free_bgs`), also while the camera moves, and shows beside the room
       wherever the Steam edges are empty: the clouds over the Blackbird's deck (0x16b), a room wider than the screen.
+      Blended, it is not extended from the room's last column as the room's own blended layers are (the sea under
+      the falling Blackbird, 0x1e1, was mirrored there). Such a room's place is layer 0's where CAMERA never agrees
+      with it (`room_view`): that scene pans the plane with CAMERA at 0, 0, and the view, moved as at a room's left
+      end, went past the map's right end, a second wing tip there.
       Layer 2 the same with BG0: the Blackbird seen from above (0x16e) scrolls BG0's clouds 4 rows a frame over
       BG3's, and every 64 frames, for 3, the fill wrote the room into them, the clouds jumping.
       Drifting is BG3's or BG0's scroll moving against BG2's with the camera still, a few rows a frame, twice
