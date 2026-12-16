@@ -31,6 +31,8 @@ int se_room(int location, int left, int right, int top, int bottom, uint32_t met
 /* The world columns the view may show, x0..x1-1 (pixels): the room's, and the edges' past a bound that is the map's
  * side. */
 void se_span(int *x0, int *x1);
+/* World column x is past the last column beside the room where the edges have a tile on any layer. */
+int se_past_edges(int x);
 
 /* What target BG bg (0-3, as the field lays out the room's layers) shows at world pixel (x, y): SE_OUT where the
  * edges have nothing to say (the room itself, beyond their columns or rows), else 0 (transparent), a map entry

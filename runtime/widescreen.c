@@ -501,10 +501,11 @@ static const struct { uint16_t location; int16_t y; } top_rooms[] = {
     {0x15b, 16}, /* Prison Towers bridge (Dragon Tank): the tower from tile row 2 */
 };
 
-/* Rooms looked at from their left end: the view stops there alone, the scene at the view's left border. */
-static const uint16_t left_rooms[] = {
-    0x15b, /* Prison Towers bridge (Dragon Tank): the castle tower sits at the view's left border */
-    0x16c, /* the Blackbird's wing: the party out of its door, on the plane's side, looks out over the clouds */
+/* Rooms looked at from one end (-1 left, 1 right): the view stops there alone, the scene at that border of the view. */
+static const struct { uint16_t location; int8_t end; } end_rooms[] = {
+    {0x15b, -1}, /* Prison Towers bridge (Dragon Tank): the castle tower sits at the view's left border */
+    {0x16c, -1}, /* the Blackbird's right wing: the party out of its door, on the plane's side, looks out over the clouds */
+    {0x16d, 1},  /* its left wing, the same the other way round: centred, clouds stood past the plane too (#98) */
 };
 
 /* The room's fingerprint: its bounds and its map's first metatile row. A narrow room stays narrow while it
@@ -588,19 +589,19 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
-/* The room is one of left_rooms, and stays one while it holds (room_print): leaving the Blackbird's wing, the
- * location reads the next scene's (0x16e) for a few frames, and the view went back to the middle. Nor before it is on
- * screen (room_location): climbing out of the Blackbird's cell (0x173), the location reads the wing's for the 14
- * frames of the fade, and the cell jumped 37 px to the left (#67). */
-static int left_room(void) {
-    static int held;
+/* The end the room is looked at from (end_rooms), or 0. It stays so while it holds (room_print): leaving the
+ * Blackbird's wing, the location reads the next scene's (0x16e) for a few frames, and the view went back to the
+ * middle. Nor before it is on screen (room_location): climbing out of the Blackbird's cell (0x173), the location reads
+ * the wing's for the 14 frames of the fade, and the cell jumped 37 px to the left (#67). */
+static int room_end(void) {
+    static int held; /* the end */
     static uint32_t held_print;
     uint32_t scroll = rt_r32(SCROLL);
     if (!ram_ptr(scroll)) return held = 0;
     uint32_t print = room_print(scroll);
-    for (size_t i = 0; i < sizeof left_rooms / sizeof *left_rooms; i++)
-        if (room_location() == left_rooms[i]) return held = 1, held_print = print, 1;
-    return held = held && print == held_print;
+    for (size_t i = 0; i < sizeof end_rooms / sizeof *end_rooms; i++)
+        if (room_location() == end_rooms[i].location) return held_print = print, held = end_rooms[i].end;
+    return held = print == held_print ? held : 0;
 }
 
 /* The 4:3 view has stayed outside the room's bounds (OUTSIDE_FRAMES): they are not the view's. The Blackbird seen
@@ -655,8 +656,9 @@ int ws_view_span(int *x0, int *x1) {
     if (steam_ready) { /* the room and its edges */
         int a, b, view = room_view(0);
         se_span(&a, &b);
-        if (!left_room()) *x0 = a - view < *x0 ? a - view : *x0;
-        *x1 = b - view > *x1 ? b - view : *x1;
+        int end = room_end();
+        if (end >= 0) *x0 = a - view < *x0 ? a - view : *x0;
+        if (end <= 0) *x1 = b - view > *x1 ? b - view : *x1;
     }
     return 1;
 }
@@ -2469,7 +2471,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
          * the Epoch's flight) has the rest black beyond the room all the same (video.c room_clip): there as without. */
         int fills = fill && !repeat_bgs;
         if (fills) void_beyond_ends(&at_lo, &at_hi);
-        if (left_room()) at_lo = 1, at_hi = 0;
+        int end = room_end();
+        if (end) at_lo = end < 0, at_hi = end > 0;
         /* A shake moves the view with the camera, the shift kept as at the camera's rest: taken from the camera, the
          * shift took the shake back off it at a room's end. The Ocean Palace (location 0x182) shakes the camera by a
          * pixel either way at the room's right end, which the DS screen shows; zoomed out, the view held still. */

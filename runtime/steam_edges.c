@@ -752,6 +752,8 @@ int se_room(int location, int left, int right, int top, int bottom, uint32_t met
 
 void se_span(int *x0, int *x1) { *x0 = room.view0, *x1 = room.view1; }
 
+int se_past_edges(int x) { return room.ready && (x < room.x0 || x >= room.x1); }
+
 void se_room_columns(int *x0, int *x1) {
     *x0 = *x1 = 0;
     if (room.ready && room.right >= room.left) *x0 = room.left * 16, *x1 = (room.right + 1) * 16;
