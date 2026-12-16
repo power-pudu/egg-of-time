@@ -2,16 +2,20 @@
 #pragma once
 #include <stdint.h>
 
-/* At start-up, before the game thread: finds a Steam copy of the game (dir, the folder set in the menu, else
+#include <SDL3/SDL.h>
+
+/* At start-up, before the game thread: finds a Steam copy of the game (on Android EggOfTime/steam, else dir, the folder set in the menu, else
  * EGG_STEAM_DIR, else Steam's libraries) and reads its archive's file list. */
 void se_init(const char *dir);
 /* Any thread: a Steam copy was found. */
 int se_available(void);
-/* Main thread, with the game running: the Steam copy in dir (its folder or its resources.bin), when none was found
+/* Main thread, with the game running: the Steam copy in dir (its folder or its resources.bin, on Android the picked folder's URI), when none was found
  * yet. 1 once there is one (an earlier one kept: another applies at the next start). */
 int se_connect(const char *dir);
 /* The Steam copy's folder (NULL without one): where its resources.bin is. */
 const char *se_dir(void);
+/* Any thread: a file beside it, opened to read; NULL if there is none. */
+SDL_IOStream *se_open(const char *name);
 /* The translations the copy holds (0 without one), by their folder's code (en, ja, zh-Hans...). */
 int se_language_count(void);
 const char *se_language(int i);

@@ -162,8 +162,13 @@ original bytes, and caches the result per region until the region is written.
     bridge's sky (still layer) showed through it.
   - Connect Steam version (System Settings, after Language, a page of its own): Steam version path says Connected!
     once a Steam copy of the game is found, else A opens the system's folder picker (`SDL_ShowOpenFolderDialog`)
-    and the folder chosen is tried and kept as `steampath` in eggoftime.ini. Once connected the page lists what the
-    copy is used for, each Yes by default: Import extended maps (`steamedges`, below), Trigger Steam achievements,
+    and the folder chosen is tried and kept as `steampath` in eggoftime.ini. Only `resources.bin` is needed there, so a
+    Mac or phone can use files copied from a PC. On Android `EggOfTime/steam` (made at start) is tried first; SDL
+    has no folder picker there, so `EggActivity.pickFolder` opens the system's, and `steampath` is the folder's
+    content:// tree URI, its read access kept across starts. `resources.bin` is then held open, and a file beside it is
+    looked up by `EggActivity.folderFile`, on a thread of its own (`se_open`): the game thread runs on a coroutine's
+    stack, where a call into Java aborts the app. Rows that can do nothing are hidden: achievements off Windows;
+    cutscenes, music and sounds in a build without FFmpeg (`EGG_MEDIA=OFF`). Once connected the page lists what the copy is used for, each Yes by default: Import extended maps (`steamedges`, below), Trigger Steam achievements,
     Override cutscenes (Movie mods, below), music (Music mods, below) and sounds, Use Steam translation and, with
     it, Translation language (the copy's `Localize/<code>/msg/` folders).
   - Steam presence (`runtime/steam_presence.c`, Windows): with a Steam copy connected, Steam shows the player in
@@ -708,7 +713,7 @@ original bytes, and caches the result per region until the region is written.
     on the battle UI's layer over the screen's rows the whole window wide, phones being wider than the picture,
     `display_menu_point` mapping touches): a header with Back, the sections
     on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Touch pad, Tools;
-    and the pages Steam version (not on Android or macOS: the Steam release is for Windows), Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
+    and the pages Steam version, Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
     like the battle lists, a footer with the chosen row's description. Settings of up to 5 values step with the arrows
     at their value (or a tap on the row), more open a list of their values, Off/On ones are switches; the questions
     (language restart, dumps, quit, reset achievements) are Yes / No panels, the only thing touchable meanwhile. It
@@ -1353,6 +1358,11 @@ original bytes, and caches the result per region until the region is written.
   of DLLs, the kit 171 MB unpacked), first start about 3 minutes on this machine, later starts 2 s. Zig as the
   bundled compiler was dropped: `zig cc` compiles at -O2 with debug info for the host CPU, and took 21 minutes
   (0.14.1) / 8 minutes (0.17.0) for the largest file, against 106 s with llvm-mingw's clang 23.
+- **Android's FFmpeg** (movies, music and sound mods, the Steam copy's): `android/build_ffmpeg.sh` builds it from the
+  pinned source release with the NDK, per ABI, into `build-android-ffmpeg/` (ignored by git), with only the formats and
+  codecs the mods' readme files promise; configure the Android build folders with `-DEGG_MEDIA=ON`. Shared libraries
+  (LGPL), which `build_apk.py` packs beside libmain.so: about 2.4 MB of the APK per ABI. Video is decoded in software:
+  the Steam movies (1080p30) take 0.7 of one S24 Ultra core.
 - **Android** builds the game library on the phone too, as the APK must not hold it either. A phone has no Python
   and no dsd, so their two steps are C copies in the runtime: `runtime/rom_extract.c` (dsd's `rom extract`, from the
   ROM in memory, translation patch applied: ARM9, overlays, BLZ and DSProtect decoding) and `recomp_project.c`,

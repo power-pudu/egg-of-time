@@ -1331,8 +1331,8 @@ static void list_steam_languages(void) {
     settings[SET_STEAM_LANG] = (Setting){"steamlang", "Translation language", n, v, steam_lang_names, NULL};
 }
 
-/* Connect Steam version's folder picker: the folder chosen, handed to the main thread (the dialog may answer on a
- * thread of its own). */
+/* Connect Steam version's folder picker (Android: the activity's, SDL has none there): the folder chosen, handed to
+ * the main thread (the dialog may answer on a thread of its own). */
 static SDL_Mutex *pick_lock;
 static char picked[1024];
 static int pick_done, pick_open;
@@ -1348,12 +1348,20 @@ static void SDLCALL steam_folder_chosen(void *data, const char *const *list, int
 void display_steam_pick(void) {
     if (pick_open || (!pick_lock && !(pick_lock = SDL_CreateMutex()))) return;
     pick_open = 1;
+#ifdef __ANDROID__
+    android_pick_folder();
+#else
     SDL_ShowOpenFolderDialog(steam_folder_chosen, NULL, primary.win, steam_path[0] ? steam_path : NULL, false);
+#endif
 }
 
 int display_steam_picked(int *ok) {
     if (!pick_lock) return 0;
     char dir[sizeof picked];
+#ifdef __ANDROID__
+    char uri[sizeof picked];
+    if (pick_open && android_picked_folder(uri, sizeof uri)) steam_folder_chosen(NULL, (const char *const[]){uri, NULL}, 0);
+#endif
     SDL_LockMutex(pick_lock);
     int done = pick_done;
     snprintf(dir, sizeof dir, "%s", picked);
@@ -1486,6 +1494,7 @@ void display_event(const SDL_Event *e) {
 void display_reload_settings(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();
+    if (!se_available()) se_init(steam_path), list_steam_languages(); /* this folder's Steam copy */
 }
 
 int display_init(void) {
@@ -1767,11 +1776,23 @@ int display_setting_shown(int id) {
     case SET_LANGUAGE_JP: return RT_JAPAN;
     case SET_ZOOM_UI: return SETTING(SET_ZOOM) != 0;
     case SET_FILL: return SETTING(SET_ASPECT) != ASPECT_ORIGINAL || SETTING(SET_ZOOM);
+#ifndef _WIN32
+    case SET_STEAM_ACHIEVEMENTS: return 0; /* through the copy's Windows DLL (steam_presence.c) */
+#endif
+#ifndef EGG_MEDIA
+    case SET_STEAM_MOVIES:
+    case SET_STEAM_MUSIC:
+    case SET_STEAM_SOUNDS: return 0; /* played by FFmpeg, not in this build */
+#endif
     case SET_STEAM:
+#ifdef _WIN32
     case SET_STEAM_ACHIEVEMENTS:
+#endif
+#ifdef EGG_MEDIA
     case SET_STEAM_MOVIES:
     case SET_STEAM_MUSIC:
     case SET_STEAM_SOUNDS:
+#endif
     case SET_STEAM_TEXT: return se_available();
     case SET_STEAM_LANG: return se_available() && SETTING(SET_STEAM_TEXT);
     case SET_MINIMAP: return minimap_allowed(&primary);

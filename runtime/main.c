@@ -71,6 +71,11 @@ static void make_mod_folders(void) {
         if (text) SDL_SaveFile(to, text, size);
         SDL_free(text);
     }
+#ifdef __ANDROID__
+    char steam[1024];
+    snprintf(steam, sizeof steam, "%ssteam", data_dir); /* where the Steam copy's files may go (steam_edges.c) */
+    SDL_CreateDirectory(steam);
+#endif
 }
 
 #ifdef __ANDROID__

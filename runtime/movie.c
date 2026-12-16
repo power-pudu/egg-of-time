@@ -378,12 +378,13 @@ static void close_player(Player *p) {
     if (p->masked.io) SDL_CloseIO(p->masked.io);
 }
 
-/* Opens the file for p->fmt: masked, a Steam movie read through read_masked. */
-static int open_input(Player *p, const char *path, int masked) {
-    if (!masked) return avformat_open_input(&p->fmt, path, NULL, NULL) >= 0;
+/* Opens the file for p->fmt: a Steam movie (steam, closed with p) read through read_masked. */
+static int open_input(Player *p, const char *path, SDL_IOStream *steam) {
+    if (!steam) return avformat_open_input(&p->fmt, path, NULL, NULL) >= 0;
     enum { BUF = 64 << 10 };
     uint8_t *buf = NULL;
-    if (!(p->masked.io = SDL_IOFromFile(path, "rb")) || (p->masked.size = SDL_GetIOSize(p->masked.io)) < 0 ||
+    p->masked.io = steam;
+    if ((p->masked.size = SDL_GetIOSize(p->masked.io)) < 0 ||
         !(buf = av_malloc(BUF)) ||
         !(p->avio = avio_alloc_context(buf, BUF, 0, &p->masked, read_masked, NULL, seek_masked)) ||
         !(p->fmt = avformat_alloc_context())) {
@@ -397,11 +398,11 @@ static int open_input(Player *p, const char *path, int masked) {
 
 /* Plays the file to its end or until skipped (skip_keys or a touch); 0 if it cannot be played (the game then plays
  * its own movie). */
-static int play_file(const char *path, int masked, uint32_t skip_keys) {
+static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys) {
     Player p = {0};
     p.skip_keys = skip_keys;
     p.vstream = p.astream = -1;
-    if (!open_input(&p, path, masked)) {
+    if (!open_input(&p, path, steam)) {
         rt_log("movie: cannot open %s", path);
         close_player(&p);
         return 0;
@@ -489,8 +490,9 @@ static int is_file(const char *path) {
 }
 
 /* The replacement for the game movie at `path` (game memory, e.g. "/movie/op_ds.mods"): with Mods on, the mod's
- * file if it exists (mods/cutscenes/op_ds.mp4), else with Override cutscenes on, the Steam copy's (*masked = 1). */
-static int replacement(uint32_t path, char *out, size_t n, int *masked) {
+ * file if it exists (mods/cutscenes/op_ds.mp4), else with Override cutscenes on, the Steam copy's (*steam: it, open;
+ * out: its name). */
+static int replacement(uint32_t path, char *out, size_t n, SDL_IOStream **steam) {
     char name[64];
     size_t len = 0;
     for (uint8_t c; len < sizeof name - 1 && (c = rt_r8(path + (uint32_t)len)) != 0; len++) name[len] = (char)c;
@@ -498,18 +500,17 @@ static int replacement(uint32_t path, char *out, size_t n, int *masked) {
     const char *base = strrchr(name, '/') ? strrchr(name, '/') + 1 : name;
     char *dot = strrchr(name, '.');
     if (dot && dot > base) *dot = 0;
-    *masked = 0;
+    *steam = NULL;
     snprintf(out, n, "%smods/cutscenes/%s.mp4", rt_data_dir(), base);
     if (display_setting_get(SET_MODS) && is_file(out)) return 1;
-    if (!display_setting_get(SET_STEAM_MOVIES) || !se_available() || !se_dir()) return 0;
+    if (!display_setting_get(SET_STEAM_MOVIES) || !se_available()) return 0;
     for (size_t i = 0; i < SDL_arraysize(steam_movies); i++) {
         if (strcmp(base, steam_movies[i].ds)) continue;
         int subtitled = !strcmp(steam_movies[i].steam, "007") && ui_game_language() != LANGUAGE_ID_JAPANESE;
-        *masked = 1;
-        snprintf(out, n, "%s/%s%s.dat", se_dir(), steam_movies[i].steam, subtitled ? "-en" : "");
-        if (is_file(out)) return 1;
-        snprintf(out, n, "%s/%s.dat", se_dir(), steam_movies[i].steam); /* a copy without the subtitled one */
-        return subtitled && is_file(out);
+        snprintf(out, n, "%s%s.dat", steam_movies[i].steam, subtitled ? "-en" : "");
+        if ((*steam = se_open(out))) return 1;
+        snprintf(out, n, "%s.dat", steam_movies[i].steam); /* a copy without the subtitled one */
+        return subtitled && (*steam = se_open(out));
     }
     return 0;
 }
@@ -519,9 +520,9 @@ static void game_movie_play(CPU *cpu) { rt_call_wrapped(cpu, "ov017", 0x02198d20
 static void game_movie_play_scene(CPU *cpu) { rt_call_wrapped(cpu, "ov017", 0x02198da0u); }
 void rt_movie_play(CPU *cpu) {
     char path[1024];
-    int masked;
+    SDL_IOStream *steam;
     SDL_SetAtomicInt(&game_playing, 1);
-    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked) || !play_file(path, masked, KEY_START | ss_movie_skip_keys()))
+    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &steam) || !play_file(path, steam, KEY_START | ss_movie_skip_keys()))
         game_movie_play(cpu);
     SDL_SetAtomicInt(&game_playing, 0);
 }
@@ -538,15 +539,15 @@ void rt_movie_play_scene(CPU *cpu) {
 }
 static void movie_play_scene(CPU *cpu) {
     char path[1024];
-    int masked;
-    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &masked)) {
+    SDL_IOStream *steam;
+    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &steam)) {
         game_movie_play_scene(cpu);
         return;
     }
     uint32_t args[4] = {R[0], R[1], R[2], R[3]}, data = rt_r32(R[13]);
     if (args[1]) rt_call_game(cpu, args[1], 0, data, 0);
     uint32_t skip_keys = args[2] == INTRO_FRAME ? 0xFFFu : KEY_START | ss_movie_skip_keys(); /* 0xFFF: every button */
-    int played = play_file(path, masked, skip_keys);
+    int played = play_file(path, steam, skip_keys);
     if (args[3]) rt_call_game(cpu, args[3], 0, data, 0);
     if (!played) { /* the game's own movie, from the start */
         for (int i = 0; i < 4; i++) R[i] = args[i];

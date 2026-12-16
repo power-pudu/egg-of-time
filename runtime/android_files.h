@@ -23,6 +23,13 @@ int android_storage_screen(uint32_t (*extra_keys)(Uint64 now));
 /* The ROM the app was opened with (a frontend's ACTION_VIEW): a content:// URI or a path, in out; 0 if none. */
 int android_view_rom(char *out, size_t n);
 
+/* Android only. The system's folder picker: opened; then, asked each frame, 1 once it is done, the folder's
+ * content:// URI in uri ("": none chosen), readable at later starts too. */
+void android_pick_folder(void);
+int android_picked_folder(char *uri, size_t n);
+/* The content:// URI of the file called name in such a folder, which SDL opens as a path; 0 if it has none. */
+int android_folder_file(const char *uri, const char *name, char *out, size_t n);
+
 /* The activity turned upright (Portrait) or to landscape, either way up; nothing off Android. */
 void android_set_portrait(int on);
 

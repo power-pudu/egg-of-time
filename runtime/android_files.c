@@ -65,19 +65,30 @@ static int storage_allowed(void) {
     return ok;
 }
 
-static void shared_folder(char *out, size_t n) {
+/* A static method's string, called with up to two strings, in out; 0 for null. */
+static int java_string(char *out, size_t n, const char *name, const char *arg1, const char *arg2) {
     out[0] = 0;
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jclass cls = NULL;
-    jmethodID m = env ? method(env, &cls, "sharedFolder", "()Ljava/lang/String;") : NULL;
-    jstring s = m ? (jstring)(*env)->CallStaticObjectMethod(env, cls, m) : NULL;
+    jmethodID m = env ? method(env, &cls, name, arg2 ? "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+                                                     : "()Ljava/lang/String;") : NULL;
+    jstring a = m && arg2 ? (*env)->NewStringUTF(env, arg1) : NULL, b = m && arg2 ? (*env)->NewStringUTF(env, arg2) : NULL;
+    jstring s = m ? (jstring)(*env)->CallStaticObjectMethod(env, cls, m, a, b) : NULL;
     if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), s = NULL;
+    int ok = 0;
     if (s) {
         const char *c = (*env)->GetStringUTFChars(env, s, NULL);
-        if (c) snprintf(out, n, "%s/", c), (*env)->ReleaseStringUTFChars(env, s, c);
+        if (c) ok = snprintf(out, n, "%s", c) < (int)n, (*env)->ReleaseStringUTFChars(env, s, c);
         (*env)->DeleteLocalRef(env, s);
     }
+    if (a) (*env)->DeleteLocalRef(env, a);
+    if (b) (*env)->DeleteLocalRef(env, b);
     if (cls) (*env)->DeleteLocalRef(env, cls);
+    return ok;
+}
+
+static void shared_folder(char *out, size_t n) {
+    if (java_string(out, n, "sharedFolder", NULL, NULL)) SDL_strlcat(out, "/", n);
 }
 
 static void ask_storage_settings(void) {
@@ -310,19 +321,22 @@ int android_storage_screen(uint32_t (*extra_keys)(Uint64 now)) {
 }
 
 int android_view_rom(char *out, size_t n) {
-    out[0] = 0;
+    return java_string(out, n, "viewRom", NULL, NULL);
+}
+
+void android_pick_folder(void) {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jclass cls = NULL;
-    jmethodID m = env ? method(env, &cls, "viewRom", "()Ljava/lang/String;") : NULL;
-    jstring s = m ? (jstring)(*env)->CallStaticObjectMethod(env, cls, m) : NULL;
-    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), s = NULL;
-    if (s) {
-        const char *c = (*env)->GetStringUTFChars(env, s, NULL);
-        if (c) snprintf(out, n, "%s", c), (*env)->ReleaseStringUTFChars(env, s, c);
-        (*env)->DeleteLocalRef(env, s);
-    }
+    jmethodID m = env ? method(env, &cls, "pickFolder", "()V") : NULL;
+    if (m) (*env)->CallStaticVoidMethod(env, cls, m);
+    if (env && (*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (cls) (*env)->DeleteLocalRef(env, cls);
-    return out[0] != 0;
+}
+
+int android_picked_folder(char *uri, size_t n) { return java_string(uri, n, "pickedFolder", NULL, NULL); }
+
+int android_folder_file(const char *uri, const char *name, char *out, size_t n) {
+    return java_string(out, n, "folderFile", uri, name);
 }
 
 void android_set_portrait(int on) {

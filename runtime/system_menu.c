@@ -105,7 +105,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_STEAM_TEXT] = "Steam release's text. Applies at next start.",
     [SET_STEAM_LANG] = "Steam text language. Applies at next start.",
     [ROW_STEAM] = "Use your copy of the Steam release.",
-    [ROW_STEAM_PATH] = "The folder of the Steam release.",
+    [ROW_STEAM_PATH] = "Where the Steam release's resources.bin is.",
     [SET_MINIMAP] = "The bottom screen's map, at the top left.",
     [SET_MINIMAP_SIZE] = "How much of the screen the map takes.",
     [SET_MINIMAP_BG] = "Behind the map: its parchment or a shadow.",
@@ -189,9 +189,7 @@ static int page_rows(int *rows) {
         if (cheats_page || steam_page || audio_page || (i != SET_LANGUAGE && i != SET_LANGUAGE_JP)) continue;
         if (!tmenu_wanted()) rows[n++] = ROW_AUDIO;
         else for (int v = SET_AUDIOS; v < SET_STEAMS; v++) rows[n++] = v;
-#if !defined(__APPLE__) && !defined(__ANDROID__) /* the Steam release is for Windows: no copy to connect on macOS or Android */
         rows[n++] = ROW_STEAM;
-#endif
     }
     return n;
 }
@@ -518,7 +516,7 @@ uint32_t sysmenu_input(uint32_t keys) {
     }
     int ok;
     if (display_steam_picked(&ok)) {
-        display_message(ui_text(ok ? "Steam version connected" : "No Steam version in that folder"), 3000);
+        display_message(ui_text(ok ? "Steam version connected" : "No Steam resources.bin there"), 3000);
         if (ok) rt_menu_cursor_sound();
     }
     int was = cursor_at();

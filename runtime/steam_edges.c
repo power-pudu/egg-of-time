@@ -38,6 +38,7 @@
 #include <windows.h>
 #endif
 
+#include "android_files.h"
 #include "gfx_mod.h"
 #include "inflate.h"
 #include "rt.h"
@@ -46,7 +47,8 @@
 
 typedef struct Entry { const char *name; uint32_t off, size; } Entry;
 
-static char archive[1100]; /* resources.bin's path; empty: no Steam copy */
+static char archive[2100]; /* resources.bin's path; empty: no Steam copy */
+static char folder[1100];  /* the folder it is in: a path, or on Android a content:// URI */
 static Entry *entries;
 static int entry_count;
 static SDL_AtomicInt found;
@@ -59,7 +61,19 @@ static void unmask(uint8_t *p, size_t n, uint32_t seed) {
     }
 }
 
+/* The archive opened by its URI, which stays open: each opening asks the app that provides the file, too slow to do
+ * per read while a room loads. Reads share its position, hence the lock. NULL for a path, opened per read. */
+static SDL_IOStream *kept;
+static SDL_Mutex *kept_lock;
+
 static uint8_t *read_at(const char *path, uint32_t off, uint32_t size) {
+    if (kept) {
+        uint8_t *p = malloc(size ? size : 1);
+        SDL_LockMutex(kept_lock);
+        if (p && (SDL_SeekIO(kept, off, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(kept, p, size) != size)) free(p), p = NULL;
+        SDL_UnlockMutex(kept_lock);
+        return p;
+    }
     SDL_IOStream *io = SDL_IOFromFile(path, "rb");
     if (!io) return NULL;
     uint8_t *p = malloc(size ? size : 1);
@@ -229,14 +243,38 @@ static int open_archive(const char *path) {
     return 1;
 }
 
-/* dir is a Steam copy of the game, or its resources.bin. */
+/* The file called name in the folder dir (a path, or on Android the folder picker's content:// URI); 0 if dir has none. */
+static int folder_file(const char *dir, const char *name, char *out, size_t n) {
+#ifdef __ANDROID__
+    if (!strncmp(dir, "content://", 10)) return android_folder_file(dir, name, out, n);
+#endif
+    size_t len = strlen(dir);
+    snprintf(out, n, "%s%s%s", dir, len && (dir[len - 1] == '/' || dir[len - 1] == '\\') ? "" : "/", name);
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(out, &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+/* dir is a Steam copy of the game, or its resources.bin (the only file looked for: the movies beside it are when they
+ * play, movie.c). */
 static int try_copy(const char *dir) {
     if (!dir || !*dir) return 0;
-    char path[1100];
-    size_t n = strlen(dir);
-    if (n >= 13 && !SDL_strcasecmp(dir + n - 13, "resources.bin")) snprintf(path, sizeof path, "%s", dir);
-    else snprintf(path, sizeof path, "%s%sresources.bin", dir, dir[n - 1] == '/' || dir[n - 1] == '\\' ? "" : "/");
-    return open_archive(path);
+    char path[sizeof archive], in[sizeof folder];
+    snprintf(in, sizeof in, "%s", dir);
+    size_t n = strlen(in);
+    if (n >= 13 && !SDL_strcasecmp(in + n - 13, "resources.bin")) {
+        snprintf(path, sizeof path, "%s", in);
+        in[n - 13] = 0;
+    } else if (!folder_file(in, "resources.bin", path, sizeof path)) {
+        return 0;
+    }
+    if (!strncmp(path, "content://", 10) &&
+        ((!kept_lock && !(kept_lock = SDL_CreateMutex())) || !(kept = SDL_IOFromFile(path, "rb")))) return 0;
+    if (!open_archive(path)) {
+        if (kept) SDL_CloseIO(kept), kept = NULL;
+        return 0;
+    }
+    snprintf(folder, sizeof folder, "%s", in[0] ? in : ".");
+    return 1;
 }
 
 /* The game in Steam's library at lib (steamapps/common/Chrono Trigger). */
@@ -301,7 +339,12 @@ static void list_languages(void) {
 void se_init(const char *dir) {
     const char *env = getenv("EGG_STEAM_DIR");
     int ok = 0;
-    if (dir && *dir) ok = try_copy(dir);
+#ifdef __ANDROID__ /* EggOfTime/steam: the files copied there need no picking */
+    char own[1100];
+    snprintf(own, sizeof own, "%ssteam", rt_data_dir());
+    ok = try_copy(own);
+#endif
+    if (!ok && dir && *dir) ok = try_copy(dir);
     if (!ok && env) {
         ok = try_copy(env);
     } else if (!ok) {
@@ -337,14 +380,26 @@ int se_connect(const char *dir) {
     return 1;
 }
 
-const char *se_dir(void) {
-    static char dir[sizeof archive];
+const char *se_dir(void) { return se_available() ? folder : NULL; }
+
+static int SDLCALL open_beside(void *data) {
+    void **io = data; /* in: the name; out: the stream */
+    char path[sizeof archive];
+    *io = folder_file(folder, *io, path, sizeof path) ? SDL_IOFromFile(path, "rb") : NULL;
+    return 0;
+}
+
+SDL_IOStream *se_open(const char *name) {
     if (!se_available()) return NULL;
-    snprintf(dir, sizeof dir, "%s", archive);
-    char *a = strrchr(dir, '/'), *b = strrchr(dir, '\\');
-    if (b > a) a = b;
-    if (a) *a = 0;
-    return dir;
+    void *io = (void *)name;
+#ifdef __ANDROID__ /* a picked folder is asked through Java, which aborts on the game thread's stack (a coroutine's) */
+    SDL_Thread *t = SDL_CreateThread(open_beside, "steam file", &io);
+    if (!t) return NULL;
+    SDL_WaitThread(t, NULL);
+#else
+    open_beside(&io);
+#endif
+    return io;
 }
 
 int se_language_count(void) { return se_available() ? language_count : 0; }

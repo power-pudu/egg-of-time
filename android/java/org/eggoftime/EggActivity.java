@@ -3,14 +3,17 @@ package org.eggoftime;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Presentation;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.Display;
 import android.view.SurfaceHolder;
@@ -266,6 +269,63 @@ public class EggActivity extends SDLActivity {
         Uri u = i != null && Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : null;
         if (u == null) return null;
         return "file".equals(u.getScheme()) ? u.getPath() : u.toString();
+    }
+
+    /* The Steam copy's folder (System Settings > Connect Steam version), picked with the system's folder picker, which
+     * SDL does not offer: its tree URI, "" when none was chosen, null until then. Read access is kept across starts. */
+    private static final int PICK_FOLDER = 0x5EA; /* SDL numbers its own requests from 0 */
+    private static volatile String pickedFolder;
+
+    public static void pickFolder() {
+        pickedFolder = null;
+        final Activity a = SDL.getContext();
+        if (a == null) {
+            pickedFolder = "";
+            return;
+        }
+        a.runOnUiThread(() -> {
+            try {
+                a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+            } catch (ActivityNotFoundException e) { /* no picker (some TVs): the EggOfTime/steam folder remains */
+                pickedFolder = "";
+            }
+        });
+    }
+
+    public static String pickedFolder() {
+        return pickedFolder;
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_FOLDER) return;
+        Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
+        if (tree != null) {
+            try {
+                getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException e) { /* readable until the app closes */
+            }
+        }
+        pickedFolder = tree != null ? tree.toString() : "";
+    }
+
+    /* The URI of the file called name directly in a picked folder; null if there is none, or no access any more. */
+    public static String folderFile(String tree, String name) {
+        Activity a = SDL.getContext();
+        if (a == null) return null;
+        try {
+            Uri t = Uri.parse(tree);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(t, DocumentsContract.getTreeDocumentId(t));
+            String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME};
+            try (Cursor c = a.getContentResolver().query(children, columns, null, null, null)) {
+                while (c != null && c.moveToNext())
+                    if (name.equalsIgnoreCase(c.getString(1)))
+                        return DocumentsContract.buildDocumentUriUsingTree(t, c.getString(0)).toString();
+            }
+        } catch (RuntimeException e) { /* the folder is gone, or its access */
+        }
+        return null;
     }
 
     /* The player's folder at the top of the shared storage. */

@@ -428,7 +428,7 @@ static int learn(void) {
 /* ---- the fonts for letters the game's lack ---- */
 
 /* The system's fonts that have the language's letters (Windows: its Fonts folder; elsewhere Noto CJK where it's
- * usually installed), then one for anything else. A font mod's own .ttf comes first (gfx_font.c). */
+ * usually installed, Android's copy of it, macOS's Arial Unicode), then one for anything else. A font mod's own .ttf comes first (gfx_font.c). */
 static void load_fonts(const char *lang) {
 #ifdef _WIN32
     static const struct { const char *lang, *file; } by_lang[] = {
@@ -442,6 +442,8 @@ static void load_fonts(const char *lang) {
     static const struct { const char *lang, *file; } by_lang[] = {
         {"", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"}, {"", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"},
         {"", "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc"}, {"", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"},
+        {"", "/system/fonts/NotoSansCJK-Regular.ttc"}, {"", "/system/fonts/Roboto-Regular.ttf"},
+        {"", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"},
     };
     const char *dir = "";
 #endif

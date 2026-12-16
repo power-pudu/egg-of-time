@@ -99,8 +99,25 @@ Apple Silicon Macs, macOS 13 or newer. Tested on a real Mac: the first-start bui
 > started. Wait: macOS is checking every file of the app (it is not notarized), and the app starts once that
 > is done. Later starts are quick.
 
-Your ROM, game build, saves, settings and mods go in `~/Library/Application Support/EggOfTime/`. The Steam
-release is for Windows only, so the Connect Steam version page is not shown on macOS.
+Your ROM, game build, saves, settings and mods go in `~/Library/Application Support/EggOfTime/`. To use
+your Steam copy of the game, see [Your Steam copy on a Mac or phone](#your-steam-copy-on-a-mac-or-phone).
+
+## Your Steam copy on a Mac or phone
+
+The Steam release is for Windows only, but its files work everywhere. Copy these from the game's folder on your PC
+(Steam > Chrono Trigger > Manage > Browse local files) into one folder:
+
+- `resources.bin` (about 440 MB): extended maps, translations, music and sound effects.
+- `001.dat` to `008.dat` and `007-en.dat` (about 410 MB), only for the cutscenes.
+
+Then:
+
+- **macOS**: choose that folder in System Settings > Connect Steam version > Steam version path.
+- **Android**: put the files in `EggOfTime/steam` on the phone, and the game finds them when it starts. Or keep them in
+  a folder of their own anywhere else, and choose it in System Settings > Steam version > Steam version path (Android
+  does not let apps have the Download folder itself, only one inside it).
+
+Keep the files there: they are read while you play. Steam achievements need Windows.
 
 ## Your ROM
 

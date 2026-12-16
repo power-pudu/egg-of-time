@@ -4,7 +4,7 @@ Android SDK's own tools (javac, d8, aapt2, zipalign, apksigner): no Gradle.
   python android/build_apk.py --out EggOfTime.apk <build folder>...
 
 A build folder holds libmain.so (the runtime), SDL's libSDL3.so, and TinyCC: libtcc.so (the compiler, a program)
-and libtcc1.a (its runtime library). Its ABI is read from CMakeCache.txt (ANDROID_ABI), and so are SDL's and
+and libtcc1.a (its runtime library); FFmpeg's libraries come from android/build_ffmpeg.sh. Its ABI is read from CMakeCache.txt (ANDROID_ABI), and so are SDL's and
 TinyCC's source folders (SDL's Java sources, TinyCC's headers and licence).
 
 The APK never holds the game's code: the phone builds it on the first start (runtime/game_build.c) with the kit
@@ -26,6 +26,8 @@ import tempfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FFMPEG = os.path.join(os.path.dirname(HERE), "build-android-ffmpeg")  # android/build_ffmpeg.sh's, a folder per ABI
+FFMPEG_LIBS = ["lib%s.so" % name for name in ("avformat", "avcodec", "avutil", "swscale", "swresample")]
 
 
 def sdk_dir():
@@ -81,6 +83,8 @@ def kit_files(builds):
     for name in ("recomp.h", "dispatch.h"):
         kit["include/" + name] = os.path.join(root, "runtime", name)
     kit["licenses/tinycc.txt"] = os.path.join(tcc, "COPYING")
+    if cache_value(builds[0], "EGG_MEDIA") == "ON":
+        kit["licenses/ffmpeg.txt"] = os.path.join(FFMPEG, abi_of(builds[0]), "COPYING.LGPLv2.1")
     for build in builds:
         kit["lib/%s/libtcc1.a" % abi_of(build)] = os.path.join(build, "libtcc1.a")
     return kit
@@ -153,6 +157,9 @@ def main():
                 libs = {"libmain.so": os.path.join(build, "libmain.so"),
                         "libSDL3.so": newest(os.path.join(build, "_deps", "sdl3-build", "libSDL3.so")),
                         "libtcc.so": os.path.join(build, "libtcc.so")}
+                if cache_value(build, "EGG_MEDIA") == "ON":
+                    for name in FFMPEG_LIBS:
+                        libs[name] = os.path.join(FFMPEG, abi, "lib", name)
                 for name, path in libs.items():
                     z.write(path, "lib/%s/%s" % (abi, name))
             kit = kit_files(a.builds)
