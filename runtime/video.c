@@ -3101,6 +3101,22 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
     }
 }
 
+/* Pictures fixed to the screen behind every BG the edges are drawn on: they go on past the room's sides, where the edges
+ * have nothing, as behind the room. Death Peak's ridge (location 0x107) has the far mountains on BG3, which the Steam
+ * release's map of the edges leaves out: hidden there, the backdrop's green showed in their place (#117). */
+static int pictures_behind(const Engine *e) {
+    int behind = e->mirror_bg;
+    for (int s = 1, ox, oy; s < 4; s++) {
+        if (!ws_steam_bg(s, &ox, &oy)) continue;
+        int q = e->frame_bg[s][0] & 3;
+        for (int bg = 0; bg < 4; bg++) {
+            int p = e->frame_bg[bg][0] & 3;
+            if (p < q || (p == q && bg <= s)) behind &= ~(1 << bg);
+        }
+    }
+    return behind;
+}
+
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
 static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VIDEO_LINE_MAX], HdLine *bghd, const int *enabled, int kept,
                            uint16_t (*under)[VIDEO_LINE_MAX], int under_bgs) {
@@ -3803,7 +3819,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
@@ -4183,7 +4199,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
