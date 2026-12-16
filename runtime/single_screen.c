@@ -2617,7 +2617,7 @@ void ss_state(RtStateIO *s) {
 }
 int ss_select_opens_menu(void) {
     Scene sc = current();
-    return ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);
+    return !ss_enabled() ? 0 : sc.kind == SCENE_SETTINGS ? SS_SELECT_NEW_GAME : sc.kind == SCENE_OPTIONS ? SS_SELECT_MENU : 0;
 }
 int ss_minimap_rows(void) { return SDL_GetAtomicInt(&minimap_rows); }
 

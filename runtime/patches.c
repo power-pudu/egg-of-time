@@ -110,23 +110,32 @@ void rt_menu_sounds(CPU *cpu, int halt) {
 
 /* Settings (the field menu's page and New Game's Game Settings), main screen alone: SELECT opens the runtime's System
  * Settings, and the game itself draws its label there, so font mods and HD letters take it as they take the rest. Its
- * text reader (main 0x020380b8: one letter a call, the box r1, the reader r2, 0 when done) draws "Defaults", entry 100
- * of the scene's text, into its own 8 x 2 tile buffer: once done, the buffer is emptied and "System settings" drawn
- * there in the small font (the big one is wider than the button's 64 columns). A character the small font lacks
+ * text reader (main 0x020380b8: one letter a call, the box r1, the reader r2, 0 when done) draws "Defaults": on the
+ * menu's page, entry 100 of its text, into a tile buffer of the label's own (8 x 2); in Game Settings, entry 89, into
+ * the page's (32 x 24), at column 6 of tile rows 18 and 19. Once done, the label's tiles are emptied and "System
+ * settings" drawn there in the small font (the big one is too wide for the button). A character the small font lacks
  * leaves "Defaults", painted over as before (single_screen.c relabel_select). */
 #define TEXT_DEFAULTS 100
+#define TEXT_DEFAULTS_NEW_GAME 89
 #define FONT_SMALL_SLOT 0x020711b0u /* USA / Europe; the Japanese game keeps the painted label */
 
 void rt_ct_text_step(CPU *cpu) {
     uint32_t box = R[1], reader = R[2];
     rt_call_wrapped(cpu, "main", GAME_ADDR(0x020380b8u, 0x020380d8u));
-    if (RT_JAPAN || R[0] || rt_r32(reader + 8) != TEXT_DEFAULTS || !ss_select_opens_menu()) return;
-    uint32_t buf = rt_r32(box + 4), size = (uint32_t)(rt_r16(box + 0xc) * rt_r16(box + 0xe) * 32);
+    if (RT_JAPAN || R[0] || !ss_select_opens_menu()) return;
+    int new_game = ss_select_opens_menu() == SS_SELECT_NEW_GAME;
+    if (rt_r32(reader + 8) != (new_game ? TEXT_DEFAULTS_NEW_GAME : TEXT_DEFAULTS)) return;
+    uint32_t buf = rt_r32(box + 4), wt = rt_r16(box + 0xc), ht = rt_r16(box + 0xe);
+    uint32_t col = new_game ? 6 : 0, row = new_game ? 18 : 0, w = new_game ? 9 : wt, h = new_game ? 2 : ht;
     uint8_t was[1024];
-    if (size > sizeof was) return;
-    for (uint32_t a = 0; a < size; a++) was[a] = rt_r8(buf + a), rt_w8(buf + a, 0);
-    int drawn = gfxfont_game_text(cpu, FONT_SMALL_SLOT, buf, rt_r16(box + 0xc), ui_text_in(ui_game_language(), "System settings"), 0, 2, 0);
-    if (!drawn) for (uint32_t a = 0; a < size; a++) rt_w8(buf + a, was[a]); /* the small font cannot: "Defaults" */
+    if (col + w > wt || row + h > ht || w * h * 32 > sizeof was) return;
+    uint32_t at = buf + (row * wt + col) * 32, line = w * 32;
+    for (uint32_t r = 0; r < h; r++)
+        for (uint32_t a = 0; a < line; a++) was[r * line + a] = rt_r8(at + r * wt * 32 + a), rt_w8(at + r * wt * 32 + a, 0);
+    int drawn = gfxfont_game_text(cpu, FONT_SMALL_SLOT, at, (int)wt, (int)w * 8, ui_text_in(ui_game_language(), "System settings"), 0, new_game ? 3 : 2, 0);
+    if (!drawn) /* the small font cannot: "Defaults" */
+        for (uint32_t r = 0; r < h; r++)
+            for (uint32_t a = 0; a < line; a++) rt_w8(at + r * wt * 32 + a, was[r * line + a]);
     ss_set_select_drawn(drawn);
     R[0] = 0;
 }

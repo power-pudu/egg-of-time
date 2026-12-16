@@ -43,7 +43,8 @@ int ss_bottom_shift(int *rows);
 enum { SS_MENU_NONE, SS_MENU_GAME_SETTINGS, SS_MENU_PAUSE, SS_MENU_TITLE };
 int ss_menu_place(void);
 /* SELECT opens the runtime's System Settings now (a settings scene, main screen alone). Game thread. */
-int ss_select_opens_menu(void);
+enum { SS_SELECT_NEW_GAME = 1, SS_SELECT_MENU }; /* New Game's Game Settings, the menu's Settings page */
+int ss_select_opens_menu(void); /* which page, or 0 */
 /* The game drew the SELECT button's label as "System settings" (patches.c): no label painted over it. */
 void ss_set_select_drawn(int drawn);
 void ss_state(RtStateIO *s); /* save states: whether the game drew it (optional, after ws_state) */

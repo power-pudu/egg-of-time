@@ -39,9 +39,9 @@ void gfxfont_view_scale(int scale);
 
 /* Draws UTF-8 text with the game's glyph routine (main 0x0203d518, through the font mods): font slot as the game
  * passes it (the address holding the font file's), into the 4 bpp buffer buf (wt tiles wide) from (x, y) in colour;
- * wider than the buffer, its spaces narrowed to fit. 0, and nothing drawn, if the font has no glyph for one of its
+ * reaching past column right, its spaces narrowed to fit. 0, and nothing drawn, if the font has no glyph for one of its
  * characters or it cannot fit. Game thread. */
-int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, const char *text, int x, int y, int colour);
+int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, int right, const char *text, int x, int y, int colour);
 
 /* HD tiles of letters, numbered from GFXFONT_TILES (gfxmod_find, gfxmod_tile). Game thread, but for gfxfont_tile's
  * pixels, which stay readable. */

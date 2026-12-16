@@ -693,7 +693,7 @@ static uint32_t utf8_next(const char **p) {
     return c;
 }
 
-int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, const char *text, int x, int y, int colour) {
+int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, int right, const char *text, int x, int y, int colour) {
     uint32_t data = rt_r32(slot);
     if (!data) return 0;
     const Font *f = font_at(data);
@@ -706,12 +706,12 @@ int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, const char 
         glyphs[n] = (int)g, adv[n] = (int)rt_call_game(cpu, ADVANCE, slot, g, 0), space[n] = c == ' ', spaces += c == ' ';
         width += adv[n++];
     }
-    /* Wider than the buffer (its last advance is the shadow's column): the spaces narrowed, down to a pixel. */
-    for (int i = 0; width > wt * 8 && spaces && i < n * 8; i++) {
+    /* Past the right edge (its last advance is the shadow's column): the spaces narrowed, down to a pixel. */
+    for (int i = 0; width > right && spaces && i < n * 8; i++) {
         int k = i % n;
         if (space[k] && adv[k] > 1) adv[k]--, width--;
     }
-    if (width > wt * 8) return 0;
+    if (width > right) return 0;
     for (int i = 0; i < n; i++) {
         R[13] -= 12;
         rt_w16(R[13], (uint16_t)x), rt_w16(R[13] + 4, (uint16_t)y), rt_w8(R[13] + 8, (uint8_t)colour);
