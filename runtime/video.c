@@ -194,6 +194,7 @@ typedef struct Engine {
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
+    uint8_t free_bgs;        /* widescreen: BGs on a map of their own (ws_free_bgs), shown beside the room behind the edges */
     uint8_t stream_bgs;      /* widescreen: BGs whose ring rows past the screen are old (ws_streamed_bgs): the rows
                               * below it repeat its last whole tile row */
     uint8_t overlay_bgs;     /* widescreen: pictures fixed to the screen blended over the room (a haze, a light): their
@@ -2778,6 +2779,7 @@ static void engine_frame_start(Engine *e) {
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
             e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF) : 0;
+            e->free_bgs = e->margin ? (uint8_t)ws_free_bgs() : 0;
             e->stream_bgs = e->margin ? (uint8_t)ws_streamed_bgs() : 0;
             e->clip_bgs = 0;
             /* A blended picture whose top row has both empty and drawn tiles is a silhouette/figure (Lavos's green
@@ -3191,11 +3193,14 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         /* A repeating layer the edges hold a layer of goes on where theirs has a tile: the Blackbird's clouds
          * (location 0x16a) drift on BG3 behind the plane, and beside it, where the Steam release has them too, the
          * margins went black. And past the columns where the Steam release has anything: beside the left wing (location
-         * 0x16d) it has the plane on the right and six empty columns on the left, a black band in the clouds (#98). */
-        int rox, roy, own = hide && (e->repeat_bgs >> bg & 1) && ws_steam_repeat(bg, &rox, &roy);
+         * 0x16d) it has the plane on the right and six empty columns on the left, a black band in the clouds (#98).
+         * One on a map of its own (free_bgs) goes on everywhere: the room's place says nothing of where it has tiles. The
+         * clouds over the deck (location 0x16b) were black at the plane's head, where the Steam release's layer 1 is empty. */
+        int rox, roy, own = hide && ((e->repeat_bgs | e->free_bgs) >> bg & 1) && ws_steam_repeat(bg, &rox, &roy);
         for (int x = 0; x < width && hide; x++) { /* a box's BG keeps the box: its room layer (under) is hidden there */
             if (!edge[x] || (box && x >= m && x < m + SCREEN_W && !(under_bgs >> bg & 1))) continue;
             if (own) {
+                if (e->free_bgs >> bg & 1) continue;
                 int32_t code = se_at(ws_map_source(bg), rox + x - m, roy + y);
                 if ((code && code != SE_OUT) || se_past_edges(rox + x - m)) continue;
             }

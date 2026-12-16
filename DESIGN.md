@@ -415,6 +415,9 @@ original bytes, and caches the result per region until the region is written.
       room holds: past the Blackbird's wing the clouds loop through BG3's own map, which wraps seamlessly, and the fill
       took it over only for the ~30 frames a loop its scroll passed near the layer's place, the rows beyond the screen
       jumping then (clamped at the map's last row).
+      A layer 1 whose ring the game never scrolls (scroll structure +0x37, bit 1), once seen off the ring's origin,
+      counts so for as long as the room holds (`free_bgs`), also while the camera moves, and shows beside the room
+      wherever the Steam edges are empty: the clouds over the Blackbird's deck (0x16b), a room wider than the screen.
       Layer 2 the same with BG0: the Blackbird seen from above (0x16e) scrolls BG0's clouds 4 rows a frame over
       BG3's, and every 64 frames, for 3, the fill wrote the room into them, the clouds jumping.
       Drifting is BG3's or BG0's scroll moving against BG2's with the camera still, a few rows a frame, twice

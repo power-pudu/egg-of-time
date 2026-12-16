@@ -84,6 +84,7 @@ static int drift_smooth[2]; /* by drifting layer: rows its scroll is drawn furth
 static int steam_ready, steam_bgs, steam_ox[4], steam_oy[4];
 static int l1_moved, l1_ox, l1_oy; /* layer 1 on its own camera, off layer 0's place, and BG3's place in the world then */
 static int steam_repeat; /* the BGs that hold a layer of the edges but repeat into the margins on their own */
+static int free_bgs;   /* the BGs on a map of their own, off the room's layers for good (fill_field_margins) */
 static int listed_bgs; /* the BGs repeat_rooms repeats in this room */
 
 /* The room map's metatile rows (room + 0x1000: 0x100 a row) as the field last had them. */
@@ -929,6 +930,7 @@ static int repeat_bgs;
 static uint32_t repeat_room; /* the room map and location the layers were seen moving in */
 
 int ws_repeat_bgs(void) { return repeat_bgs; }
+int ws_free_bgs(void) { return free_bgs; }
 
 /* The rows after which BG bg's picture is the same again, in a room that repeats down its rows (0: it does not). */
 int ws_bg_row_period(int bg) {
@@ -1926,7 +1928,7 @@ void ws_bg_shift(int bg, int *x, int *y) {
 static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs, pictured = picture_bgs;
     shown_held = -1;
-    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = 0;
+    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = 0;
     pan_was = pan_above, pan_above = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
@@ -2105,6 +2107,14 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (here != on_l1_room) on_l1_room = here, on_l1 = 1;
     on_l1 = on_l1 && ok1 && !(rt_r8(scroll + 0x37) & 2);
     if (drift & 1) ok1 = 0;
+    /* Layer 1 whose ring the game leaves alone (+0x37 bit 1), seen off its origin: BG3 scrolls over a map of its own,
+     * whole all round, whether or not it is seen drifting (only while the camera holds). Each time the clouds over the
+     * Blackbird's deck (location 0x16b, a room wider than the screen) passed the origin as the party walked, they were
+     * taken for the room's layer 1: filled with its rows, left in their map as streaks, and moved by the view's shift. */
+    static uint32_t free1_room;
+    if (settled && (rt_r8(scroll + 0x37) & 2) && (io_get16(0x0e) >> 14) == 1 && !bg_near(3, scroll, 1) && !on_bg2_map(3)) free1_room = here;
+    free_bgs = free1_room == here ? 8 : 0;
+    if (free_bgs) ok1 = 0;
     /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
      * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
      * cells, the sides bare of smoke for about a second. */
@@ -2126,7 +2136,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         uint16_t winin = io_get16(0x48), winout = io_get16(0x4a);
         if (!(winout & 1) && (((wdisp & 0x2000) && (winin & 1)) || ((wdisp & 0x4000) && (winin & 0x100)))) ok2 = 0;
     }
-    tent_back = (drift & 1) << 3 | (drift & 2) >> 1 | fog_known | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
+    tent_back = free_bgs | (drift & 1) << 3 | (drift & 2) >> 1 | fog_known | (!settled ? !ok1 << 3 | !ok2 : 0); /* BG3 layer 1, BG0 layer 2 */
     /* A layer found not to be the room's (a picture, repeating, or BG2's map) gets its kept cells back even once the
      * room has settled: after Lavos's cutscene (location 0x1a7) BG3's water was filled while the room settled and found
      * repeating only after, and the ring rows past the screen kept the fill: a band of one row in the loop. */
@@ -2190,7 +2200,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         else if (held_room[i] == here && (i ? ok2 : ok1) && ++unheld[i] < 3) *helds[i] = 1;
         else held_room[i] = 0;
     }
-    int drifting = (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
+    int drifting = free_bgs | (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
     field_fog_step(scroll);
     measure_rates(scroll, place, drifting | repeat_bgs | fog_known); /* layer 1's own camera known; BG0 by its count */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
@@ -2465,7 +2475,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * room repeats from its first frame (repeat_rooms) still turns them all off: the parked Epoch (location 0x1d9)
      * has BG3 blended with the water on BG0, both repeating, and the edges kept on BG1 and BG2 showed the Steam
      * release's wing beside the screen on the text box's lines and through the white fade to the world map. */
-    steam_repeat = steam_bgs & 4 ? repeat_bgs & 0xE : 0;
+    steam_repeat = steam_bgs & 4 ? (repeat_bgs | free_bgs) & 0xE : 0;
     if (repeat_bgs & steam_bgs & listed_bgs & 0xE) steam_ready = 0;
     if (room_location() == 0x253) steam_ready = 0;
     steam_bgs &= ~(repeat_bgs & ~(room_location() == 0x18d ? 8 : 0));
