@@ -2380,7 +2380,9 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
  * ends it stops at (at_lo, at_hi); a room smaller than the view, stopping at both, is centred in it. */
 /* The camera's offset from its rest while it shakes, by axis: once it has stepped back against its last step within
  * VIDEO_GLIDE_FRAMES frames, and as long as it stays within SHAKE_MAX of the place it rested at (still 4 frames, or
- * where it went past that). Walking, it never steps back: 0. */
+ * where it went past that). Walking, it never steps back: 0. A step long after the last is no step back: entering the
+ * Blackbird's left wing (location 0x16d) the camera goes down to it, and walking up from there, the first steps were
+ * taken off as a shake's, then given back at once: the plane's top came into the view for a frame. */
 enum { SHAKE_MAX = 4 };
 static int shake_off(int axis) {
     static int last[2], rest[2], still[2], dir[2], since[2] = {99, 99};
@@ -2388,7 +2390,7 @@ static int shake_off(int axis) {
     int cam = room_view(axis), d = cam - last[axis];
     if (frame[axis] == ws_frame) return since[axis] < 8 ? cam - rest[axis] : 0; /* once a frame */
     frame[axis] = ws_frame, last[axis] = cam;
-    since[axis] = d && dir[axis] && (d > 0) != (dir[axis] > 0) ? 0 : (since[axis] < 99 ? since[axis] + 1 : 99);
+    since[axis] = d && dir[axis] && still[axis] < VIDEO_GLIDE_FRAMES && (d > 0) != (dir[axis] > 0) ? 0 : (since[axis] < 99 ? since[axis] + 1 : 99);
     if (d) dir[axis] = d;
     still[axis] = d ? 0 : still[axis] + 1;
     if (still[axis] >= 4 || abs(cam - rest[axis]) > SHAKE_MAX) rest[axis] = cam, since[axis] = 99;
