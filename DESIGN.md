@@ -425,6 +425,8 @@ original bytes, and caches the result per region until the region is written.
       A layer 1 held at the map's origin as a picture fixed to the screen (`fixed1`) has its Steam edges at its own
       place, in a room one screen wide (`l1_fixed`): the hangar behind Dalton's ship (0x16f), rows 0-11 of the map with
       the camera at row 19. Its priority tiles go with it (`se_layer1_hi`), not on BG1 at layer 0's place.
+      Past its map's ends a layer 1 on its own camera has its first or last row go on in the edges too, as `map_row`
+      has it in the room (`l1_rows`): the snow under the landed Epoch (0x1d8), whose layer 0 is 16 lines further down.
       Layer 2 the same with BG0: the Blackbird seen from above (0x16e) scrolls BG0's clouds 4 rows a frame over
       BG3's, and every 64 frames, for 3, the fill wrote the room into them, the clouds jumping.
       Drifting is BG3's or BG0's scroll moving against BG2's with the camera still, a few rows a frame, twice

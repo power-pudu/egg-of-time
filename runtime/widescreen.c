@@ -276,6 +276,7 @@ static const int *pan_top_shown; /* by BG, the highest world row on the screen's
 
 static int l1_fixed; /* fill_field_margins: layer 1 a picture fixed to the screen, its edges with it */
 int ws_layer1_fixed(void) { return l1_fixed; }
+static int l1_rows; /* layer 1 on its own camera: its map's tile rows, the first and last going on past it (map_row); else 0 */
 
 int ws_steam_y(int bg, int y) {
     if (bg == 3 && l1_fixed) { /* past the screen's rows as the picture goes on there (video.c mirror_bg) */
@@ -284,6 +285,10 @@ int ws_steam_y(int bg, int y) {
     }
     if (pan_above && y < pan_top_shown[bg]) y = pan_top_shown[bg] + ((y - pan_top_shown[bg]) & 7); /* the edges' too */
     int r = y >> 3;
+    /* Beyond layer 1's map its first or last row goes on, as the room's fill has it. The view stops at layer 0's ends,
+     * not its: landed in the snow (location 0x1d8), the Epoch is on layer 0 16 lines down, the snow on layer 1 at its
+     * map's top, and zoomed out, the rows above it were black beside the screen. */
+    if (bg == 3 && l1_rows && (r < 0 || r >= l1_rows)) return (r < 0 ? 0 : l1_rows - 1) * 8 + (y & 7);
     return bg == 3 && r >= 0 && r < sky_rows ? sky_row[r] * 8 + (y & 7) : y;
 }
 
@@ -1939,9 +1944,9 @@ void ws_bg_shift(int bg, int *x, int *y) {
 }
 
 static void fill_field_margins(int margin, int rows, int shown_rows) {
-    int seen = repeat_bgs, pictured = picture_bgs;
+    int seen = repeat_bgs, pictured = picture_bgs, was_fixed = l1_fixed, was_rows = l1_rows;
     shown_held = -1;
-    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = l1_fixed = 0;
+    repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = l1_fixed = l1_rows = 0;
     pan_was = pan_above, pan_above = 0;
     row_period[0] = row_period[1] = row_period[2] = 0;
     if (!field_margin) return;
@@ -2165,6 +2170,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     }
     if (keep_edges || ahead) {
         memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
+        l1_fixed = was_fixed, l1_rows = was_rows; /* how those edges are read */
         /* A BG gone to another map or tiles since is no layer of the shown room (the warp's BG3, blended over BG2):
          * taken for one, its nearest column was stretched over the edges in bars. */
         if (ahead)
@@ -2289,6 +2295,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         steam_ox[bg] = (c0 + (L == 1 ? dc1 : 0)) * 8 + fine + vx, steam_oy[bg] = (r0 + (L == 1 ? dr1 : 0)) * 8 + vfine + vy;
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
     }
+    if (own_l1 && map_row(scroll, 1, -1, camr + dr1) == 0) l1_rows = (rt_r8(scroll + 0x1d) + 1) * 2;
     /* Layer 1 held at the map's origin as a picture fixed to the screen (fixed1) has its edges there too, not at the
      * camera's place: Dalton's hangar (location 0x16f) is layer 1's rows 0-11, behind the ship on layer 0, rows 19-30.
      * Left out, its walls beside the screen, all on layer 1, were cleared for the empty edges of layer 0: black
