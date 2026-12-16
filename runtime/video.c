@@ -2941,12 +2941,15 @@ static void engine_frame_start(Engine *e) {
  * an effect's fill, its tiles laid only where the game's screen shows them (Flare's red, BG0 in an oval WIN0: the
  * oval went on into the margins and past its lines, the red stopped at the screen's sides and flat at its top and
  * bottom lines). Where it has no pixel in the margins, a column a whole number of tiles in shows; on a line it has
- * none of, the nearest line a whole number of tiles nearer the screen's middle that has some. */
+ * none of, the nearest line a whole number of tiles nearer the screen's middle that has some. Only with
+ * windows set line by line, an effect's shape, carried on past the screen (win_ext_on). In a fixed rectangle the BGs are
+ * a picture, shown as they are, empty rows too: the Black Omen appearing over the Earth (WIN0 columns 8 to 247), BG1's
+ * moon and horizon, taken for a fill, repeated a tile row down over the Earth and the Omen (#114). */
 enum { FILL_TILES = 32 };
 static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_t *line) {
     int m = e->margin, x0 = m, x1 = m + SCREEN_W;
     uint32_t win = dispcnt & 0x6000, in = (uint32_t)reg16(e, 0x48) | reg16(e, 0x48) >> 8;
-    if (!win || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
+    if (!win_ext_on || !win || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
     if ((dispcnt & 7) >= (bg == 3 ? 1u : bg == 2 ? 2u : 6u)) return; /* text BGs only */
     int all = y >= 0 && y < SCREEN_H, any = 0;
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
