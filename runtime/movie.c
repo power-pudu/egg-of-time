@@ -13,7 +13,8 @@
  * played (ov017 0x02198d20, and 0x02198da0 for the scenes that also draw on the bottom screen: the intro, the
  * Extras theater, the ending credits). Both are wrapped (tools/recomp/overrides.txt): with a replacement, the
  * game thread plays it instead and returns without running the game's player, so the emulated machine pauses
- * meanwhile (the scheduler and the sound driver skip the missed time, as after any host stall).
+ * meanwhile (the scheduler and the sound driver skip the missed time, as after any host stall), but for the
+ * scenes' movies, whose bottom screen goes on (scene_tick).
  *
  * FFmpeg demuxes and decodes it, on the hardware decoder the codec offers (D3D11VA, VideoToolbox, VAAPI, ...)
  * when one opens, else in software on every core. Frames are paced by the audio actually played (by the wall
@@ -40,6 +41,7 @@
 #include "display.h"
 #include "movie.h"
 #include "single_screen.h"
+#include "recomp.h"
 #include "rt.h"
 #include "steam_edges.h"
 #include "ui_text.h"
@@ -48,6 +50,7 @@
 #define LATE_DROP 0.1            /* seconds: a frame this late is not shown (decoding is behind) */
 #define AUDIO_AHEAD 0.3          /* seconds of audio kept queued ahead of the speakers */
 #define VIDEO_AHEAD 240          /* packets: the most video read ahead of decoding to reach that audio */
+#define BOTTOM_BRIGHT 0x0400106cu /* engine B's MASTER_BRIGHT */
 #define INTRO_FRAME 0x02199930u  /* the intro's per-frame callback (ov017): it skips on any button (0x02199894) */
 
 /* ---- frame hand-over to the host thread ---- */
@@ -184,7 +187,24 @@ typedef struct Player {
     Uint64 clock_ns;           /* and when */
     uint32_t skip_keys, prev_keys; /* skip_keys: the buttons that skip */
     int prev_touch, skipped;
+    CPU *cpu;                  /* a scene's movie (rt_movie_play_scene): the game thread, its per-frame callback, */
+    uint32_t scene_frame, scene_data; /* called with the frame's number and the scene's data (scene_tick) */
+    uint16_t scene_count;
+    uint64_t scene_vblank;     /* the VBlank it was last called for */
 } Player;
+
+/* A scene's movie keeps the DS running beside it, as the game's player does: the bottom screen's own animation
+ * ("Touch to start" under the intro, the Theater's buttons) is drawn by the scene's per-frame callback, once a
+ * VBlank, and shows on a second screen while the movie fills the main one. Without it the emulated machine stood
+ * still and that screen stayed black. The scheduler is polled as the BIOS's VBlank wait polls it (the game's
+ * interrupts delivered); the callback's own skip test is left to skip_pressed. */
+static void scene_tick(Player *p) {
+    if (!p->cpu) return;
+    rt_poll(p->cpu);
+    if (rt_frame_count == p->scene_vblank) return;
+    p->scene_vblank = rt_frame_count;
+    rt_call_game(p->cpu, p->scene_frame, p->scene_count++, p->scene_data, 0);
+}
 
 /* Hardware decoder types, in preference order (any other the codec offers comes after). */
 static const enum AVHWDeviceType hw_preferred[] = {
@@ -311,6 +331,7 @@ static void show_video(Player *p, AVFrame *f) {
     }
     for (;;) {
         if (skip_pressed(p)) break;
+        scene_tick(p);
         double wait = t - clock_now(p);
         if (wait <= 0) {
             publish(out); /* on time when the copy began (show_video's start) */
@@ -398,8 +419,9 @@ static int open_input(Player *p, const char *path, SDL_IOStream *steam) {
 
 /* Plays the file to its end or until skipped (skip_keys or a touch); 0 if it cannot be played (the game then plays
  * its own movie). */
-static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys) {
+static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys, CPU *cpu, uint32_t frame, uint32_t data) {
     Player p = {0};
+    p.cpu = frame ? cpu : NULL, p.scene_frame = frame, p.scene_data = data;
     p.skip_keys = skip_keys;
     p.vstream = p.astream = -1;
     if (!open_input(&p, path, steam)) {
@@ -439,6 +461,7 @@ static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys) 
     AVFifo *ahead = av_fifo_alloc2(VIDEO_AHEAD, sizeof(AVPacket *), 0);
     int eof = !ahead;
     while (!skip_pressed(&p)) {
+        scene_tick(&p);
         size_t queued = ahead ? av_fifo_can_read(ahead) : 0;
         int audio_low = p.adec && (!p.audio || SDL_GetAudioStreamQueued(p.audio) < p.audio_rate * 8 * AUDIO_AHEAD);
         if (!eof && (!queued || (audio_low && av_fifo_can_write(ahead)))) {
@@ -465,7 +488,7 @@ static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys) 
     decode(&p, p.vdec, NULL, f);
     decode(&p, p.adec, NULL, f);
     if (p.audio) SDL_FlushAudioStream(p.audio); /* the resampler's last samples too */
-    while (p.audio && !skip_pressed(&p) && SDL_GetAudioStreamQueued(p.audio) > 0) SDL_Delay(5);
+    while (p.audio && !skip_pressed(&p) && SDL_GetAudioStreamQueued(p.audio) > 0) scene_tick(&p), SDL_Delay(5);
     SDL_SetAtomicInt(&playing, 0);
     SDL_LockMutex(lock);
     av_frame_unref(latest);
@@ -522,13 +545,13 @@ void rt_movie_play(CPU *cpu) {
     char path[1024];
     SDL_IOStream *steam;
     SDL_SetAtomicInt(&game_playing, 1);
-    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &steam) || !play_file(path, steam, KEY_START | ss_movie_skip_keys()))
+    if (cpu->resume_pc || !replacement(R[0], path, sizeof path, &steam) || !play_file(path, steam, KEY_START | ss_movie_skip_keys(), cpu, 0, 0))
         game_movie_play(cpu);
     SDL_SetAtomicInt(&game_playing, 0);
 }
 /* This one also takes callbacks the game's player calls with the scene's data ([sp]) in r1: r1 when it starts (it
- * sets up the bottom screen and the scene's result, which the front end reads next), r2 every frame (left out:
- * the bottom screen's animation), r3 when it ends (frees what r1 set up). */
+ * sets up the bottom screen and the scene's result, which the front end reads next), r2 every frame (the bottom
+ * screen's animation: scene_tick), r3 when it ends (frees what r1 set up). */
 static void movie_play_scene(CPU *cpu);
 
 void rt_movie_play_scene(CPU *cpu) {
@@ -547,7 +570,12 @@ static void movie_play_scene(CPU *cpu) {
     uint32_t args[4] = {R[0], R[1], R[2], R[3]}, data = rt_r32(R[13]);
     if (args[1]) rt_call_game(cpu, args[1], 0, data, 0);
     uint32_t skip_keys = args[2] == INTRO_FRAME ? 0xFFFu : KEY_START | ss_movie_skip_keys(); /* 0xFFF: every button */
-    int played = play_file(path, steam, skip_keys);
+    /* The game's player fades its screens in from black once r1 has run (ov017 0x02198180); the bottom screen is
+     * shown as it ends that fade, and its brightness put back for r3 and what follows, as it was. */
+    uint16_t bright = (uint16_t)rt_r16(BOTTOM_BRIGHT);
+    rt_w16(BOTTOM_BRIGHT, 0);
+    int played = play_file(path, steam, skip_keys, cpu, args[2], data);
+    rt_w16(BOTTOM_BRIGHT, bright);
     if (args[3]) rt_call_game(cpu, args[3], 0, data, 0);
     if (!played) { /* the game's own movie, from the start */
         for (int i = 0; i < 4; i++) R[i] = args[i];

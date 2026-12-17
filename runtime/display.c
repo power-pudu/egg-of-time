@@ -1665,12 +1665,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_Renderer *ren = primary.ren;
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    int movie = movie_draw(ren);
-    if (second_display_on() && movie) { /* black there during a movie */
-        static uint32_t black[SCREEN_W * SCREEN_H];
-        second_display_submit(black, SCREEN_W, SCREEN_H, 0, NULL, 0, (SDL_Rect){0, 0, 0, 0}, 0);
-        reupload_second = 1;
-    }
+    int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
     if (!movie) draw_screens(&primary);
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
@@ -1686,10 +1681,10 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         capture_path[0] = 0;
     }
     SDL_RenderPresent(ren);
-    if (secondary.win) { /* black while a cutscene plays in the main window */
+    if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        if (!movie) draw_screens(&secondary);
+        draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
     if (second_moved && SDL_GetTicks() - second_moved >= 500) {
