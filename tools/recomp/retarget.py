@@ -198,7 +198,7 @@ def retarget(target, original, patched):
             else:
                 out[file_id] = new
             log.append(f"{k}: carried over (identical in both versions)")
-    if set(o.paths) != set(p.paths):  # file IDs may differ: vcdiff.py patches a repacked ROM
+    if set(o.paths) != set(p.paths):  # file IDs may differ: runtime/vcdiff.c patches a repacked ROM
         raise ValueError("the translation adds, removes or renames files")
 
     # Overlays are files too: they are compared above, not carried.

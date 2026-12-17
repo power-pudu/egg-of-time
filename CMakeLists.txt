@@ -162,6 +162,7 @@ set(RUNTIME_SOURCES
     runtime/single_screen.c
     runtime/thread.c
     runtime/translation.c
+    runtime/vcdiff.c
     runtime/ui_buttons.c
     runtime/button_art.c
     runtime/ui_font.c
@@ -237,6 +238,42 @@ if(ANDROID)
     target_include_directories(tcc1 PRIVATE ${CMAKE_BINARY_DIR}/tcc ${tinycc_SOURCE_DIR}/include)
     target_compile_options(tcc1 PRIVATE -w ${TCC_RUNTIME_FLAGS})
     add_dependencies(eggoftime egg_tcc tcc1)
+    # Translation mods' xdelta patches: the phone cannot run the xdelta3 program, so its decoder is built in, with
+    # liblzma (xz) for the patches that LZMA-compress their sections. android/build_apk.py packs their licences.
+    set(XZ_NLS OFF CACHE BOOL "" FORCE)
+    set(XZ_DOC OFF CACHE BOOL "" FORCE)
+    set(XZ_THREADS no CACHE STRING "" FORCE)
+    set(XZ_ENCODERS "lzma1;lzma2" CACHE STRING "" FORCE) # xdelta3 links its encoder even to decode
+    foreach(tool XZ_MICROLZMA_ENCODER XZ_TOOL_XZ XZ_TOOL_XZDEC XZ_TOOL_LZMADEC XZ_TOOL_LZMAINFO XZ_TOOL_SCRIPTS XZ_TOOL_SYMLINKS
+            XZ_TOOL_SYMLINKS_LZMA BUILD_TESTING)
+        set(${tool} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    FetchContent_Declare(xz
+        URL https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.gz
+        URL_HASH SHA256=507825b599356c10dca1cd720c9d0d0c9d5400b9de300af00e4d1ea150795543
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(xz)
+    set(XZ_SOURCE_DIR ${xz_SOURCE_DIR} CACHE INTERNAL "xz's source, for android/build_apk.py")
+    FetchContent_Declare(xdelta # 3.3.0 (Apache 2.0, as 3.2 and later are)
+        GIT_REPOSITORY https://github.com/jmacd/xdelta.git
+        GIT_TAG ea1ecfb50afc333a5f446ee7cf1cf697fd03ff2a
+        SOURCE_SUBDIR none) # its own CMake build makes the program; the library is built here
+    FetchContent_MakeAvailable(xdelta)
+    set(XDELTA_SOURCE_DIR ${xdelta_SOURCE_DIR} CACHE INTERNAL "xdelta's source, for android/build_apk.py")
+    add_library(xdelta3 STATIC ${xdelta_SOURCE_DIR}/xdelta3/xdelta3.c)
+    target_include_directories(xdelta3 PUBLIC ${xdelta_SOURCE_DIR}/xdelta3)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(XD3_SIZE_T 8)
+    else()
+        set(XD3_SIZE_T 4)
+    endif()
+    target_compile_definitions(xdelta3 PUBLIC XD3_MAIN=0 SECONDARY_LZMA=1 SECONDARY_DJW=1 SECONDARY_FGK=1
+        SIZEOF_SIZE_T=${XD3_SIZE_T} SIZEOF_UNSIGNED_INT=4 SIZEOF_UNSIGNED_LONG=${XD3_SIZE_T}
+        SIZEOF_UNSIGNED_LONG_LONG=8 XD3_USE_LARGEFILE64=1 XD3_DEBUG=0)
+    target_compile_options(xdelta3 PRIVATE -w)
+    target_include_directories(xdelta3 PRIVATE ${xz_SOURCE_DIR}/src/liblzma/api) # xz exports it only installed
+    target_link_libraries(xdelta3 PRIVATE liblzma)
+    target_link_libraries(eggoftime PRIVATE xdelta3)
 else()
     add_executable(eggoftime ${RUNTIME_SOURCES})
 endif()

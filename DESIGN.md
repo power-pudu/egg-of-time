@@ -1175,9 +1175,10 @@ original bytes, and caches the result per region until the region is written.
   file-name order (a split translation, or a base patch and a fix). IPS, BPS and xdelta 1 (`%XDZ004%`, usually
   `.delta`; xdelta3 cannot read it) are decoded here, with no process to start (the phone has no Python); BPS checks
   its source, result and own CRC-32, xdelta 1 the source and result MD5s the patch holds, so a patch made for another
-  ROM is refused. VCDIFF goes through xdelta3 (Apache 2.0, in `kit/xdelta3/`; a kit assembled without it uses one
-  from `PATH`) because modern encoders often LZMA-compress their sections. When xdelta3 refuses a patch (or is missing), `kit/recomp/vcdiff.py` tries it: a pure-Python VCDIFF
-  decoder (default code table, no secondary compression) that applies it to the dump, then to the dump rebuilt the
+  ROM is refused. VCDIFF goes through xdelta3 (Apache 2.0) because modern encoders often LZMA-compress their
+  sections: on PCs the program in `kit/xdelta3/` (a kit assembled without it uses one from `PATH`), on Android its
+  library, built in with liblzma (xz, 0BSD). When xdelta3 refuses a patch (or is missing), `runtime/vcdiff.c` tries
+  it: a VCDIFF decoder (default code table, no secondary compression) that applies it to the dump, then to the dump rebuilt the
   way ndstool 1.x's `-x` then `-c` lays it out, which many patchers do before applying their patch: header's
   0x200 bytes, zeros to 0x4000, ARM9, overlay table (4-aligned), ARM7 and banner (0x200-aligned), a rebuilt FNT
   (names in Windows' upper-cased order, dir IDs depth-first, files then subfolders), FAT, then the files 4-aligned

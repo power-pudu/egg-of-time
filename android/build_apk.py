@@ -83,6 +83,8 @@ def kit_files(builds):
     for name in ("recomp.h", "dispatch.h"):
         kit["include/" + name] = os.path.join(root, "runtime", name)
     kit["licenses/tinycc.txt"] = os.path.join(tcc, "COPYING")
+    kit["licenses/xdelta3.txt"] = os.path.join(cache_value(builds[0], "XDELTA_SOURCE_DIR"), "xdelta3", "LICENSE")
+    kit["licenses/liblzma.txt"] = os.path.join(cache_value(builds[0], "XZ_SOURCE_DIR"), "COPYING.0BSD")
     if cache_value(builds[0], "EGG_MEDIA") == "ON":
         kit["licenses/ffmpeg.txt"] = os.path.join(FFMPEG, abi_of(builds[0]), "COPYING.LGPLv2.1")
     for build in builds:

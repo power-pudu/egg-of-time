@@ -2,11 +2,12 @@
  *
  * Patches are applied in file-name order, each to the result of the one before, so a translation split into several
  * files works and a base patch followed by a fix one applies in that order. IPS, BPS and
- * xdelta 1 (.delta, which xdelta3 cannot read) are decoded here (runtime/rompatch.c); xdelta/VCDIFF patches go
- * through the bundled xdelta3 (kit/xdelta3) because modern encoders often compress their sections with LZMA, or use
- * VCDIFF features a small decoder would not cover.
- * When xdelta3 refuses a patch, kit/recomp/vcdiff.py tries it too: many patches were made from the dump as ndstool
- * repacks it, which that script rebuilds (it also stands in for a missing xdelta3, for patches it can decode).
+ * xdelta 1 (.delta, which xdelta3 cannot read) are decoded here (runtime/rompatch.c). xdelta/VCDIFF patches go
+ * through xdelta3, because modern encoders often compress their sections with LZMA, or use VCDIFF features a small
+ * decoder would not cover: the bundled program (kit/xdelta3) on PCs, its library built in on Android, where no
+ * program can be started. When xdelta3 refuses a patch, runtime/vcdiff.c tries it too: many patches were made from
+ * the dump as ndstool repacks it, which it rebuilds (it also stands in for a missing xdelta3, for patches it can
+ * decode).
  *
  * The ROM file itself is never changed: rt_rom.data holds the patched copy, while rt_rom.path/save_path stay on
  * rom/CT.nds so saves keep their place. Only release builds apply patches (game_build.c calls this when kit/kit.id
@@ -18,8 +19,9 @@
  * to the verified ROM; it explains what cannot be carried over (a change to the game's code). The Japanese game holds
  * fewer languages and other fonts, so nothing is carried over to it: only patches made for it apply there.
  *
- * xdelta3 and the scripts work on files, not memory: a ROM a patch changed is written to
+ * The xdelta3 program and the script work on files, not memory: a ROM a patch changed is written to
  * game/.translation-source.nds for them, and they write game/.translation-target.nds, which is read back. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,11 @@
 #include "rompatch.h"
 #include "rt.h"
 #include "translation.h"
+#include "vcdiff.h"
+
+#ifdef __ANDROID__
+#include "xdelta3.h"
+#endif
 
 #ifdef _WIN32
 #define XDELTA_NAME "xdelta3.exe"
@@ -40,7 +47,6 @@
 
 #define PATCH_DIR "mods/translation/"
 #define XDELTA_TOOL "kit/xdelta3/" XDELTA_NAME
-#define VCDIFF_SCRIPT "kit/recomp/vcdiff.py"
 #define RETARGET_SCRIPT "kit/recomp/retarget.py"
 
 typedef struct PatchList {
@@ -90,12 +96,14 @@ static int compare_names(const void *a, const void *b) {
     return c ? c : strcmp(*x, *y);
 }
 
+#ifndef __ANDROID__
 /* The bundled tool when the release has one, else xdelta3 from PATH (a source build). */
 static void find_xdelta(char *out, size_t n) {
     snprintf(out, n, "%s%s", rt_install_dir(), XDELTA_TOOL);
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(out, &info)) snprintf(out, n, "%s", XDELTA_NAME);
 }
+#endif
 
 /* A ROM-sized file read into a malloc'd buffer (the ROM data is malloc'd, so it is replaced with the same). */
 static uint8_t *read_file(const char *path, size_t *size) {
@@ -184,12 +192,63 @@ typedef struct PatchedRom {
     int dirty;
 } PatchedRom;
 
-/* Applies the listed patches to rom in order; 0, or -1 with a message in err. */
-static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom, char *err, size_t err_size) {
-    char tool[1024] = "", python[1024] = "", game_dir[1024], src_tmp[1024], dst_tmp[1024];
+#ifdef __ANDROID__
+/* Applies an xdelta3 patch to rom with xdelta3's decoder; 1 with the result (malloc'd) in *out, else 0 with the
+ * reason in why. */
+static int xdelta3_apply(const char *path, const uint8_t *patch, size_t patch_size, const PatchedRom *rom,
+                         uint8_t **out, size_t *out_size, char *why, size_t why_size) {
+    (void)path;
+    int ret = ENOSPC;
+    for (size_t cap = SDL_max(rom->size * 2, (size_t)64 << 20); ret == ENOSPC && cap <= (size_t)1 << 30;
+         cap *= 2) {
+        uint8_t *buf = malloc(cap);
+        if (!buf) break;
+        usize_t got = 0;
+        ret = xd3_decode_memory(patch, (usize_t)patch_size, rom->data, (usize_t)rom->size, buf, &got, (usize_t)cap,
+                                0);
+        if (!ret) {
+            *out = buf;
+            *out_size = got;
+            return 1;
+        }
+        free(buf);
+    }
+    snprintf(why, why_size, "xdelta3: %s", ret == ENOSPC ? "the patched ROM is too large" : xd3_strerror(ret));
+    return 0;
+}
+#else
+/* Applies an xdelta3 patch (the file at path) to rom with the xdelta3 program; 1 with the result (malloc'd) in
+ * *out, else 0 with the reason in why ("cannot start ..." when there is no program). */
+static int xdelta3_apply(const char *path, const uint8_t *patch, size_t patch_size, const PatchedRom *rom,
+                         uint8_t **out, size_t *out_size, char *why, size_t why_size) {
+    (void)patch, (void)patch_size;
+    char tool[1024], game_dir[1024], src_tmp[1024], dst_tmp[1024];
+    find_xdelta(tool, sizeof tool);
     snprintf(game_dir, sizeof game_dir, "%sgame", rt_data_dir());
     snprintf(src_tmp, sizeof src_tmp, "%s/.translation-source.nds", game_dir);
     snprintf(dst_tmp, sizeof dst_tmp, "%s/.translation-target.nds", game_dir);
+    SDL_CreateDirectory(game_dir);
+    const char *source = rom->file;
+    if (rom->dirty) {
+        if (!write_file(src_tmp, rom->data, rom->size)) {
+            snprintf(why, why_size, "cannot write %s", src_tmp);
+            return 0;
+        }
+        source = src_tmp;
+    }
+    SDL_RemovePath(dst_tmp);
+    const char *args[] = {tool, "-d", "-f", "-s", source, path, dst_tmp, NULL};
+    int ok = run_tool(args, 0, why, why_size);
+    *out = ok ? read_file(dst_tmp, out_size) : NULL;
+    SDL_RemovePath(dst_tmp);
+    if (rom->dirty) SDL_RemovePath(src_tmp);
+    if (ok && !*out) snprintf(why, why_size, "the patch tool wrote no usable ROM");
+    return *out != NULL;
+}
+#endif
+
+/* Applies the listed patches to rom in order; 0, or -1 with a message in err. */
+static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom, char *err, size_t err_size) {
     for (int i = 0; i < list->count; i++) {
         char path[1024], why[700];
         snprintf(path, sizeof path, "%s%s", dir, list->names[i]);
@@ -211,41 +270,28 @@ static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom
                 return -1;
             }
         } else if (format == ROM_PATCH_XDELTA) {
-            SDL_free(patch);
-            if (!tool[0]) find_xdelta(tool, sizeof tool);
-            SDL_CreateDirectory(game_dir);
-            const char *source = rom->file;
-            if (rom->dirty) {
-                if (!write_file(src_tmp, rom->data, rom->size)) {
-                    snprintf(err, err_size, "%s: cannot write %s", list->names[i], src_tmp);
-                    return -1;
-                }
-                source = src_tmp;
-            }
-            SDL_RemovePath(dst_tmp);
-            const char *xdelta_args[] = {tool, "-d", "-f", "-s", source, path, dst_tmp, NULL};
-            int ok = run_tool(xdelta_args, 0, why, sizeof why);
+            int ok = xdelta3_apply(path, patch, patch_size, rom, &out, &out_size, why, sizeof why);
             if (!ok) {
-                /* Made from an ndstool-repacked dump, or no xdelta3: kit/recomp/vcdiff.py tries both. */
-                char vcdiff[1024], why2[700];
-                if (!python[0]) find_python(python, sizeof python);
-                snprintf(vcdiff, sizeof vcdiff, "%s%s", rt_install_dir(), VCDIFF_SCRIPT);
-                const char *vcdiff_args[] = {python, "-I", vcdiff, path, source, dst_tmp, NULL};
-                SDL_RemovePath(dst_tmp);
-                ok = run_tool(vcdiff_args, 1, why2, sizeof why2);
+                /* Made from an ndstool-repacked dump, or no xdelta3: runtime/vcdiff.c tries both. */
+                char note[600], why2[700];
+                ok = vcdiff_apply_rom(patch, patch_size, rom->data, rom->size, &out, &out_size, note, sizeof note,
+                                      why2, sizeof why2);
+                for (size_t at = 0; ok && note[at];) {
+                    size_t n = strcspn(note + at, "\n");
+                    rt_log("translation: %.*s", (int)n, note + at);
+                    at += n + (note[at + n] != 0);
+                }
                 if (!ok && !strncmp(why, "cannot start", 12))
-                    snprintf(why, sizeof why, "%s", why2); /* no xdelta3: the script's reason is the one */
+                    snprintf(why, sizeof why, "%s", why2); /* no xdelta3: the decoder's reason is the one */
                 else if (!ok)
                     rt_log("translation: %s: %s", list->names[i], why2);
             }
-            out = ok ? read_file(dst_tmp, &out_size) : NULL;
-            SDL_RemovePath(dst_tmp);
-            if (rom->dirty) SDL_RemovePath(src_tmp);
+            SDL_free(patch);
             if (!ok) {
                 snprintf(err, err_size, "%s: %s", list->names[i], why);
                 return -1;
             }
-            if (!out || out_size < 0x200) {
+            if (out_size < 0x200) {
                 free(out);
                 snprintf(err, err_size, "%s: the patch tool wrote no usable ROM", list->names[i]);
                 return -1;
