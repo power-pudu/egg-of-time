@@ -1172,12 +1172,11 @@ original bytes, and caches the result per region until the region is written.
   0x400000. The one-screen menus and shaders show the 1x letters.
 - **Translation mods** (`runtime/translation.c`, `runtime/rompatch.c`): every `.ips`, `.bps`, `.xdelta`,
   `.vcdiff`, `.xdelta3` or `.delta` file in `mods/translation/` patches the verified ROM before it is extracted, in
-  file-name order (a split translation, or a base patch and a fix). IPS and BPS are decoded here; BPS checks its
-  source, result and own CRC-32, so a patch made for another ROM is refused. VCDIFF goes through xdelta3 (Apache
-  2.0, in `kit/xdelta3/`; a kit assembled without it uses one from `PATH`) because modern encoders often
-  LZMA-compress their sections. xdelta 1 patches (`%XDZ004%`, usually `.delta`; xdelta3 cannot read them) go
-  through `kit/recomp/xdelta1.py`, run by the build's Python, which checks the source and result MD5s the patch
-  holds. When xdelta3 refuses a patch (or is missing), `kit/recomp/vcdiff.py` tries it: a pure-Python VCDIFF
+  file-name order (a split translation, or a base patch and a fix). IPS, BPS and xdelta 1 (`%XDZ004%`, usually
+  `.delta`; xdelta3 cannot read it) are decoded here, with no process to start (the phone has no Python); BPS checks
+  its source, result and own CRC-32, xdelta 1 the source and result MD5s the patch holds, so a patch made for another
+  ROM is refused. VCDIFF goes through xdelta3 (Apache 2.0, in `kit/xdelta3/`; a kit assembled without it uses one
+  from `PATH`) because modern encoders often LZMA-compress their sections. When xdelta3 refuses a patch (or is missing), `kit/recomp/vcdiff.py` tries it: a pure-Python VCDIFF
   decoder (default code table, no secondary compression) that applies it to the dump, then to the dump rebuilt the
   way ndstool 1.x's `-x` then `-c` lays it out, which many patchers do before applying their patch: header's
   0x200 bytes, zeros to 0x4000, ARM9, overlay table (4-aligned), ARM7 and banner (0x200-aligned), a rebuilt FNT

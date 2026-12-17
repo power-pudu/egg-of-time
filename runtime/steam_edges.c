@@ -89,7 +89,7 @@ static uint8_t *unpack(const char *path, uint32_t off, uint32_t size, size_t *le
     unmask(raw, size, off);
     uint32_t n = (uint32_t)raw[0] << 24 | (uint32_t)raw[1] << 16 | (uint32_t)raw[2] << 8 | raw[3];
     uint8_t *out = malloc(n ? n : 1);
-    long got = out ? rt_gunzip(raw + 4, size - 4, out, n) : -1;
+    long got = out ? rt_gunzip(raw + 4, size - 4, out, n, NULL) : -1;
     free(raw);
     if (got != (long)n) {
         free(out);

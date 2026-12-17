@@ -147,7 +147,7 @@ static uint32_t crc32_of(const uint8_t *p, size_t n) {
     return c ^ 0xFFFFFFFFu;
 }
 
-long rt_gunzip(const uint8_t *in, size_t n, uint8_t *out, size_t out_n) {
+long rt_gunzip(const uint8_t *in, size_t n, uint8_t *out, size_t out_n, size_t *used) {
     if (n < 18 || in[0] != 0x1F || in[1] != 0x8B || in[2] != 8) return -1;
     int flags = in[3];
     size_t pos = 10;
@@ -188,5 +188,6 @@ long rt_gunzip(const uint8_t *in, size_t n, uint8_t *out, size_t out_n) {
     uint32_t crc = t[0] | (uint32_t)t[1] << 8 | (uint32_t)t[2] << 16 | (uint32_t)t[3] << 24;
     uint32_t size = t[4] | (uint32_t)t[5] << 8 | (uint32_t)t[6] << 16 | (uint32_t)t[7] << 24;
     if (size != (uint32_t)s.op || crc != crc32_of(out, s.op)) return -1;
+    if (used) *used = s.pos + 8;
     return (long)s.op;
 }

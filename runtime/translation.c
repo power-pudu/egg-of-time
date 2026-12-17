@@ -1,10 +1,10 @@
 /* Translation mods: ROM patches in mods/translation applied to the verified ROM before the game is built.
  *
  * Patches are applied in file-name order, each to the result of the one before, so a translation split into several
- * files works and a base patch followed by a fix one applies in that order. IPS and BPS are decoded here
- * (runtime/rompatch.c); xdelta/VCDIFF patches go through the bundled xdelta3 (kit/xdelta3) because modern encoders
- * often compress their sections with LZMA, or use VCDIFF features a small decoder would not cover. xdelta 1 patches
- * (.delta, which xdelta3 cannot read) go through kit/recomp/xdelta1.py, run by the Python that builds the game.
+ * files works and a base patch followed by a fix one applies in that order. IPS, BPS and
+ * xdelta 1 (.delta, which xdelta3 cannot read) are decoded here (runtime/rompatch.c); xdelta/VCDIFF patches go
+ * through the bundled xdelta3 (kit/xdelta3) because modern encoders often compress their sections with LZMA, or use
+ * VCDIFF features a small decoder would not cover.
  * When xdelta3 refuses a patch, kit/recomp/vcdiff.py tries it too: many patches were made from the dump as ndstool
  * repacks it, which that script rebuilds (it also stands in for a missing xdelta3, for patches it can decode).
  *
@@ -40,7 +40,6 @@
 
 #define PATCH_DIR "mods/translation/"
 #define XDELTA_TOOL "kit/xdelta3/" XDELTA_NAME
-#define XDELTA1_SCRIPT "kit/recomp/xdelta1.py"
 #define VCDIFF_SCRIPT "kit/recomp/vcdiff.py"
 #define RETARGET_SCRIPT "kit/recomp/retarget.py"
 
@@ -187,7 +186,7 @@ typedef struct PatchedRom {
 
 /* Applies the listed patches to rom in order; 0, or -1 with a message in err. */
 static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom, char *err, size_t err_size) {
-    char tool[1024] = "", python[1024] = "", script[1024], game_dir[1024], src_tmp[1024], dst_tmp[1024];
+    char tool[1024] = "", python[1024] = "", game_dir[1024], src_tmp[1024], dst_tmp[1024];
     snprintf(game_dir, sizeof game_dir, "%sgame", rt_data_dir());
     snprintf(src_tmp, sizeof src_tmp, "%s/.translation-source.nds", game_dir);
     snprintf(dst_tmp, sizeof dst_tmp, "%s/.translation-target.nds", game_dir);
@@ -203,7 +202,7 @@ static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom
         RomPatchFormat format = rompatch_format(patch, patch_size);
         uint8_t *out = NULL;
         size_t out_size = 0;
-        if (format == ROM_PATCH_IPS || format == ROM_PATCH_BPS) {
+        if (format == ROM_PATCH_IPS || format == ROM_PATCH_BPS || format == ROM_PATCH_XDELTA1) {
             int ok = rompatch_apply(format, patch, patch_size, rom->data, rom->size, &out, &out_size, why,
                                     sizeof why);
             SDL_free(patch);
@@ -211,13 +210,9 @@ static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom
                 snprintf(err, err_size, "%s: %s", list->names[i], why);
                 return -1;
             }
-        } else if (format == ROM_PATCH_XDELTA || format == ROM_PATCH_XDELTA1) {
+        } else if (format == ROM_PATCH_XDELTA) {
             SDL_free(patch);
-            if (format == ROM_PATCH_XDELTA && !tool[0]) find_xdelta(tool, sizeof tool);
-            if (format == ROM_PATCH_XDELTA1 && !python[0]) {
-                find_python(python, sizeof python);
-                snprintf(script, sizeof script, "%s%s", rt_install_dir(), XDELTA1_SCRIPT);
-            }
+            if (!tool[0]) find_xdelta(tool, sizeof tool);
             SDL_CreateDirectory(game_dir);
             const char *source = rom->file;
             if (rom->dirty) {
@@ -229,10 +224,8 @@ static int apply_patches(const char *dir, const PatchList *list, PatchedRom *rom
             }
             SDL_RemovePath(dst_tmp);
             const char *xdelta_args[] = {tool, "-d", "-f", "-s", source, path, dst_tmp, NULL};
-            const char *xdelta1_args[] = {python, "-I", script, path, source, dst_tmp, NULL};
-            int ok = format == ROM_PATCH_XDELTA ? run_tool(xdelta_args, 0, why, sizeof why)
-                                                : run_tool(xdelta1_args, 1, why, sizeof why);
-            if (!ok && format == ROM_PATCH_XDELTA) {
+            int ok = run_tool(xdelta_args, 0, why, sizeof why);
+            if (!ok) {
                 /* Made from an ndstool-repacked dump, or no xdelta3: kit/recomp/vcdiff.py tries both. */
                 char vcdiff[1024], why2[700];
                 if (!python[0]) find_python(python, sizeof python);
