@@ -2575,6 +2575,7 @@ static int field_paused(void) {
 }
 
 int ss_in_field(void) { return current().kind == SCENE_FIELD; }
+int ss_in_extras(void) { int k = current().kind; return k >= SCENE_EXTRAS && k <= SCENE_ATLAS; }
 int ss_play_started(void) {
     static int started; /* kept through scenes that say neither (between scenes, battles' own) */
     static uint64_t frame;
