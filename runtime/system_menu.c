@@ -267,6 +267,7 @@ static int ch_rows(int *rows) {
 static int ch_total(int *rows, int *fixed, const CheevosItem **items, const LaItem **local) {
     *fixed = ch_rows(rows);
     *items = NULL, *local = NULL;
+    if (ch_password[0] && cheevos_state() == CHEEVOS_LOGGED_IN) SDL_memset(ch_password, 0, sizeof ch_password);
     return *fixed + (cheevos_state() == CHEEVOS_LOGGED_IN ? cheevos_list(items) : la_list(local));
 }
 
@@ -331,8 +332,7 @@ static void cheevos_input(uint32_t act) {
             display_message(ui_text("RetroAchievements: type your name and password"), 2500);
             break;
         }
-        cheevos_login(ch_name, ch_password);
-        SDL_memset(ch_password, 0, sizeof ch_password);
+        cheevos_login(ch_name, ch_password); /* the password stays typed until the login succeeds (ch_total) */
         break;
     case CH_LOGOUT:
         cheevos_logout();
