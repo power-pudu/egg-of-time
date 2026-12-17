@@ -3050,8 +3050,21 @@ static void engine_frame_start(Engine *e) {
  * bottom lines). Where it has no pixel in the margins, a column a whole number of tiles in shows; on a line it has
  * none of, the nearest line a whole number of tiles nearer the screen's middle that has some. Not in
  * the Black Omen's scene (Engine.omen): BG1's moon and horizon, shown in WIN0 alone, were taken for a fill, a tile row
- * of them repeated down over the Earth and the Omen (#114). */
+ * of them repeated down over the Earth and the Omen (#114). A screen line a window shows the BG on, with nothing of
+ * it, is the game's picture as it is, not a fill's line left unlaid: the Extras' title bar (BG2, under a WIN0 left
+ * over the whole screen) is opaque on its own lines alone, and its rows were repeated down the screen below it (#121). */
 enum { FILL_TILES = 32 };
+
+/* Whether a window shows BG bg anywhere on screen line y (with this line's registers). */
+static int win_shows_bg(const Engine *e, int bg, int y, uint32_t dispcnt) {
+    uint16_t in = reg16(e, 0x48);
+    for (int w = 0; w < 2; w++) {
+        if (!(dispcnt & (0x2000u << w)) || !(in >> (8 * w + bg) & 1) || !in_win_v(y, reg16(e, 0x44 + 2 * w))) continue;
+        uint16_t h = reg16(e, 0x40 + 2 * w);
+        if ((h >> 8) != (h & 0xFF)) return 1;
+    }
+    return 0;
+}
 static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_t *line) {
     int m = e->margin, x0 = m, x1 = m + SCREEN_W;
     uint32_t win = dispcnt & 0x6000, in = (uint32_t)reg16(e, 0x48) | reg16(e, 0x48) >> 8;
@@ -3061,6 +3074,7 @@ static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
     if (all) e->fill_now |= (uint8_t)(1u << bg);
     if (!(e->fill_bgs >> bg & 1)) return;
+    if (!any && y >= 0 && y < SCREEN_H && win_shows_bg(e, bg, y, dispcnt)) return;
     if (!any) {
         static uint16_t near[VIDEO_LINE_MAX];
         int step = row < SCREEN_H / 2 ? 8 : -8;
