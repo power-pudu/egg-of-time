@@ -14,6 +14,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
 void ws_view_shift(int *x, int *y, int *bgs);
 void ws_hold_scene(int bgs);
 int ws_omen_scene(void); /* the Black Omen appearing over the Earth (location 0x1f6) is shown */
+int ws_omen_kept(int x); /* BG2's column x (0..255) shows the Omen's own picture, not a column past its sides the wave brings in */
 int ws_elevator(void); /* the elevator's room (2300 A.D., location 0x7f) is shown */
 /* BG bg's share of that shift: a layer scrolling at its own rate to the room's moves by as much of it. */
 void ws_bg_shift(int bg, int *x, int *y);

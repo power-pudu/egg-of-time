@@ -2472,10 +2472,12 @@ static int view_shift(int lo, int hi, int size, int pad, int at_lo, int at_hi) {
 }
 
 static void zoom_find(void);
+static void wave_find(void);
 
 void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, int steam) {
     ws_frame++;
     zoom_find();
+    wave_find();
     world_margin = margin > 0 && ss_in_overworld() ? margin : 0;
     world_rows = world_margin ? rows : 0;
     world_dx = world_dy = 0;
@@ -2688,9 +2690,70 @@ static void zoom_find(void) {
             zoom_still |= 1 << bg;
 }
 
+/* The Black Omen coming in (ws_omen_scene): each frame the game draws its 32 x 32 map (base + 0x1400) into BG2's column
+ * by column (ov011 0x02122afc), each taken some columns off by an offset table (base + 0x43, pixels, 10 bits signed) and
+ * a scroll (base + 0x3d): the SNES's offset per tile, a wave across the screen, 32 columns long. Beside the screen the
+ * Omen's ends stood still (#120). The wave goes on there: the shift of each of BG2's columns is kept, from the last
+ * tables seen, the one BG2's map holds (a frame or more behind the table in RAM); none, as it stands. Where
+ * the game's columns come round, it takes column 32 for 0, the next row's first cell: the picture's first column is
+ * drawn from its own map instead. */
+#define WAVE_ROW 8 /* the first row the game draws */
+typedef struct { int8_t shift[32]; } Wave; /* by BG2's column */
+static Wave wave_seen[3], wave_shown;
+static int wave_on;
+static uint16_t wave_map[32 * 32];
+
+static int wave_holds(const Wave *w) {
+    for (int c = 0; c < 32; c++) {
+        int s = (c + w->shift[c]) & 31, same = 1, next = !s; /* next: column 32, taken for 0 */
+        for (int r = WAVE_ROW; r < 28; r++) {
+            uint16_t cell = get(2, c, r);
+            same &= cell == wave_map[r * 32 + s], next &= cell == wave_map[(r + 1) * 32];
+        }
+        if (!same && !next) return 0;
+    }
+    return 1;
+}
+
+static void wave_find(void) {
+    uint32_t base = ss_in_field() ? rt_r32(GAME_ADDR(0x0207b520u, 0x0207b540u)) : 0;
+    if (!ws_omen_scene() || !ram_ptr(base) || !ram_ptr(base + 0x1400u + sizeof wave_map - 1)) {
+        wave_on = 0;
+        return;
+    }
+    for (int i = 0; i < 32 * 32; i++) wave_map[i] = rt_r16(base + 0x1400u + 2u * (uint32_t)i);
+    Wave now;
+    int scroll = rt_r8(base + 0x3d), held = 1;
+    for (int i = 0; i < 32; i++) {
+        int v = snes16(base + 0x43 + 2u * (uint32_t)i) & 0x3FF;
+        if (v & 0x200) v -= 0x400;
+        int shift = (v + scroll) / 8 - scroll / 8;
+        if (shift < -32 || shift > 32) shift = 0, held = 0; /* not a table yet */
+        now.shift[(i + scroll / 8) & 31] = (int8_t)shift;
+    }
+    if (held && memcmp(&now, &wave_seen[0], sizeof now)) wave_seen[2] = wave_seen[1], wave_seen[1] = wave_seen[0], wave_seen[0] = now;
+    if (wave_on && wave_holds(&wave_shown)) return;
+    wave_on = 1;
+    for (int k = 0; k < 3; k++) if (wave_holds(&wave_seen[k])) {
+        wave_shown = wave_seen[k];
+        return;
+    }
+    memset(&wave_shown, 0, sizeof wave_shown);
+}
+
+static int wave_x(int x) { return x + wave_shown.shift[(x >> 3) & 31] * 8; }
+
+int ws_omen_kept(int x) { return !wave_on || (wave_x(x) >= 8 && wave_x(x) < SCREEN_W); }
+
 int ws_map_source(int bg) { return zoom_still >> bg & 1 ? zoom_bg : bg; }
 
 int ws_map_zoom(int bg, int sx, int sy, int *wx, int *wy, uint16_t *entry) {
+    if (bg == 2 && wave_on) {
+        *wx = wave_x(*wx);
+        int c = *wx >> 3, in = c >= 0 && c < 32;
+        *entry = in ? wave_map[((sy >> 3) & 31) * 32 + c] : 0; /* BG2 is at VOFS 0: the screen's row, not the edges' */
+        return in ? 1 : 2;
+    }
     if (bg != zoom_bg) return 0;
     const MapZoom *z = &zoom_shown;
     int c = sx >> 3, r = sy >> 3;

@@ -883,7 +883,8 @@ static void bg_omen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, ui
     memset(row, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row);
     if (row_hd) memset(row_hd->src, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row_hd->src), memset(row_hd->pal, 0, (size_t)(SCREEN_W + 2 * m));
     bg_text_cols(e, bg, y, dispcnt, cnt, 0, vofs, 0, SCREEN_W, row, row_hd);
-    for (int x = 0; bg == 2 && x < 8; x++) copy_col(row, row_hd, m + x, m + SCREEN_W - 1 - x);
+    int ox, oy, edges = ws_steam_bg(2, &ox, &oy); /* the rest of the Omen: steam_line has what each column shows */
+    for (int x = 0; bg == 2 && !edges && x < 8; x++) copy_col(row, row_hd, m + x, m + SCREEN_W - 1 - x);
     for (int x = -m; x < SCREEN_W + m; x++) {
         int c = x + sway;
         if (bg == 1) c = SDL_clamp(c, 0, SCREEN_W - 1);
@@ -2780,6 +2781,14 @@ static void engine_frame_start(Engine *e) {
         /* Zoom out: the field and the world map, on the top screen. */
         e->rows = e->id == !a_top && (ss_in_field() || ss_in_overworld()) ? SDL_GetAtomicInt(&zoom_rows) : 0;
         if (e->rows) e->margin = SDL_GetAtomicInt(&zoom_margin);
+        /* The Black Omen's scene has pictures of OMEN_ROWS rows above and below the screen: zoomed out further (77%, no
+         * guard rows), the maps came round into 4 rows at the view's top and bottom, a strip of the Earth over the moon
+         * (#120). Those rows at most, in the same shape. */
+        enum { OMEN_ROWS = 24 };
+        if (e->rows > OMEN_ROWS && ws_omen_scene() && !SDL_GetAtomicInt(&party_wanted)) {
+            e->margin = ((SCREEN_W + 2 * e->margin) * (SCREEN_H + 2 * OMEN_ROWS) / (SCREEN_H + 2 * e->rows) - SCREEN_W) / 2;
+            e->rows = OMEN_ROWS;
+        }
         for (int i = 0; i < 2; i++) { /* the rows above the screen come before its first */
             e->ref_x[i] -= e->rows * (int16_t)reg16(e, 0x22 + 0x10 * i);
             e->ref_y[i] -= e->rows * (int16_t)reg16(e, 0x26 + 0x10 * i);
@@ -3220,8 +3229,12 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             if (x >= width) break;
             int wx = ox + x - m;
             if (wx >= room0 && wx < room1) {
-                x += room1 - wx - 1;
-                continue;
+                if (!e->omen || bg != 2) {
+                    x += room1 - wx - 1;
+                    continue;
+                }
+                /* The Omen's wave shows columns past its picture's sides in the screen too: the game, its other side's. */
+                if (ws_omen_kept(wx)) continue;
             }
             /* A map the scene zooms (ws_map_zoom) goes on zooming beside the screen. */
             int zx = wx, zy = wy;
