@@ -6,6 +6,7 @@
 #include "gfx_font.h"
 #include "rt.h"
 #include "single_screen.h"
+#include "steam_text.h"
 #include "system_menu.h"
 #include "ui_text.h"
 
@@ -94,11 +95,13 @@ static uint32_t sound_effect_fn(void) {
  * return address: ldrb r0, [r5, #4]; cmp r0, #0. */
 void rt_menu_sounds(CPU *cpu, int halt) {
     uint32_t lr = R[14];
-    if (!SDL_GetAtomicInt(&cursor_sound) || lr >> 24 != 0x02) return;
+    if (lr >> 24 != 0x02) return;
     if (halt ? rt_r32(lr) != 0xe5d50004u || rt_r32(lr + 4) != 0xe3500000u
              : rt_r32(lr) != 0xe3a00001u || rt_r32(lr + 4) != 0xe1a01000u || rt_r32(lr - 8) != 0xe3a00001u ||
                    rt_r32(lr - 12) != 0xe92d4008u)
         return;
+    st_safe_point(cpu); /* a Steam language's longer text moved where the game holds it */
+    if (!SDL_GetAtomicInt(&cursor_sound)) return;
     SDL_SetAtomicInt(&cursor_sound, 0);
     uint32_t fn = sound_effect_fn();
     if (!fn) return;

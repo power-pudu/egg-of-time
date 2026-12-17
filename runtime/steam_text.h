@@ -11,10 +11,15 @@ void st_check(void);
  * language the settings ask for (the rebuilt files replace the ROM's in its file table). A change of the settings
  * applies at once while a Steam copy is connected (st_frame), else when the game boots again (st_power_on). */
 void st_init(void);
-/* Each frame (VBlank, game thread): a Steam language chosen in System Settings is served at once, and the game's
- * copies of the text files in RAM rewritten (the files are served with room for any language while a Steam copy is
- * connected). Text already drawn keeps its language until the game draws it again. */
+/* Each frame (VBlank, game thread): a Steam language chosen in System Settings is served at once, with the game's
+ * copy of the file table in RAM; its copies of the text files in RAM are moved to the new text at the next safe point
+ * (st_safe_point). Text already drawn keeps its language until the game draws it again. */
 void st_frame(void);
+/* The game's main thread where it runs no other code (patches.c): the copies of the text files in RAM the game's
+ * buffers hold get blocks of the game's heap with the new text, and the old blocks are freed once no text reader
+ * moves through them. */
+struct CPU;
+void st_safe_point(struct CPU *cpu);
 /* Powering the game on again (System Settings' restart), the game stopped: serves the language now chosen. */
 void st_power_on(void);
 /* The Steam language served (a code of the copy's Localize folders), "" the game's own text. */

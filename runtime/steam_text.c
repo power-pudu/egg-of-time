@@ -661,7 +661,14 @@ void st_init(void) {
     (void)apply();
 }
 
-void st_power_on(void) { (void)apply(); }
+static void moving_clear(void);
+static int retired_count;
+
+void st_power_on(void) {
+    moving_clear();
+    retired_count = 0; /* RAM as at power-on: nothing to free */
+    (void)apply();
+}
 
 /* The files as served before a change (FAT range, and the buffer past the ROM's end then), for st_frame. */
 typedef struct Old { uint32_t start, end; } Old;
@@ -671,9 +678,65 @@ static const uint8_t *old_bytes(const Old *o, const uint8_t *more, uint32_t more
     return o->end <= rt_rom.size ? rt_rom.data + o->start : NULL;
 }
 
-/* The game's copies of the text files in RAM, as they were served (byte for byte, room included: a copy changed
- * since, or a freed block reused, no longer matches and is left alone), written over with the files now served
- * where they fit. Returns the copies written. */
+/* A copy in RAM that the file now served does not fit: moved to a block of its size by the game itself, at its main
+ * thread's next safe point (st_safe_point). Its bytes as found, to tell it is still there then. */
+typedef struct Moving { uint32_t at, len; int file; uint8_t *was; } Moving;
+static Moving *moving;
+static int moving_count;
+
+static void moving_clear(void) {
+    for (int i = 0; i < moving_count; i++) free(moving[i].was);
+    free(moving), moving = NULL, moving_count = 0;
+}
+
+static void moving_add(uint32_t at, uint32_t len, int file) {
+    for (int i = 0; i < moving_count; i++) {
+        if (moving[i].at == at) {
+            moving[i].file = file; /* already waiting: the newest language */
+            return;
+        }
+    }
+    Moving *m = realloc(moving, (size_t)(moving_count + 1) * sizeof *m);
+    if (!m) return;
+    moving = m;
+    uint8_t *was = malloc(len);
+    if (!was) return;
+    memcpy(was, &rt_main_ram[at], len);
+    moving[moving_count++] = (Moving){at, len, file, was};
+}
+
+/* The room for a copy at at, ol bytes long: the game's heap block, not the copy's length (a block in use, "DU" 28
+ * bytes before the copy, holds its size 24 bytes before, 12 of them ahead of the copy). */
+static uint32_t copy_room(size_t at, uint32_t ol) {
+    uint32_t room = ol;
+    if (at >= 28 && rt_main_ram[at - 28] == 'D' && rt_main_ram[at - 27] == 'U') {
+        uint32_t size = le32(&rt_main_ram[at - 24]);
+        if (size >= 12 && size - 12 > room && at + (size - 12) <= RT_MAIN_RAM_SIZE) room = size - 12;
+    }
+    return room;
+}
+
+/* The game's file buffers holding the copy at ptr, len bytes: an object of its vtable, the data and its size. */
+static int copy_holders(uint32_t ptr, uint32_t len) {
+    int n = 0;
+    for (uint32_t b = 4; b + 12 <= RT_MAIN_RAM_SIZE; b += 4) {
+        if (le32(&rt_main_ram[b + 4]) == ptr && le32(&rt_main_ram[b + 8]) == len && rt_main_ram[b + 3] == 0x02) n++;
+    }
+    return n;
+}
+
+/* The copy at at (ol bytes) written over with the file now served (nl bytes), where it fits; 1 if written. A text
+ * reader in the middle of it goes on in other text: only for copies no buffer holds, or no room to move them. */
+static int write_in_place(size_t at, uint32_t ol, const uint8_t *nb, uint32_t nl) {
+    if (!nb || nl > copy_room(at, ol)) return 0;
+    memcpy(&rt_main_ram[at], nb, nl);
+    if (nl < ol) memset(&rt_main_ram[at + nl], 0, ol - nl);
+    return 1;
+}
+
+/* The game's copies of the text files in RAM, as they were served (byte for byte: a copy changed since, or a freed
+ * block reused, no longer matches and is left alone). Those a buffer holds wait to be moved (moving: the text being
+ * read finishes in the old language); the others are written over where they fit. Returns the copies written. */
 static int patch_ram(const Old *old, const uint8_t *more, uint32_t more_at, uint32_t more_size) {
     uint32_t fat = le32(rt_rom.data + 0x48);
     int written = 0;
@@ -687,19 +750,9 @@ static int patch_ram(const Old *old, const uint8_t *more, uint32_t more_at, uint
             Old now = {le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
             const uint8_t *nb = old_bytes(&now, rt_rom.more, rt_rom.more_at, rt_rom.more_size);
             uint32_t nl = now.end - now.start;
-            /* The room is the game's heap block, not the copy's length: a block in use ("DU" 28 bytes before the
-             * copy) holds its size 24 bytes before, 12 of them ahead of the copy. A translation shorter than the
-             * text first read would otherwise leave every longer one no room until the game reads the file again. */
-            uint32_t room = ol;
-            if (at >= 28 && rt_main_ram[at - 28] == 'D' && rt_main_ram[at - 27] == 'U') {
-                uint32_t size = le32(&rt_main_ram[at - 24]);
-                if (size >= 12 && size - 12 > room && at + (size - 12) <= RT_MAIN_RAM_SIZE) room = size - 12;
-            }
-            if (nb && nl <= room && (nb != ob || nl != ol)) {
-                memcpy(p, nb, nl);
-                if (nl < ol) memset(p + nl, 0, ol - nl);
-                written++;
-            }
+            if (!nb || (nb == ob && nl == ol)) break;
+            if (copy_holders(0x02000000u + (uint32_t)at, ol)) moving_add((uint32_t)at, ol, i);
+            else written += write_in_place(at, ol, nb, nl);
             break;
         }
     }
@@ -741,12 +794,151 @@ void st_frame(void) {
     Uint64 t0 = SDL_GetTicks();
     if (apply()) {
         int n = patch_ram(old, more, more_at, more_size), f = patch_fat(old_fat, fat_size);
-        rt_log("steam text: now %s, %d copies in RAM rewritten, %d FAT copies (%u ms)", *applied ? applied : "the game's own text",
-               n, f, (unsigned)(SDL_GetTicks() - t0));
+        rt_log("steam text: now %s, %d copies in RAM rewritten, %d to move, %d FAT copies (%u ms)", *applied ? applied : "the game's own text",
+               n, moving_count, f, (unsigned)(SDL_GetTicks() - t0));
     }
     if (overlay != more) free(more);
     free(old_fat);
     free(old);
+}
+
+/* The game's file buffers (an object: its vtable, the data, the size), found by the code of the function that fills
+ * one (main 0x020251fc in the USA game: frees the data held, then allocates size bytes from the game's heap,
+ * aligned as the heap asks or 4) and of the one that frees it (0x02025250, right after): the calls they make are the
+ * game's heap (0x02000dc0), its alignment (0x02000f80), alloc (0x020010bc: heap, size, 0, alignment) and free
+ * (0x0201b840: the data). The same code in every region, only placed elsewhere. */
+static uint32_t fn_heap, fn_align, fn_alloc, fn_free;
+
+static uint32_t bl_target(uint32_t a) { return a + 8 + (uint32_t)((int32_t)(rt_r32(a) << 8) >> 6); }
+
+static int find_heap_fns(void) {
+    static int tried;
+    if (tried) return fn_alloc != 0;
+    tried = 1;
+    static const uint32_t code[] = {0xe92d4070u, 0xe1a04002u, 0xe1a06000u, 0xe1a05001u, 0, 0xe3540000u, 0x1a000003u, 0, 0,
+                                    0xe1b04000u, 0x03a04004u, 0, 0xe1a01005u, 0xe1a03004u, 0xe3a02000u, 0, 0xe3500000u,
+                                    0x19860021u, 0x13a00001u, 0x03a00000u, 0xe8bd8070u, 0xe92d4010u, 0xe1a04000u,
+                                    0xe5940004u, 0xe3500000u, 0x08bd8010u, 0};
+    for (uint32_t a = 0x02000000u; a < 0x020a0000u; a += 4) {
+        size_t i = 0;
+        while (i < SDL_arraysize(code) && (!code[i] || rt_r32(a + 4 * (uint32_t)i) == code[i])) i++;
+        if (i < SDL_arraysize(code)) continue;
+        fn_heap = bl_target(a + 0x1c), fn_align = bl_target(a + 0x20), fn_alloc = bl_target(a + 0x3c);
+        fn_free = bl_target(a + 0x68);
+        return 1;
+    }
+    rt_log("steam text: the game's heap functions not found; longer text waits for the game to read it again");
+    return 0;
+}
+
+/* Old blocks of moved copies. The game's text readers keep the start and the place they read at (main 0x0207090c
+ * and others), and a message box waiting for a press goes on from there, so the text being read finishes in the old
+ * language: an old block is freed once the game lets the file go (no buffer holds its new block: a new room, or the
+ * next change of language), or nothing points into it any more. Freed earlier, the game put other text there and
+ * the box read it from the middle (an empty box, the next line above it). Its first bytes, header included, tell it
+ * is still that block (a save state loaded since: left alone). */
+#define RETIRED_KEEP 64
+typedef struct Retired { uint32_t ptr, end, to, to_len; uint8_t head[RETIRED_KEEP]; } Retired;
+static Retired *retired;
+
+static void retire(uint32_t ptr, uint32_t to, uint32_t to_len) {
+    uint32_t at = ptr - 0x02000000u, size = le32(&rt_main_ram[at - 24]);
+    Retired *r = realloc(retired, (size_t)(retired_count + 1) * sizeof *r);
+    if (!r) return;
+    retired = r;
+    Retired *n = &retired[retired_count++];
+    n->ptr = ptr, n->end = ptr - 12 + size, n->to = to, n->to_len = to_len;
+    memcpy(n->head, &rt_main_ram[at - 28], RETIRED_KEEP);
+}
+
+/* Every 30 frames: the old blocks whose file the game let go, or that nothing points into (outside themselves: a
+ * pass over main RAM), freed; one that is no longer that block dropped. */
+static void retired_free(CPU *cpu) {
+    static uint64_t last;
+    if (!retired_count || rt_frame_count - last < 30) return;
+    last = rt_frame_count;
+    char *state = calloc((size_t)retired_count, 1); /* 0 free it, 1 keep, 2 not that block */
+    if (!state) return;
+    int scan = 0;
+    for (int k = 0; k < retired_count; k++) {
+        const Retired *r = &retired[k];
+        const uint8_t *h = &rt_main_ram[r->ptr - 0x02000000u - 28]; /* its links to the blocks around (8..15) change */
+        if (memcmp(h, r->head, 8) || memcmp(h + 16, r->head + 16, RETIRED_KEEP - 16)) state[k] = 2;
+        else if (copy_holders(r->to, r->to_len)) state[k] = 1, scan = 1;
+    }
+    for (uint32_t b = 0; scan && b + 4 <= RT_MAIN_RAM_SIZE; b += 4) {
+        uint32_t w = le32(&rt_main_ram[b]), a = 0x02000000u + b;
+        if (w >> 24 != 0x02) continue;
+        for (int k = 0; k < retired_count; k++) {
+            const Retired *r = &retired[k];
+            if (state[k] == 1 && w >= r->ptr - 12 && w < r->end && (a < r->ptr - 28 || a >= r->end)) state[k] = 3;
+        }
+    }
+    int kept = 0, freed = 0;
+    for (int k = 0; k < retired_count; k++) {
+        if (state[k] == 0 || state[k] == 1) {
+            rt_call_game(cpu, fn_free, retired[k].ptr, 0, 0);
+            freed++;
+        } else if (state[k] == 3) {
+            retired[kept++] = retired[k];
+        }
+    }
+    if (freed) rt_log("steam text: %d old blocks freed, %d still read", freed, kept);
+    retired_count = kept;
+    free(state);
+}
+
+/* The copies waiting (moving) moved, each to a block of the game's heap of the size of the file now served: the
+ * buffers holding it (data and size as read) point to the new block; the old one is freed once nothing reads it
+ * (retired_free). Only on the game's main thread where it runs no other code (patches.c: OS_WaitVBlankIntr), so the
+ * heap is not mid-change; a copy changed since, or one no buffer holds, is left alone, and so is everything when the
+ * heap has no room. */
+void st_safe_point(CPU *cpu) {
+    if (!moving_count && !retired_count) return;
+    int fns = find_heap_fns();
+    uint32_t saved[16];
+    memcpy(saved, cpu->r, sizeof saved);
+    if (fns) retired_free(cpu);
+    if (!moving_count) {
+        memcpy(cpu->r, saved, sizeof saved);
+        return;
+    }
+    uint32_t fat = le32(rt_rom.data + 0x48);
+    int moved = 0, in_place = 0, left = 0;
+    for (int k = 0; k < moving_count; k++) {
+        const Moving *m = &moving[k];
+        uint32_t ptr = 0x02000000u + m->at;
+        if (m->at + m->len > RT_MAIN_RAM_SIZE || memcmp(&rt_main_ram[m->at], m->was, m->len)) continue; /* changed since */
+        Old now = {le32(rt_rom.data + fat + files[m->file].id * 8), le32(rt_rom.data + fat + files[m->file].id * 8 + 4)};
+        const uint8_t *nb = old_bytes(&now, rt_rom.more, rt_rom.more_at, rt_rom.more_size);
+        uint32_t nl = now.end - now.start, to = 0;
+        if (!nb) continue;
+        if (fns && copy_holders(ptr, m->len)) {
+            uint32_t heap = rt_call_game(cpu, fn_heap, 0, 0, 0);
+            uint32_t align = rt_call_game(cpu, fn_align, heap, 0, 0);
+            heap = rt_call_game(cpu, fn_heap, 0, 0, 0);
+            cpu->r[3] = align ? align : 4;
+            to = rt_call_game(cpu, fn_alloc, heap, nl, 0);
+            if (to && (to < 0x02000000u || to - 0x02000000u + nl > RT_MAIN_RAM_SIZE)) to = 0;
+        }
+        if (!to) { /* no room in the heap: where it fits, as the copies no buffer holds */
+            if (write_in_place(m->at, m->len, nb, nl)) in_place++;
+            else left++;
+            continue;
+        }
+        memcpy(&rt_main_ram[to - 0x02000000u], nb, nl);
+        for (uint32_t b = 4; b + 12 <= RT_MAIN_RAM_SIZE; b += 4) {
+            if (le32(&rt_main_ram[b + 4]) != ptr || le32(&rt_main_ram[b + 8]) != m->len || rt_main_ram[b + 3] != 0x02) continue;
+            put32(&rt_main_ram[b + 4], to);
+            put32(&rt_main_ram[b + 8], nl);
+        }
+        retire(ptr, to, nl);
+        moved++;
+    }
+    memcpy(cpu->r, saved, sizeof saved);
+    rt_log("steam text: %d copies moved to blocks of their new size, %d written in place, %d left as read", moved,
+           in_place, left);
+    moving_clear();
 }
 
 const char *st_served(void) { return applied; }

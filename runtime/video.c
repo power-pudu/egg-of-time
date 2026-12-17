@@ -1024,14 +1024,18 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         if (rest) bg_radial_kept(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
+    /* The room's pictures (mirrored, overlays, clipped) are the layers as the frame started: on a text box's lines the game
+     * switched the BG to the box's map (box_bg), drawn as it is. Location 0x1db clips its BG0, and the box's text,
+     * BG0 there, was read that many rows lower under zoom out: drawn above the box, or off the screen. */
+    int pics = m && !box_bg(e, bg) ? e->mirror_bg | e->overlay_bgs | e->clip_bgs : 0;
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
-    if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
-    int past = m && overlay_past(e, bg, y);
-    if (m && (e->overlay_bgs >> bg & 1)) y = overlay_row(e, bg, y);
+    if ((pics & e->mirror_bg) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    int past = ((pics & e->overlay_bgs) >> bg & 1) && overlay_past(e, bg, y);
+    if ((pics & e->overlay_bgs) >> bg & 1) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
-    if (m && (e->clip_bgs >> bg & 1)) {
+    if ((pics & e->clip_bgs) >> bg & 1) {
         y += e->rows;
         if (y < 0 || y >= SCREEN_H) return;
     }
@@ -1046,7 +1050,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
-        if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
+        if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, ((pics & e->clip_bgs) >> bg & 1) ? 0 : -m, ((pics & e->clip_bgs) >> bg & 1) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (!rest) return;
         if (solid && (cnt & 0x4000)) { /* one tile on the screen's columns of a 512-wide map: the margins repeat it */
             for (int k = 0; k < m; k++)
@@ -1098,14 +1102,18 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         bg_radial_kept_ref(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
+    /* The room's pictures (mirrored, overlays, clipped) are the layers as the frame started: on a text box's lines the game
+     * switched the BG to the box's map (box_bg), drawn as it is. Location 0x1db clips its BG0, and the box's text,
+     * BG0 there, was read that many rows lower under zoom out: drawn above the box, or off the screen. */
+    int pics = m && !box_bg(e, bg) ? e->mirror_bg | e->overlay_bgs | e->clip_bgs : 0;
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
-    if (m && (e->mirror_bg >> bg & 1)) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
-    int past = m && overlay_past(e, bg, y);
-    if (m && (e->overlay_bgs >> bg & 1)) y = overlay_row(e, bg, y);
+    if ((pics & e->mirror_bg) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    int past = ((pics & e->overlay_bgs) >> bg & 1) && overlay_past(e, bg, y);
+    if ((pics & e->overlay_bgs) >> bg & 1) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
      * fill does not write (one scrolling on its own) has only the screen's rows written (Future's corridor walls, BG3,
      * ended on the screen's lines in black). */
-    if (m && (e->clip_bgs >> bg & 1)) {
+    if ((pics & e->clip_bgs) >> bg & 1) {
         y += e->rows;
         if (y < 0 || y >= SCREEN_H) return;
     }
@@ -1120,7 +1128,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     int solid = m && (e->solid_bgs >> bg & 1);
     if (solid && (y < 0 || y >= SCREEN_H)) y &= 7; /* a screen line with the same row of the tile */
     if (!m || (cnt & 0x4000) || e->repeat_256 || solid) {
-        bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, (m && (e->clip_bgs >> bg & 1)) ? 0 : -m, (m && (e->clip_bgs >> bg & 1)) ? SCREEN_W : SCREEN_W + m, out, hd);
+        bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, ((pics & e->clip_bgs) >> bg & 1) ? 0 : -m, ((pics & e->clip_bgs) >> bg & 1) ? SCREEN_W : SCREEN_W + m, out, hd);
         if (m) picture_sides(e, bg, hofs, out, hd);
         for (int x = 0; past && x < SCREEN_W; x++) copy_col(out, hd, m + x, m);
         if (m && ((e->repeat_bgs & ~e->wide_bgs) >> bg & 1)) {
