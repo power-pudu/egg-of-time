@@ -1526,6 +1526,7 @@ static inline uint32_t to_rgba(uint16_t c) {
 enum { EDGE_RUN = 8 }; /* lines the slope is measured over */
 static uint32_t win_lines[SCREEN_H]; /* WIN0H | WIN1H << 16 by line, as the frame started */
 static uint8_t win_under_menu[SCREEN_H]; /* lines the game blanked under the battle menu, set back (ws_window_lines) */
+static int lasers_room; /* Lavos's battle is shown (ws_lavos_lasers), found as the frame starts */
 static int16_t win_ext[SCREEN_H][2][2]; /* by line, window: first column in it, first after it (screen columns) */
 static int win_ext_on;
 /* Lines before win_top are left out: in battles the game blanks the table's lines under the menu (2-45) but leaves
@@ -2832,11 +2833,16 @@ static void engine_frame_start(Engine *e) {
         e->frame_solid = 0;
         { /* a window showing none of the BGs shown outside it shows the backdrop there, an effect's colour (Fire 2's
            * red ring, its window OBJ alone). Not one leaving out a BG or two: as the naming screen opens, WIN0 leaves
-           * out BG0 and the backdrop turns black, and the margins kept Game Settings' teal for those frames. */
+           * out BG0 and the backdrop turns black, and the margins kept Game Settings' teal for those frames. In
+           * Lavos's battle (ws_lavos_lasers) only while no window is on: his lasers turn the backdrop yellow with the
+           * windows still showing every layer, then show it in WIN0 beside BG0's text, and the yellow went on as a
+           * band below the room's picture. */
             uint16_t in = reg16(e, 0x48), out = reg16(e, 0x4A);
             int bgs = out & (int)(dispcnt >> 8) & 0xF, reveal = 0;
             const int wins[3] = {in & 0x3F, in >> 8 & 0x3F, out >> 8 & 0x3F}; /* WIN0, WIN1, the OBJ window */
             for (int k = 0; k < 3; k++) reveal |= (dispcnt >> (13 + k) & 1) && bgs && !(wins[k] & bgs);
+            lasers_room = ws_lavos_lasers();
+            if (lasers_room && (dispcnt & 0xE000)) reveal = 1;
             if (!reveal) e->open_backdrop = pal16(e->pal);
         }
         for (int bg = 0; bg < 2 && e->margin; bg++) e->frame_solid |= (uint8_t)(solid_256(e, bg, dispcnt) << bg);
@@ -3976,7 +3982,10 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         }
         if (!pass && !box && on_screen && m) room_bld[e->id][0] = bld[0][0], room_bld[e->id][1] = bld[0][1], room_bld_seen[e->id] = 1;
         int ui_own = pass == 2 && on_screen; /* the UI layer: its own line's windows (see ctl below) */
-        uint32_t ui_h = win_ext_on ? win_lines[y] : (uint32_t)w1h << 16 | w0h;
+        /* In Lavos's battle (ws_lavos_lasers), not a line set back under the battle menu (win_under_menu): the game
+         * blanked it there, and the panel's layer is drawn with the windows the game set. Given back, his lasers cut
+         * holes in the panel. */
+        uint32_t ui_h = !win_ext_on ? (uint32_t)w1h << 16 | w0h : win_under_menu[y] && lasers_room ? 0 : win_lines[y];
         const ObjLine *o = pass == 2 ? ol_ui : pass ? ol_all : ol;
         uint32_t *dst = pass == 2 ? &ui_frame[y * VIDEO_LINE_MAX] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
         VideoHd *hd = !hd_on ? NULL : pass == 2 ? &hd_ui[y * VIDEO_LINE_MAX] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];
@@ -4355,7 +4364,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         }
         if (!pass && !box && on_screen && m) room_bld[e->id][0] = bld[0][0], room_bld[e->id][1] = bld[0][1], room_bld_seen[e->id] = 1;
         int ui_own = pass == 2 && on_screen; /* the UI layer: its own line's windows (see ctl below) */
-        uint32_t ui_h = win_ext_on ? win_lines[y] : (uint32_t)w1h << 16 | w0h;
+        /* In Lavos's battle (ws_lavos_lasers), not a line set back under the battle menu (win_under_menu): the game
+         * blanked it there, and the panel's layer is drawn with the windows the game set. Given back, his lasers cut
+         * holes in the panel. */
+        uint32_t ui_h = !win_ext_on ? (uint32_t)w1h << 16 | w0h : win_under_menu[y] && lasers_room ? 0 : win_lines[y];
         const ObjLine *o = pass == 2 ? ol_ui : pass ? ol_all : ol;
         uint32_t *dst = pass == 2 ? &ui_frame[y * VIDEO_LINE_MAX] : !pass ? out : e->sel_shift ? &shifted_frame[y * VIDEO_LINE_MAX] : &party_frame[FROW(e, y)];
         VideoHd *hd = !hd_on ? NULL : pass == 2 ? &hd_ui[y * VIDEO_LINE_MAX] : !pass ? hd_row : e->sel_shift ? NULL : &hd_party[FROW(e, y)];

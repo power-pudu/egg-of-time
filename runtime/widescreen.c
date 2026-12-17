@@ -605,6 +605,10 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
+/* Lavos's battle (location 0x1db), where his lasers get their own window fixes (video.c): kept to this room, as other
+ * effect fixes kept breaking them. */
+int ws_lavos_lasers(void) { return room_location() == 0x1db; }
+
 /* The Black Omen appearing over the Earth (location 0x1f6), as the Epoch is boarded. */
 int ws_omen_scene(void) { return ss_in_field() && room_location() == 0x1f6; }
 

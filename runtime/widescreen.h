@@ -16,6 +16,7 @@ void ws_hold_scene(int bgs);
 int ws_omen_scene(void); /* the Black Omen appearing over the Earth (location 0x1f6) is shown */
 int ws_omen_kept(int x); /* BG2's column x (0..255) shows the Omen's own picture, not a column past its sides the wave brings in */
 int ws_elevator(void); /* the elevator's room (2300 A.D., location 0x7f) is shown */
+int ws_lavos_lasers(void); /* Lavos's battle (location 0x1db) is shown: his lasers' window fixes */
 /* BG bg's share of that shift: a layer scrolling at its own rate to the room's moves by as much of it. */
 void ws_bg_shift(int bg, int *x, int *y);
 int ws_drift_dy(int bg); /* rows a layer drifting on its own is drawn beyond the game's scroll */
