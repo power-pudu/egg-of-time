@@ -1,6 +1,6 @@
 /* RetroAchievements: rcheevos' rc_client checks the achievements of the game's set against main RAM and DTCM once per
  * game frame (on the game thread, at VBlank, so memory is read between frames as an emulator would), and libcurl
- * carries its server calls, each on a thread of its own. Softcore only: save states, fast forward and mods stay
+ * (on Android, the system's HttpURLConnection, EggActivity.http) carries its server calls, each on a thread of its own. Softcore only: save states, fast forward and mods stay
  * usable, and unlocks count as softcore.
  *
  * The login lives in retroachievements.ini in the data folder: the player's name and the login token the server
@@ -21,7 +21,11 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#else
 #include <curl/curl.h>
+#endif
 #include <rc_client.h>
 #include <rc_consoles.h>
 
@@ -166,6 +170,58 @@ typedef struct Request {
 
 typedef struct Body { char *data; size_t size; } Body;
 
+#ifdef __ANDROID__
+/* Android has no libcurl: the request goes to EggActivity.http (HttpURLConnection, the system's certificates), from
+ * this thread of its own (never the game thread, whose coroutine stack JNI cannot run on). */
+static int http(const char *url, const char *post, const char *content_type, Body *body, long *status, const char **error) {
+    *status = 0;
+    *error = "no connection";
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!activity) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    (*env)->DeleteLocalRef(env, activity);
+    jmethodID m = (*env)->GetStaticMethodID(env, cls, "http",
+                                            "(Ljava/lang/String;[BLjava/lang/String;Ljava/lang/String;I[I)[B");
+    jstring jurl = (*env)->NewStringUTF(env, url), jtype = content_type ? (*env)->NewStringUTF(env, content_type) : NULL;
+    jstring jagent = (*env)->NewStringUTF(env, user_agent);
+    jbyteArray jpost = NULL;
+    if (post) {
+        jsize n = (jsize)strlen(post);
+        jpost = (*env)->NewByteArray(env, n);
+        if (jpost) (*env)->SetByteArrayRegion(env, jpost, 0, n, (const jbyte *)post);
+    }
+    jintArray jstatus = (*env)->NewIntArray(env, 1);
+    jbyteArray got = m && jurl && jagent && jstatus && (!post || jpost)
+                         ? (*env)->CallStaticObjectMethod(env, cls, m, jurl, jpost, jtype, jagent, HTTP_TIMEOUT_S * 1000, jstatus)
+                         : NULL;
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), got = NULL;
+    int ok = 0;
+    if (got) {
+        jint code = 0;
+        (*env)->GetIntArrayRegion(env, jstatus, 0, 1, &code);
+        jsize n = (*env)->GetArrayLength(env, got);
+        body->data = SDL_malloc((size_t)n + 1);
+        if (body->data) {
+            (*env)->GetByteArrayRegion(env, got, 0, n, (jbyte *)body->data);
+            body->data[n] = 0;
+            body->size = (size_t)n;
+            *status = code;
+            ok = 1;
+        } else {
+            *error = "out of memory";
+        }
+        (*env)->DeleteLocalRef(env, got);
+    }
+    if (jstatus) (*env)->DeleteLocalRef(env, jstatus);
+    if (jpost) (*env)->DeleteLocalRef(env, jpost);
+    if (jagent) (*env)->DeleteLocalRef(env, jagent);
+    if (jtype) (*env)->DeleteLocalRef(env, jtype);
+    if (jurl) (*env)->DeleteLocalRef(env, jurl);
+    (*env)->DeleteLocalRef(env, cls);
+    return ok;
+}
+#else
 static size_t body_write(char *p, size_t size, size_t n, void *userdata) {
     Body *b = userdata;
     char *grown = SDL_realloc(b->data, b->size + size * n + 1);
@@ -177,8 +233,8 @@ static size_t body_write(char *p, size_t size, size_t n, void *userdata) {
     return size * n;
 }
 
-/* A blocking request: GET, or POST when post is given. */
-static CURLcode http(const char *url, const char *post, const char *content_type, Body *body, long *status) {
+/* A blocking request: GET, or POST when post is given. 0 when it got no answer, *error then saying why. */
+static int http(const char *url, const char *post, const char *content_type, Body *body, long *status, const char **error) {
     CURL *curl = curl_easy_init();
     struct curl_slist *headers = NULL;
     CURLcode rc = CURLE_FAILED_INIT;
@@ -208,22 +264,24 @@ static CURLcode http(const char *url, const char *post, const char *content_type
     }
     curl_slist_free_all(headers);
     if (curl) curl_easy_cleanup(curl);
-    return rc;
+    *error = curl_easy_strerror(rc);
+    return rc == CURLE_OK;
 }
+#endif
 
 static int SDLCALL http_thread(void *arg) {
     Request *r = arg;
     Body body = {0};
     rc_api_server_response_t res = {0};
     long status;
-    CURLcode rc = http(r->url, r->post, r->content_type, &body, &status);
-    if (rc == CURLE_OK) {
+    const char *error;
+    if (http(r->url, r->post, r->content_type, &body, &status, &error)) {
         res.http_status_code = (int)status;
         res.body = body.data ? body.data : "";
         res.body_length = body.size;
     } else {
         res.http_status_code = RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
-        res.body = curl_easy_strerror(rc);
+        res.body = error;
         res.body_length = strlen(res.body);
     }
     r->callback(&res, r->callback_data);
@@ -312,7 +370,8 @@ static int SDLCALL badge_thread(void *arg) {
     if (!s) {
         Body body = {0};
         long status;
-        if (http(url, NULL, NULL, &body, &status) == CURLE_OK && status == 200 && body.size) {
+        const char *error;
+        if (http(url, NULL, NULL, &body, &status, &error) && status == 200 && body.size) {
             s = SDL_LoadPNG_IO(SDL_IOFromConstMem(body.data, body.size), true);
             if (s && path[0]) SDL_SaveFile(path, body.data, body.size);
         }
@@ -456,7 +515,11 @@ static void RC_CCONV event(const rc_client_event_t *e, rc_client_t *c) {
 
 void cheevos_init(void) {
     lock = SDL_CreateMutex();
+#ifdef __ANDROID__
+    if (!lock) return;
+#else
     if (!lock || curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return;
+#endif
     client = rc_client_create(read_memory, server_call);
     if (!client) return;
     rc_client_enable_logging(client, RC_CLIENT_LOG_LEVEL_WARN, log_message);

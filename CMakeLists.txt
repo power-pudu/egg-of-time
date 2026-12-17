@@ -63,11 +63,14 @@ endif()
 
 # RetroAchievements (runtime/cheevos.c): rcheevos, built from its pinned source release, talks to the server through
 # libcurl: Windows, curl's official mingw build in CMAKE_PREFIX_PATH (its DLL is copied next to the executable);
-# macOS, the system's; Linux, the distro's development package.
+# macOS, the system's; Linux, the distro's development package; Android, none (the system's HttpURLConnection, through
+# EggActivity.http).
 # EGG_RETROACHIEVEMENTS=OFF builds without them (runtime/cheevos_stubs.c: logged out).
 option(EGG_RETROACHIEVEMENTS "RetroAchievements (rcheevos, libcurl)" ON)
 if(EGG_RETROACHIEVEMENTS)
-find_package(CURL REQUIRED)
+if(NOT ANDROID)
+    find_package(CURL REQUIRED)
+endif()
 include(FetchContent)
 FetchContent_Declare(rcheevos
     URL https://github.com/RetroAchievements/rcheevos/archive/refs/tags/v12.5.0.tar.gz
@@ -280,7 +283,10 @@ if(NOT ANDROID)
 endif()
 target_link_libraries(eggoftime PRIVATE rl_achievements)
 if(EGG_RETROACHIEVEMENTS)
-    target_link_libraries(eggoftime PRIVATE rcheevos CURL::libcurl)
+    target_link_libraries(eggoftime PRIVATE rcheevos)
+    if(NOT ANDROID)
+        target_link_libraries(eggoftime PRIVATE CURL::libcurl)
+    endif()
 endif()
 if(UNIX)
     target_link_libraries(eggoftime PRIVATE m)

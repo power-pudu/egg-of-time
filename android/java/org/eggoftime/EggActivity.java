@@ -367,6 +367,40 @@ public class EggActivity extends SDLActivity {
 
     /* Android 11 and later: opens the system's "All files access" switch for this app (the app goes to the background
      * meanwhile). Earlier versions ask with the permission prompt (SDL_RequestAndroidPermission). */
+    /** A RetroAchievements server call (runtime/cheevos.c, on a thread of its own): GET, or POST of post. The answer's
+     *  body, its HTTP status in status[0]; null when no answer came. */
+    public static byte[] http(String url, byte[] post, String contentType, String userAgent, int timeoutMs, int[] status) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", userAgent);
+            if (post != null) {
+                c.setDoOutput(true);
+                c.setRequestMethod("POST");
+                if (contentType != null) c.setRequestProperty("Content-Type", contentType);
+                c.setFixedLengthStreamingMode(post.length);
+                try (java.io.OutputStream out = c.getOutputStream()) { out.write(post); }
+            }
+            status[0] = c.getResponseCode();
+            java.io.InputStream in = status[0] >= 400 ? c.getErrorStream() : c.getInputStream();
+            java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+            if (in != null) {
+                try (java.io.InputStream i = in) {
+                    byte[] buf = new byte[16384];
+                    for (int n; (n = i.read(buf)) > 0; ) body.write(buf, 0, n);
+                }
+            }
+            return body.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     public static void askStorage() {
         Activity a = SDL.getContext();
         if (a == null || Build.VERSION.SDK_INT < 30) return;
