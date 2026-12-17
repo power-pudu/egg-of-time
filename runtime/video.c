@@ -3092,7 +3092,11 @@ static uint8_t steam_edge[VIDEO_LINE_MAX]; /* this line's columns that are the e
 
 /* Each run of the edges' columns mirrors the room's adjacent columns (ping-ponging if the run is wider than the room),
  * so dappled blended layers like tree shadows keep their texture instead of smearing 1-px gaps into horizontal seams;
- * a run with no room column beside it is cleared. */
+ * a run with no room column beside it is cleared. Only what reaches the room's side goes on: past a gap of EDGE_GAP
+ * empty columns the layer holds something of the room's own, which the mirror showed again beside it. The Truce Inn's
+ * lamps and windows (location 0xc) have their glow on BG0, a few columns in from the room's side: mirrored, each
+ * glow stood again in the margin as a light with no lamp (#121). */
+#define EDGE_GAP 4
 static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, int width) {
     for (int x = 0; x < width;) {
         if (!edge[x]) { x++; continue; }
@@ -3108,6 +3112,17 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
             r1 = r0;
             while (r1 < width && !edge[r1]) r1++;
         }
+        /* The room's columns reached from its side, [reach0, reach1): up to the first EDGE_GAP empty ones in a row. */
+        int reach0 = r0, reach1 = r1, gap = 0;
+        if (x > 0) {
+            int k = r1 - 1;
+            for (; k >= r0 && gap < EDGE_GAP; k--) gap = line[k] ? 0 : gap + 1;
+            if (gap == EDGE_GAP) reach0 = k + 1 + EDGE_GAP;
+        } else {
+            int k = r0;
+            for (; k < r1 && gap < EDGE_GAP; k++) gap = line[k] ? 0 : gap + 1;
+            if (gap == EDGE_GAP) reach1 = k - EDGE_GAP;
+        }
         int rlen = r1 - r0;
         for (int i = x; i < end; i++) {
             int src = -1;
@@ -3118,6 +3133,7 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
                 if (p >= rlen) p = 2 * rlen - 1 - p;
                 src = x > 0 ? r1 - 1 - p : r0 + p;
             }
+            if (src < reach0 || src >= reach1) src = -1;
             line[i] = src >= 0 ? line[src] : 0;
             if (hd) hd->src[i] = src >= 0 ? hd->src[src] : 0, hd->pal[i] = src >= 0 ? hd->pal[src] : 0;
         }
