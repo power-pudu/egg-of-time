@@ -687,13 +687,36 @@ static int patch_ram(const Old *old, const uint8_t *more, uint32_t more_at, uint
             Old now = {le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
             const uint8_t *nb = old_bytes(&now, rt_rom.more, rt_rom.more_at, rt_rom.more_size);
             uint32_t nl = now.end - now.start;
-            if (nb && nl <= ol && (nb != ob || nl != ol)) {
+            /* The room is the game's heap block, not the copy's length: a block in use ("DU" 28 bytes before the
+             * copy) holds its size 24 bytes before, 12 of them ahead of the copy. A translation shorter than the
+             * text first read would otherwise leave every longer one no room until the game reads the file again. */
+            uint32_t room = ol;
+            if (at >= 28 && rt_main_ram[at - 28] == 'D' && rt_main_ram[at - 27] == 'U') {
+                uint32_t size = le32(&rt_main_ram[at - 24]);
+                if (size >= 12 && size - 12 > room && at + (size - 12) <= RT_MAIN_RAM_SIZE) room = size - 12;
+            }
+            if (nb && nl <= room && (nb != ob || nl != ol)) {
                 memcpy(p, nb, nl);
-                memset(p + nl, 0, ol - nl);
+                if (nl < ol) memset(p + nl, 0, ol - nl);
                 written++;
             }
             break;
         }
+    }
+    return written;
+}
+
+/* The game's copy of the FAT in RAM (the file system keeps the table loaded), as it was before the change, written
+ * over with the table now served: the text files move with each language, so a stale entry would have the game read
+ * another file's bytes (Load Game after a change went black). Returns the copies written. */
+static int patch_fat(const uint8_t *old_fat, uint32_t size) {
+    const uint8_t *now = rt_rom.data + le32(rt_rom.data + 0x48);
+    int written = 0;
+    for (size_t at = 0; size >= 16 && at + size <= RT_MAIN_RAM_SIZE; at += 4) {
+        if (memcmp(&rt_main_ram[at], old_fat, size)) continue;
+        memcpy(&rt_main_ram[at], now, size);
+        written++;
+        at += size - 4;
     }
     return written;
 }
@@ -705,16 +728,24 @@ void st_frame(void) {
     Old *old = malloc((size_t)(file_count + 1) * sizeof *old);
     if (!old) return;
     for (int i = 0; i < file_count; i++) old[i] = (Old){le32(rt_rom.data + fat + files[i].id * 8), le32(rt_rom.data + fat + files[i].id * 8 + 4)};
+    uint32_t fat_size = le32(rt_rom.data + 0x4C);
+    uint8_t *old_fat = fat + (uint64_t)fat_size <= rt_rom.size ? malloc(fat_size ? fat_size : 1) : NULL;
+    if (!old_fat) {
+        free(old);
+        return;
+    }
+    memcpy(old_fat, rt_rom.data + fat, fat_size);
     uint8_t *more = overlay;
     uint32_t more_at = rt_rom.more_at, more_size = rt_rom.more_size;
     overlay = NULL; /* kept until the RAM copies are matched against it */
     Uint64 t0 = SDL_GetTicks();
     if (apply()) {
-        int n = patch_ram(old, more, more_at, more_size);
-        rt_log("steam text: now %s, %d copies in RAM rewritten (%u ms)", *applied ? applied : "the game's own text", n,
-               (unsigned)(SDL_GetTicks() - t0));
+        int n = patch_ram(old, more, more_at, more_size), f = patch_fat(old_fat, fat_size);
+        rt_log("steam text: now %s, %d copies in RAM rewritten, %d FAT copies (%u ms)", *applied ? applied : "the game's own text",
+               n, f, (unsigned)(SDL_GetTicks() - t0));
     }
     if (overlay != more) free(more);
+    free(old_fat);
     free(old);
 }
 

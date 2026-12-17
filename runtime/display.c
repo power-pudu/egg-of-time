@@ -1856,8 +1856,13 @@ const char *display_setting_label(int id, int v) {
 void display_setting_set(int id, int v) {
     if (is_language(id)) {
         settings[SET_STEAM_TEXT].value = v >= settings[id].count;
-        if (v >= settings[id].count) settings[SET_STEAM_LANG].value = v - settings[id].count;
-        else settings[id].value = v;
+        if (v >= settings[id].count) {
+            /* A Steam translation is served at once over the game running: the game's own language becomes the one
+             * it runs in, so no restart is due (a French pick left behind would ask for one). */
+            settings[SET_STEAM_LANG].value = v - settings[id].count;
+            if (id == SET_LANGUAGE_JP) settings[id].value = rt_language() == LANGUAGE_ID_ENGLISH ? LANGUAGE_JP_ENGLISH : LANGUAGE_JP_JAPANESE;
+            else settings[id].value = rt_language() == LANGUAGE_ID_FRENCH ? LANGUAGE_FRENCH : LANGUAGE_ENGLISH;
+        } else settings[id].value = v;
         save_settings();
         return;
     }
