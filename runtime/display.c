@@ -520,7 +520,7 @@ static void save_settings(void) {
 /* Second display: Top screen (a dual-screen add-on above the device): SDL's window moves there as in TV mode and shows
  * the top screen alone, as wide as single screen (Aspect ratio, zoom); the device's own screen shows the bottom one, its
  * touches the DS touch. */
-static int top_away(void) { return second_display_tv() && SETTING(SET_SECOND) == 3; }
+static int top_away(void) { return second_display_moved() && SETTING(SET_SECOND) == 3; }
 /* The other screen elsewhere: in the PC's second window, or on an Android second display or device screen. */
 static int screen_elsewhere(void) { return secondary.win || second_display_on() || top_away(); }
 /* TV mode: the TV lies flat, Portrait (stacked upright) shows stacked there. */
@@ -698,7 +698,7 @@ static int second_display_follow(void) {
     if (now != was || tv != was_tv || top != was_top) {
         was = now, was_tv = tv, was_top = top;
         second_display_tv_bottom(top);
-        ss_set_enabled(!now);
+        ss_set_enabled(!now && !top); /* both screens shown, as a DS: DS game mode, no pad */
         apply_orientation();
         reupload = reupload_second = 1;
         rt_log("second display: %s", now ? "on" : top ? "top screen" : "off");

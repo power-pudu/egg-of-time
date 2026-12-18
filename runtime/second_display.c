@@ -109,7 +109,8 @@ static SDL_AtomicInt tv, tv_bottom, surf_w, surf_h; /* TV mode, and the bottom s
 static uint32_t *ov_px;
 static int ov_w, ov_h, ov_serial;
 
-int second_display_tv(void) { return SDL_GetAtomicInt(&tv); }
+int second_display_moved(void) { return SDL_GetAtomicInt(&tv); }
+int second_display_tv(void) { return SDL_GetAtomicInt(&tv) && !SDL_GetAtomicInt(&tv_bottom); }
 
 void second_display_tv_bottom(int show) {
     if (SDL_GetAtomicInt(&tv_bottom) != show) SDL_SetAtomicInt(&tv_bottom, show), sd_poke();
@@ -402,6 +403,7 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
 #else
 int second_display_on(void) { return 0; }
 int second_display_tv(void) { return 0; }
+int second_display_moved(void) { return 0; }
 void second_display_tv_bottom(int show) { (void)show; }
 void second_display_finger(const SDL_Event *e, int pad_owned) { (void)e, (void)pad_owned; }
 void second_display_size(int *w, int *h) { *w = *h = 0; }
