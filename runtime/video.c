@@ -242,6 +242,7 @@ static uint32_t marker_map; /* the map marker_held was seen on (panel_map) */
 #define SIDE_COLS 8 /* the screen columns at each side whose layers may repeat into the margins (repeat_bgs) */
 static SDL_AtomicInt wide_margin; /* requested by the display (video_set_wide_margin) */
 static SDL_AtomicInt zoom_margin, zoom_rows; /* video_set_zoom */
+static SDL_AtomicInt zoom_cap; /* video_set_zoom_cap */
 static uint32_t frame[2][VIDEO_LINE_MAX * VIDEO_ROWS_MAX]; /* by engine, VIDEO_LINE_MAX apart */
 static uint32_t present[2][SCREEN_W * SCREEN_H];      /* top, bottom */
 static uint32_t present_wide[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], present_main[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
@@ -5067,6 +5068,9 @@ const VideoBottomTop *video_bottom_top(void) { return &shown_bottom_top; }
 int video_box_top(void) { return engines[(io_get16(0x304) >> 15) & 1 ? 0 : 1].box_top; }
 
 void video_set_wide_margin(int margin) { SDL_SetAtomicInt(&wide_margin, SDL_clamp(margin, 0, VIDEO_MARGIN_MAX)); }
+
+void video_set_zoom_cap(int rows) { SDL_SetAtomicInt(&zoom_cap, rows); }
+int video_zoom_cap(void) { return SDL_GetAtomicInt(&zoom_cap); }
 
 void video_set_zoom(int rows, int margin) {
     SDL_SetAtomicInt(&zoom_margin, SDL_clamp(margin, 0, VIDEO_MARGIN_MAX));

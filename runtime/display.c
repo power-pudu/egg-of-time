@@ -604,6 +604,7 @@ static void zoom_view(int guard, int *rows, int *margin) {
     int total = zoom_totals[SETTING(SET_ZOOM)], most = SCREEN_W + 2 * (VIDEO_MARGIN_MAX - guard);
     float ratio = view_ratio();
     if (total * ratio > most) total = (int)((float)most / ratio);
+    if (video_zoom_cap() && total > video_zoom_cap()) total = video_zoom_cap(); /* the room's limit (ws_fill_margins) */
     int shown = total > SCREEN_H + 1 ? SDL_min((total - SCREEN_H) / 2, (VIDEO_ROWS_MAX - SCREEN_H) / 2 - guard_rows) : 0;
     *rows = shown + guard_rows;
     if (!*rows) return;

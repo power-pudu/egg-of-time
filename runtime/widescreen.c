@@ -2591,6 +2591,13 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * widened to them showed its wing (#119). */
     in_parked_epoch = field && ram_ptr(scroll) ? parked_epoch(scroll) : in_parked_epoch;
     if (in_parked_epoch) steam_ready = 0;
+    /* Death Peak's snowy faces (locations 0xf4-0xf7 and 0x104, the Steam release's tileset 8): a room 14 rows tall
+     * (0xf7, rows 49..62) between other parts of the mountain, which the Steam release's map leaves bare beside it
+     * (0xf7: row 48 has no left side, the map ends at row 62). Zoomed out past its 224 rows, the top corners showed
+     * the backdrop and row 62 went on below the room. With the Steam edges the picture is 224 rows at most, the Steam
+     * release's own screen (#130). These rooms only. */
+    int peak = room_location();
+    video_set_zoom_cap(steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104) ? 224 : 0);
     next_x = next_y = 0;
     int lo, hi;
     short_room = 0;
