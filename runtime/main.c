@@ -890,6 +890,36 @@ int main(int argc, char **argv) {
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
         uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | tap_keys | vpad_keys() | bui_keys;
+        /* EGG_RECORD=<file>: log the keys by game frame (each change); EGG_REPLAY=<file>: play such a log back, by frame,
+         * in place of the keys, and with EGG_SHOTS save the screens at each press of A (a place to compare). */
+        {
+            static FILE *rec, *rep;
+            static int opened;
+            static uint64_t rep_frame;
+            static uint32_t rec_prev = ~0u, rep_keys, rep_next, rep_prev;
+            static int rep_more, a_n;
+            if (!opened) {
+                opened = 1;
+                if (getenv("EGG_RECORD")) rec = fopen(getenv("EGG_RECORD"), "w");
+                if (getenv("EGG_REPLAY")) rep = fopen(getenv("EGG_REPLAY"), "r");
+                unsigned long long f;
+                unsigned k;
+                if (rep && fscanf(rep, "%llu %x", &f, &k) == 2) rep_frame = f, rep_next = k, rep_more = 1;
+            }
+            if (rec && in_keys != rec_prev) fprintf(rec, "%llu %x\n", (unsigned long long)rt_frame_count, in_keys), fflush(rec), rec_prev = in_keys;
+            if (rep) {
+                while (rep_more && rt_frame_count >= rep_frame) {
+                    rep_keys = rep_next;
+                    unsigned long long f;
+                    unsigned k;
+                    rep_more = fscanf(rep, "%llu %x", &f, &k) == 2;
+                    if (rep_more) rep_frame = f, rep_next = k;
+                }
+                in_keys = rep_keys;
+                if (shots && (in_keys & ~rep_prev & KEY_A)) save_shot(shots, 9000 + a_n++), rt_log("replay: A at frame %llu", (unsigned long long)rt_frame_count);
+                rep_prev = in_keys;
+            }
+        }
         static uint32_t menu_keys_prev;
         static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */
         int capturing = controls_capturing();
