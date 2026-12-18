@@ -290,20 +290,20 @@ static int game_waiting; /* the game thread is in rt_halt */
  * work is not done by line 192 loses the VBlank and a whole frame of game time. At 2x a frame has half the host
  * time, and heavy frames (map columns streamed in while walking, events) overran: walking in fast forward went
  * at 1.0-1.7x and felt slower than normal. Emulated time now holds at the end of line 191 while the game is still
- * busy, for up to the host time a frame has at normal speed (FF_HOLD_MAX_NS), and the held time is dropped, not
- * caught up: fast forward runs as fast as the host allows, up to its speed, and not below normal speed. */
+ * busy, until the frame has taken the host time it has at normal speed (FF_HOLD_MAX_NS, counted from line 0), and
+ * the held time is dropped, not caught up: fast forward runs as fast as the host allows, up to its speed, and not
+ * below normal speed. Counted from the hold's start instead, a frame the game was busy through took the full hold
+ * and then the rest of the frame at 2x (25 ms, 0.67x). */
 #define FF_HOLD_MAX_NS (SDL_NS_PER_SECOND / 60)
-static Uint64 ff_hold_since; /* host time the hold began (0: not holding) */
+static Uint64 frame_start_ns; /* host time the current frame's line 0 started */
 
 static int ff_hold(uint64_t *now) {
     uint64_t at = (line_done + 1) * RT_LINE_CYCLES; /* the start of the next line */
     if (speed < 2 || game_waiting || line_phase != LINE_HBLANK || (line_done + 1) % RT_FRAME_LINES != 192 || *now < at) {
-        ff_hold_since = 0;
         return 0;
     }
     Uint64 t = strips_ticks_ns();
-    if (!ff_hold_since) ff_hold_since = t;
-    if (t - ff_hold_since >= FF_HOLD_MAX_NS) return 0; /* the game never waited: go on (until the next frame) */
+    if (t - frame_start_ns >= FF_HOLD_MAX_NS) return 0; /* the game never waited: go on (until the next frame) */
     base_ns = t, base_cycles = at - 1; /* time stays here */
     *now = at - 1;
     return 1;
@@ -349,7 +349,10 @@ void sched_update(void) {
         } else {
             video_line_start(++line_done);
             line_phase = LINE_STARTED;
-            if (line_done % RT_FRAME_LINES == 0) strips_frame(halt_ns, time_dropped), halt_ns = 0, time_dropped = 0;
+            if (line_done % RT_FRAME_LINES == 0) {
+                strips_frame(halt_ns, time_dropped), halt_ns = 0, time_dropped = 0;
+                frame_start_ns = strips_ticks_ns();
+            }
             /* A frame started after the hold ran out (the game never waited): stop at line 0, or catching up the
              * held lines in this call passes it unseen, and code that busy-waits for VCOUNT 0 (crt0, before
              * interrupts are set up) misses it every frame and never boots. */
