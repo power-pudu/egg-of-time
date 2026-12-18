@@ -87,7 +87,7 @@ int ws_radial(WsRadial *r);
 /* BGs pinned to a place of the room (*x: its column on the DS screen): left of it their picture, from its map, scaled
  * about it to the view's left side (a bit per BG). *left, *top: the picture's place in its map at the DS screen's
  * top-left (pixels); *map: its entries, 64 columns by 64 rows. */
-int ws_screen_bgs(int *x, int *left, int *top, const uint16_t **map);
+int ws_screen_bgs(int *x, int *art, int *reach, int *top, const uint16_t **map);
 /* The field camera's position in the room, or the world map's view in the world (pixels); 0 elsewhere. */
 int ws_camera(int *x, int *y);
 /* The window positions of each line of the coming frame (WIN0H | WIN1H << 16), when the game's software HDMA

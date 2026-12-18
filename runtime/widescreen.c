@@ -502,6 +502,8 @@ int ws_camera(int *x, int *y) {
 #define PARKED_EPOCH_RIGHT 15
 #define TOWER_SKY 0x1be /* Magus's castle, the stairs beside the moon */
 #define TOWER_SKY_X 144 /* its tower's left side (layer 0, pixels) */
+#define TOWER_SKY_ART 112 /* the sky's art: its columns, the left half of the moon cut behind the tower, and clouds */
+#define TOWER_SKY_WALL 72 /* the room's camera at its left end (layer 0, pixels) */
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
@@ -620,10 +622,14 @@ int ws_lavos_lasers(void) { return room_location() == 0x1db; }
 enum { SKY_MAP_COLS = 64, SKY_MAP_ROWS = 64 };
 static int sky_left = INT_MIN, sky_top;
 static uint16_t sky_map[SKY_MAP_ROWS * SKY_MAP_COLS];
-int ws_screen_bgs(int *x, int *left, int *top, const uint16_t **map) {
+int ws_screen_bgs(int *x, int *art, int *reach, int *top, const uint16_t **map) {
     if (!ss_in_field() || room_location() != TOWER_SKY || sky_left == INT_MIN) return 0;
-    *x = TOWER_SKY_X - room_view(0); /* the tower's left side on the DS screen */
-    *left = sky_left, *top = sky_top, *map = sky_map;
+    /* The tower's left side on the DS screen, by layer 0's scroll as drawn (BG2 on its ring): CAMERA runs a step ahead
+     * of it while the party walks, and the sky stood 2 px off the tower, a gap or an overlap, till the party stopped. */
+    uint32_t scroll = rt_r32(SCROLL);
+    int h2 = io_get16(0x18);
+    *x = TOWER_SKY_X - ((rt_r16(scroll + 4) + ((((h2 >> 3) - rt_r8(scroll + 0x8e) + 1) & 63) - 1)) * 8 + (h2 & 7));
+    *art = TOWER_SKY_ART, *reach = TOWER_SKY_X - TOWER_SKY_WALL, *top = sky_top, *map = sky_map;
     return 8;
 }
 

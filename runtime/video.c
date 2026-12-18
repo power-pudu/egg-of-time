@@ -213,7 +213,7 @@ typedef struct Engine {
     uint8_t radial_screen;   /* those of radial_bgs laid out as another (same_layout): the screen's rows of the room alone */
     uint8_t screen_bgs;      /* widescreen: text BGs drawn as the DS screen shows them, scaled to the view (ws_screen_bgs, bg_screen) */
     uint8_t screen_built;    /* bit per BG: its screen is in screen_pic this frame */
-    int screen_ax, screen_left, screen_top; /* their pin: its column on the DS screen; their picture's place (ws_screen_bgs) */
+    int screen_ax, screen_art, screen_reach, screen_top; /* their pin: its column on the DS screen, farthest at reach; their art's columns; its row at the screen's top (ws_screen_bgs) */
     const uint16_t *screen_map; /* and its map */
     uint8_t tile_rows[4];    /* by BG, this frame: the tile rows after which the rows its map shows repeat (map_period) */
     uint8_t omen;            /* widescreen: the Black Omen appearing over the Earth (ws_omen_scene), its pictures widened (bg_omen) */
@@ -823,12 +823,12 @@ static void bg_radial(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
     }
 }
 
-/* Widescreen: a BG pinned to a place of the room (ws_screen_bgs): left of it, its picture from its map's left side up
- * to the pin, scaled about the pin so as to reach the view's left side; right of it the BG as drawn. Beside the stairs
- * of Magus's castle the sky's art (the moon and clouds) ends behind the tower, which the zoomed out view makes
- * narrower: pinned to the tower's left side at the DS screen's size, no view shows past the art, its cut ends, black bands and the moon
- * again below. Read from the map, not the BG's ring: beside the screen the ring holds the fill's other cuts of it. The
- * picture is drawn once a frame into screen_pic, the screen's rows. */
+/* Widescreen: a BG pinned to a place of the room (ws_screen_bgs): left of it, its art with its right side at the pin,
+ * at one size, just enough for the art to reach the view's left side with the pin at its farthest; right of it the BG
+ * as drawn. Beside the stairs of Magus's castle the sky's art (the moon's left half and clouds) ends behind the tower,
+ * which the zoomed out view makes narrower: its cut at the tower's left side, no view shows past the art, its cut ends,
+ * black bands and the moon again below. Read from the map, not the BG's ring: beside the screen the ring holds the
+ * fill's other cuts of it. The picture is drawn once a frame into screen_pic, the screen's rows. */
 enum { SCREEN_PIC_W = 512 };
 static uint16_t screen_pic[SCREEN_H][SCREEN_PIC_W];
 
@@ -843,7 +843,7 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
         for (int r = 0; r < SCREEN_H; r++) {
             int ly = e->screen_top + r, row = (ly >> 3) & 63;
             for (int i = 0; i < w; i++) {
-                int lx = e->screen_left + x0 + i, c = lx >> 3;
+                int lx = e->screen_art - w + i, c = lx >> 3; /* the art's right side at the pin */
                 uint32_t ent = e->screen_map[row * 64 + (c & 63)], tile = ent & 0x3FF, pal = ent >> 12;
                 int px = lx & 7, py = ly & 7;
                 if (ent & 0x400) px ^= 7;
@@ -854,12 +854,10 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
             }
         }
     }
-    /* One size throughout, the DS screen's in the view (the zoom out undone): scaled by how far the pin is from the
-     * view's side, the sky grew as the party went left. It reaches the view's side from the tower wherever the camera
-     * goes (more of the picture than that: the sky moves at half the room's rate), and the view's rows with the
-     * screen's. */
+    /* One size throughout: scaled by how far the pin is from the view's side, the sky grew as the party went left; at
+     * the DS screen's size the moon stood too big. At least the view's rows with the screen's. */
     float cy = SCREEN_H / 2.0f, vy = cy - (float)e->view_y, need = (cy + e->rows + SDL_abs(e->view_y)) / cy;
-    float sc = SDL_max((float)(SCREEN_W + 2 * m) / SCREEN_W, need);
+    float sc = SDL_max((float)(e->screen_reach + m) / (float)e->screen_art, need); /* the art just reaches the view's side with the pin at its farthest */
     int sy = SDL_clamp((int)SDL_floorf(cy + (y + 0.5f - vy) / sc), 0, SCREEN_H - 1);
     for (int x = -m; x < av && x < SCREEN_W + m; x++) {
         int sx = (int)SDL_floorf(ax + (x + 0.5f - av) / sc) - x0;
@@ -2986,7 +2984,7 @@ static void engine_frame_start(Engine *e) {
             e->omen = e->margin && ws_omen_scene();
             e->radial_bgs = e->margin ? (uint8_t)ws_radial(&e->radial) : 0;
             e->radial_built = 0;
-            e->screen_bgs = e->margin ? (uint8_t)ws_screen_bgs(&e->screen_ax, &e->screen_left, &e->screen_top, &e->screen_map) : 0, e->screen_built = 0;
+            e->screen_bgs = e->margin ? (uint8_t)ws_screen_bgs(&e->screen_ax, &e->screen_art, &e->screen_reach, &e->screen_top, &e->screen_map) : 0, e->screen_built = 0;
             /* Beside a radial picture stretched to the view's edges, the room's other layers stay in the room at their
              * own size, as the DS screen shows them: none repeats, nor is drawn beyond as it is (an HDMA layer: Lavos's
              * core's BG3 wavering line by line). Stretched with the rays, its forest lost its waves (one line's scroll
