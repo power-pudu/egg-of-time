@@ -500,6 +500,7 @@ int ws_camera(int *x, int *y) {
  * right bound (metatile column) the room really ends at. See parked_epoch. */
 #define PARKED_EPOCH 0x1d9
 #define PARKED_EPOCH_RIGHT 15
+#define TOWER_SKY 0x1be /* Magus's castle, the stairs beside the moon */
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
@@ -1950,7 +1951,10 @@ static int bg_shift(int bg, int a, int v) {
      * for a frame, for the room's. Back in the Epoch, BG3 kept it: a dark strip in the white fade (#119). */
     if (in_parked_epoch && !field_margin) return v;
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
-    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
+    /* Beside the stairs of Magus's castle (location 0x1be) the moonlit sky (BG3, layer 1 on its own camera at half the
+     * room's rate) goes up and down with the view's whole shift: at the stairs' ends the DS screen has the moon where
+     * the room's tower is, and moved by half the shift, it stood 5-12 lines off that, out of the view (#74). */
+    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1) && !(bg == 3 && a == 1 && room_location() == TOWER_SKY);
     int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
     if (own && (rates.free >> bg & 1)) {
         /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
