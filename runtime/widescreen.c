@@ -872,10 +872,11 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     /* Lavos in Magus's flashback (location 0x1a7) and over his ripples after the fight (0x1d3): his top spikes end at
      * the DS screen's sides, and no map holds them beyond (the Steam release's, 56 columns wide, has only the water
      * beside him). Shown above the screen, their corners stopped in a straight cut beside the water (#129). The view
-     * starts at the screen's top, shifted down (view_shift) by all the rows shown above it: the bounds end 16 lines under the screen, and centred
-     * in them the view kept 8 lines of water over him. */
-    from_top = (room_location() == 0x1a7 || room_location() == 0x1d3) && *y0 < 0;
-    if (from_top) {
+     * starts at the screen's top, shifted down by all the rows shown above it, wherever the camera is: the bounds end 16 lines under the screen,
+     * and centred in them the view kept 8 lines of water over him; as the camera pans down after Magus's talk, the
+     * bounds' top came into the screen, the view went back to centring, and his cut top showed again. */
+    from_top = room_location() == 0x1a7 || room_location() == 0x1d3;
+    if (from_top && *y0 < 0) {
         *y0 = 0;
         if (top_void) *top_void = 1;
     }
@@ -2577,7 +2578,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
              * top has leftover tiles in the rows under its bounds (locations 0x8, 0x71), and stays centred. */
             int at_bottom = !fills && shorter && at_hi && !at_lo;
             if (!fills) at_lo = at_hi = 1;
-            next_y = from_top ? lo + sy + limit_rows : at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
+            next_y = from_top ? sy + limit_rows : at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
             short_room = ends_void && shorter;
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
