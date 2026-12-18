@@ -872,14 +872,14 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     /* Lavos in Magus's flashback (location 0x1a7) and over his ripples after the fight (0x1d3): his top spikes end at
      * the DS screen's sides, and no map holds them beyond (the Steam release's, 56 columns wide, has only the water
      * beside him). Shown above the screen, their corners stopped in a straight cut beside the water (#129). The view
-     * starts at the screen's top, shifted down by all the rows shown above it, wherever the camera is: the bounds end 16 lines under the screen,
-     * and centred in them the view kept 8 lines of water over him; as the camera pans down after Magus's talk, the
-     * bounds' top came into the screen, the view went back to centring, and his cut top showed again. */
+     * starts at the screen's top, shifted down by all the rows shown above it, wherever the camera is: the bounds end
+     * 16 lines under the screen, and centred in them the view kept 8 lines of water over him; as the camera pans down
+     * after Magus's talk, the bounds' top came into the screen, the view went back to centring, and his cut top
+     * showed again. */
     from_top = room_location() == 0x1a7 || room_location() == 0x1d3;
-    if (from_top && *y0 < 0) {
-        *y0 = 0;
-        if (top_void) *top_void = 1;
-    }
+    /* The rows above stay drawn: the view glides a frame behind the camera as it pans, and with Lavos clipped at the
+     * screen's top, a line or two of water showed over him. */
+    if (from_top && top_void) *top_void = 1;
     return 1;
 }
 
