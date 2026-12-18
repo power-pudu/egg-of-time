@@ -414,9 +414,19 @@ void video_reset(void) {
  * in the screen's columns alone, and the margins keep the layer as the frame started (its map, scroll, priority
  * and blending), so the room goes on beside the box. In the race (repeat_256) the sky, mountains and skyline are
  * 256-wide maps that tile seamlessly, so they repeat into the margins as they would on a wider screen. */
-static int box_bg(const Engine *e, int bg) {
+static int box_bg_own(const Engine *e, int bg) {
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), frame_cnt = e->frame_bg[bg][0];
     return !(cnt & 0x4000) && ((frame_cnt & 0x4000) || (cnt != frame_cnt && (e->frame_solid >> bg & 1)));
+}
+
+/* The box switches BG0 and BG1 together: one switched on the other's box lines to another 256-wide map is the box's
+ * too, though the room's map was 256 wide (Death Peak's summit: BG0 256x512, BG1 512 wide; the box's
+ * text, BG0, stayed in the zoomed picture, a second copy above the box). */
+static int box_bg(const Engine *e, int bg) {
+    if (box_bg_own(e, bg)) return 1;
+    if (bg > 1) return 0;
+    uint16_t cnt = reg16(e, 0x08 + 2 * bg);
+    return !(cnt & 0x4000) && cnt != e->frame_bg[bg][0] && box_bg_own(e, bg ^ 1);
 }
 
 static int margin_bg(const Engine *e, int bg) { return e->margin && box_bg(e, bg); }
