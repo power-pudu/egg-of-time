@@ -500,6 +500,8 @@ int ws_camera(int *x, int *y) {
  * right bound (metatile column) the room really ends at. See parked_epoch. */
 #define PARKED_EPOCH 0x1d9
 #define PARKED_EPOCH_RIGHT 15
+#define TOWER_SKY 0x1be
+#define TOWER_SKY_LEFT 130
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
@@ -688,6 +690,10 @@ int ws_view_span(int *x0, int *x1) {
         if (end >= 0) *x0 = a - view < *x0 ? a - view : *x0;
         if (end <= 0) *x1 = b - view > *x1 ? b - view : *x1;
     }
+    /* Beside the stairs of Magus's castle (location 0x1be) the camera stops with the tower at the screen's left side,
+     * x 130. The sky behind it (layer 1 at its own speed) is art 15 columns wide whose cut ends the tower hides; zoomed
+     * out, the view went on past the tower and showed them, a cut band of clouds and a piece of the moon (#74). */
+    if (room_location() == TOWER_SKY && *x0 < TOWER_SKY_LEFT - room_view(0)) *x0 = TOWER_SKY_LEFT - room_view(0);
     return 1;
 }
 
