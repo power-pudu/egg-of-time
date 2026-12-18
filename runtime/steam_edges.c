@@ -820,10 +820,14 @@ static int32_t grid_at(int bg, int x, int y) {
     if (!room.ready || !room.grid[bg]) return SE_OUT;
     int mc = x >> 4, r = y >> 4;
     if ((mc >= room.left && mc <= room.right) || mc + room.xoff < 0 || mc + room.xoff >= room.w) return SE_OUT;
-    /* Beside the room, above or below its rows: nothing in the Steam release. A shake moving the view past the room's
-     * bottom (Lavos's tremble, location 0x1d3) showed the layer's own map there, its rows round the ring. */
-    if (r < 0 || r >= room.h) return 0;
-    return room.grid[bg][(y >> 3) * 2 * room.w + (x >> 3) + 2 * room.xoff];
+    /* Beside the room, above or below its rows: nothing in the Steam release, so the nearest of its rows goes on there,
+     * column by column, as the rows it leaves empty do (build_room). The view shows map rows past the bounds that are
+     * not the void (ws_room_rows): the Cursed Woods' clearing in Magus's flashback (location 0x71, 14 rows in Steam's
+     * map, the bounds') shows the DS map's row 14 of trees under the screen, and beside it the corners were black
+     * (#128). Never the layer's own map there: a shake moving the view past the room's bottom (Lavos's tremble,
+     * location 0x1d3) showed its rows round the ring. */
+    int ty = r < 0 ? (y >> 3 & 1) : r >= room.h ? 2 * (room.h - 1) + (y >> 3 & 1) : y >> 3;
+    return room.grid[bg][ty * 2 * room.w + (x >> 3) + 2 * room.xoff];
 }
 
 int32_t se_at(int bg, int x, int y) { return bg < 1 || bg > 3 ? SE_OUT : grid_at(bg, x, y); }
