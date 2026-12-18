@@ -829,8 +829,8 @@ static void bg_radial(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
  * which the zoomed out view makes narrower: its cut at the tower's left side, no view shows past the art, its cut ends,
  * black bands and the moon again below. Read from the map, not the BG's ring: beside the screen the ring holds the
  * fill's other cuts of it. The picture is drawn once a frame into screen_pic, the screen's rows. */
-enum { SCREEN_PIC_W = 512 };
-static uint16_t screen_pic[SCREEN_H][SCREEN_PIC_W];
+enum { SCREEN_PIC_W = 512, SCREEN_PIC_PAD = 128 }; /* and its map's rows above and below the screen's */
+static uint16_t screen_pic[SCREEN_H + 2 * SCREEN_PIC_PAD][SCREEN_PIC_W];
 
 static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t *out, HdLine *hd) {
     int m = e->margin;
@@ -840,7 +840,7 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
     if (!(e->screen_built >> bg & 1)) {
         e->screen_built |= (uint8_t)(1u << bg);
         uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u + (e->id ? 0 : ((dispcnt >> 24) & 7) * 0x10000u);
-        for (int r = 0; r < SCREEN_H; r++) {
+        for (int r = -SCREEN_PIC_PAD; r < SCREEN_H + SCREEN_PIC_PAD; r++) {
             int ly = e->screen_top + r, row = (ly >> 3) & 63;
             for (int i = 0; i < w; i++) {
                 int lx = e->screen_art - w + i, c = lx >> 3; /* the art's right side at the pin */
@@ -850,15 +850,16 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
                 if (ent & 0x800) py ^= 7;
                 uint32_t b = vr8(e->bg, e->bg_mask, chr + tile * 32 + (uint32_t)(py * 4 + px / 2));
                 uint32_t idx = (px & 1) ? b >> 4 : b & 0xF;
-                screen_pic[r][i] = idx ? pal16(e->pal + pal * 32 + idx * 2) | OPAQUE : 0;
+                screen_pic[r + SCREEN_PIC_PAD][i] = idx ? pal16(e->pal + pal * 32 + idx * 2) | OPAQUE : 0;
             }
         }
     }
     /* One size throughout: scaled by how far the pin is from the view's side, the sky grew as the party went left; at
-     * the DS screen's size the moon stood too big. At least the view's rows with the screen's. */
-    float cy = SCREEN_H / 2.0f, vy = cy - (float)e->view_y, need = (cy + e->rows + SDL_abs(e->view_y)) / cy;
-    float sc = SDL_max((float)(e->screen_reach + m) / (float)e->screen_art, need); /* the art just reaches the view's side with the pin at its farthest */
-    int sy = SDL_clamp((int)SDL_floorf(cy + (y + 0.5f - vy) / sc), 0, SCREEN_H - 1);
+     * the DS screen's size the moon stood too big; scaled up to cover the view's rows from the screen's alone, it grew
+     * near the stairs' top, where the view shifts down. The rows beyond the screen's come from the map. */
+    float cy = SCREEN_H / 2.0f, vy = cy - (float)e->view_y;
+    float sc = (float)(e->screen_reach + m) / (float)e->screen_art; /* the art just reaches the view's side with the pin at its farthest */
+    int sy = SDL_clamp((int)SDL_floorf(cy + (y + 0.5f - vy) / sc), -SCREEN_PIC_PAD, SCREEN_H + SCREEN_PIC_PAD - 1) + SCREEN_PIC_PAD;
     for (int x = -m; x < av && x < SCREEN_W + m; x++) {
         int sx = (int)SDL_floorf(ax + (x + 0.5f - av) / sc) - x0;
         sx = SDL_clamp(sx, 0, w - 1);
