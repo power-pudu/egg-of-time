@@ -2595,9 +2595,10 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * (0xf7, rows 49..62) between other parts of the mountain, which the Steam release's map leaves bare beside it
      * (0xf7: row 48 has no left side, the map ends at row 62). Zoomed out past its 224 rows, the top corners showed
      * the backdrop and row 62 went on below the room. With the Steam edges the picture is 224 rows at most, the Steam
-     * release's own screen (#130). These rooms only. */
+     * release's own screen (#130). The valley below Death Peak (location 0x106) too: its room is 224 rows, and past
+     * them the view showed its rows cut or repeated. These rooms only. */
     int peak = room_location();
-    video_set_zoom_cap(steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104) ? 224 : 0);
+    video_set_zoom_cap(steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104 || peak == 0x106) ? 224 : 0);
     next_x = next_y = 0;
     int lo, hi;
     short_room = 0;
