@@ -826,18 +826,17 @@ static void bg_radial(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
 /* Widescreen: a BG pinned to a place of the room (ws_screen_bgs): left of it, its picture from its map's left side up
  * to the pin, scaled about the pin so as to reach the view's left side; right of it the BG as drawn. Beside the stairs
  * of Magus's castle the sky's art (the moon and clouds) ends behind the tower, which the zoomed out view makes
- * narrower: pinned to the tower's left side, no view shows past the art, its cut ends, black bands and the moon
+ * narrower: pinned to the tower's left side at the DS screen's size, no view shows past the art, its cut ends, black bands and the moon
  * again below. Read from the map, not the BG's ring: beside the screen the ring holds the fill's other cuts of it. The
  * picture is drawn once a frame into screen_pic, the screen's rows. */
-#define SCREEN_PIN_MAX 2.5f
 enum { SCREEN_PIC_W = 512 };
 static uint16_t screen_pic[SCREEN_H][SCREEN_PIC_W];
 
 static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t *out, HdLine *hd) {
     int m = e->margin;
     int ax = e->screen_ax, av = ax - e->view_x; /* the pin: on the DS screen, and in the view */
-    int w = SDL_min(ax + e->screen_left, SCREEN_PIC_W), x0 = ax - w; /* the picture's columns: its map's from its left side */
-    if (w < 8 || av <= -m) return;
+    int w = SCREEN_PIC_W, x0 = ax - w; /* the picture's columns up to the pin: past its map's left side, its right side's */
+    if (av <= -m) return;
     if (!(e->screen_built >> bg & 1)) {
         e->screen_built |= (uint8_t)(1u << bg);
         uint32_t chr = ((cnt >> 2) & 0xF) * 0x4000u + (e->id ? 0 : ((dispcnt >> 24) & 7) * 0x10000u);
@@ -845,7 +844,7 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
             int ly = e->screen_top + r, row = (ly >> 3) & 63;
             for (int i = 0; i < w; i++) {
                 int lx = e->screen_left + x0 + i, c = lx >> 3;
-                uint32_t ent = c < 32 ? e->screen_map[row * 32 + c] : 0, tile = ent & 0x3FF, pal = ent >> 12;
+                uint32_t ent = e->screen_map[row * 64 + (c & 63)], tile = ent & 0x3FF, pal = ent >> 12;
                 int px = lx & 7, py = ly & 7;
                 if (ent & 0x400) px ^= 7;
                 if (ent & 0x800) py ^= 7;
@@ -855,14 +854,15 @@ static void bg_screen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
             }
         }
     }
-    /* At most SCREEN_PIN_MAX times: with the tower near the screen's side the picture is a few columns, scaled into
-     * blocks; it goes on beyond its left side reflected. At least enough for the screen's rows to fill the view's. */
+    /* One size throughout, the DS screen's in the view (the zoom out undone): scaled by how far the pin is from the
+     * view's side, the sky grew as the party went left. It reaches the view's side from the tower wherever the camera
+     * goes (more of the picture than that: the sky moves at half the room's rate), and the view's rows with the
+     * screen's. */
     float cy = SCREEN_H / 2.0f, vy = cy - (float)e->view_y, need = (cy + e->rows + SDL_abs(e->view_y)) / cy;
-    float sc = SDL_clamp((float)(av + m) / (float)w, need, SDL_max(need, SCREEN_PIN_MAX));
+    float sc = SDL_max((float)(SCREEN_W + 2 * m) / SCREEN_W, need);
     int sy = SDL_clamp((int)SDL_floorf(cy + (y + 0.5f - vy) / sc), 0, SCREEN_H - 1);
     for (int x = -m; x < av && x < SCREEN_W + m; x++) {
         int sx = (int)SDL_floorf(ax + (x + 0.5f - av) / sc) - x0;
-        if (sx < 0) sx = -1 - sx % w; /* reflected at its left side */
         sx = SDL_clamp(sx, 0, w - 1);
         out[x + m] = screen_pic[sy][sx];
         if (hd) hd->src[x + m] = 0;

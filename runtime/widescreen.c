@@ -616,8 +616,8 @@ int ws_lavos_lasers(void) { return room_location() == 0x1db; }
  * 15 columns wide, the moon and clouds left of the tower: zoomed out, the view showed past its cut ends, black bands, the
  * moon again below, and at the stairs' ends the moon lines off the DS screen's place (#74). */
 /* Layer 1's place in its map at the DS screen's top-left on its own camera, and its map's entries (BG3's) by tile row and
- * column, from its left side: taken each frame (fill_field_margins). */
-enum { SKY_MAP_COLS = 32, SKY_MAP_ROWS = 64 };
+ * column, all 64: taken each frame (fill_field_margins). */
+enum { SKY_MAP_COLS = 64, SKY_MAP_ROWS = 64 };
 static int sky_left = INT_MIN, sky_top;
 static uint16_t sky_map[SKY_MAP_ROWS * SKY_MAP_COLS];
 int ws_screen_bgs(int *x, int *left, int *top, const uint16_t **map) {
@@ -2355,8 +2355,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
     }
     sky_left = INT_MIN;
-    if (own_l1 && ok1 && room_location() == TOWER_SKY) {
-        sky_left = steam_ox[3] - rates.shown[3][0], sky_top = steam_oy[3] - rates.shown[3][1];
+    /* From layer 1's own camera (+0xc, +0x10) and BG3's scroll on its ring, whether or not own_l1 is decided yet: the
+     * first frames of a loaded state go by layer 0's, and the sky beside the tower showed the margins of old. */
+    if (room_location() == TOWER_SKY) {
+        int h3 = io_get16(0x1c), v3 = io_get16(0x1e);
+        sky_left = (rt_r16(scroll + 0xc) + ((((h3 >> 3) - rt_r8(scroll + 0x90) + 1) & 63) - 1)) * 8 + (h3 & 7);
+        sky_top = (rt_r16(scroll + 0x10) + ((((v3 >> 3) - rt_r8(scroll + 0x91) + 1) & 31) - 1)) * 8 + (v3 & 7);
         for (int r = 0; r < SKY_MAP_ROWS; r++)
             for (int c = 0; c < SKY_MAP_COLS; c++) sky_map[r * SKY_MAP_COLS + c] = map_entry(1, room_tile(scroll, tilesets, 1, c, r));
     }
