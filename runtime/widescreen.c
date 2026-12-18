@@ -2598,7 +2598,13 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * release's own screen (#130). The valley below Death Peak (location 0x106) too: its room is 224 rows, and past
      * them the view showed its rows cut or repeated. These rooms only. */
     int peak = room_location();
-    video_set_zoom_cap(steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104 || peak == 0x106) ? 224 : 0);
+    int cap = steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104 || peak == 0x106) ? 224 : 0;
+    /* Death Peak's summit (location 0x109): as the egg rises, and as Crono comes back under the eclipse, BG3 is
+     * scrolled off its top to the sky's picture in the lower half of its 256x512 map, 192 rows of art (rows 256..447,
+     * the sun cut flat at its top). Zoomed out, the rows above it showed the map's other half, a dark band, and the
+     * eclipse's disc hung over it. The view is the DS screen's rows while the picture shows (#131). */
+    if (peak == 0x109 && (io_get16(0x1e) & 511)) cap = SCREEN_H;
+    video_set_zoom_cap(cap);
     next_x = next_y = 0;
     int lo, hi;
     short_room = 0;
