@@ -501,6 +501,7 @@ int ws_camera(int *x, int *y) {
 #define PARKED_EPOCH 0x1d9
 #define PARKED_EPOCH_RIGHT 15
 #define TOWER_SKY 0x1be /* Magus's castle, the stairs beside the moon */
+#define TOWER_SKY_X 144 /* its tower's left side (layer 0, pixels) */
 
 /* Rooms whose map has art only in some of its rows (pixels, world y0..y1-1): the rest, within the bounds but never
  * on screen, is filler the zoom out's rows would show. Giga Gaia's summit (Mt. Woe, location 0x18d), the camera held
@@ -609,6 +610,22 @@ int ws_elevator(void) { return room_location() == 0x7f; }
 /* Lavos's battle (location 0x1db), where his lasers get their own window fixes (video.c): kept to this room, as other
  * effect fixes kept breaking them. */
 int ws_lavos_lasers(void) { return room_location() == 0x1db; }
+
+/* BGs not zoomed out: the DS screen's picture of them scaled to the view (video.c bg_screen). Beside the stairs of
+ * Magus's castle (location 0x1be) the moonlit sky (BG3, layer 1 on its own camera at half the room's speed) is art
+ * 15 columns wide, the moon and clouds left of the tower: zoomed out, the view showed past its cut ends, black bands, the
+ * moon again below, and at the stairs' ends the moon lines off the DS screen's place (#74). */
+/* Layer 1's place in its map at the DS screen's top-left on its own camera, and its map's entries (BG3's) by tile row and
+ * column, from its left side: taken each frame (fill_field_margins). */
+enum { SKY_MAP_COLS = 32, SKY_MAP_ROWS = 64 };
+static int sky_left = INT_MIN, sky_top;
+static uint16_t sky_map[SKY_MAP_ROWS * SKY_MAP_COLS];
+int ws_screen_bgs(int *x, int *left, int *top, const uint16_t **map) {
+    if (!ss_in_field() || room_location() != TOWER_SKY || sky_left == INT_MIN) return 0;
+    *x = TOWER_SKY_X - room_view(0); /* the tower's left side on the DS screen */
+    *left = sky_left, *top = sky_top, *map = sky_map;
+    return 8;
+}
 
 /* The Black Omen appearing over the Earth (location 0x1f6), as the Epoch is boarded. */
 int ws_omen_scene(void) { return ss_in_field() && room_location() == 0x1f6; }
@@ -1951,10 +1968,7 @@ static int bg_shift(int bg, int a, int v) {
      * for a frame, for the room's. Back in the Epoch, BG3 kept it: a dark strip in the white fade (#119). */
     if (in_parked_epoch && !field_margin) return v;
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
-    /* Beside the stairs of Magus's castle (location 0x1be) the moonlit sky (BG3, layer 1 on its own camera at half the
-     * room's rate) goes up and down with the view's whole shift: at the stairs' ends the DS screen has the moon where
-     * the room's tower is, and moved by half the shift, it stood 5-12 lines off that, out of the view (#74). */
-    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1) && !(bg == 3 && a == 1 && room_location() == TOWER_SKY);
+    int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
     int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
     if (own && (rates.free >> bg & 1)) {
         /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
@@ -2339,6 +2353,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         /* The screen's top-left in the world, on this BG's layer (layer 1 on its own camera: dc1, dr1). */
         steam_ox[bg] = (c0 + (L == 1 ? dc1 : 0)) * 8 + fine + vx, steam_oy[bg] = (r0 + (L == 1 ? dr1 : 0)) * 8 + vfine + vy;
         if (bg) steam_bgs |= 1 << bg; /* BG0 (layer 2) has none */
+    }
+    sky_left = INT_MIN;
+    if (own_l1 && ok1 && room_location() == TOWER_SKY) {
+        sky_left = steam_ox[3] - rates.shown[3][0], sky_top = steam_oy[3] - rates.shown[3][1];
+        for (int r = 0; r < SKY_MAP_ROWS; r++)
+            for (int c = 0; c < SKY_MAP_COLS; c++) sky_map[r * SKY_MAP_COLS + c] = map_entry(1, room_tile(scroll, tilesets, 1, c, r));
     }
     if (own_l1 && map_row(scroll, 1, -1, camr + dr1) == 0) l1_rows = (rt_r8(scroll + 0x1d) + 1) * 2;
     /* Layer 1 held at the map's origin as a picture fixed to the screen (fixed1) has its edges there too, not at the

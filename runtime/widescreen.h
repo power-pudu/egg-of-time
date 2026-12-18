@@ -84,6 +84,10 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy);
 typedef struct WsRadial { int x0, y0, x1, y1; } WsRadial;
 /* In the field: the BGs of a one-screen room holding such a picture (Lavos's core), with *r; 0 otherwise. */
 int ws_radial(WsRadial *r);
+/* BGs pinned to a place of the room (*x: its column on the DS screen): left of it their picture, from its map, scaled
+ * about it to the view's left side (a bit per BG). *left, *top: the picture's place in its map at the DS screen's
+ * top-left (pixels); *map: its entries, 32 columns from its left side by 64 rows. */
+int ws_screen_bgs(int *x, int *left, int *top, const uint16_t **map);
 /* The field camera's position in the room, or the world map's view in the world (pixels); 0 elsewhere. */
 int ws_camera(int *x, int *y);
 /* The window positions of each line of the coming frame (WIN0H | WIN1H << 16), when the game's software HDMA
