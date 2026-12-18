@@ -104,12 +104,16 @@ static ANativeWindow *window;
 static SDL_Mutex *drawn_lock;
 static SDL_FRect drawn_at;            /* where the picture was last drawn (surface pixels from the top left; drawn_lock) */
 static SDL_AtomicInt touch_down, touch_at; /* the finger: down on the picture, and its point (x | y << 16) */
-static SDL_AtomicInt tv, surf_w, surf_h;  /* TV mode; the surface's size as last drawn */
+static SDL_AtomicInt tv, tv_bottom, surf_w, surf_h; /* TV mode, and the bottom screen shown meanwhile; the surface's size as last drawn */
 /* The overlay (TV mode: the pad), under drawn_lock: its pixels and a count of its changes. */
 static uint32_t *ov_px;
 static int ov_w, ov_h, ov_serial;
 
 int second_display_tv(void) { return SDL_GetAtomicInt(&tv); }
+
+void second_display_tv_bottom(int show) {
+    if (SDL_GetAtomicInt(&tv_bottom) != show) SDL_SetAtomicInt(&tv_bottom, show), sd_poke();
+}
 
 void second_display_size(int *w, int *h) { *w = SDL_GetAtomicInt(&surf_w), *h = SDL_GetAtomicInt(&surf_h); }
 
@@ -269,7 +273,7 @@ static int draw_thread(void *unused) {
             ov_on = ow > 0;
             if (ov_on) glBindTexture(GL_TEXTURE_2D, tex[2]), glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ow, oh, 0, GL_RGBA, GL_UNSIGNED_BYTE, ov_copy);
         }
-        int pic = have_pic && !SDL_GetAtomicInt(&tv); /* TV mode: the pad alone, on black */
+        int pic = have_pic && (!SDL_GetAtomicInt(&tv) || SDL_GetAtomicInt(&tv_bottom)); /* TV mode: the pad alone, on black (Top screen: over the bottom screen) */
         if (!pic && !ov_on) continue;
         EGLint sw = 0, sh = 0;
         eglQuerySurface(dpy, surf, EGL_WIDTH, &sw);
@@ -398,6 +402,7 @@ JNIEXPORT void JNICALL Java_org_eggoftime_EggActivity_nativeSecondSurface(JNIEnv
 #else
 int second_display_on(void) { return 0; }
 int second_display_tv(void) { return 0; }
+void second_display_tv_bottom(int show) { (void)show; }
 void second_display_finger(const SDL_Event *e, int pad_owned) { (void)e, (void)pad_owned; }
 void second_display_size(int *w, int *h) { *w = *h = 0; }
 SDL_FRect second_display_picture(void) { return (SDL_FRect){0, 0, 0, 0}; }

@@ -27,6 +27,8 @@ int sd_map_touch(SDL_FRect pic, float x, float y, int *px, int *py);
 /* TV mode (Android: System Settings > Second display, EggActivity): the game on a TV as the PC shows it, and the
  * second display's picture on the phone's own screen, the virtual pad over it. Any thread. */
 int second_display_tv(void);
+/* TV mode: the bottom screen shown on the device under the pad (Second display: Top screen), not black. */
+void second_display_tv_bottom(int show);
 /* The phone's fingers come as SDL finger events of this touch device (x, y over the phone's screen, 0 to 1). */
 #define SD_PHONE_TOUCH ((SDL_TouchID)0x45474754)
 /* Main thread, each such event: a finger the pad has not taken (pad_owned 0) touches the bottom screen. */

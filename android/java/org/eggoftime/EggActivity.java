@@ -168,7 +168,8 @@ public class EggActivity extends SDLActivity {
         for (Display x : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
             if (x.getDisplayId() != own) { d = x; break; }
         int mode = secondMode;
-        boolean wantTv = d != null && (mode == 2 || (mode == 0 && external(d)));
+        /* Top screen (a dual-screen add-on above the device): SDL's layout there too, showing the top screen alone */
+        boolean wantTv = d != null && (mode == 2 || mode == 3 || (mode == 0 && external(d)));
         if (presentation != null && (d == null || presentation.getDisplay().getDisplayId() != d.getDisplayId() || tv != wantTv))
             dropPresentation();
         if (d == null || presentation != null) return;

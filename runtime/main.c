@@ -795,7 +795,7 @@ int main(int argc, char **argv) {
             finger_main_y = ty_;
             tap_got = video_main_tap(tx_, ty_, &tx_, &ty_);
             touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
-        } else if (!battle_ui && !display_second_shows_top() && second_display_touch(&tx_, &ty_)) { /* the bottom screen on a second display (Android) */
+        } else if (!battle_ui && second_display_touch(&tx_, &ty_)) { /* the bottom screen on a second display (Android) */
             touching = 1;
         }
         int tx, ty;

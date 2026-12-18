@@ -110,8 +110,6 @@ float display_music_volume(void);
 float display_effects_volume(void);
 /* Any thread: a second display (Android) shows the bottom screen. */
 int display_second_display(void);
-/* The second display shows the top screen (Second display: Top screen): its touches are not the DS touch. */
-int display_second_shows_top(void);
 /* The chosen shader's path under mods/shaders (e.g. "glsl/crt/crt-geom.glslp"); NULL when Shader is Off. */
 const char *display_shader_path(void);
 const char *display_setting_label(int id, int value); /* may use a buffer shared by every call */
