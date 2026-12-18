@@ -4035,7 +4035,18 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
         MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
-        strips_run(e->id, mix_strip, &mc, e->draw_x0 + m, e->draw_x1 + m);
+        int mx0 = e->draw_x0 + m, mx1 = e->draw_x1 + m;
+        /* The party layer is transparent but where a party sprite shows (with no text box's still pixels on it): the
+         * columns from the line's first party pixel to its last are mixed, the rest cleared. Mixed whole, the glide
+         * (camera smoothing) mixed every line twice: flying the Epoch diagonally, the game dropped to 55 fps. */
+        if (pass == 1 && !e->sel_shift && !still_box) {
+            int p0 = mx1, p1 = mx0;
+            for (int x = mx0; x < mx1; x++) if (o->party[x]) p0 = x < p0 ? x : p0, p1 = x + 1;
+            for (int x = mx0; x < mx1; x++) if (x < p0 || x >= p1) dst[x] = 0;
+            if (hd) for (int x = mx0; x < mx1; x++) if (x < p0 || x >= p1) hd[x] = (VideoHd){0};
+            mx0 = p0, mx1 = p1;
+        }
+        if (mx0 < mx1) strips_run(e->id, mix_strip, &mc, mx0, mx1);
         for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
             e->shown_now |= acc[k].shown;
             if (acc[k].marker_seen) marker_seen = 1; /* written only so: the other engine may be drawing (video_render_line) */
