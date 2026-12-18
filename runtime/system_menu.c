@@ -89,7 +89,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_WINDOW] = "How the game window is shown.",
     [SET_LAYOUT] = "Which screens are shown, and how.",
 #ifdef __ANDROID__
-    [SET_SECOND] = "A TV or second screen: the bottom screen, or the game (the phone shows the bottom screen and the pad).",
+    [SET_SECOND] = "A TV or second screen: the bottom screen, the game (the phone shows the bottom screen and the pad), or the top screen (the bottom stays here).",
 #else
     [SET_SECOND] = "The other screen in its own window.",
 #endif

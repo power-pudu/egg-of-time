@@ -45,7 +45,7 @@ public class EggActivity extends SDLActivity {
     private Presentation presentation;
     private boolean tv;           /* the Presentation holds SDL's layout */
     private SurfaceView phoneView; /* the phone's view meanwhile */
-    private static volatile int secondMode; /* the setting: 0 Auto, 1 Bottom screen, 2 Game (TV) */
+    private static volatile int secondMode; /* the setting: 0 Auto, 1 Bottom screen, 2 Game (TV), 3 Top screen */
 
     static native void nativeSecondSurface(android.view.Surface surface);
     static native void nativeSecondTouch(boolean down, float x, float y);

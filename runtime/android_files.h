@@ -33,7 +33,7 @@ int android_folder_file(const char *uri, const char *name, char *out, size_t n);
 /* The activity turned upright (Portrait) or to landscape, either way up; nothing off Android. */
 void android_set_portrait(int on);
 
-/* The Second display setting to the activity (0 Auto, 1 Bottom screen, 2 Game: EggActivity.setSecondMode). */
+/* The Second display setting to the activity (0 Auto, 1 Bottom screen, 2 Game, 3 Top screen: EggActivity.setSecondMode). */
 void android_set_second_mode(int mode);
 
 /* The highest refresh rate (Hz) the screen offers at its present size; 0 if unknown or off Android. */

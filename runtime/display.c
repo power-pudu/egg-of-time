@@ -108,8 +108,8 @@ static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": 
 static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
 #ifdef __ANDROID__
-static const char *const second_names[] = {"auto", "bottom", "game"};
-static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)"};
+static const char *const second_names[] = {"auto", "bottom", "game", "top"};
+static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)", "Top screen"};
 #endif
 static const char *const yesno_names[] = {"no", "yes"};
 static const char *const yesno_labels[] = {"No", "Yes"};
@@ -160,7 +160,7 @@ static Setting settings[SET_COUNT] = {
 #ifdef __ANDROID__
     /* A display beside the phone's (EggActivity): the DS bottom screen there, or the game as the PC shows it with the
      * phone showing the bottom screen and the pad (a TV); Auto: the game on a plugged in or cast display. */
-    [SET_SECOND] = {"seconddisplay", "Second display", 3, 0, second_names, second_labels},
+    [SET_SECOND] = {"seconddisplay", "Second display", 4, 0, second_names, second_labels},
 #else
     [SET_SECOND] = {"secondscreen", "Second screen window", 2, 0, onoff_names, onoff_labels},
 #endif
@@ -524,7 +524,10 @@ static int view_layout(const View *v) {
     int l = v == &primary && !screen_elsewhere() ? SETTING(SET_LAYOUT) : LAYOUT_TOP;
     return l == LAYOUT_PORTRAIT && second_display_tv() ? LAYOUT_STACKED : l;
 }
-static int view_swapped(const View *v) { return !second_display_on() && (swapped ^ (v == &secondary)); } /* a second display keeps the bottom screen */
+/* Second display: Top screen (a dual-screen add-on above the device): the top screen goes there, the bottom stays here. */
+static int second_shows_top(void) { return second_display_on() && SETTING(SET_SECOND) == 3; }
+/* A second display keeps the bottom screen, or with Top screen the top one (the main window then shows the bottom). */
+static int view_swapped(const View *v) { return second_display_on() ? v == &primary && second_shows_top() : swapped ^ (v == &secondary); }
 
 /* Top-only shows the main screen. */
 static int main_shown(const View *v) { return view_layout(v) == LAYOUT_TOP && !view_swapped(v); }
@@ -684,7 +687,7 @@ static SDL_AtomicInt portrait_on; /* display_portrait */
 static int reupload_second; /* the second display's picture sent again (it came, or a setting changed) */
 static void apply_orientation(void);
 
-static void submit_second(const uint32_t *bottom);
+static void submit_second(const uint32_t *bottom, int top);
 
 /* Display thread, each frame: a second display that came or went (Android): the main window shows the top screen alone
  * meanwhile, both screens as the DS has them, landscape; then the Layout setting again. 1 while one is on. */
@@ -1581,7 +1584,7 @@ static void battle_ui_frame(const uint32_t *bottom) {
 /* The bottom screen to the second display as the main window would show it: the Color setting applied, Smooth's
  * enlarged copy, HD art and letters (at the main window's letter scale), the LCD grid. Display thread, while
  * hd_frame is the frame's; the work only while a second display is on. */
-static void submit_second(const uint32_t *bottom) {
+static void submit_second(const uint32_t *bottom, int top) {
     static uint32_t *hd_out;
     static size_t hd_have;
     int filter = SETTING(SET_FILTER), w = SCREEN_W, h = SCREEN_H;
@@ -1591,7 +1594,7 @@ static void submit_second(const uint32_t *bottom) {
         scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         base = scaled, w *= SMOOTH_SCALE, h *= SMOOTH_SCALE;
     }
-    const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras() || button_art_on()) && gfxmod_hd_scale() ? hd_frame->bottom : NULL;
+    const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras() || button_art_on()) && gfxmod_hd_scale() ? (top ? hd_frame->top : hd_frame->bottom) : NULL;
     int k = src ? SDL_min(gfxmod_hd_scale(), SDL_max(letters_k, 1)) : 0;
     SDL_Rect part = {0, 0, 0, 0};
     const uint32_t *hd = NULL;
@@ -1641,7 +1644,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     still_over = still_on && still_at && still_at->over, still_x = still_over ? still_at->x : 0, still_y = still_over ? still_at->y : 0;
     if (new_frame || reupload || (reupload_second && second_display_on())) {
         hd_frame = hd;
-        if (second_display_on()) submit_second(screens[1]);
+        if (second_display_on()) submit_second(screens[second_shows_top() ? 0 : 1], second_shows_top());
         int shown[3] = {0};
         View *at[3] = {&primary, &primary, &primary}; /* the window each screen is uploaded to */
         View *views[2] = {&primary, &secondary};
@@ -1749,6 +1752,7 @@ int display_main_only(void) { return main_shown(&primary); }
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
 
 int display_second_display(void) { return second_display_on(); }
+int display_second_shows_top(void) { return second_shows_top(); }
 
 float display_pad_strip(void) {
     if (!SDL_GetAtomicInt(&portrait_on)) return -1;
@@ -1872,6 +1876,7 @@ void display_setting_set(int id, int v) {
     case SET_SECOND:
 #ifdef __ANDROID__
         android_set_second_mode(v);
+        reupload = reupload_second = 1; /* Bottom screen and Top screen trade the screens */
         break;
 #endif
         if (v && !secondary.win && !open_second()) settings[id].value = 0;
