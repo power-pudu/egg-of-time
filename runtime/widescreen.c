@@ -868,6 +868,14 @@ static int room_rows(int *y0, int *y1, int *top_void, int *bottom_void) {
     if (top_void) *top_void = from > top || top == 0 || void_row(scroll, tilesets, left, right, top - 1, 1);
     if (bottom_void) *bottom_void = to < bottom || bottom >= last || void_row(scroll, tilesets, left, right, bottom + 1, 1);
     art_rows(view, y0, y1);
+    /* Lavos in Magus's flashback (location 0x1a7): his top spikes end at the DS screen's sides, and no map holds them
+     * beyond (the Steam release's, 56 columns wide, has only the water beside him). Shown above the screen, their
+     * corners stopped in a straight cut beside the water (#129). The view starts at the screen's top, shifted down
+     * (view_shift) to the rows below it. */
+    if (room_location() == 0x1a7 && *y0 < 0) {
+        *y0 = 0;
+        if (top_void) *top_void = 1;
+    }
     return 1;
 }
 
