@@ -1832,6 +1832,11 @@ static void world_shift(int limit, int limit_rows) {
     int x = mid3(cx[0], cx[1], cx[2]), y = mid3(cy[0], cy[1], cy[2]), ext[4];
     if (!ram_ptr(map) || x >= 0x600 || y >= 0x400 || !world_extent(map, ext)) return;
     if (ext[0] > 0 || ext[1] < 0x5f) world_dx = view_shift(ext[0] * 16 - x, (ext[1] + 1) * 16 - x, SCREEN_W, limit, 1, 1);
+    /* Zeal sinking as the Ocean Palace rises (location 0x1f5): the view stops at the map's top, and zoomed out its
+     * picture reaches a line past its rows; in layer 3's ring that line holds the island's underside filled below
+     * the screen, strips of it at the view's top. Camera smoothing keeps VIDEO_SLIDE_ROWS rows hidden there; without
+     * it (60 fps) they are kept too (#125). This room only. */
+    if (room_location() == 0x1f5 && limit_rows > world_rows - VIDEO_SLIDE_ROWS) limit_rows = world_rows > VIDEO_SLIDE_ROWS ? world_rows - VIDEO_SLIDE_ROWS : 0;
     if (limit_rows && (ext[2] > 0 || ext[3] < 63))
         world_dy = view_shift(ext[2] * 16 - y, (ext[3] + 1) * 16 - y, SCREEN_H, limit_rows, 1, 1);
 }
