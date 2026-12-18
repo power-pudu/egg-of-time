@@ -1995,6 +1995,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         int was = same_room && bg_near_at(bg, last_origin[L] & 0xFF, last_origin[L] >> 8);
         view_bgs |= (bg_near_at(bg, origin[L] & 0xFF, origin[L] >> 8) || was) << bg;
     }
+    /* Not a BG the HDMA sways line by line: its scroll register is the wave's last line, not where it is. Entering the
+     * Dimensional Vortex or leaving its menu, the fog (BG0, scrolling on its own from 0) read 1, 7, 510, 1 as it swayed:
+     * on its ring's origin one frame and off it the next, it went with the view's shift every other frame and flickered
+     * beside the screen until it passed 8. (Drifting, it still goes with the camera below.) */
+    view_bgs &= ~ws_hdma_bgs();
     /* The edges likewise: on that frame no BG is on its layer's new origin, and the margins showed the rings as they
      * were (Giga Gaia's summit, 0x18d, laid out anew for the battle: the room repeated beside the screen for a frame).
      * They stay as last frame's while the BG that had them is on its last origin. */
