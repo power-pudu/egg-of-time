@@ -38,7 +38,7 @@ int ws_world_sprite_limit(int rows);
 #define WS_OAM_PLACED 0x800u
 /* In the field: the top screen's columns the room covers, x0..x1-1 (beyond them, other rooms or its map
  * repeated); 0 elsewhere. */
-int ws_mirror_bgs(void); /* BGs reflected into the margins whatever else they are */
+int ws_zoom_bgs(void); /* BGs scaled to cover the view whatever else they are */
 int ws_room_span(int *x0, int *x1);
 /* The columns the view shows of the room: its own, with the Steam release's edges beside them while they are drawn
  * (steam: Import extended maps on, in ws_fill_margins). */

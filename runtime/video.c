@@ -196,6 +196,7 @@ typedef struct Engine {
     uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
+    uint8_t zoom_bgs;        /* widescreen: text BGs whose screen picture is scaled to cover the view (bg_zoomed) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
     uint8_t free_bgs;        /* widescreen: BGs on a map of their own (ws_free_bgs), shown beside the room behind the edges */
     uint8_t stream_bgs;      /* widescreen: BGs whose ring rows past the screen are old (ws_streamed_bgs): the rows
@@ -934,6 +935,29 @@ static void bg_radial_kept(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t 
  * first 8 columns hold other tiles, which the game hides with WIN0: its last 8 reflected, as the ship is the same on both
  * sides. */
 static int omen_sway(uint16_t hofs) { return ((hofs + 256) & 511) - 256; }
+/* A picture one screen big scaled about the screen's middle until it covers the view, columns and rows (ws_zoom_bgs:
+ * Death Peak's summit's sky, the sun as the egg rises). Reflected into the margins, a wide view showed suns beside the
+ * sun; the room over it keeps its zoom out. */
+static void bg_zoomed(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
+    static uint16_t line_by[2][VIDEO_LINE_MAX];
+    static HdLine hd_by[2];
+    int m = e->margin, width = SCREEN_W + 2 * m;
+    uint16_t *line = line_by[e->id];
+    HdLine *lhd = hd ? &hd_by[e->id] : NULL;
+    /* k = num / den, the larger of the view's width and height against the screen's */
+    int num = width, den = SCREEN_W;
+    if ((SCREEN_H + 2 * e->rows) * SCREEN_W > width * SCREEN_H) num = SCREEN_H + 2 * e->rows, den = SCREEN_H;
+    int sy = SDL_clamp(SCREEN_H / 2 + (int)SDL_floorf((float)(y - SCREEN_H / 2) * den / num), 0, SCREEN_H - 1);
+    memset(line, 0, (size_t)width * sizeof *line);
+    if (lhd) memset(lhd->src, 0, (size_t)width * sizeof *lhd->src), memset(lhd->pal, 0, (size_t)width);
+    bg_text_cols(e, bg, sy, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, line, lhd);
+    for (int x = -m; x < SCREEN_W + m; x++) {
+        int sx = SDL_clamp(SCREEN_W / 2 + (int)SDL_floorf((float)(x - SCREEN_W / 2) * den / num), 0, SCREEN_W - 1);
+        out[m + x] = line[m + sx];
+        if (hd) hd->src[m + x] = lhd->src[m + sx], hd->pal[m + x] = lhd->pal[m + sx];
+    }
+}
+
 static void bg_omen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
     static uint16_t row_by[2][VIDEO_LINE_MAX];
     static HdLine row_hd_by[2];
@@ -1076,6 +1100,10 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         if (rest) bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
+    if (m && (e->zoom_bgs >> bg & 1)) {
+        if (rest) bg_zoomed(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
     if (m && (e->screen_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000 && !(steps & BG_UNPINNED)) {
         bg_text_steps(e, bg, y, dispcnt, out, hd, steps | BG_UNPINNED);
         if (rest) bg_screen(e, bg, y, dispcnt, cnt, out, hd);
@@ -1130,12 +1158,6 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         return;
     }
     if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
-    /* A 256-wide map reflected at the screen's sides (ws_mirror_bgs: Death Peak's summit's sky): its margins the
-     * screen's columns mirrored, as a 512-wide picture's are. */
-    if (m && ((pics & e->mirror_bg) >> bg & 1)) {
-        if (rest) picture_sides(e, bg, hofs, out, hd);
-        return;
-    }
     if (e->edge_bgs >> bg & 1) {
         if (!rest) return;
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
@@ -1163,6 +1185,10 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
     uint16_t cnt = reg16(e, 0x08 + 2 * bg), hofs = reg16(e, 0x10 + 4 * bg), vofs = reg16(e, 0x12 + 4 * bg);
     if (m && e->omen && bg && (cnt & 0xC000) == 0x4000) {
         bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
+        return;
+    }
+    if (m && (e->zoom_bgs >> bg & 1)) {
+        bg_zoomed(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
     if (m && (e->radial_bgs >> bg & 1) && bg && (cnt & 0xC000) == 0x4000) { /* the room's 512 x 256 maps */
@@ -1208,10 +1234,6 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         return;
     }
     bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
-    if (m && ((pics & e->mirror_bg) >> bg & 1)) { /* see bg_text_steps */
-        picture_sides(e, bg, hofs, out, hd);
-        return;
-    }
     if (e->edge_bgs >> bg & 1) {
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
          * the game zeroes the perspective of the lava (pa 0: one colour a line), which the margins showed beside it. */
@@ -2988,8 +3010,8 @@ static void engine_frame_start(Engine *e) {
             for (int bg = 0; bg < 4; bg++)
                 e->overlay_last[bg] = (int16_t)(e->margin && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
-            uint8_t forced = e->margin ? (uint8_t)ws_mirror_bgs() : 0; /* reflected whatever else (widescreen.c) */
-            e->mirror_bg |= forced, e->overlay_bgs &= (uint8_t)~forced, e->clip_bgs &= (uint8_t)~forced;
+            e->zoom_bgs = e->margin ? (uint8_t)ws_zoom_bgs() : 0; /* scaled whatever else (widescreen.c) */
+            e->mirror_bg &= (uint8_t)~e->zoom_bgs, e->overlay_bgs &= (uint8_t)~e->zoom_bgs, e->clip_bgs &= (uint8_t)~e->zoom_bgs;
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
             /* A clipped silhouette is fixed to the DS screen: the view's shift at a room's end (Prison Towers bridge,
              * aligned to the left border) moved it by that much, and its map showed wrapped until the game dropped it. */

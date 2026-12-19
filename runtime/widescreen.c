@@ -1053,8 +1053,8 @@ int ws_radial(WsRadial *r) {
 
 static int picture_bgs;
 int ws_picture_bgs(void) { return picture_bgs; }
-static int mirror_bgs; /* BGs reflected into the margins whatever else they are (Death Peak's summit's sky) */
-int ws_mirror_bgs(void) { return mirror_bgs; }
+static int zoom_bgs; /* BGs scaled to cover the view whatever else they are (Death Peak's summit's sky, video.c bg_zoomed) */
+int ws_zoom_bgs(void) { return zoom_bgs; }
 
 /* The BG is within a tile of the ring origin (column, row), both ways. */
 static int bg_near_at(int bg, int col, int row) {
@@ -2331,9 +2331,10 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     picture_bgs &= ~ws_hdma_bgs();
     /* Death Peak's summit (location 0x109): BG3, the sky, is a 256x512 map one screen wide, the night's dark red and,
      * as the egg rises and under the eclipse, the sun's picture in its lower half. Nothing drew it beside the screen,
-     * the margins black beside the red; reflected there, the sky goes on, though it is blended and has empty tiles
+     * the margins black beside the red. Scaled to cover the view (reflected, a wide view showed suns beside the sun),
+     * the sky goes on, though it is blended and has empty tiles
      * (an overlay, or a silhouette clipped to the screen, video.c) (#131). */
-    mirror_bgs = room_location() == 0x109 && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
+    zoom_bgs = room_location() == 0x109 && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
     view_bgs &= ~(pic1 << 3 | pic2);
     /* A layer drifting on its own may still go with the camera: the fog inside Arris Dome (2300 A.D.), BG0
      * following the room's scroll and a row every 8 frames off it. Left out of the shift for being off its
