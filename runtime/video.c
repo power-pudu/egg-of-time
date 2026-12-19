@@ -1114,7 +1114,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         if (rest) bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
-    if (m && (e->zoom_bgs >> bg & 1)) {
+    if (m && (e->zoom_bgs >> bg & 1) && !box_bg(e, bg)) { /* not a text box's BG0 */
         if (rest) bg_zoomed(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
@@ -1201,7 +1201,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         bg_omen(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
-    if (m && (e->zoom_bgs >> bg & 1)) {
+    if (m && (e->zoom_bgs >> bg & 1) && !box_bg(e, bg)) {
         bg_zoomed(e, bg, y, dispcnt, cnt, hofs, vofs, out, hd);
         return;
     }
@@ -3682,9 +3682,9 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                                                 : winout & 0x3F;
             ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
         }
-        /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon is WIN0 over the summit's sky (BG3 left
-         * out inside it), tested at the sky's pixel shown there; tested where drawn, the moon kept the DS size over a
-         * bigger sun (#131). */
+        /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon (BG0) shows only inside the sun's disc,
+         * the windows the HDMA shapes line by line, tested at the pixel shown there; tested where drawn, the scaled moon
+         * showed outside the sun, its edge a black arc under it (#131). */
         if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
             float k = zoomed_k(e);
             int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);
@@ -4595,9 +4595,9 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                                                     : winout & 0x3F;
                 ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
             }
-            /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon is WIN0 over the summit's sky (BG3 left
-             * out inside it), tested at the sky's pixel shown there; tested where drawn, the moon kept the DS size over a
-             * bigger sun (#131). */
+            /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon (BG0) shows only inside the sun's disc,
+             * the windows the HDMA shapes line by line, tested at the pixel shown there; tested where drawn, the scaled moon
+             * showed outside the sun, its edge a black arc under it (#131). */
             if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
                 float k = zoomed_k(e);
                 int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);

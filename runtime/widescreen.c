@@ -2335,6 +2335,9 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * the sky goes on, though it is blended and has empty tiles
      * (an overlay, or a silhouette clipped to the screen, video.c) (#131). */
     zoom_bgs = room_location() == 0x109 && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
+    /* The eclipse's moon is BG0 over it, a 256x512 map at priority 0 whose scroll moves the moon: scaled with the sky,
+     * or it stayed the DS size, small and low over the bigger sun. */
+    if (zoom_bgs && (io_get16(0x08) >> 14) == 2 && !(io_get16(0x08) & 3)) zoom_bgs |= 1;
     view_bgs &= ~(pic1 << 3 | pic2);
     /* A layer drifting on its own may still go with the camera: the fog inside Arris Dome (2300 A.D.), BG0
      * following the room's scroll and a row every 8 frames off it. Left out of the shift for being off its
