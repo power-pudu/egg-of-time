@@ -197,6 +197,7 @@ typedef struct Engine {
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint8_t zoom_bgs;        /* widescreen: text BGs whose screen picture is scaled to cover the view (bg_zoomed) */
+    uint8_t sky_lift; /* zoom out: BGs drawn from the view's top row (ws_sky_lift_bgs) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
     uint8_t free_bgs;        /* widescreen: BGs on a map of their own (ws_free_bgs), shown beside the room behind the edges */
     uint8_t stream_bgs;      /* widescreen: BGs whose ring rows past the screen are old (ws_streamed_bgs): the rows
@@ -581,6 +582,7 @@ static void bg_batch_run(const Engine *e) {
 /* Text BG bg's line y in columns x0..x1-1 (screen columns; out and hd by buffer column), in chunks (strips.h). */
 static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                          int x0, int x1, uint16_t *out, HdLine *hd) {
+    if (e->rows && (e->sky_lift >> bg & 1) && !(cnt & 0x4000) && cnt == e->frame_bg[bg][0]) vofs += (uint32_t)e->rows; /* ws_sky_lift_bgs: not a text box's map */
     x0 = SDL_max(x0, e->draw_x0), x1 = SDL_min(x1, e->draw_x1);
     if (x0 >= x1) return;
     BgColsJob j = {e, bg, y, dispcnt, hofs, vofs, cnt, out, hd};
@@ -3024,6 +3026,7 @@ static void engine_frame_start(Engine *e) {
             for (int bg = 0; bg < 4; bg++)
                 e->overlay_last[bg] = (int16_t)(e->margin && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
+            e->sky_lift = (uint8_t)ws_sky_lift_bgs();
             e->zoom_bgs = e->margin ? (uint8_t)ws_zoom_bgs() : 0; /* scaled whatever else (widescreen.c) */
             e->mirror_bg &= (uint8_t)~e->zoom_bgs, e->overlay_bgs &= (uint8_t)~e->zoom_bgs, e->clip_bgs &= (uint8_t)~e->zoom_bgs;
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;

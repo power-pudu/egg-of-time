@@ -1061,6 +1061,9 @@ static int zoom_bgs; /* BGs scaled to cover the view whatever else they are (Dea
 static int seen_room = -1, seen_pictures;
 int ws_seen_pictures(void) { return seen_pictures; }
 int ws_zoom_bgs(void) { return zoom_bgs; }
+/* Death Peak's summit after Crono's return (location 0x1ad): the sky (BG3) and the eclipse's moon (BG0) start at the
+ * view's top, not the screen's. Their maps hold nothing above the picture, a dark band over the sky (#131). */
+int ws_sky_lift_bgs(void) { return room_location() == 0x1ad ? 9 : 0; }
 
 /* The BG is within a tile of the ring origin (column, row), both ways. */
 static int bg_near_at(int bg, int col, int row) {
