@@ -4002,7 +4002,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
@@ -4396,7 +4396,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
