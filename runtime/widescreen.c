@@ -1054,6 +1054,11 @@ int ws_radial(WsRadial *r) {
 static int picture_bgs;
 int ws_picture_bgs(void) { return picture_bgs; }
 static int zoom_bgs; /* BGs scaled to cover the view whatever else they are (Death Peak's summit's sky, video.c bg_zoomed) */
+/* Pictures seen in this room not blended over it: reflected at the sides, so they stay reflected once blended (not an
+ * overlay, its edges stretched). Lavos's room (location 0x1a7): its water, BG3, loads reflected and is blended over
+ * the room once the party shows; stretched, the rows below the screen were streaks (#131). */
+static int seen_room = -1, seen_pictures;
+int ws_seen_pictures(void) { return seen_pictures; }
 int ws_zoom_bgs(void) { return zoom_bgs; }
 
 /* The BG is within a tile of the ring origin (column, row), both ways. */
@@ -2334,6 +2339,11 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * the margins black beside the red. Scaled to cover the view (reflected, a wide view showed suns beside the sun),
      * the sky goes on, though it is blended and has empty tiles
      * (an overlay, or a silhouette clipped to the screen, video.c) (#131). */
+    if (room_location() != seen_room) seen_room = room_location(), seen_pictures = 0;
+    {
+        uint16_t bld = io_get16(0x50);
+        seen_pictures |= picture_bgs & ~(((bld >> 6) & 3) == 1 ? bld & 0xF : 0);
+    }
     zoom_bgs = room_location() == 0x109 && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
     /* The eclipse's moon is BG0 over it, a 256x512 map at priority 0 whose scroll moves the moon: scaled with the sky,
      * or it stayed the DS size, small and low over the bigger sun. */

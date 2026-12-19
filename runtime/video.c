@@ -2994,7 +2994,7 @@ static void engine_frame_start(Engine *e) {
             if (e->margin) e->mirror_bg |= (uint8_t)ws_picture_bgs();
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
-            e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF) : 0;
+            e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF & ~ws_seen_pictures()) : 0;
             e->free_bgs = e->margin ? (uint8_t)ws_free_bgs() : 0;
             e->stream_bgs = e->margin ? (uint8_t)ws_streamed_bgs() : 0;
             e->clip_bgs = 0;
