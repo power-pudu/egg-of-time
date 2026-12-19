@@ -935,24 +935,34 @@ static void bg_radial_kept(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t 
  * first 8 columns hold other tiles, which the game hides with WIN0: its last 8 reflected, as the ship is the same on both
  * sides. */
 static int omen_sway(uint16_t hofs) { return ((hofs + 256) & 511) - 256; }
-/* A picture one screen big scaled about the screen's middle until it covers the view, columns and rows (ws_zoom_bgs:
- * Death Peak's summit's sky, the sun as the egg rises). Reflected into the margins, a wide view showed suns beside the
- * sun; the room over it keeps its zoom out. */
+/* Death Peak's summit's sky (ws_zoom_bgs): the sun and its glow, columns SUN_X0..SUN_X1 of the screen from its top row. */
+enum { SUN_X0 = 50, SUN_X1 = 181 };
+
+/* The screen's picture of one dimension (n pixels), scaled by k about its middle and reflected past its ends: the
+ * picture's pixel at view position v (screen coordinates). */
+static int zoomed_at(int v, int n, float k) {
+    int s = (int)SDL_floorf((float)n / 2 + ((float)v - (float)n / 2) / k);
+    s = ((s % (2 * n)) + 2 * n) % (2 * n);
+    return s < n ? s : 2 * n - 1 - s;
+}
+
+/* A picture one screen big (ws_zoom_bgs: Death Peak's summit's sky, the sun as the egg rises), scaled about the
+ * screen's middle and reflected past its sides. Reflected as it is, a wide view showed suns beside the sun; scaled to
+ * cover the view, the sun grew and its top was cut. The scale is the least that keeps the sun's flat top above the
+ * view and the reflections' suns beyond its sides (the left's nearer: SUN_X0 columns from the picture's side). */
 static void bg_zoomed(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
     static uint16_t line_by[2][VIDEO_LINE_MAX];
     static HdLine hd_by[2];
     int m = e->margin, width = SCREEN_W + 2 * m;
     uint16_t *line = line_by[e->id];
     HdLine *lhd = hd ? &hd_by[e->id] : NULL;
-    /* k = num / den, the larger of the view's width and height against the screen's */
-    int num = width, den = SCREEN_W;
-    if ((SCREEN_H + 2 * e->rows) * SCREEN_W > width * SCREEN_H) num = SCREEN_H + 2 * e->rows, den = SCREEN_H;
-    int sy = SDL_clamp(SCREEN_H / 2 + (int)SDL_floorf((float)(y - SCREEN_H / 2) * den / num), 0, SCREEN_H - 1);
+    float side = SDL_min((float)SCREEN_W / 2 + SUN_X0, (float)SCREEN_W * 3 / 2 - SUN_X1);
+    float k = SDL_max((float)(SCREEN_H / 2 + e->rows) / (SCREEN_H / 2), (float)(SCREEN_W / 2 + m) / side);
     memset(line, 0, (size_t)width * sizeof *line);
     if (lhd) memset(lhd->src, 0, (size_t)width * sizeof *lhd->src), memset(lhd->pal, 0, (size_t)width);
-    bg_text_cols(e, bg, sy, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, line, lhd);
+    bg_text_cols(e, bg, zoomed_at(y, SCREEN_H, k), dispcnt, cnt, hofs, vofs, 0, SCREEN_W, line, lhd);
     for (int x = -m; x < SCREEN_W + m; x++) {
-        int sx = SDL_clamp(SCREEN_W / 2 + (int)SDL_floorf((float)(x - SCREEN_W / 2) * den / num), 0, SCREEN_W - 1);
+        int sx = zoomed_at(x, SCREEN_W, k);
         out[m + x] = line[m + sx];
         if (hd) hd->src[m + x] = lhd->src[m + sx], hd->pal[m + x] = lhd->pal[m + sx];
     }
