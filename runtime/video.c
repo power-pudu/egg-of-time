@@ -3697,7 +3697,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                           : win1 && in_range(zy, w1v >> 8, w1v & 0xFF) && in_window(zx, zx, zh1, z1) ? (winin >> 8) & 0x3F
                           : winobj && o->win[x] ? (winout >> 8) & 0x3F
                                                 : winout & 0x3F;
-            ctl = (ctl & ~(uint32_t)e->zoom_bgs) | (zc & e->zoom_bgs);
+            ctl = (ctl & ~(uint32_t)(e->zoom_bgs | 0x20)) | (zc & (e->zoom_bgs | 0x20)); /* with the blending there (the sun's ring under the moon was tinted, #131) */
         }
         /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
          * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
@@ -4616,7 +4616,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                               : win1 && in_range(zy, w1v >> 8, w1v & 0xFF) && in_window(zx, zx, zh1, z1) ? (winin >> 8) & 0x3F
                               : winobj && o->win[x] ? (winout >> 8) & 0x3F
                                                     : winout & 0x3F;
-                ctl = (ctl & ~(uint32_t)e->zoom_bgs) | (zc & e->zoom_bgs);
+                ctl = (ctl & ~(uint32_t)(e->zoom_bgs | 0x20)) | (zc & (e->zoom_bgs | 0x20)); /* with the blending there (the sun's ring under the moon was tinted, #131) */
             }
             /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
              * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
