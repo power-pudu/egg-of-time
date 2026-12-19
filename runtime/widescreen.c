@@ -2599,11 +2599,6 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * them the view showed its rows cut or repeated. These rooms only. */
     int peak = room_location();
     int cap = steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104 || peak == 0x106) ? 224 : 0;
-    /* Death Peak's summit (location 0x109): as the egg rises, and as Crono comes back under the eclipse, BG3 is
-     * scrolled off its top to the sky's picture in the lower half of its 256x512 map, 192 rows of art (rows 256..447,
-     * the sun cut flat at its top). Zoomed out, the rows above it showed the map's other half, a dark band, and the
-     * eclipse's disc hung over it. The view is the DS screen's rows while the picture shows (#131). */
-    if (peak == 0x109 && (io_get16(0x1e) & 511)) cap = SCREEN_H;
     /* Lavos's room (location 0x1a7): after Death Peak, time frozen, the camera at 80 then 64, the water's maps end at
      * the screen's bottom (row 255) and the room's bounds start at row 48; nothing lies below them, the Steam release's
      * map included. Zoomed out past them, the ripple's last lines stretched down the view, then cut black. The view
