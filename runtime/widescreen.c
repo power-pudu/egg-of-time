@@ -2604,6 +2604,12 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * the sun cut flat at its top). Zoomed out, the rows above it showed the map's other half, a dark band, and the
      * eclipse's disc hung over it. The view is the DS screen's rows while the picture shows (#131). */
     if (peak == 0x109 && (io_get16(0x1e) & 511)) cap = SCREEN_H;
+    /* Lavos's room (location 0x1a7): after Death Peak, time frozen, the camera at 80 then 64, the water's maps end at
+     * the screen's bottom (row 255) and the room's bounds start at row 48; nothing lies below them, the Steam release's
+     * map included. Zoomed out past them, the ripple's last lines stretched down the view, then cut black. The view
+     * is 208 rows here: the screen and the 16 rows of the room above it at the camera's highest (#131). */
+    if (peak == 0x1a7) cap = SCREEN_H + 16;
+
     video_set_zoom_cap(cap);
     next_x = next_y = 0;
     int lo, hi;
@@ -2630,8 +2636,11 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
              * bottom) had a strip of the green backdrop under it (#117). Not the other way round: a room from the map's
              * top has leftover tiles in the rows under its bounds (locations 0x8, 0x71), and stays centred. */
             int at_bottom = !fills && shorter && at_hi && !at_lo;
+            /* From the screen's top (Lavos's spikes, from_top) as far as the room's rows go below: past them the view
+             * ends at the room's bottom and shows rows above (Lavos's room after Death Peak, the camera walked up to
+             * the water's last row at the screen's bottom: the view's rows under it were cut black, #131). */
             if (!fills) at_lo = at_hi = 1;
-            next_y = from_top ? sy + limit_rows : at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
+            next_y = from_top ? sy + SDL_min(limit_rows, hi - SCREEN_H - limit_rows) : at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
             short_room = ends_void && shorter;
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
