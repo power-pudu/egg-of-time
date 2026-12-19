@@ -3688,7 +3688,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon (BG0) shows only inside the sun's disc,
          * the windows the HDMA shapes line by line, tested at the pixel shown there; tested where drawn, the scaled moon
          * showed outside the sun, its edge a black arc under it (#131). */
-        if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
+        if (!ui_own && (!box || pass == 0) && e->zoom_bgs && (win0 || win1)) {
             float k = zoomed_k(e);
             int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);
             uint16_t zh0 = win_ext_on ? (uint16_t)win_lines[zy] : w0h, zh1 = win_ext_on ? (uint16_t)(win_lines[zy] >> 16) : w1h;
@@ -4607,7 +4607,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon (BG0) shows only inside the sun's disc,
              * the windows the HDMA shapes line by line, tested at the pixel shown there; tested where drawn, the scaled moon
              * showed outside the sun, its edge a black arc under it (#131). */
-            if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
+            if (!ui_own && (!box || pass == 0) && e->zoom_bgs && (win0 || win1)) {
                 float k = zoomed_k(e);
                 int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);
                 uint16_t zh0 = win_ext_on ? (uint16_t)win_lines[zy] : w0h, zh1 = win_ext_on ? (uint16_t)(win_lines[zy] >> 16) : w1h;
