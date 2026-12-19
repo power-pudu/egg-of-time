@@ -3345,6 +3345,12 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
         uint16_t bld = box ? e->frame_bld[0] : reg16(e, 0x50); /* as steam_line */
         if (hide && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             if (box) {
+                /* The room's line: its screen columns as the frame started (under), its margins the room's own map
+                 * there (bgline, bg_text_steps). Mirrored from the screen's columns alone, the margin's columns before
+                 * the edges lost the room's layer: the Millennial Fair's shade (BG0) left them brighter beside the
+                 * text box. */
+                memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
+                memcpy(under[bg] + m + SCREEN_W, bgline[bg] + m + SCREEN_W, (size_t)m * sizeof *under[bg]);
                 extend_into_edges(under[bg], NULL, edge, width);
                 memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
                 memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
@@ -3457,6 +3463,12 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
         uint16_t bld = box ? e->frame_bld[0] : reg16(e, 0x50);
         if (hide && !(e->free_bgs >> bg & 1) && (!box || (under_bgs >> bg & 1)) && (e->view_bgs >> bg & 1) && ((bld >> 6) & 3) == 1 && ((bld | bld >> 8) >> bg & 1)) {
             if (box) {
+                /* The room's line: its screen columns as the frame started (under), its margins the room's own map
+                 * there (bgline, bg_text_steps). Mirrored from the screen's columns alone, the margin's columns before
+                 * the edges lost the room's layer: the Millennial Fair's shade (BG0) left them brighter beside the
+                 * text box. */
+                memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
+                memcpy(under[bg] + m + SCREEN_W, bgline[bg] + m + SCREEN_W, (size_t)m * sizeof *under[bg]);
                 extend_into_edges(under[bg], NULL, edge, width);
                 memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
                 memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
