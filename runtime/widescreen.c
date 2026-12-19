@@ -1061,9 +1061,11 @@ static int zoom_bgs; /* BGs scaled to cover the view whatever else they are (Dea
 static int seen_room = -1, seen_pictures;
 int ws_seen_pictures(void) { return seen_pictures; }
 int ws_zoom_bgs(void) { return zoom_bgs; }
-/* Death Peak's summit after Crono's return (location 0x1ad): the sky (BG3) and the eclipse's moon (BG0) start at the
- * view's top, not the screen's. Their maps hold nothing above the picture, a dark band over the sky (#131). */
-int ws_sky_lift_bgs(void) { return room_location() == 0x1ad ? 9 : 0; }
+/* The scaled sky's sun and glow (zoom_bgs): its columns on the screen, from the screen's top row. */
+void ws_zoom_sun(int *x0, int *x1) {
+    int after = room_location() == 0x1ad; /* the eclipse after Crono's return */
+    *x0 = after ? 53 : 50, *x1 = after ? 185 : 181;
+}
 
 /* The BG is within a tile of the ring origin (column, row), both ways. */
 static int bg_near_at(int bg, int col, int row) {
@@ -2354,10 +2356,13 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         uint16_t bld = io_get16(0x50);
         seen_pictures |= picture_bgs & ~(((bld >> 6) & 3) == 1 ? bld & 0xF : 0);
     }
-    zoom_bgs = room_location() == 0x109 && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
-    /* The eclipse's moon is BG0 over it, a 256x512 map at priority 0 whose scroll moves the moon: scaled with the sky,
-     * or it stayed the DS size, small and low over the bigger sun. */
-    if (zoom_bgs && (io_get16(0x08) >> 14) == 2 && !(io_get16(0x08) & 3)) zoom_bgs |= 1;
+    /* After Crono's return (location 0x1ad) the summit's sky is the eclipse, its moon (BG0) at priority 3: scaled the
+     * same, its top was cut and its bottom ended in the map's dark rows, the sun beside it in the margins. */
+    int sky = room_location() == 0x109 || room_location() == 0x1ad;
+    zoom_bgs = sky && (io_get16(0x0e) >> 14) == 2 && !(io_get16(0x1c) & 0x1F8) ? 8 : 0;
+    /* The eclipse's moon is BG0 over it, a 256x512 map (at priority 0 as the egg rises) whose scroll moves the moon:
+     * scaled with the sky, or it stayed the DS size, small and low over the bigger sun. */
+    if (zoom_bgs && (io_get16(0x08) >> 14) == 2 && (room_location() == 0x1ad || !(io_get16(0x08) & 3))) zoom_bgs |= 1;
     view_bgs &= ~(pic1 << 3 | pic2);
     /* A layer drifting on its own may still go with the camera: the fog inside Arris Dome (2300 A.D.), BG0
      * following the room's scroll and a row every 8 frames off it. Left out of the shift for being off its

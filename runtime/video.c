@@ -197,7 +197,6 @@ typedef struct Engine {
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint8_t zoom_bgs;        /* widescreen: text BGs whose screen picture is scaled to cover the view (bg_zoomed) */
-    uint8_t sky_lift; /* zoom out: BGs drawn from the view's top row (ws_sky_lift_bgs) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
     uint8_t free_bgs;        /* widescreen: BGs on a map of their own (ws_free_bgs), shown beside the room behind the edges */
     uint8_t stream_bgs;      /* widescreen: BGs whose ring rows past the screen are old (ws_streamed_bgs): the rows
@@ -582,7 +581,6 @@ static void bg_batch_run(const Engine *e) {
 /* Text BG bg's line y in columns x0..x1-1 (screen columns; out and hd by buffer column), in chunks (strips.h). */
 static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                          int x0, int x1, uint16_t *out, HdLine *hd) {
-    if (e->rows && (e->sky_lift >> bg & 1) && !(cnt & 0x4000) && cnt == e->frame_bg[bg][0]) vofs += (uint32_t)e->rows; /* ws_sky_lift_bgs: not a text box's map */
     x0 = SDL_max(x0, e->draw_x0), x1 = SDL_min(x1, e->draw_x1);
     if (x0 >= x1) return;
     BgColsJob j = {e, bg, y, dispcnt, hofs, vofs, cnt, out, hd};
@@ -937,8 +935,6 @@ static void bg_radial_kept(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t 
  * first 8 columns hold other tiles, which the game hides with WIN0: its last 8 reflected, as the ship is the same on both
  * sides. */
 static int omen_sway(uint16_t hofs) { return ((hofs + 256) & 511) - 256; }
-/* Death Peak's summit's sky (ws_zoom_bgs): the sun and its glow, columns SUN_X0..SUN_X1 of the screen from its top row. */
-enum { SUN_X0 = 50, SUN_X1 = 181 };
 
 /* The screen's picture of one dimension (n pixels), scaled by k about its middle and reflected past its ends: the
  * picture's pixel at view position v (screen coordinates). */
@@ -951,9 +947,11 @@ static int zoomed_at(int v, int n, float k) {
 /* A picture one screen big (ws_zoom_bgs: Death Peak's summit's sky, the sun as the egg rises), scaled about the
  * screen's middle and reflected past its sides. Reflected as it is, a wide view showed suns beside the sun; scaled to
  * cover the view, the sun grew and its top was cut. The scale is the least that keeps the sun's flat top above the
- * view and the reflections' suns beyond its sides (the left's nearer: SUN_X0 columns from the picture's side). */
+ * view and the reflections' suns beyond its sides (the nearer side's). */
 static float zoomed_k(const Engine *e) {
-    float side = SDL_min((float)SCREEN_W / 2 + SUN_X0, (float)SCREEN_W * 3 / 2 - SUN_X1);
+    int x0, x1; /* the sun and its glow, those columns of the screen from its top row (ws_zoom_sun) */
+    ws_zoom_sun(&x0, &x1);
+    float side = SDL_min((float)SCREEN_W / 2 + x0, (float)SCREEN_W * 3 / 2 - x1);
     return SDL_max((float)(SCREEN_H / 2 + e->rows) / (SCREEN_H / 2), (float)(SCREEN_W / 2 + e->margin) / side);
 }
 
@@ -1174,14 +1172,6 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         return;
     }
     if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
-    /* A sky drawn from the view's top (ws_sky_lift_bgs) is reflected at the sides on every line: on a text box's lines
-     * nothing else drew them, and the dark layer under it (the moon's map, BG0) showed in black blocks beside the box. */
-    if (m && (e->sky_lift >> bg & 1) && cnt == e->frame_bg[bg][0] && !(hofs & 0x1F8)) {
-        if (!rest) return;
-        for (int x = -m; x < 0; x++) copy_col(out, hd, m + x, m - 1 - x);
-        for (int x = SCREEN_W; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + 2 * SCREEN_W - 1 - x);
-        return;
-    }
     if (e->edge_bgs >> bg & 1) {
         if (!rest) return;
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
@@ -3034,7 +3024,6 @@ static void engine_frame_start(Engine *e) {
             for (int bg = 0; bg < 4; bg++)
                 e->overlay_last[bg] = (int16_t)(e->margin && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
-            e->sky_lift = (uint8_t)ws_sky_lift_bgs();
             e->zoom_bgs = e->margin ? (uint8_t)ws_zoom_bgs() : 0; /* scaled whatever else (widescreen.c) */
             e->mirror_bg &= (uint8_t)~e->zoom_bgs, e->overlay_bgs &= (uint8_t)~e->zoom_bgs, e->clip_bgs &= (uint8_t)~e->zoom_bgs;
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
@@ -3188,7 +3177,7 @@ static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_
     if (e->omen || !win || ss_in_extras() || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
     /* Nor a picture scaled to the view (bg_zoomed): a line of it with nothing on it is empty. The eclipse's moon (BG0)
      * was filled there from its rows beside it, a black strip across the sun (#131). */
-    if ((e->zoom_bgs | e->sky_lift) >> bg & 1) return; /* nor a sky from the view's top (ws_sky_lift_bgs), reflected */
+    if (e->zoom_bgs >> bg & 1) return;
     if ((dispcnt & 7) >= (bg == 3 ? 1u : bg == 2 ? 2u : 6u)) return; /* text BGs only */
     int all = y >= 0 && y < SCREEN_H, any = 0;
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
@@ -4013,7 +4002,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | e->sky_lift | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
@@ -4407,7 +4396,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | e->sky_lift | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;

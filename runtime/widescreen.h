@@ -40,7 +40,7 @@ int ws_world_sprite_limit(int rows);
  * repeated); 0 elsewhere. */
 int ws_seen_pictures(void); /* pictures seen in this room not blended over it: reflected, never an overlay */
 int ws_zoom_bgs(void);
-int ws_sky_lift_bgs(void); /* BGs drawn from the view's top row instead of the screen's (zoom out) */ /* BGs scaled to cover the view whatever else they are */
+void ws_zoom_sun(int *x0, int *x1); /* the scaled sky's sun: its screen columns */ /* BGs scaled to cover the view whatever else they are */
 int ws_room_span(int *x0, int *x1);
 /* The columns the view shows of the room: its own, with the Steam release's edges beside them while they are drawn
  * (steam: Import extended maps on, in ws_fill_margins). */
