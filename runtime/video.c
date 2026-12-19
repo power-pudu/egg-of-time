@@ -2859,6 +2859,21 @@ static inline int in_window(int sx, int wx, uint16_t h, const int16_t *ext) {
     return ext && ext[0] <= ext[1] ? sx >= ext[0] && sx < ext[1] : in_range(wx, h >> 8, h & 0xFF);
 }
 
+/* The windows as the frame started (frame_win) at screen column vx (vwx: it clamped to the screen) of line wy: the
+ * room's own, as its layers, priorities and blending are kept in the margins beside a text box (margin_bg). objwin:
+ * the sprite window's pixel there. */
+static uint32_t frame_win_ctl(const Engine *e, int wy, int vx, int vwx, int objwin) {
+    const uint16_t *fw = e->frame_win;
+    int w0 = fw[0] & 0x2000, w1 = fw[0] & 0x4000, wo = fw[0] & 0x8000;
+    if (!(w0 || w1 || wo)) return 0x3F;
+    uint16_t h0 = fw[3], h1 = fw[4];
+    const int16_t *x0 = NULL, *x1 = NULL;
+    if (win_ext_on && wy >= 0 && wy < SCREEN_H) h0 = (uint16_t)win_lines[wy], h1 = (uint16_t)(win_lines[wy] >> 16), x0 = win_ext[wy][0], x1 = win_ext[wy][1];
+    if (w0 && in_win_v(wy, fw[5]) && in_window(vx, vwx, h0, x0)) return fw[1] & 0x3F;
+    if (w1 && in_win_v(wy, fw[6]) && in_window(vx, vwx, h1, x1)) return (fw[1] >> 8) & 0x3F;
+    return wo && objwin ? (fw[2] >> 8) & 0x3F : fw[2] & 0x3F;
+}
+
 static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
     uint32_t r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
     if (mmode == 1) { r += ((255 - r) * f) >> 4; g += ((255 - g) * f) >> 4; b += ((255 - b) * f) >> 4; }
@@ -3549,6 +3564,7 @@ typedef struct MixCtx {
     int is3d;
     int evy;
     int margin_kept;
+    int wy;
     int own_bgs;
     const uint8_t *edge; /* steam_edge, NULL without margins */
     uint16_t w0v;
@@ -3608,6 +3624,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
     int is3d = c->is3d;
     int evy = c->evy;
     int margin_kept = c->margin_kept;
+    int wy = c->wy;
     int own_bgs = c->own_bgs;
     const uint8_t *edge = c->edge;
     uint16_t w0v = c->w0v;
@@ -3686,6 +3703,11 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
          * WIN0 (BG2 left out inside it): an octagon from the middle out to the whole screen, a diamond in to it.
          * Tested where they are drawn, the window carried on beyond the screen as its own shape, a ring cutting
          * across the stretched rays. */
+        /* Beside a text box with no room layer under it (zoom out off, the camera still), the margins show the room's
+         * layers as the frame started (margin_bg), and its windows with them. With the box's lines', Mountain of Woe's
+         * BG3, which the room's windows leave out, showed beside the box under the fog (BG0), drawn solid, its blending's
+         * second layer not there (#87). */
+        if (!ui_own && !box && pass != 2 && margin_kept && x - m != wx) ctl = frame_win_ctl(e, wy, vx, vwx, o->win[x]);
         if (!ui_own && !box && e->radial_bgs && win_ext_on && (win0 || win1)) {
             int rx, ry;
             radial_point(e, -1, x - m, y, &rx, &ry);
@@ -4181,7 +4203,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         int line_side = (!pass && box) || !on_screen;
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
-        MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
+        MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .wy = wy, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
         int mx0 = e->draw_x0 + m, mx1 = e->draw_x1 + m;
         /* The party layer is transparent but where a party sprite shows (with no text box's still pixels on it): the
          * columns from the line's first party pixel to its last are mixed, the rest cleared. Mixed whole, the glide
@@ -4605,7 +4627,12 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
              * WIN0 (BG2 left out inside it): an octagon from the middle out to the whole screen, a diamond in to it.
              * Tested where they are drawn, the window carried on beyond the screen as its own shape, a ring cutting
              * across the stretched rays. */
-            if (!ui_own && !box && e->radial_bgs && win_ext_on && (win0 || win1)) {
+            /* Beside a text box with no room layer under it (zoom out off, the camera still), the margins show the room's
+         * layers as the frame started (margin_bg), and its windows with them. With the box's lines', Mountain of Woe's
+         * BG3, which the room's windows leave out, showed beside the box under the fog (BG0), drawn solid, its blending's
+         * second layer not there (#87). */
+        if (!ui_own && !box && pass != 2 && margin_kept && x - m != wx) ctl = frame_win_ctl(e, wy, vx, vwx, o->win[x]);
+        if (!ui_own && !box && e->radial_bgs && win_ext_on && (win0 || win1)) {
                 int rx, ry;
                 radial_point(e, -1, x - m, y, &rx, &ry);
                 int wl = SDL_clamp(ry, 0, SCREEN_H - 1), rwx = SDL_clamp(rx, 0, SCREEN_W - 1);
