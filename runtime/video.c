@@ -1174,6 +1174,14 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         return;
     }
     if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
+    /* A sky drawn from the view's top (ws_sky_lift_bgs) is reflected at the sides on every line: on a text box's lines
+     * nothing else drew them, and the dark layer under it (the moon's map, BG0) showed in black blocks beside the box. */
+    if (m && (e->sky_lift >> bg & 1) && cnt == e->frame_bg[bg][0] && !(hofs & 0x1F8)) {
+        if (!rest) return;
+        for (int x = -m; x < 0; x++) copy_col(out, hd, m + x, m - 1 - x);
+        for (int x = SCREEN_W; x < SCREEN_W + m; x++) copy_col(out, hd, m + x, m + 2 * SCREEN_W - 1 - x);
+        return;
+    }
     if (e->edge_bgs >> bg & 1) {
         if (!rest) return;
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
@@ -3180,7 +3188,7 @@ static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_
     if (e->omen || !win || ss_in_extras() || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
     /* Nor a picture scaled to the view (bg_zoomed): a line of it with nothing on it is empty. The eclipse's moon (BG0)
      * was filled there from its rows beside it, a black strip across the sun (#131). */
-    if (e->zoom_bgs >> bg & 1) return;
+    if ((e->zoom_bgs | e->sky_lift) >> bg & 1) return; /* nor a sky from the view's top (ws_sky_lift_bgs), reflected */
     if ((dispcnt & 7) >= (bg == 3 ? 1u : bg == 2 ? 2u : 6u)) return; /* text BGs only */
     int all = y >= 0 && y < SCREEN_H, any = 0;
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
@@ -4005,7 +4013,7 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | e->sky_lift | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
@@ -4399,7 +4407,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         /* A box's BG kept as the frame started is a one-tile overlay there (frame_solid: the blue of the pendant's glow
          * over the Zeal palace's Mammon Machine room, BG0) as on the room's lines: not hidden beside the room. */
         int margin_bgs = (margin_bg(e, 0) ? 1 : 0) | (margin_bg(e, 1) ? 2 : 0);
-        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
+        if (m) steam_line_ref(e, y, dispcnt, bgline, bghd, enabled, e->repeat_bgs | e->drift_bgs | own_bgs | e->solid_bgs | e->radial_bgs | e->radial_kept | e->overlay_bgs | e->zoom_bgs | e->sky_lift | pictures_behind(e) | (margin_bgs & e->frame_solid), under, box);
         if (enabled[1]) grate_line(e, y, bgline[1], hd_on ? &bghd[1] : NULL);
         for (int bg = 0; bg < 2; bg++) { /* the margins: the layer's own line there, the frame's layer with the room's edges on it */
             if (!(box >> bg & 1)) continue;
