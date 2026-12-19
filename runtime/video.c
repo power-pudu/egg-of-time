@@ -3175,6 +3175,9 @@ static void fill_bg(Engine *e, int bg, int y, int row, uint32_t dispcnt, uint16_
     int m = e->margin, x0 = m, x1 = m + SCREEN_W;
     uint32_t win = dispcnt & 0x6000, in = (uint32_t)reg16(e, 0x48) | reg16(e, 0x48) >> 8;
     if (e->omen || !win || ss_in_extras() || (reg16(e, 0x4A) >> bg & 1) || !(in >> bg & 1)) return;
+    /* Nor a picture scaled to the view (bg_zoomed): a line of it with nothing on it is empty. The eclipse's moon (BG0)
+     * was filled there from its rows beside it, a black strip across the sun (#131). */
+    if (e->zoom_bgs >> bg & 1) return;
     if ((dispcnt & 7) >= (bg == 3 ? 1u : bg == 2 ? 2u : 6u)) return; /* text BGs only */
     int all = y >= 0 && y < SCREEN_H, any = 0;
     for (int x = x0; x < x1; x++) all &= (line[x] & OPAQUE) != 0, any |= (line[x] & OPAQUE) != 0;
