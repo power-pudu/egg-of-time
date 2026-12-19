@@ -3995,7 +3995,10 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
             memset(under[bg], 0, (size_t)width * sizeof *under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            if (frame_shown(e, bg)) bg_text_cols(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
+            /* A picture scaled to the view (bg_zoomed) scaled there too: drawn as the DS has it, the eclipse's moon (BG0)
+             * hung below the text box after Crono's return (#131). */
+            if (frame_shown(e, bg) && (e->zoom_bgs >> bg & 1)) bg_zoomed(e, bg, y, dispcnt, f[0], scroll[0], scroll[1], under[bg], NULL);
+            else if (frame_shown(e, bg)) bg_text_cols(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
@@ -4389,7 +4392,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             const uint16_t *f = e->frame_bg[bg], *scroll = room_scroll(e, bg, y);
             memset(under[bg], 0, sizeof under[bg]);
             int uy = (e->frame_solid >> bg & 1) && !on_screen ? y & 7 : y; /* a one-tile overlay: as bg_text has it */
-            if (frame_shown(e, bg)) bg_text_cols_ref(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
+            /* A picture scaled to the view (bg_zoomed) scaled there too: drawn as the DS has it, the eclipse's moon (BG0)
+             * hung below the text box after Crono's return (#131). */
+            if (frame_shown(e, bg) && (e->zoom_bgs >> bg & 1)) bg_zoomed(e, bg, y, dispcnt, f[0], scroll[0], scroll[1], under[bg], NULL);
+            else if (frame_shown(e, bg)) bg_text_cols_ref(e, bg, uy, dispcnt, f[0], scroll[0], scroll[1], 0, SCREEN_W, under[bg], NULL);
             box |= 1 << bg;
         }
         /* The room's edges, beside the room on the screen's columns too where the box's BGs show the room (under). */
