@@ -1130,6 +1130,12 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
         return;
     }
     if (cols) bg_text_cols(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
+    /* A 256-wide map reflected at the screen's sides (ws_mirror_bgs: Death Peak's summit's sky): its margins the
+     * screen's columns mirrored, as a 512-wide picture's are. */
+    if (m && ((pics & e->mirror_bg) >> bg & 1)) {
+        if (rest) picture_sides(e, bg, hofs, out, hd);
+        return;
+    }
     if (e->edge_bgs >> bg & 1) {
         if (!rest) return;
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
@@ -1202,6 +1208,10 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
         return;
     }
     bg_text_cols_ref(e, bg, y, dispcnt, cnt, hofs, vofs, 0, SCREEN_W, out, hd);
+    if (m && ((pics & e->mirror_bg) >> bg & 1)) { /* see bg_text_steps */
+        picture_sides(e, bg, hofs, out, hd);
+        return;
+    }
     if (e->edge_bgs >> bg & 1) {
         /* The Epoch's cockpit over the lava: its dashboard, a 256-wide picture, goes on as its side columns. Beneath it
          * the game zeroes the perspective of the lava (pa 0: one colour a line), which the margins showed beside it. */
@@ -2978,6 +2988,8 @@ static void engine_frame_start(Engine *e) {
             for (int bg = 0; bg < 4; bg++)
                 e->overlay_last[bg] = (int16_t)(e->margin && (e->overlay_bgs >> bg & 1) ? overlay_end(e, bg, dispcnt) : 0);
             e->mirror_bg &= (uint8_t)~(e->overlay_bgs | e->clip_bgs);
+            uint8_t forced = e->margin ? (uint8_t)ws_mirror_bgs() : 0; /* reflected whatever else (widescreen.c) */
+            e->mirror_bg |= forced, e->overlay_bgs &= (uint8_t)~forced, e->clip_bgs &= (uint8_t)~forced;
             e->repeat_bgs &= (uint8_t)~e->clip_bgs;
             /* A clipped silhouette is fixed to the DS screen: the view's shift at a room's end (Prison Towers bridge,
              * aligned to the left border) moved it by that much, and its map showed wrapped until the game dropped it. */
