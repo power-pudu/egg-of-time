@@ -704,6 +704,7 @@ int ws_room_span(int *x0, int *x1) {
 }
 
 int ws_view_span(int *x0, int *x1) {
+    if (room_location() == 0x1a7) return 0; /* reflected at the sides instead (see picture_bgs) */
     if (!ws_room_span(x0, x1)) return 0;
     if (steam_ready) { /* the room and its edges */
         int a, b, view = room_view(0);
@@ -2339,6 +2340,12 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * the margins black beside the red. Scaled to cover the view (reflected, a wide view showed suns beside the sun),
      * the sky goes on, though it is blended and has empty tiles
      * (an overlay, or a silhouette clipped to the screen, video.c) (#131). */
+    /* Lavos's room in the flashback (location 0x1a7): a room as wide as the screen, with nothing beside it in the DS or
+     * the Steam maps. Every layer is reflected at the sides there, the room unclipped, so the view has no black
+     * borders (#131). */
+    if (room_location() == 0x1a7)
+        for (int bg = 0; bg < 4; bg++)
+            if ((io_get16(0x00) >> (8 + bg) & 1) && !(io_get16(0x10 + 4 * bg) & 0x1F8)) picture_bgs |= 1 << bg;
     if (room_location() != seen_room) seen_room = room_location(), seen_pictures = 0;
     {
         uint16_t bld = io_get16(0x50);
