@@ -950,18 +950,14 @@ static int zoomed_at(int v, int n, float k) {
  * screen's middle and reflected past its sides. Reflected as it is, a wide view showed suns beside the sun; scaled to
  * cover the view, the sun grew and its top was cut. The scale is the least that keeps the sun's flat top above the
  * view and the reflections' suns beyond its sides (the left's nearer: SUN_X0 columns from the picture's side). */
-static float zoomed_k(const Engine *e) {
-    float side = SDL_min((float)SCREEN_W / 2 + SUN_X0, (float)SCREEN_W * 3 / 2 - SUN_X1);
-    return SDL_max((float)(SCREEN_H / 2 + e->rows) / (SCREEN_H / 2), (float)(SCREEN_W / 2 + e->margin) / side);
-}
-
 static void bg_zoomed(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
     static uint16_t line_by[2][VIDEO_LINE_MAX];
     static HdLine hd_by[2];
     int m = e->margin, width = SCREEN_W + 2 * m;
     uint16_t *line = line_by[e->id];
     HdLine *lhd = hd ? &hd_by[e->id] : NULL;
-    float k = zoomed_k(e);
+    float side = SDL_min((float)SCREEN_W / 2 + SUN_X0, (float)SCREEN_W * 3 / 2 - SUN_X1);
+    float k = SDL_max((float)(SCREEN_H / 2 + e->rows) / (SCREEN_H / 2), (float)(SCREEN_W / 2 + m) / side);
     memset(line, 0, (size_t)width * sizeof *line);
     if (lhd) memset(lhd->src, 0, (size_t)width * sizeof *lhd->src), memset(lhd->pal, 0, (size_t)width);
     bg_text_cols(e, bg, zoomed_at(y, SCREEN_H, k), dispcnt, cnt, hofs, vofs, 0, SCREEN_W, line, lhd);
@@ -3682,20 +3678,6 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                                                 : winout & 0x3F;
             ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
         }
-        /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon is WIN0 over the summit's sky (BG3 left
-         * out inside it), tested at the sky's pixel shown there; tested where drawn, the moon kept the DS size over a
-         * bigger sun (#131). */
-        if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
-            float k = zoomed_k(e);
-            int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);
-            uint16_t zh0 = win_ext_on ? (uint16_t)win_lines[zy] : w0h, zh1 = win_ext_on ? (uint16_t)(win_lines[zy] >> 16) : w1h;
-            const int16_t *z0 = win_ext_on ? win_ext[zy][0] : NULL, *z1 = win_ext_on ? win_ext[zy][1] : NULL;
-            uint32_t zc = win0 && in_range(zy, w0v >> 8, w0v & 0xFF) && in_window(zx, zx, zh0, z0) ? winin & 0x3F
-                          : win1 && in_range(zy, w1v >> 8, w1v & 0xFF) && in_window(zx, zx, zh1, z1) ? (winin >> 8) & 0x3F
-                          : winobj && o->win[x] ? (winout >> 8) & 0x3F
-                                                : winout & 0x3F;
-            ctl = (ctl & ~(uint32_t)e->zoom_bgs) | (zc & e->zoom_bgs);
-        }
         /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
          * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
         /* Not on a text box's lines, where BG0 is the box's text: over the fog of the 2300 A.D. domes it went with the
@@ -4594,20 +4576,6 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                               : winobj && o->win[x] ? (winout >> 8) & 0x3F
                                                     : winout & 0x3F;
                 ctl = (ctl & ~(uint32_t)e->radial_bgs) | (rc & e->radial_bgs);
-            }
-            /* So does a picture scaled to the view (bg_zoomed): the eclipse's moon is WIN0 over the summit's sky (BG3 left
-             * out inside it), tested at the sky's pixel shown there; tested where drawn, the moon kept the DS size over a
-             * bigger sun (#131). */
-            if (!ui_own && !box && e->zoom_bgs && (win0 || win1)) {
-                float k = zoomed_k(e);
-                int zx = zoomed_at(x - m, SCREEN_W, k), zy = zoomed_at(y, SCREEN_H, k);
-                uint16_t zh0 = win_ext_on ? (uint16_t)win_lines[zy] : w0h, zh1 = win_ext_on ? (uint16_t)(win_lines[zy] >> 16) : w1h;
-                const int16_t *z0 = win_ext_on ? win_ext[zy][0] : NULL, *z1 = win_ext_on ? win_ext[zy][1] : NULL;
-                uint32_t zc = win0 && in_range(zy, w0v >> 8, w0v & 0xFF) && in_window(zx, zx, zh0, z0) ? winin & 0x3F
-                              : win1 && in_range(zy, w1v >> 8, w1v & 0xFF) && in_window(zx, zx, zh1, z1) ? (winin >> 8) & 0x3F
-                              : winobj && o->win[x] ? (winout >> 8) & 0x3F
-                                                    : winout & 0x3F;
-                ctl = (ctl & ~(uint32_t)e->zoom_bgs) | (zc & e->zoom_bgs);
             }
             /* The world map's clouds (BG0), a layer of their own: taken whole, whatever sprite, window or blend is over them
              * (a place name's window cut them along its box), and the picture, party and UI layers drawn without them. */
