@@ -1,10 +1,10 @@
 # Egg of Time
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/powerpudu)
-[![Get it on RecompStore](https://recompstore.com/assets/press/badge-dark.svg)](https://recompstore.com/)
+<a href="https://recomplauncher.com/game/egg-of-time"><img alt="Get it on RecompStore" src="https://recompstore.com/assets/press/badge-dark.svg" height="30"></a>
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/943-chrono-trigger/)
 
-**A native PC port of *Chrono Trigger* for Nintendo DS**, for Windows, Linux and macOS.
+**A native PC port of *Chrono Trigger* DS**, for Windows, Linux, macOS and Android.
 
 Egg of Time is not an emulator. It is a **static recompilation**: every function of the game's code is translated
 into C and compiled into a native program, with a small runtime standing in for the DS hardware. You get the DS
@@ -28,6 +28,12 @@ and mods.
 ## Save Editor
 
 To edit your in-game saves (`rom\CT.sav`), use **[EoT Save Editor](https://github.com/power-pudu/eot-save-editor)**.
+
+## Easiest: RecompLauncher
+
+Install Egg of Time from **[RecompLauncher](https://recomplauncher.com/game/egg-of-time)**, pick your
+*Chrono Trigger* ROM when it asks for your copy of the game, and press Play. The launcher checks the ROM, keeps
+the game up to date, shows the settings on the game's page, and backs up your saves.
 
 ## Playing on Windows
 
@@ -100,9 +106,24 @@ Apple Silicon Macs, macOS 13 or newer. Tested on a real Mac: the first-start bui
 > is done. Later starts are quick.
 
 Your ROM, game build, saves, settings and mods go in `~/Library/Application Support/EggOfTime/`. To use
-your Steam copy of the game, see [Your Steam copy on a Mac or phone](#your-steam-copy-on-a-mac-or-phone).
+your Steam copy of the game, see [Your Steam copy on a Mac or Android device](#your-steam-copy-on-a-mac-or-android-device).
 
-## Your Steam copy on a Mac or phone
+## Playing on Android
+
+The game code is built on the device itself from your ROM, so the APK is all you need: no PC
+step.
+
+1. Download the latest `EggOfTime-<version>-android.apk` from the
+   [Releases page](https://github.com/power-pudu/egg-of-time/releases) and install it (allow installs from your
+   browser or file manager when Android asks).
+2. Open it, give it access to files when it asks, choose your ROM, and wait for the first-start build (a few
+   seconds on a recent device).
+
+Your ROM, game build, saves, settings and mods go in the `EggOfTime` folder of the device's storage. Play by touch
+with the on-screen pad, which hides itself once a gamepad is used. Layout offers Portrait, and a second screen (a
+TV, or the bottom screen of a dual-screen handheld) is set in System Settings > Second display.
+
+## Your Steam copy on a Mac or Android device
 
 The Steam release is for Windows only, but its files work everywhere. Copy these from the game's folder on your PC
 (Steam > Chrono Trigger > Manage > Browse local files) into one folder:
@@ -113,7 +134,7 @@ The Steam release is for Windows only, but its files work everywhere. Copy these
 Then:
 
 - **macOS**: choose that folder in System Settings > Connect Steam version > Steam version path.
-- **Android**: put the files in `EggOfTime/steam` on the phone, and the game finds them when it starts. Or keep them in
+- **Android**: put the files in `EggOfTime/steam` on the device, and the game finds them when it starts. Or keep them in
   a folder of their own anywhere else, and choose it in System Settings > Steam version > Steam version path (Android
   does not let apps have the Download folder itself, only one inside it).
 
@@ -276,7 +297,7 @@ mutes everything but the music while fast forwarding, sparing you the sped-up so
 ### Auto Battle
 
 As in the Steam release, press **X** (the S key, or the gamepad's north button) in a battle to turn Auto Battle on or
-off; on a phone, in a DS-mode battle, tap the **AUTO** button above the party's HP/MP panels (framed in teal while it
+off; on Android, in a DS-mode battle, tap the **AUTO** button above the party's HP/MP panels (framed in teal while it
 is on; Classic battles use the virtual pad's X). While it is on, every party member whose turn comes attacks, at the
 target the game picks first, and the battle runs at 2x speed. It only ever uses Attack: a tech or item list left open
 is closed. It stays on from battle to battle until it is turned off, and works in both Game Modes (Classic and DS).
