@@ -943,6 +943,24 @@ void st_safe_point(CPU *cpu) {
 
 const char *st_served(void) { return applied; }
 
+int st_line(const char *base, int line, char *out, size_t cap) {
+    static struct { char lang[16], base[32]; Lines l; int ok; } cache[4]; /* a few files of the language served */
+    static int next;
+    out[0] = 0;
+    if (!applied[0] || line < 0) return 0;
+    int i = 0;
+    while (i < 4 && (strcmp(cache[i].lang, applied) || strcmp(cache[i].base, base))) i++;
+    if (i == 4) {
+        i = next, next = (next + 1) % 4;
+        lines_free(&cache[i].l);
+        snprintf(cache[i].lang, sizeof cache[i].lang, "%s", applied), snprintf(cache[i].base, sizeof cache[i].base, "%s", base);
+        cache[i].ok = lines_read(applied, base, &cache[i].l);
+    }
+    if (!cache[i].ok || line >= cache[i].l.count) return 0;
+    snprintf(out, cap, "%s", cache[i].l.at[line]);
+    return 1;
+}
+
 const uint8_t *st_file_bytes(const char *path, uint32_t *size) {
     list_files();
     uint32_t fat = le32(rt_rom.data + 0x48);

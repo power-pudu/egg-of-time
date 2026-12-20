@@ -202,6 +202,8 @@ static Setting settings[SET_COUNT] = {
     [SET_SKIP_MOVIE] = {"skipintro", "Skip intro movie", 2, 0, onoff_names, onoff_labels},
     /* The resume point (resume.c): Off writes none and asks nothing at the start; one already written stays. */
     [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
+    /* The game shown in Discord with the area, era and party (discord_presence.c). */
+    [SET_DISCORD] = {"discord", "Discord status", 2, 1, onoff_names, onoff_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
@@ -1773,6 +1775,7 @@ int display_setting_shown(int id) {
     switch (id) {
     case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
 #ifdef __ANDROID__
+    case SET_DISCORD: return 0; /* no Discord app pipe to reach */
     case SET_WINDOW: return 0; /* always full screen (apply_window_mode) */
     case SET_SECOND: return 1; /* the activity's second display (EggActivity), no window of its own */
 #endif

@@ -24,6 +24,10 @@ void st_safe_point(struct CPU *cpu);
 void st_power_on(void);
 /* The Steam language served (a code of the copy's Localize folders), "" the game's own text. */
 const char *st_served(void);
+/* Line `line` of the Steam copy's Localize/<language served>/msg/<base>.txt (map, menu, player...), as the copy has it
+ * (UTF-8, tags such as <NAME_CRO> and the \ line break kept), its key left out; 0 and "" with no Steam language served.
+ * Game thread. The last few files read are kept. */
+int st_line(const char *base, int line, char *out, size_t cap);
 /* The bytes text file `path` (msg/big/mesk3.msg...) serves now, the language's or the ROM's; NULL if none. Game thread,
  * or before the game starts. */
 const uint8_t *st_file_bytes(const char *path, uint32_t *size);

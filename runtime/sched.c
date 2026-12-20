@@ -14,6 +14,8 @@
 #include "local_achievements.h"
 #include "rt.h"
 #include "single_screen.h"
+#include "discord_presence.h"
+#include "discord_presence.h"
 #include "steam_presence.h"
 #include "steam_text.h"
 #include "strips.h"
@@ -120,6 +122,7 @@ static void video_line_start(uint64_t abs_line) {
         video_end_frame();
         cheevos_frame();
         sp_frame();
+        dp_frame();
         st_frame();
         la_frame();
         cheats_frame();
