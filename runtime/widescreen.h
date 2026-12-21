@@ -70,6 +70,8 @@ int ws_short_room(void);
  * they scroll on their own (beyond the room the other BGs are then empty); 0 otherwise. */
 int ws_repeat_bgs(void);
 int ws_free_bgs(void); /* the BGs on a map of their own, off the room's layers for good */
+/* The BGs filled beyond the screen from the room's own layers (bit per BG): the room, never a picture on the screen. */
+int ws_filled_bgs(void);
 int ws_bg_row_period(int bg);
 /* In the field: the BGs whose own map goes on beyond the screen's sides with the picture (Lavos's ripples), drawn as
  * they are there, also beyond the room's ends; 0 otherwise. */

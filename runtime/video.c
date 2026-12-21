@@ -3020,8 +3020,10 @@ static void engine_frame_start(Engine *e) {
             /* Not one the HDMA sways line by line (hdma_bgs): its scroll register is the wave's last line. The Dimensional
              * Vortex's fog (BG0) read 0, 0 there now and then as it swayed, was clipped to the DS screen, and the sides
              * went black for that frame. */
+            /* Nor the room's own layer 2 at its ring origin: entering a prehistoric village from the world map its tree
+             * shadows, BG0 blended over the room at 0, 0 until the camera moved, were clipped to the DS screen. */
             if (e->margin && (dispcnt & 0x100) && ((bldcnt >> 6) & 3) == 1 && (bldcnt & 1) && !(reg16(e, 0x10) | reg16(e, 0x12)) &&
-                !(e->hdma_bgs & 1))
+                !(e->hdma_bgs & 1) && !(ws_filled_bgs() & 1))
                 pics |= 1;
             for (int bg = 0; bg < 4; bg++) {
                 if (!(pics >> bg & 1)) continue;

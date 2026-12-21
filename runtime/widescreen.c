@@ -998,6 +998,7 @@ static uint32_t repeat_room; /* the room map and location the layers were seen m
 int ws_repeat_bgs(void) { return repeat_bgs; }
 int ws_free_bgs(void) { return free_bgs; }
 
+
 /* The rows after which BG bg's picture is the same again, in a room that repeats down its rows (0: it does not). */
 int ws_bg_row_period(int bg) {
     static const int layer_of_bg[4] = {2, 0, 0, 1};
@@ -2022,8 +2023,12 @@ void ws_bg_shift(int bg, int *x, int *y) {
     *x = bg_shift(bg, 0, view_x), *y = bg_shift(bg, 1, view_y);
 }
 
+static int filled_bgs; /* the BGs filled beyond the screen from the room's layers (BG2, BG3, BG0); none out of the field */
+int ws_filled_bgs(void) { return filled_bgs; }
+
 static void fill_field_margins(int margin, int rows, int shown_rows) {
-    int seen = repeat_bgs, pictured = picture_bgs, was_fixed = l1_fixed, was_rows = l1_rows;
+    int seen = repeat_bgs, pictured = picture_bgs, was_fixed = l1_fixed, was_rows = l1_rows, was_filled = filled_bgs;
+    filled_bgs = 0;
     shown_held = -1;
     repeat_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = l1_fixed = l1_rows = 0;
     pan_was = pan_above, pan_above = 0;
@@ -2253,7 +2258,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     }
     if (keep_edges || ahead) {
         memcpy(steam_ox, kept_ox, sizeof kept_ox), memcpy(steam_oy, kept_oy, sizeof kept_oy), steam_bgs = kept_bgs;
-        l1_fixed = was_fixed, l1_rows = was_rows; /* how those edges are read */
+        l1_fixed = was_fixed, l1_rows = was_rows, filled_bgs = was_filled; /* how those edges are read */
         /* A BG gone to another map or tiles since is no layer of the shown room (the warp's BG3, blended over BG2):
          * taken for one, its nearest column was stretched over the edges in bars. */
         if (ahead)
@@ -2331,6 +2336,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (ws_elevator()) pic1 = pic1 && last_pic1, pic2 = pic2 && last_pic2;
     last_pic1 = seen1, last_pic2 = seen2;
     ok1 = ok1 && !pic1, ok2 = ok2 && !pic2;
+    filled_bgs = ok0 << 2 | ok1 << 3 | ok2;
     tent_back |= pic1 << 3 | pic2;
     /* At scroll 0, or a few pixels off it while the screen shakes (the Dragon Tank's charge), both ways: the shaft
      * walls of the elevator ride (location 0x1a2, BG3 at HOFS 0 scrolling down its own ring against the camera) are
