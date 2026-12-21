@@ -59,6 +59,9 @@
 #include "android_files.h"
 #include "video.h"
 #include "vpad.h"
+#if !defined(_WIN32) && !defined(__ANDROID__)
+#include "icon_png.h"
+#endif
 
 #define WINDOW_SCALE 3
 #define SMOOTH_SCALE 4
@@ -1530,6 +1533,14 @@ int display_init(void) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 0;
     }
+#if !defined(_WIN32) && !defined(__ANDROID__)
+    /* Windows takes the icon from res/icon.rc; elsewhere the executable carries none. */
+    SDL_Surface *icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(icon_png, sizeof icon_png), true);
+    if (icon) {
+        SDL_SetWindowIcon(win, icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
     /* Shaders run on the OpenGL renderer; without them (or OpenGL 3.3), SDL's default renderer. */
     SDL_Renderer *ren = shader_count() ? SDL_CreateRenderer(win, "opengl") : NULL;
     if (ren && !shader_init(ren)) {
