@@ -3233,26 +3233,31 @@ static uint8_t steam_edge[VIDEO_LINE_MAX]; /* this line's columns that are the e
  * a run with no room column beside it is cleared. Only what reaches the room's side goes on: past a gap of EDGE_GAP
  * empty columns the layer holds something of the room's own, which the mirror showed again beside it. The Truce Inn's
  * lamps and windows (location 0xc) have their glow on BG0, a few columns in from the room's side: mirrored, each
- * glow stood again in the margin as a light with no lamp (#121). */
+ * glow stood again in the margin as a light with no lamp (#121). The room's columns are layer 0's room's on this
+ * line (room_x0..room_x1 - 1): past the Steam map's own end there are no edges either, and at Denadoro Mountain's left
+ * exit, the view shifted to the room's end, the left run started a few columns in, and mirrored those, the ring's
+ * leftovers beyond the map, for the room's: the tree shadows (BG0) went lit there, then dark again as the view left
+ * the room's end. */
 #define EDGE_GAP 4
-static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, int width) {
+static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, int width, int room_x0, int room_x1) {
     for (int x = 0; x < width;) {
         if (!edge[x]) { x++; continue; }
         int end = x;
         while (end < width && edge[end]) end++;
         int r0 = 0, r1 = 0; /* the adjacent room span [r0, r1) */
-        if (x > 0) {
+        int left = x > 0 && x - 1 >= room_x0 && x - 1 < room_x1; /* the room on the run's left */
+        if (left) {
             r1 = x;
             r0 = r1;
-            while (r0 > 0 && !edge[r0 - 1]) r0--;
-        } else if (end < width) {
+            while (r0 > room_x0 && !edge[r0 - 1]) r0--;
+        } else if (end < width && end >= room_x0 && end < room_x1) {
             r0 = end;
             r1 = r0;
-            while (r1 < width && !edge[r1]) r1++;
+            while (r1 < room_x1 && !edge[r1]) r1++;
         }
         /* The room's columns reached from its side, [reach0, reach1): up to the first EDGE_GAP empty ones in a row. */
         int reach0 = r0, reach1 = r1, gap = 0;
-        if (x > 0) {
+        if (left) {
             int k = r1 - 1;
             for (; k >= r0 && gap < EDGE_GAP; k--) gap = line[k] ? 0 : gap + 1;
             if (gap == EDGE_GAP) reach0 = k + 1 + EDGE_GAP;
@@ -3266,10 +3271,10 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
             int src = -1;
             if (rlen == 1) src = r0;
             else if (rlen > 1) {
-                int d = x > 0 ? i - x : end - 1 - i;
+                int d = left ? i - x : end - 1 - i;
                 int p = d % (2 * rlen);
                 if (p >= rlen) p = 2 * rlen - 1 - p;
-                src = x > 0 ? r1 - 1 - p : r0 + p;
+                src = left ? r1 - 1 - p : r0 + p;
             }
             if (src < reach0 || src >= reach1) src = -1;
             line[i] = src >= 0 ? line[src] : 0;
@@ -3277,6 +3282,15 @@ static void extend_into_edges(uint16_t *line, HdLine *hd, const uint8_t *edge, i
         }
         x = end;
     }
+}
+
+/* The line's columns of layer 0's room (BG2 at the Steam edges' place), *x0..*x1 - 1; all of them without its edges. */
+static void room_line_columns(int m, int width, int *x0, int *x1) {
+    int ox, oy, room0, room1;
+    *x0 = 0, *x1 = width;
+    if (!ws_steam_bg(2, &ox, &oy)) return;
+    se_room_columns(&room0, &room1);
+    *x0 = SDL_max(0, room0 - ox + m), *x1 = SDL_min(width, room1 - ox + m);
 }
 
 /* Pictures fixed to the screen behind every BG the edges are drawn on: they go on past the room's sides, where the edges
@@ -3348,6 +3362,8 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
             }
         }
     }
+    int rx0, rx1; /* layer 0's room on this line (extend_into_edges) */
+    room_line_columns(m, width, &rx0, &rx1);
     for (int bg = 0; bg < 4 && drawn; bg++) {
         if (drawn >> bg & 1) continue;
         int box = margin_bg(e, bg);
@@ -3368,11 +3384,11 @@ static void steam_line_ref(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4
                  * text box. */
                 memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
                 memcpy(under[bg] + m + SCREEN_W, bgline[bg] + m + SCREEN_W, (size_t)m * sizeof *under[bg]);
-                extend_into_edges(under[bg], NULL, edge, width);
+                extend_into_edges(under[bg], NULL, edge, width, rx0, rx1);
                 memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
                 memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
             } else {
-                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width, rx0, rx1);
             }
             continue;
         }
@@ -3460,6 +3476,8 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
             }
         }
     }
+    int rx0, rx1; /* layer 0's room on this line (extend_into_edges) */
+    room_line_columns(m, width, &rx0, &rx1);
     for (int bg = 0; bg < 4 && drawn; bg++) {
         if (drawn >> bg & 1) continue;
         int box = margin_bg(e, bg);
@@ -3486,11 +3504,11 @@ static void steam_line(Engine *e, int y, uint32_t dispcnt, uint16_t bgline[4][VI
                  * text box. */
                 memcpy(under[bg], bgline[bg], (size_t)m * sizeof *under[bg]);
                 memcpy(under[bg] + m + SCREEN_W, bgline[bg] + m + SCREEN_W, (size_t)m * sizeof *under[bg]);
-                extend_into_edges(under[bg], NULL, edge, width);
+                extend_into_edges(under[bg], NULL, edge, width, rx0, rx1);
                 memcpy(bgline[bg], under[bg], (size_t)m * sizeof *bgline[bg]);
                 memcpy(bgline[bg] + m + SCREEN_W, under[bg] + m + SCREEN_W, (size_t)m * sizeof *bgline[bg]);
             } else {
-                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width);
+                extend_into_edges(bgline[bg], hd_on ? &bghd[bg] : NULL, edge, width, rx0, rx1);
             }
             continue;
         }
