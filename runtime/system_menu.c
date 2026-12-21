@@ -18,7 +18,7 @@
  * in, the name, Log out and the game's achievements, unlocked ones first, each with its badge (cheevos_badge, blank
  * while it downloads), title, points and description; Left/Right turn a page. The password shows as stars and is
  * forgotten once sent. B or SELECT goes back. Logged out, Log in is followed by Egg of Time's own achievements
- * (local_achievements.c): a heading with how many are unlocked, Reset (A, then A again to confirm; any other key
+ * (local_achievements.c): a heading with how many are unlocked, Reset (A, then Yes or No to confirm; any other key
  * keeps them) and the 31, drawn like RetroAchievements' (locked ones greyed here).
  *
  * A on Connect Steam version (after Language) opens its page: Steam version path, Connected! once a Steam copy of the
@@ -158,7 +158,7 @@ static int f1_pressed; /* F1 since the last input */
 static int top;           /* the first row shown (rows: the shown settings, in order) */
 static int cheats_page, steam_page, audio_page, settings_cursor, settings_top; /* the Cheats, Connect Steam version and Audio settings pages, and the settings' row and top to go back to */
 static int confirm, yes;  /* the question open (CONFIRM_*); Yes is chosen */
-static int quit_asked;    /* A on Quit to title or Exit game asked to confirm: A again quits, anything else keeps playing */
+static int quit_asked;    /* A on Quit to title or Exit game asked to confirm: Yes quits, No keeps playing */
 static Uint64 dump_since; /* when the graphics or audio dump started */
 static int controls_page, ctl_cursor, ctl_pad, ctl_top; /* ctl_pad: the gamepad column is chosen */
 static int cheevos_page, ch_cursor, ch_top; /* the RetroAchievements page, its row and the first row shown */
@@ -236,7 +236,7 @@ static void controls_input(uint32_t act) {
  * Reset; or, logged in, the heading, the name and Log out. */
 enum { CH_NAME = 1, CH_PASSWORD, CH_LOGIN, CH_LOGOUT, CH_LOCAL, CH_RESET, CH_RA };
 #define CH_ROWS 6
-static int reset_asked; /* A on Reset asked to confirm: A again resets, anything else does not */
+static int reset_asked; /* A on Reset asked to confirm: Yes resets, No does not */
 /* The virtual pad's Quick load (sysmenu_ask_load): the menu opened on "Load the quick save?" alone; A (Yes) loads,
  * B (No) keeps playing, both close it. */
 static int load_asked;
@@ -296,15 +296,25 @@ int sysmenu_text_event(const SDL_Event *e) {
     }
 }
 
+/* A Yes/No question's keys: a direction moves between Yes and No, A answers the one chosen, B answers No. Returns
+ * -1 while it is still asked, else 1 for Yes. */
+static int answer(uint32_t act) {
+    if (act & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) yes = !yes;
+    if (!(act & (KEY_A | KEY_B))) return -1;
+    return (act & KEY_A) && yes;
+}
+
 static void cheevos_input(uint32_t act) {
     int rows[CH_ROWS], fixed;
     const CheevosItem *items;
     const LaItem *local;
     int n = ch_total(rows, &fixed, &items, &local);
     ch_cursor = SDL_min(ch_cursor, n - 1); /* the rows change with logging in and out */
-    if (reset_asked && act) { /* the answer to "Reset?": A resets, any other key keeps them */
+    if (reset_asked) { /* the answer to "Reset?" */
+        int a = answer(act);
+        if (a < 0) return;
         reset_asked = 0;
-        if ((act & KEY_A) && ch_cursor < fixed && rows[ch_cursor] == CH_RESET) {
+        if (a && ch_cursor < fixed && rows[ch_cursor] == CH_RESET) {
             la_reset();
             display_message(ui_text("Egg of Time achievements reset"), 2500);
         }
@@ -332,7 +342,7 @@ static void cheevos_input(uint32_t act) {
         cheevos_logout();
         ch_cursor = 1; /* the name */
         break;
-    case CH_RESET: reset_asked = 1; break;
+    case CH_RESET: reset_asked = 1, yes = 0; break;
     }
 }
 
@@ -409,8 +419,7 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         act = 0;
     }
     if (confirm && !left) {
-        if (act & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) yes = !yes;
-        if (act & (KEY_A | KEY_B)) {
+        if (answer(act) >= 0) {
             int asked = confirm;
             confirm = CONFIRM_NONE;
             if (asked == CONFIRM_DUMP) {
@@ -439,19 +448,22 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         cheats_page = steam_page = audio_page = 0, cursor = settings_cursor, top = settings_top;
         return;
     }
-    if (load_asked) { /* the answer to "Load the quick save?": A loads, B keeps playing; both close the menu */
-        if (!left && !(act & (KEY_A | KEY_B))) return;
-        if ((act & KEY_A) && !left) rt_state_load_path[0] = 0, rt_state_request = RT_STATE_LOAD;
+    if (load_asked) { /* the answer to "Load the quick save?": Yes loads, No keeps playing; both close the menu */
+        int a = left ? 0 : answer(act);
+        if (a < 0) return;
+        if (a) rt_state_load_path[0] = 0, rt_state_request = RT_STATE_LOAD;
         load_asked = 0, place = SS_MENU_NONE, blocked = keys;
         return;
     }
-    if (quit_asked && act && !left) { /* the answer to "Quit to title?", "Exit the game?": A quits, any other key keeps playing */
+    if (quit_asked && !left) { /* the answer to "Quit to title?", "Exit the game?": Yes quits, No keeps playing */
+        int a = answer(act);
+        if (a < 0) return;
         quit_asked = 0;
-        if ((act & KEY_A) && cursor == ROW_QUIT) {
+        if (a && cursor == ROW_QUIT) {
             resume_quit_to_title();
             place = SS_MENU_NONE;
             blocked = keys;
-        } else if ((act & KEY_A) && cursor == ROW_EXIT) {
+        } else if (a && cursor == ROW_EXIT) {
             place = SS_MENU_NONE;
             blocked = keys;
             SDL_Event quit = {.type = SDL_EVENT_QUIT}; /* as the window closed: main.c writes the resume point */
@@ -485,7 +497,7 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
     } else if (cursor == ROW_DUMP_AUDIO) {
         if (act & KEY_A) confirm = CONFIRM_DUMP_AUDIO, yes = 0;
     } else if (cursor == ROW_QUIT || cursor == ROW_EXIT) {
-        if (act & KEY_A) quit_asked = 1;
+        if (act & KEY_A) quit_asked = 1, yes = 0;
     } else if (is_volume(cursor) && (act & (KEY_LEFT | KEY_RIGHT))) {
         int v = display_setting_get(cursor), step = repeating ? 2 : 1; /* 10% a repeat, 5% a press */
         int to = SDL_clamp(v + (act & KEY_RIGHT ? step : -step), 0, display_setting_count(cursor) - 1);
@@ -611,7 +623,7 @@ static const char *row_value(int i, int w) {
         for (int c = SET_CHEATS; c < SET_COUNT; c++) on |= display_setting_get(c);
         return ui_text(on ? "On" : "Off");
     }
-    if (i == ROW_QUIT || i == ROW_EXIT) return fit(ui_text(quit_asked && cursor == i ? "Sure? {A} Yes  {B} No" : i == ROW_EXIT ? "{A} exit" : "{A} quit"), w);
+    if (i == ROW_QUIT || i == ROW_EXIT) return fit(ui_text(quit_asked && cursor == i ? "Sure?" : i == ROW_EXIT ? "{A} exit" : "{A} quit"), w);
     if (i == ROW_CHEEVOS) {
         int st = cheevos_state();
         return st == CHEEVOS_LOGGED_IN ? fit(cheevos_user(), w) : ui_text(st == CHEEVOS_LOGGING_IN ? "Logging in..." : "{A} log in");
@@ -888,8 +900,7 @@ int sysmenu_question(const char **lines, int max, int *yes_chosen) {
 }
 
 void sysmenu_answer(int yes_chosen) {
-    if (confirm) yes = yes_chosen, press(KEY_A);
-    else if (quit_asked || reset_asked || load_asked) press(yes_chosen ? KEY_A : KEY_B);
+    if (confirm || quit_asked || reset_asked || load_asked) yes = yes_chosen, press(KEY_A);
 }
 
 /* The touch screen's sections: the settings page's rows by what they change; the other pages, each its own. */
