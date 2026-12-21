@@ -1710,10 +1710,15 @@ static FogStep fog_steps[3];
 static int fog_age, fog_known;
 static int32_t fog_own[2]; /* BG0's move on this frame's screen less its drift, by axis (1/256 pixel; measure_rates) */
 static int fog_at(const FogStep *s, int a) { return (a ? s->vofs : s->hofs) * 16 + (a ? s->fy : s->fx); } /* 1/16 */
-static void field_fog_step(uint32_t scroll) {
-    static int idle;
+static void field_fog_step(uint32_t scroll, uint32_t here) {
+    static int idle = 17;
+    static uint32_t fog_room;
     FogStep now = {(uint16_t)(rt_r16(scroll + 0x84) & 0x1FF), (uint16_t)(rt_r16(scroll + 0x86) & 0x1FF),
                    (int8_t)rt_r8(scroll + 0x41), (int8_t)rt_r8(scroll + 0x42)};
+    /* A new room's byte is no step from the last room's: entering a prehistoric village from the world map, the two
+     * differed once, and its tree shadows (BG0, blended at 0, 0) went as a fog for the 16 frames of the fade in,
+     * not filled from the room's layer 2, so clipped to the DS screen in the middle of the view. */
+    if (here != fog_room) fog_room = here, fog_steps[0] = fog_steps[1] = now, idle = 17;
     int counting = now.fx != fog_steps[0].fx || now.fy != fog_steps[0].fy;
     idle = counting ? 0 : idle + 1;
     fog_steps[2] = fog_steps[1], fog_steps[1] = fog_steps[0], fog_steps[0] = now;
@@ -2308,7 +2313,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         else held_room[i] = 0;
     }
     int drifting = free_bgs | (drift & 1) << 3 | (drift & 2) >> 1; /* BG3 layer 1, BG0 layer 2 */
-    field_fog_step(scroll);
+    field_fog_step(scroll, here);
     measure_rates(scroll, place, drifting | repeat_bgs | fog_known); /* layer 1's own camera known; BG0 by its count */
     /* Layer 1 on its own camera held at the map's origin while the room's is well away from it is a picture fixed to
      * the screen: the misty valley below Death Peak (location 0x106), BG3 at 0, 0 however the party walks. Its room map
