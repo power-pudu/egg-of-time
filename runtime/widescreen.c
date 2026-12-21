@@ -609,6 +609,11 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
+/* The Sun Shrine (2300 A.D., location 0xff), where the charged Moonstone's flash (BLDCNT brighten) changes at line 126,
+ * two lines above the text box: those two lines and the room under the box keep its first line's blending (video.c),
+ * kept to this room as MOTHER's light in Lavos's room needs its last line's. */
+int ws_sun_shrine(void) { return room_location() == 0xff; }
+
 /* Lavos's battle (location 0x1db), where his lasers get their own window fixes (video.c): kept to this room, as other
  * effect fixes kept breaking them. */
 int ws_lavos_lasers(void) { return room_location() == 0x1db; }

@@ -4100,6 +4100,12 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             if (margin_bg(e, bg)) prio[1][bg] = e->frame_bg[bg][0] & 3, margin_kept = 1;
         }
         uint16_t bld[2][2] = {{reg16(e, 0x50), reg16(e, 0x52)}, {reg16(e, 0x50), reg16(e, 0x52)}};
+        /* The room's blending as this frame's first line has it, not as the frame was set up in VBlank: the Sun
+         * Shrine's flash (BLDCNT brighten) is set or cleared at line 126, two lines above the box, then line 0 has
+         * the new one; beside the box the margins took the old one, white under the room's normal lines or the other
+         * way round. */
+        if (y <= 0 && !margin_kept) e->frame_bld[0] = bld[0][0], e->frame_bld[1] = bld[0][1];
+        if (ws_sun_shrine() && !margin_kept) for (int k = 0; k < 2; k++) bld[k][0] = e->frame_bld[0], bld[k][1] = e->frame_bld[1]; /* its lines 126 and 127 too (ws_sun_shrine) */
         if (margin_kept) bld[1][0] = e->frame_bld[0], bld[1][1] = e->frame_bld[1];
         uint16_t line_bld[2][2]; /* the line's own, for the passes after the picture's (the room's under the box) */
         memcpy(line_bld, bld, sizeof bld);
@@ -4176,7 +4182,8 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
              * the blending of its lines last drawn outside the box (the box's lines set their own). MOTHER's light,
              * WIN0 from the monitors down to her blended over the room, was cut at the box's last line. */
             if (win_ext_on) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-            if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
+            if (ws_sun_shrine()) for (int k = 0; k < 2; k++) bld[k][0] = e->frame_bld[0], bld[k][1] = e->frame_bld[1];
+            else if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
             in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
@@ -4497,6 +4504,12 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (margin_bg(e, bg)) prio[1][bg] = e->frame_bg[bg][0] & 3, margin_kept = 1;
         }
         uint16_t bld[2][2] = {{reg16(e, 0x50), reg16(e, 0x52)}, {reg16(e, 0x50), reg16(e, 0x52)}};
+        /* The room's blending as this frame's first line has it, not as the frame was set up in VBlank: the Sun
+         * Shrine's flash (BLDCNT brighten) is set or cleared at line 126, two lines above the box, then line 0 has
+         * the new one; beside the box the margins took the old one, white under the room's normal lines or the other
+         * way round. */
+        if (y <= 0 && !margin_kept) e->frame_bld[0] = bld[0][0], e->frame_bld[1] = bld[0][1];
+        if (ws_sun_shrine() && !margin_kept) for (int k = 0; k < 2; k++) bld[k][0] = e->frame_bld[0], bld[k][1] = e->frame_bld[1]; /* its lines 126 and 127 too (ws_sun_shrine) */
         if (margin_kept) bld[1][0] = e->frame_bld[0], bld[1][1] = e->frame_bld[1];
         uint16_t line_bld[2][2]; /* the line's own, for the passes after the picture's (the room's under the box) */
         memcpy(line_bld, bld, sizeof bld);
@@ -4572,7 +4585,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
              * the blending of its lines last drawn outside the box (the box's lines set their own). MOTHER's light,
              * WIN0 from the monitors down to her blended over the room, was cut at the box's last line. */
             if (win_ext_on) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
-            if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
+            if (ws_sun_shrine()) for (int k = 0; k < 2; k++) bld[k][0] = e->frame_bld[0], bld[k][1] = e->frame_bld[1];
+            else if (room_bld_seen[e->id]) for (int k = 0; k < 2; k++) bld[k][0] = room_bld[e->id][0], bld[k][1] = room_bld[e->id][1];
             in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
             ext = m && win_ext_on && win_lines[wy] == ((uint32_t)w1h << 16 | w0h);
             ext0 = ext ? win_ext[wy][0] : NULL, ext1 = ext ? win_ext[wy][1] : NULL;
