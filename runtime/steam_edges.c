@@ -716,12 +716,18 @@ static void build_room(int own_tiles) {
      * the zoomed out view had black corners there. Only rows they leave empty all along: a row with some tiles beside
      * the room has the rest empty in the Steam release too (sky). The falling floating islands (location 0x1ee) have
      * rows 0-3 of the right side mostly sky; filled from row 4, its ledge showed four times over. */
+    /* Columns empty on every row are none of the edges' (Trann Dome, location 0xd2: its first two): with them no row
+     * was full, and none was filled. */
     int row0 = h, row1 = -1;
-    for (int r = 0; r < h; r++) {
+    uint8_t *used = calloc((size_t)w, 1);
+    for (int c = 0; c < w && used; c++)
+        for (int r = 0; r < h && !used[c]; r++) used[c] = edge_cell(ext, w, h, r, c) != 0;
+    for (int r = 0; r < h && used; r++) {
         int full = 1;
-        for (int c = 0; c < w && full; c++) full = edge_cell(ext, w, h, r, c) != 0;
+        for (int c = 0; c < w && full; c++) full = !used[c] || edge_cell(ext, w, h, r, c) != 0;
         if (full) row0 = r < row0 ? r : row0, row1 = r;
     }
+    free(used);
     for (int r = 0; r < h && row1 >= 0 && room.grid[1] && room.grid[2] && room.grid[3]; r++) {
         if (r >= row0 && r <= row1) continue;
         int any = 0;
@@ -731,8 +737,12 @@ static void build_room(int own_tiles) {
         /* Not beside a room column that is empty there too (sky in the room as beside it): the tidal wave's beach
          * (location 0x1ed) has its top rows sky across, and filled from the first full row, its ledges stood four
          * times over above the wave, and the cliff beside it in a column of copies. */
-        int rl = room.left + room.xoff, rr = room.right + room.xoff, sky[2] = {1, 1};
-        for (int plane = 0; plane < 4; plane++)
+        /* Only within the room's rows: above or below them the room's columns are another room's, or nothing. Trann Dome
+         * (location 0xd2, rows 34-47 of 48) has its edges on its own rows alone; taken for sky, the rows above stayed
+         * empty, and the zoomed out view showed the backdrop under the clouds at the top right (#139). */
+        int rl = room.left + room.xoff, rr = room.right + room.xoff, inside = r >= room.top && r <= room.bottom;
+        int sky[2] = {inside, inside};
+        for (int plane = 0; plane < 4 && inside; plane++)
             for (int i = 0; i < 2; i++)
                 if (le16(ext + 2 + 2 * ((size_t)plane * w * h + (size_t)r * w + (i ? rr : rl)))) sky[i] = 0;
         for (int c = 0; c < w; c++) {
