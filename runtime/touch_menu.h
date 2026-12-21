@@ -33,9 +33,10 @@ int tmenu_compose(uint32_t *layer, int w, int h);
 void tmenu_finger(int down, int x, float y, uint64_t ms);
 /* The phone's Back (as Back tapped); L or R: the previous or next section (dir -1, +1). */
 void tmenu_back(void);
+/* Keys and gamepad buttons held, before the menu's (sysmenu_input): on the sections Up/Down choose one and A or
+ * Right enter its rows; there B goes back to the sections. Returns the keys left for the menu. */
+uint32_t tmenu_keys(uint32_t keys);
 void tmenu_section_step(int dir);
-/* The menu is drawn by this screen: on Android, or with EGG_TOUCH_MENU=1 (tests). */
-int tmenu_wanted(void);
 
 /* Tests: the rows' scroll (layer rows), and the row whose choice list is open (-1: none). */
 float tmenu_offset(void);

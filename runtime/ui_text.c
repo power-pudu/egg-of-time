@@ -768,7 +768,13 @@ static const Text texts[] = {
      "터치하여 시작", "触摸开始", "觸碰開始"},
     {"{SELECT} System Settings", "{SELECT} Options syst\xC3\xA8me", "{SELECT} システム設定",
      "{SELECT} Systemeinstellungen", "{SELECT} impostazioni di sistema", "{SELECT} ajustes del sistema",
-     "{SELECT} 시스템 설정", "{SELECT} 系统设置", "{SELECT} 系統設定"},    /* Resuming where the player was (resume.c) */
+     "{SELECT} 시스템 설정", "{SELECT} 系统设置", "{SELECT} 系統設定"},
+    {"{SELECT} Back to game", "{SELECT} Retour au jeu", "{SELECT} ゲームに戻る",
+     "{SELECT} Zurück zum Spiel", "{SELECT} Torna al gioco", "{SELECT} Volver al juego",
+     "{SELECT} 게임으로 돌아가기", "{SELECT} 返回游戏", "{SELECT} 返回遊戲"},
+    {"{A} open.  {B} back to game.", "{A} ouvrir.  {B} retour au jeu.", "{A} 開く  {B} ゲームに戻る",
+     "{A} öffnen.  {B} zurück zum Spiel.", "{A} apri.  {B} torna al gioco.", "{A} abrir.  {B} volver al juego.",
+     "{A} 열기  {B} 게임으로 돌아가기", "{A} 打开  {B} 返回游戏", "{A} 開啟  {B} 返回遊戲"},    /* Resuming where the player was (resume.c) */
     {"Resume where you left off", "Reprendre l\xC3\xA0 o\xC3\xB9 vous \xC3\xA9tiez", "中断した ところから 再開",
      "Weiterspielen, wo du warst", "Riprendi da dove eri", "Continuar donde lo dejaste",
      "중단한 곳부터 계속", "从中断处继续", "從中斷處繼續"},

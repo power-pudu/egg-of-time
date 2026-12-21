@@ -190,24 +190,17 @@ static int page_rows(int *rows) {
         if (i == ROW_STEAM || i == ROW_STEAM_PATH || i == ROW_AUDIO || !row_shown(i)) continue;
         rows[n++] = i;
         if (cheats_page || steam_page || audio_page || (i != SET_LANGUAGE && i != SET_LANGUAGE_JP)) continue;
-        if (!tmenu_wanted()) rows[n++] = ROW_AUDIO;
-        else for (int v = SET_AUDIOS; v < SET_STEAMS; v++) rows[n++] = v;
+        for (int v = SET_AUDIOS; v < SET_STEAMS; v++) rows[n++] = v;
         rows[n++] = ROW_STEAM;
     }
     return n;
 }
 
-/* The cursor moved by dir rows on its page. */
-/* The keys step through the rows as shown: the touch screen shows them by section (Game, Screens, Picture...), not
- * in the page's order, and the cursor jumped between sections, seemingly at random (Android, a D-pad). */
+/* The cursor moved by dir rows within its section, wrapping (the sections are chosen on the left). */
 static void cursor_step(int dir) {
-    int rows[ROW_COUNT], n = page_rows(rows), at = 0;
-    if (tmenu_wanted())
-        for (int i = 1; i < n; i++) /* stable: by section, the page's order within one */
-            for (int j = i; j > 0 && sysmenu_section_of(rows[j - 1]) > sysmenu_section_of(rows[j]); j--) {
-                int t = rows[j];
-                rows[j] = rows[j - 1], rows[j - 1] = t;
-            }
+    int all[ROW_COUNT], rows[ROW_COUNT], m = page_rows(all), n = 0, at = 0, sec = sysmenu_section_of(cursor);
+    for (int i = 0; i < m; i++) if (sysmenu_section_of(all[i]) == sec) rows[n++] = all[i];
+    if (!n) return;
     for (int r = 0; r < n; r++) if (rows[r] == cursor) at = r;
     cursor = rows[(at + dir + n) % n];
 }
@@ -364,6 +357,7 @@ static uint32_t input(uint32_t keys) {
         blocked &= keys;
         return (keys & ~blocked) | (now < resume_until ? KEY_START : 0);
     }
+    if ((pressed & KEY_SELECT) && !typing && !controls_capturing()) f1 = 1; /* SELECT: back to the game from any page */
     uint32_t dirs = keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT), act = pressed;
     repeating = 0;
     if (pressed & dirs) {
@@ -496,6 +490,8 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         int v = display_setting_get(cursor), step = repeating ? 2 : 1; /* 10% a repeat, 5% a press */
         int to = SDL_clamp(v + (act & KEY_RIGHT ? step : -step), 0, display_setting_count(cursor) - 1);
         if (to != v) set_value(cursor, to);
+    } else if ((act & KEY_A) && cursor < SET_COUNT && display_setting_count(cursor) == 2) {
+        set_value(cursor, !display_setting_get(cursor)); /* a toggle: A flips it too */
     } else if (act & (KEY_LEFT | KEY_RIGHT)) {
         int n = display_setting_count(cursor);
         set_value(cursor, (display_setting_get(cursor) + ((act & KEY_RIGHT) ? 1 : n - 1)) % n);
@@ -542,38 +538,6 @@ int sysmenu_asking_load(void) { return SDL_GetAtomicInt(&open_now) && load_asked
 
 /* ---- drawing ---- */
 
-/* The game's B button sign: a white disc with a dark B. */
-static void b_sign(uint32_t *s, int cx, int cy) {
-    for (int y = -8; y <= 8; y++) {
-        for (int x = -8; x <= 8; x++) {
-            int d = x * x + y * y;
-            if (d <= 64) s[(cy + y) * SCREEN_W + cx + x] = d > 49 ? ui_rgb(16, 16, 16) : ui_rgb(240, 240, 240);
-        }
-    }
-    ui_draw_text_flat(s, "B", cx - 1, cy - 3, ui_rgb(24, 24, 24));
-}
-
-
-#define ROW_Y 27
-#define ROW_PITCH 17
-#define ROW_H 16
-
-/* A small arrow in the header's right end: up (dir -1) or down (+1), lit when more rows lie that way. */
-static void scroll_arrow(uint32_t *s, int dir, int lit) {
-    int cy = dir < 0 ? 7 : 16;
-    for (int k = 0; k < 4; k++) {
-        int y = cy + (dir < 0 ? k - 2 : 2 - k);
-        for (int x = 241 - k; x <= 241 + k; x++) s[y * SCREEN_W + x] = lit ? UI_WHITE : ui_rgb(90, 99, 107);
-    }
-}
-
-/* Keeps row `at` of n in view of ROWS_SHOWN rows from *top, and lights the header's arrows. */
-static void scroll_to(uint32_t *s, int *top, int at, int n) {
-    *top = SDL_clamp(*top, at - ROWS_SHOWN + 1, at);
-    *top = SDL_clamp(*top, 0, SDL_max(n - ROWS_SHOWN, 0));
-    if (n > ROWS_SHOWN) scroll_arrow(s, -1, *top > 0), scroll_arrow(s, 1, *top + ROWS_SHOWN < n);
-}
-
 /* text cut to at most w pixels wide, ending in ".." when cut (a buffer shared by every call). */
 static const char *fit(const char *text, int w) {
     static char buf[256];
@@ -587,14 +551,38 @@ static const char *fit(const char *text, int w) {
     return buf;
 }
 
-static void centered(uint32_t *s, const char *text, UiRect r, uint32_t color) {
-    ui_draw_text(s, text, r.x + (r.w - ui_text_width(text)) / 2, r.y + 4, color);
-}
-
 /* A row's line in the footer: Exit game's by whether a resume point is kept. */
 static const char *row_description(int i) {
     if (i == ROW_EXIT && !display_setting_get(SET_RESUME)) return ui_text("Closes the game. Unsaved progress is lost.");
     return ui_text(descriptions[i]);
+}
+
+/* A running dump's progress for the footer: the files done and the time left at the pace so far. */
+static const char *dump_status(void) {
+    static char buf[160];
+    int done, total;
+    float share;
+    dump_progress(&done, &total, &share);
+    if (!total) return ui_text("Listing the game's files...");
+    char left[80];
+    Uint64 spent = SDL_GetTicks() - dump_since, rest = share > 0 ? (Uint64)((double)spent * (1 - share) / share) : 0;
+    if (share < 0.02f || spent < 2000) SDL_strlcpy(left, ui_text("Working out the time left..."), sizeof left);
+    else if (rest < 60000) SDL_snprintf(left, sizeof left, ui_text("About %d s left"), (int)(rest / 1000) + 1);
+    else SDL_snprintf(left, sizeof left, ui_text("About %d min left"), (int)((rest + 30000) / 60000));
+    SDL_snprintf(buf, sizeof buf, ui_text("%d of %d files"), done, total);
+    SDL_snprintf(buf + SDL_strlen(buf), sizeof buf - SDL_strlen(buf), ". %s. %s", left, ui_text("Closing the menu leaves it running."));
+    return buf;
+}
+
+/* A Controls binding's line in the footer: what to press, or the binding being captured. */
+static const char *binding_description(int c) {
+    if (controls_capturing() && controls_capture_conflict()) {
+        static char used[96];
+        SDL_snprintf(used, sizeof used, ui_text("%s uses that one. Press another."), ui_text(controls_capture_conflict()));
+        return used;
+    }
+    if (controls_capturing()) return ui_text(ctl_pad ? "Press a gamepad button. Esc: cancel." : "Press a key. Esc: cancel.");
+    return ui_text(c == CTL_EXIT_GAME ? "Hold for 3 seconds to exit the game." : "{A} change.  Left/Right: key or pad.");
 }
 
 /* A row's label and value: a display setting's, or an action's (Controls, Cheats, Achievements, the dumps). */
@@ -644,78 +632,6 @@ static void confirm_lines(const char **out) {
     for (int i = 0; i < 3; i++) out[i] = ui_text(l[i]);
 }
 
-/* A bar panel in the middle of the screen with centred lines of text from its top. */
-static void dialog(uint32_t *s, UiRect r, const char *const *lines, int n) {
-    ui_panel(s, r, &UI_BAR);
-    for (int i = 0; i < n; i++) ui_draw_text(s, lines[i], (SCREEN_W - ui_text_width(lines[i])) / 2, r.y + 10 + 12 * i, UI_WHITE);
-}
-
-/* The dump's progress: a bar filling with the work done, and the time left at the pace so far. */
-static void draw_dump_progress(uint32_t *s) {
-    int done, total;
-    float share;
-    dump_progress(&done, &total, &share);
-    char count[80], left[80];
-    if (!total) {
-        SDL_strlcpy(count, ui_text("Listing the game's files..."), sizeof count);
-        left[0] = 0;
-    } else {
-        SDL_snprintf(count, sizeof count, ui_text("%d of %d files"), done, total);
-        Uint64 spent = SDL_GetTicks() - dump_since, rest = share > 0 ? (Uint64)((double)spent * (1 - share) / share) : 0;
-        if (share < 0.02f || spent < 2000) SDL_strlcpy(left, ui_text("Working out the time left..."), sizeof left);
-        else if (rest < 60000) SDL_snprintf(left, sizeof left, ui_text("About %d s left"), (int)(rest / 1000) + 1);
-        else SDL_snprintf(left, sizeof left, ui_text("About %d min left"), (int)((rest + 30000) / 60000));
-    }
-    const char *lines[] = {ui_text(gfxdump_running() ? "Dumping graphics..." : "Dumping audio...")};
-    UiRect r = {28, 52, 200, 86}, bar = {44, 78, 168, 12};
-    dialog(s, r, lines, 1);
-    ui_panel(s, bar, &UI_BUTTON);
-    int fill = (int)((float)(bar.w - 6) * share);
-    for (int y = bar.y + 3; y < bar.y + bar.h - 3; y++) {
-        for (int x = bar.x + 3; x < bar.x + 3 + fill; x++) s[y * SCREEN_W + x] = UI_TEAL;
-    }
-    ui_draw_text(s, count, (SCREEN_W - ui_text_width(count)) / 2, 98, UI_WHITE);
-    ui_draw_text(s, left, (SCREEN_W - ui_text_width(left)) / 2, 112, UI_GREY);
-}
-
-static void draw_controls(uint32_t *s) {
-    const char *title = ui_text("Controls");
-    ui_draw_text(s, title, 12, 8, UI_WHITE);
-    centered(s, ui_text("Keyboard"), (UiRect){92, 4, 78, 16}, UI_GREY);
-    centered(s, ui_text("Gamepad"), (UiRect){174, 4, 62, 16}, UI_GREY);
-    scroll_to(s, &ctl_top, ctl_cursor, ROW_RESET + 1);
-    int capturing = controls_capturing();
-    for (int r = ctl_top; r <= ROW_RESET && r < ctl_top + ROWS_SHOWN; r++) {
-        int y = ROW_Y + (r - ctl_top) * ROW_PITCH, sel = r == ctl_cursor;
-        if (r == ROW_RESET) {
-            UiRect b = {6, y, 244, ROW_H};
-            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-            if (sel) ui_frame(s, b, UI_TEAL);
-            centered(s, ui_text("Reset to defaults"), b, sel ? UI_WHITE : UI_GREY);
-            continue;
-        }
-        if (r == ROW_ICONS) {
-            UiRect lb = {6, y, 164, ROW_H}, vb = {174, y, 76, ROW_H};
-            ui_panel(s, lb, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-            ui_draw_text(s, ui_text("Button icons"), lb.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
-            ui_panel(s, vb, &UI_BUTTON);
-            if (sel) ui_frame(s, vb, UI_TEAL);
-            centered(s, ui_text(controls_icons_name(controls_icons())), vb, sel ? UI_YELLOW : UI_WHITE);
-            continue;
-        }
-        UiRect lr = {6, y, 82, ROW_H}, cells[2] = {{92, y, 78, ROW_H}, {174, y, 76, ROW_H}};
-        ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-        ui_draw_text(s, ui_text(controls_name(r)), lr.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
-        for (int c = 0; c < 2; c++) {
-            int on = sel && c == ctl_pad;
-            ui_panel(s, cells[c], &UI_BUTTON);
-            if (on) ui_frame(s, cells[c], UI_TEAL);
-            const char *v = on && capturing ? ui_text("Press...") : c ? ui_text(controls_pad_label(r)) : controls_key_label(r);
-            centered(s, v, cells[c], on ? UI_YELLOW : UI_WHITE);
-        }
-    }
-}
-
 /* A text field's value: the text (the password as stars), with a cursor while typed in, else a hint. */
 static const char *field_value(int row, int w) {
     static char buf[80];
@@ -739,33 +655,7 @@ static const char *field_value(int row, int w) {
     return v;
 }
 
-/* text in at most two lines w pixels wide from (x, y), broken between words, the second cut with ".." if too long. */
-static void draw_lines(uint32_t *s, const char *text, int x, int y, int w, uint32_t color) {
-    if (ui_text_width(text) <= w) {
-        ui_draw_text(s, text, x, y, color);
-        return;
-    }
-    char line[256];
-    size_t len = SDL_strlcpy(line, text, sizeof line), cut = 0;
-    for (size_t i = 1; i < len && i < sizeof line - 1; i++) { /* the longest first line ending before a space */
-        if (line[i] != ' ') continue;
-        line[i] = 0;
-        int fits = ui_text_width(line) <= w;
-        line[i] = ' ';
-        if (!fits) break;
-        cut = i;
-    }
-    if (!cut) {
-        ui_draw_text(s, fit(text, w), x, y, color);
-        return;
-    }
-    line[cut] = 0;
-    ui_draw_text(s, line, x, y, color);
-    ui_draw_text(s, fit(line + cut + 1, w), x, y + 10, color);
-}
-
-/* An achievement's slot: its badge (coloured once unlocked, greyed before), the title with its points or, locked,
- * how far along it is, and the description below. */
+/* An achievement of the page's lists. */
 typedef struct Achievement {
     const char *title, *description, *progress;
     unsigned points;
@@ -774,104 +664,10 @@ typedef struct Achievement {
     int grey;              /* greyed here (Egg of Time's own, locked); RetroAchievements' come greyed */
 } Achievement;
 
-static void draw_achievement(uint32_t *s, const Achievement *a, int y, int sel) {
-    UiRect b = {6, y, 244, CH_SLOT * ROW_PITCH - 1};
-    ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-    if (sel) ui_frame(s, b, UI_TEAL);
-    UiRect img = {b.x + 3, y + 2, CHEEVOS_BADGE, CHEEVOS_BADGE};
-    const uint32_t *badge = a->badge;
-    for (int py = 0; py < img.h; py++) {
-        for (int px = 0; px < img.w; px++) {
-            uint32_t *d = &s[(img.y + py) * SCREEN_W + img.x + px], c = badge ? badge[py * img.w + px] : 0xFF101010u;
-            if (a->grey) { /* luma, darkened */
-                uint32_t l = ((c & 0xFF) * 77 + (c >> 8 & 0xFF) * 150 + (c >> 16 & 0xFF) * 29) >> 9;
-                c = (c & 0xFF000000u) | l << 16 | l << 8 | l;
-            }
-            uint32_t al = c >> 24, out = 0xFF000000u;
-            for (int k = 0; k < 24; k += 8) { /* over the panel by the badge's alpha */
-                out |= (((c >> k & 0xFF) * al + (*d >> k & 0xFF) * (255 - al)) / 255) << k;
-            }
-            *d = out;
-        }
-    }
-    char right[32];
-    if (a->progress[0]) SDL_snprintf(right, sizeof right, "%s", a->progress);
-    else SDL_snprintf(right, sizeof right, "%u %s", a->points, a->points == 1 ? "pt" : "pts");
-    int tx = img.x + img.w + 5, tw = b.x + b.w - 6 - tx, rw = ui_text_width(right);
-    uint32_t color = a->unlocked ? (sel ? UI_YELLOW : UI_WHITE) : (sel ? UI_WHITE : UI_GREY);
-    ui_draw_text(s, fit(a->title, tw - rw - 6), tx, y + 3, color);
-    ui_draw_text(s, right, tx + tw - rw, y + 3, color);
-    draw_lines(s, a->description, tx, y + 14, tw, sel ? UI_WHITE : UI_GREY);
-}
-
-/* Rows an entry of the RetroAchievements page takes. */
-static int ch_height(int r, int fixed) { return r < fixed ? 1 : CH_SLOT; }
-
-/* Keeps the chosen entry of n in view of ROWS_SHOWN rows from ch_top, and lights the header's arrows. */
-static void ch_scroll(uint32_t *s, int n, int fixed) {
-    int used = 0;
-    ch_top = SDL_min(ch_top, ch_cursor);
-    for (int r = ch_top; r <= ch_cursor; r++) used += ch_height(r, fixed);
-    for (; used > ROWS_SHOWN; ch_top++) used -= ch_height(ch_top, fixed);
-    for (int r = ch_cursor + 1; r < n; r++) used += ch_height(r, fixed);
-    if (ch_top > 0 || used > ROWS_SHOWN) scroll_arrow(s, -1, ch_top > 0), scroll_arrow(s, 1, used > ROWS_SHOWN);
-}
-
 /* Entry i of the page's achievements, either set's. */
 static Achievement ch_item(const CheevosItem *items, const LaItem *local, int i) {
     if (local) return (Achievement){local[i].title, local[i].description, "", local[i].points, local[i].unlocked, local[i].badge, !local[i].unlocked};
     return (Achievement){items[i].title, items[i].description, items[i].progress, items[i].points, items[i].unlocked, cheevos_badge(items[i].image_url), 0};
-}
-
-static void draw_cheevos(uint32_t *s) {
-    int rows[CH_ROWS], fixed;
-    const CheevosItem *items;
-    const LaItem *local;
-    int n = ch_total(rows, &fixed, &items, &local), unlocked = 0;
-    char title[64];
-    SDL_snprintf(title, sizeof title, "%s", ui_text("Achievements"));
-    for (int i = 0; i < n - fixed && items; i++) unlocked += items[i].unlocked;
-    if (items && n > fixed) SDL_snprintf(title, sizeof title, ui_text("Achievements: %d of %d"), unlocked, n - fixed);
-    ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, UI_WHITE);
-    ch_cursor = SDL_min(ch_cursor, n - 1);
-    ch_scroll(s, n, fixed);
-    for (int r = ch_top, used = 0; r < n && used + ch_height(r, fixed) <= ROWS_SHOWN; used += ch_height(r++, fixed)) {
-        int y = ROW_Y + used * ROW_PITCH, sel = r == ch_cursor;
-        if (r >= fixed) {
-            Achievement a = ch_item(items, local, r - fixed);
-            draw_achievement(s, &a, y, sel);
-            continue;
-        }
-        if (rows[r] == CH_RA) { /* the heading of the login */
-            ui_draw_text(s, "RetroAchievements", (SCREEN_W - ui_text_width("RetroAchievements")) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
-            continue;
-        }
-        if (rows[r] == CH_LOCAL) { /* the heading of Egg of Time's own */
-            char head[96];
-            SDL_snprintf(head, sizeof head, ui_text("Egg of Time achievements: %d of %d"), la_unlocked_count(), LA_COUNT);
-            ui_draw_text(s, head, (SCREEN_W - ui_text_width(head)) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
-            continue;
-        }
-        if (rows[r] == CH_LOGIN || rows[r] == CH_LOGOUT || rows[r] == CH_RESET) {
-            UiRect b = {6, y, 244, ROW_H};
-            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-            if (sel) ui_frame(s, b, UI_TEAL);
-            const char *label = rows[r] == CH_RESET                        ? (reset_asked && sel ? "Reset all? {A} Yes  {B} No" : "Reset Egg of Time achievements")
-                                : rows[r] == CH_LOGOUT                     ? "Log out"
-                                : cheevos_state() == CHEEVOS_LOGGING_IN ? "Logging in..."
-                                                                        : "Log in";
-            centered(s, ui_text(label), b, sel ? UI_WHITE : UI_GREY);
-            continue;
-        }
-        UiRect lr = {6, y, 112, ROW_H}, vr = {122, y, 128, ROW_H};
-        ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-        ui_panel(s, vr, &UI_BUTTON);
-        if (sel) ui_frame(s, vr, UI_TEAL);
-        const char *label = rows[r] == CH_PASSWORD ? "Password" : cheevos_state() == CHEEVOS_LOGGED_IN ? "Player" : "Name";
-        ui_draw_text(s, ui_text(label), lr.x + 6, y + 4, sel ? UI_WHITE : UI_GREY);
-        const char *v = field_value(rows[r], vr.w - 12);
-        ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, y + 4, sel ? UI_YELLOW : UI_WHITE);
-    }
 }
 
 static const char *cheevos_footer(void) {
@@ -899,84 +695,6 @@ static const char *cheevos_footer(void) {
     case CH_PASSWORD: return ui_text("Only a login token is saved.");
     case CH_LOGIN: return ui_text("No keyboard? See retroachievements.ini");
     default: return ui_text("{A} log out.");
-    }
-}
-
-void sysmenu_draw(uint32_t *s) {
-    for (int y = 0; y < SCREEN_H; y++) { /* backdrop: the game's brushed dark stripes */
-        for (int x = 0; x < SCREEN_W; x++) s[y * SCREEN_W + x] = (y & 1) ? ui_rgb(24, 24, 24) : ui_rgb(16, 16, 16);
-    }
-    ui_panel(s, (UiRect){0, 0, 256, 24}, &UI_BAR);
-    if (controls_page) {
-        draw_controls(s);
-    } else if (cheevos_page) {
-        draw_cheevos(s);
-    } else {
-        const char *title = ui_text(cheats_page ? "Cheats" : steam_page ? "Connect Steam version" : audio_page ? "Audio settings" : "System Settings");
-        ui_draw_text(s, title, (SCREEN_W - ui_text_width(title)) / 2, 8, UI_WHITE);
-
-        int rows[ROW_COUNT], n = page_rows(rows), at = 0;
-        for (int r = 0; r < n; r++) if (rows[r] == cursor) at = r;
-        scroll_to(s, &top, at, n);
-        /* The labels as wide as the page's longest needs ("Trigger Steam achievements"), the values the rest */
-        int lw = 112;
-        for (int r = 0; r < n; r++) lw = SDL_max(lw, ui_text_width(row_title(rows[r])) + 12);
-        lw = SDL_min(lw, 140);
-        for (int r = top; r < n && r < top + ROWS_SHOWN; r++) {
-            int i = rows[r], y = ROW_Y + (r - top) * ROW_PITCH, ty = y + 4, sel = i == cursor;
-            UiRect lr = {6, y, lw, ROW_H}, vr = {lw + 10, y, 240 - lw, ROW_H};
-            ui_panel(s, lr, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-            ui_panel(s, vr, &UI_BUTTON);
-            if (sel) ui_frame(s, vr, UI_TEAL);
-            ui_draw_text(s, fit(row_title(i), lw - 12), lr.x + 6, ty, sel ? UI_WHITE : UI_GREY);
-            if (is_volume(i)) {
-                const char *p = display_setting_label(i, display_setting_get(i));
-                int tw = ui_text_width("100%");
-                ui_slider_in(s, SCREEN_W, (UiRect){vr.x + 5, y, vr.w - tw - 14, ROW_H}, display_setting_get(i), display_setting_count(i) - 1, sel);
-                ui_draw_text(s, p, vr.x + vr.w - 6 - ui_text_width(p), ty, sel ? UI_YELLOW : UI_WHITE);
-                continue;
-            }
-            const char *v = row_value(i, vr.w - (i < SET_COUNT ? 24 : 12)); /* a setting's arrows beside it */
-            ui_draw_text(s, v, vr.x + (vr.w - ui_text_width(v)) / 2, ty, sel ? UI_YELLOW : UI_WHITE);
-            if (sel && i < SET_COUNT) {
-                ui_draw_text(s, "<", vr.x + 5, ty, UI_WHITE);
-                ui_draw_text(s, ">", vr.x + vr.w - 8, ty, UI_WHITE);
-            }
-        }
-    }
-
-    const char *footer = row_description(cursor);
-    if (cursor == SET_SHADER && display_shader_path()) footer = fit(display_shader_path(), 208);
-    if (confirm) footer = ui_text("{A} confirm.  {B} not now.");
-    else if (dumping() && !controls_page && !cheevos_page) footer = ui_text("Closing the menu leaves it running.");
-    else if (controls_page && controls_capturing() && controls_capture_conflict()) {
-        static char used[96];
-        SDL_snprintf(used, sizeof used, ui_text("%s uses that one. Press another."), ui_text(controls_capture_conflict()));
-        footer = used;
-    } else if (controls_page && controls_capturing()) footer = ui_text(ctl_pad ? "Press a gamepad button. Esc: cancel." : "Press a key. Esc: cancel.");
-    else if (controls_page) footer = ui_text(ctl_cursor == ROW_RESET ? "{A} restore the default controls." :
-                                             ctl_cursor == ROW_ICONS ? "Left/Right: the buttons' icons. Auto: the pad's." :
-                                             ctl_cursor == CTL_EXIT_GAME ? "Hold for 3 seconds to exit the game." :
-                                             "{A} change.  Left/Right: key or pad.");
-    else if (cheevos_page) footer = cheevos_footer();
-    ui_panel(s, (UiRect){0, 166, 222, 26}, &UI_BAR);
-    draw_lines(s, footer, 8, ui_text_width(footer) <= 208 ? 175 : 170, 208, UI_WHITE);
-    ui_panel(s, (UiRect){224, 166, 32, 26}, &UI_BAR);
-    b_sign(s, 240, 179);
-    if (confirm) {
-        const char *lines[3];
-        confirm_lines(lines);
-        dialog(s, (UiRect){28, 52, 200, 86}, lines, 3);
-        for (int i = 0; i < 2; i++) {
-            UiRect b = {64 + 72 * i, 106, 56, 20};
-            int sel = (i == 0) == yes;
-            ui_panel(s, b, sel ? &UI_BUTTON_LIT : &UI_BUTTON);
-            if (sel) ui_frame(s, b, UI_TEAL);
-            const char *label = ui_text(i == 0 ? "Yes" : "No");
-            ui_draw_text(s, label, b.x + (b.w - ui_text_width(label)) / 2, b.y + 6, sel ? UI_WHITE : UI_GREY);
-        }
-    } else if (dumping() && !controls_page && !cheevos_page) {
-        draw_dump_progress(s);
     }
 }
 
@@ -1056,6 +774,7 @@ SmRow sysmenu_row(int row, int value_w) {
         }
         int capturing = controls_capturing() && r.lit;
         r.kind = SM_ROW_BINDING, r.title = ui_text(controls_name(c));
+        if (r.lit) r.description = binding_description(c);
         r.value = capturing && !ctl_pad ? ui_text("Press...") : controls_key_label(c);
         r.value2 = capturing && ctl_pad ? ui_text("Press...") : ui_text(controls_pad_label(c));
         r.current = ctl_pad;
@@ -1106,6 +825,7 @@ SmRow sysmenu_row(int row, int value_w) {
     r.value = row_value(row, value_w);
     r.description = row_description(row);
     if (row == SET_SHADER && display_shader_path()) r.description = display_shader_path();
+    if ((row == ROW_DUMP && gfxdump_running()) || (row == ROW_DUMP_AUDIO && sounddump_running())) r.description = dump_status();
     if (row < SET_COUNT) {
         r.count = display_setting_count(row), r.current = display_setting_get(row);
         char off[32];

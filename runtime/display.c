@@ -1561,7 +1561,7 @@ static void battle_ui_frame(const uint32_t *bottom) {
     int cw, ch, lx, ly;
     SDL_FRect m;
     bui_on = tm_on = 0;
-    if (sysmenu_is_open() && tmenu_wanted() && layer_rect(&primary, &lx, &ly, &cw, &ch) && menu_rect(&primary, &m)) {
+    if (sysmenu_is_open() && layer_rect(&primary, &lx, &ly, &cw, &ch) && menu_rect(&primary, &m)) {
         /* System Settings by touch, on the same layer: the battle UI's rows, as wide as the window */
         battle_ui_size(cw, ch, SETTING(SET_ZOOM_UI), &bui_w, &bui_h);
         bui_w = SDL_clamp((int)SDL_lroundf((float)bui_h * m.w / m.h), bui_w, VIDEO_LINE_MAX);

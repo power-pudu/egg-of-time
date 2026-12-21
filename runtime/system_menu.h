@@ -15,8 +15,6 @@ void sysmenu_f1(void);
 /* Keyboard text, keys and gamepad buttons while a text field of the menu is being typed in (RetroAchievements
  * login); returns 1 if the event was used. */
 int sysmenu_text_event(const SDL_Event *e);
-/* Draws the menu over a 256x192 screen. */
-void sysmenu_draw(uint32_t *screen);
 /* A small button reading SELECT, in the menu's look, ending left of column x1 and above row y1: the hint that
  * SELECT opens the menu. */
 #define SELECT_BUTTON_W 36

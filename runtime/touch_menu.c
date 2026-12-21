@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 
 #include "battle_ui.h"
+#include "controls.h"
 #include "rt.h"
 #include "second_display.h"
 #include "ui_font.h"
@@ -61,19 +62,11 @@ static struct {
     TmLayout lay;
     Hit hits[MAX_HITS];
     int nhits;
-} T = {.present = ~0u, .choice = -1, .last_lit = -1};
+    int on_sections;              /* keys move between the sections (left), else through the rows (right) */
+    uint32_t held;                /* keys taken here, kept from the menu until let go */
+} T = {.present = ~0u, .choice = -1, .last_lit = -1, .on_sections = 1};
 
 static uint32_t scratch[SCRATCH_W * 192]; /* 192 rows: ui_draw_text_in clips to them */
-
-int tmenu_wanted(void) {
-#ifdef __ANDROID__
-    return !second_display_tv(); /* TV mode: the TV's menu, steered by keys (the phone's pad, a gamepad) */
-#else
-    static int wanted = -1;
-    if (wanted < 0) wanted = getenv("EGG_TOUCH_MENU") && atoi(getenv("EGG_TOUCH_MENU"));
-    return wanted;
-#endif
-}
 
 float tmenu_offset(void) { return T.offset; }
 int tmenu_choice_row(void) { return T.choice; }
@@ -82,7 +75,7 @@ void tmenu_layout(int w, int h, TmLayout *l) {
     int lw = SDL_clamp(w * 30 / 100, 72, 120);
     l->w = w, l->h = h;
     l->back = (UiRect){3, 3, lw - 6, HEAD_H - 6};
-    int top = HEAD_H + 2, avail = h - top - 2, sh = SDL_min(18, (avail - 2 * (SM_SEC_COUNT - 1)) / SM_SEC_COUNT);
+    int top = HEAD_H + 2, avail = h - top - 2, sh = SDL_min(22, (avail - 2 * (SM_SEC_COUNT - 1)) / SM_SEC_COUNT);
     for (int i = 0; i < SM_SEC_COUNT; i++) l->sections[i] = (UiRect){3, top + i * (sh + 2), lw - 6, sh};
     l->list = (UiRect){lw, HEAD_H + 2, w - lw - 3, h - HEAD_H - 2 - FOOT_H - 2};
     l->footer = (UiRect){lw - 3, h - FOOT_H, w - lw + 3, FOOT_H};
@@ -143,8 +136,8 @@ static void put(uint32_t *layer, int w, UiRect c, int x, int y, int sw, int sh) 
 static void clear_scratch(int sw, int sh) { SDL_memset(scratch, 0, (size_t)sw * (size_t)sh * sizeof *scratch); }
 
 static void button(uint32_t *s, int sw, UiRect r, int lit) {
-    ui_panel_in(s, sw, r, lit ? &UI_BUTTON_LIT : &UI_BUTTON);
-    if (lit) ui_frame_in(s, sw, r, UI_TEAL);
+    ui_design_panel_in(s, sw, r, lit ? UI_SKIN_LIT : UI_SKIN_BUTTON);
+    if (lit) ui_cursor_in(s, sw, r);
 }
 
 /* An achievement's badge at (x, y): coloured, or greyed and darkened; over the panel by its alpha. */
@@ -179,8 +172,8 @@ static void draw_row(int id, const SmRow *r, int rw, int x, int y) {
     case SM_ROW_CHOICE: {
         int vw = SDL_clamp(rw * 45 / 100, 60, 120);
         UiRect box = {rw - vw - 3, 3, vw, rh - 6};
-        ui_panel_in(scratch, rw, box, &UI_BUTTON);
-        if (r->lit) ui_frame_in(scratch, rw, box, UI_TEAL);
+        ui_design_panel_in(scratch, rw, box, UI_SKIN_BUTTON);
+        if (r->lit) ui_cursor_in(scratch, rw, box);
         text(scratch, rw, r->title, 6, ty, box.x - 9, label);
         text_centred(scratch, rw, r->value, (UiRect){box.x + 14, box.y, box.w - 28, box.h}, value);
         ui_draw_text_in(scratch, rw, "<", box.x + 5, ty, UI_WHITE);
@@ -202,10 +195,9 @@ static void draw_row(int id, const SmRow *r, int rw, int x, int y) {
         return;
     }
     case SM_ROW_SWITCH: {
-        UiRect sw = {rw - 43, (rh - 14) / 2, 40, 14};
+        UiRect sw = {rw - 43, 2, 40, rh - 4}; /* as tall as the game's buttons allow: a design's edges need it */
         int on = r->current != 0;
-        ui_panel_in(scratch, rw, sw, on ? &UI_BUTTON_LIT : &UI_BUTTON);
-        if (on) ui_frame_in(scratch, rw, sw, UI_TEAL);
+        ui_design_panel_in(scratch, rw, sw, on ? UI_SKIN_LIT : UI_SKIN_BUTTON);
         text_centred(scratch, rw, r->value, sw, on ? UI_WHITE : UI_GREY);
         text(scratch, rw, r->title, 6, ty, sw.x - 9, label);
         break;
@@ -213,8 +205,8 @@ static void draw_row(int id, const SmRow *r, int rw, int x, int y) {
     case SM_ROW_FIELD: {
         int vw = SDL_clamp(rw * 55 / 100, 60, 160);
         UiRect box = {rw - vw - 3, 3, vw, rh - 6};
-        ui_panel_in(scratch, rw, box, &UI_BUTTON);
-        if (r->lit || r->current) ui_frame_in(scratch, rw, box, UI_TEAL);
+        ui_design_panel_in(scratch, rw, box, UI_SKIN_BUTTON);
+        if (r->lit || r->current) ui_cursor_in(scratch, rw, box);
         text(scratch, rw, r->title, 6, ty, box.x - 9, label);
         text_centred(scratch, rw, r->value, box, value);
         break;
@@ -224,8 +216,8 @@ static void draw_row(int id, const SmRow *r, int rw, int x, int y) {
         UiRect cells[2] = {{rw - 2 * cw - 7, 3, cw, rh - 6}, {rw - cw - 3, 3, cw, rh - 6}};
         text(scratch, rw, r->title, 6, ty, cells[0].x - 9, label);
         for (int c = 0; c < 2; c++) {
-            ui_panel_in(scratch, rw, cells[c], &UI_BUTTON);
-            if (r->lit && r->current == c) ui_frame_in(scratch, rw, cells[c], UI_TEAL);
+            ui_design_panel_in(scratch, rw, cells[c], UI_SKIN_BUTTON);
+            if (r->lit && r->current == c) ui_cursor_in(scratch, rw, cells[c]);
             text_centred(scratch, rw, c ? r->value2 : r->value, cells[c], r->lit && r->current == c ? UI_YELLOW : UI_WHITE);
             add_hit(clip((UiRect){x + cells[c].x, y, cells[c].w, rh}, lc), TM_HIT_ROW, id | (c ? 0x100 : 0), r->kind, 0);
         }
@@ -298,7 +290,7 @@ static void follow_menu(void) {
 
 static void backdrop(uint32_t *layer, int w, int h) {
     for (int y = 0; y < h; y++) {
-        uint32_t c = (y & 1) ? ui_rgb(24, 24, 24) : ui_rgb(16, 16, 16);
+        uint32_t c = ui_design_back(y);
         for (int x = 0; x < w; x++) layer[y * w + x] = c;
     }
 }
@@ -332,7 +324,7 @@ static void lines(uint32_t *layer, int w, const char *t, UiRect r) {
 
 static void draw_choices(uint32_t *layer, int w) {
     UiRect p = T.lay.list;
-    ui_panel_in(layer, w, p, &UI_BAR);
+    ui_design_panel_in(layer, w, p, UI_SKIN_BAR);
     SmRow r = sysmenu_row(T.choice, 8);
     int n = r.count, cur = r.current;
     UiRect in = {p.x + 4, p.y + 4, p.w - 8, p.h - 8};
@@ -352,7 +344,7 @@ static void draw_choices(uint32_t *layer, int w) {
 static void draw_question(uint32_t *layer, int w, int h, const char **q, int n, int yes) {
     int pw = SDL_min(w - 20, 240), ph = 20 + 12 * n + 34;
     UiRect p = {(w - pw) / 2, (h - ph) / 2, pw, ph};
-    ui_panel_in(layer, w, p, &UI_BAR);
+    ui_design_panel_in(layer, w, p, UI_SKIN_BAR);
     for (int i = 0; i < n; i++) text_centred(layer, w, q[i], (UiRect){p.x, p.y + 8 + 12 * i, p.w, UI_FONT_H + 2}, UI_WHITE);
     for (int i = 0; i < 2; i++) {
         UiRect b = {p.x + p.w / 2 - 70 + 76 * i, p.y + p.h - 30, 64, 22};
@@ -365,7 +357,7 @@ static void draw_question(uint32_t *layer, int w, int h, const char **q, int n, 
 
 static void forget(void) {
     T.choice = -1, T.offset = T.coffset = 0, T.scroll = T.cscroll = (BuiScroll){0};
-    T.last_lit = -1, T.sec = T.settings_sec = SM_SEC_GAME, T.nhits = 0;
+    T.last_lit = -1, T.sec = T.settings_sec = SM_SEC_GAME, T.nhits = 0, T.on_sections = 1;
 }
 
 int tmenu_compose(uint32_t *layer, int w, int h) {
@@ -397,6 +389,7 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
         SmRow r = sysmenu_row(rows[i], 120);
         if (r.lit) {
             lit = rows[i];
+            if (T.on_sections) r.description = ui_text("{A} open.  {B} back to game.");
             SDL_strlcpy(about_buf, r.description ? r.description : "", sizeof about_buf), about = about_buf;
             if (rows[i] != T.last_lit) T.last_lit = rows[i], T.offset = (float)SDL_clamp((int)T.offset, content + row_height(&r) - l->list.h, content);
             if (sysmenu_typing()) T.offset = (float)content; /* the field typed in at the top: the keyboard covers the bottom */
@@ -413,6 +406,7 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
         if (y + rh > l->list.y && y < l->list.y + l->list.h) {
             int vw = SDL_clamp(l->list.w * 45 / 100, 60, 120) - 28; /* the value's room in a choice's box */
             r = sysmenu_row(rows[i], vw);
+            if (T.on_sections) r.lit = 0; /* the frame is on the sections */
             draw_row(rows[i], &r, l->list.w, l->list.x, y);
             put(layer, w, l->list, l->list.x, y, l->list.w, rh - 2);
         }
@@ -420,19 +414,20 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
     }
 
     /* the header, the sections, the footer */
-    ui_panel_in(layer, w, (UiRect){0, 0, w, HEAD_H}, &UI_BAR);
+    ui_design_panel_in(layer, w, (UiRect){0, 0, w, HEAD_H}, UI_SKIN_BAR);
     button(layer, w, l->back, 0);
-    text_centred(layer, w, ui_text("< Back"), l->back, UI_WHITE);
+    text_centred(layer, w, ui_text("{SELECT} Back to game"), l->back, UI_WHITE);
     add_hit(l->back, TM_HIT_BACK, 0, 0, 0);
     text_centred(layer, w, sysmenu_section_title(T.sec), (UiRect){l->list.x, 0, l->list.w, HEAD_H}, UI_WHITE);
     for (int s = 0, slot = 0; s < SM_SEC_COUNT; s++) {
         if (!(T.present >> s & 1)) continue;
         UiRect b = l->sections[slot++];
-        button(layer, w, b, s == T.sec);
+        if (s == T.sec && !T.on_sections) ui_design_panel_in(layer, w, b, UI_SKIN_LIT); /* shown, the keys in the rows */
+        else button(layer, w, b, s == T.sec);
         text_centred(layer, w, sysmenu_section_title(s), b, s == T.sec ? UI_WHITE : UI_GREY);
         add_hit(b, TM_HIT_SECTION, s, 0, 0);
     }
-    ui_panel_in(layer, w, l->footer, &UI_BAR);
+    ui_design_panel_in(layer, w, l->footer, UI_SKIN_BAR);
     lines(layer, w, about, l->footer);
 
     /* over them: the choice list, a question (only they take touches then) */
@@ -482,16 +477,10 @@ static void act(const Hit *h) {
         return;
     }
     int id = h->h.index;
+    if (h->h.what != TM_HIT_SECTION && h->h.what != TM_HIT_BACK) T.on_sections = 0;
     switch (h->h.what) {
-    case TM_HIT_BACK:
-        if (sysmenu_typing()) sysmenu_stop_typing();
-        else if (sysmenu_page() != SM_PAGE_SETTINGS) sysmenu_go(SM_PAGE_SETTINGS);
-        else {
-            int all[MAX_ROWS], n = sysmenu_rows(all, MAX_ROWS);
-            if (n) sysmenu_press(all[0], KEY_B); /* closes the menu */
-        }
-        break;
-    case TM_HIT_SECTION: open_section(id); break;
+    case TM_HIT_BACK: sysmenu_f1(); break; /* Back to game: closed from any page */
+    case TM_HIT_SECTION: T.on_sections = 1, open_section(id); break;
     case TM_HIT_LEFT: sysmenu_press(id, KEY_LEFT); break;
     case TM_HIT_RIGHT: sysmenu_press(id, KEY_RIGHT); break;
     case TM_HIT_ROW:
@@ -510,18 +499,49 @@ static void act(const Hit *h) {
     }
 }
 
+/* Nothing for the sections' keys to do: a question, a choice list, typing or a key being bound has them. */
+static int busy(void) {
+    const char *q[3];
+    int yes;
+    return T.choice >= 0 || sysmenu_typing() || controls_capturing() || sysmenu_question(q, 3, &yes);
+}
+
+/* The phone's Back, as B: the rows back to the sections, the sections back to the game. */
 void tmenu_back(void) {
-    Hit h = {{0, 0, 0, 0}, {TM_HIT_BACK, 0}, 0, 0};
-    if (sysmenu_is_open()) act(&h);
+    if (!sysmenu_is_open()) return;
+    if (busy()) {
+        if (sysmenu_typing()) sysmenu_stop_typing();
+        else if (T.choice >= 0) T.choice = -1;
+        else sysmenu_answer(0); /* a question: No */
+    } else if (!T.on_sections) T.on_sections = 1;
+    else sysmenu_f1();
+}
+
+uint32_t tmenu_keys(uint32_t keys) {
+    static uint32_t prev;
+    uint32_t pressed = keys & ~prev;
+    prev = keys;
+    if (!sysmenu_is_open()) return T.held = 0, keys;
+    T.held &= keys;
+    if (busy()) return keys & ~T.held;
+    if (T.on_sections) {
+        if (pressed & (KEY_UP | KEY_DOWN)) tmenu_section_step(pressed & KEY_UP ? -1 : 1);
+        if (pressed & (KEY_A | KEY_RIGHT)) T.on_sections = 0;
+        T.held |= pressed & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | KEY_A);
+        return keys & ~T.held & ~(KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | KEY_A);
+    }
+    if (pressed & KEY_B) T.on_sections = 1, T.held |= KEY_B;
+    return keys & ~T.held;
 }
 
 void tmenu_section_step(int dir) {
     const char *q[3];
     int yes;
     if (!sysmenu_is_open() || T.choice >= 0 || sysmenu_typing() || sysmenu_question(q, 3, &yes)) return;
-    for (int s = T.sec + dir; s >= 0 && s < SM_SEC_COUNT; s += dir)
-        if (T.present >> s & 1) {
+    for (int i = 1, s; i < SM_SEC_COUNT; i++) /* round: past the last, the first */
+        if (T.present >> (s = (T.sec + dir * i + SM_SEC_COUNT) % SM_SEC_COUNT) & 1) {
             open_section(s);
+            rt_menu_cursor_sound(); /* sysmenu_press moves the cursor before it compares, and a page change is silent */
             return;
         }
 }
@@ -551,6 +571,7 @@ void tmenu_finger(int down, int x, float y, uint64_t ms) {
         T.in_list = inside(T.lay.list, x, (int)y);
     }
     if (T.pressed && T.start.h.what == TM_HIT_SLIDER) {
+        T.on_sections = 0;
         if (down) slide(&T.start, x);
         else T.pressed = 0;
         return;

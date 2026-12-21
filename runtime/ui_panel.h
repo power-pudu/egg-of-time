@@ -13,12 +13,22 @@ typedef struct UiStyle { UiRgb edge, rim_lit, rim_shade, inner_lit, inner_shade,
 
 extern const UiStyle UI_BAR, UI_BUTTON, UI_BUTTON_LIT; /* a bar; a button; the chosen button */
 
+/* The game's Window Designs (Settings > Window Design, 1-8), in the one the player chose: its panels (a bar, a
+ * button, the chosen button), drawn from their corners, edges and fill as the game's Settings screen shows them
+ * (pixels of the backdrop in a corner left as they are), and its menus' backdrop. */
+enum { UI_SKIN_BAR, UI_SKIN_BUTTON, UI_SKIN_LIT };
+void ui_design_panel_in(uint32_t *s, int stride, UiRect r, int which);
+uint32_t ui_design_back(int y); /* the backdrop's stripe at row y */
+
 uint32_t ui_rgb(int r, int g, int b);
 void ui_panel(uint32_t *s, UiRect r, const UiStyle *st);
 void ui_frame(uint32_t *s, UiRect r, uint32_t color); /* a 2-pixel frame (the game's cursor) */
 /* The same on a buffer stride pixels wide. */
 void ui_panel_in(uint32_t *s, int stride, UiRect r, const UiStyle *st);
 void ui_frame_in(uint32_t *s, int stride, UiRect r, uint32_t color);
+/* The game's menu cursor over the panel in r: a 4-pixel frame on the panel's own border (two bright rows, a darker
+ * one, a dark one), pulsing to near white and back as the game's does, by SDL_GetTicks. */
+void ui_cursor_in(uint32_t *s, int stride, UiRect r);
 
 /* A slider in r, at value of max: a groove filled in teal up to its knob, whose centre travels r.x + UI_SLIDER_PAD to
  * r.x + r.w - 1 - UI_SLIDER_PAD. lit: the chosen row's. */

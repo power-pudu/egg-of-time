@@ -712,7 +712,8 @@ original bytes, and caches the result per region until the region is written.
   apply to it, in the look of Game Settings re-created by the runtime (bevel profiles and colours measured
   there: light bars, dark buttons, lit label and teal frame on the cursor row, striped backdrop, B sign),
   so it looks the same from the pause; text in the runtime's small font (`runtime/ui_font.c`).
-  - On Android (or with `EGG_TOUCH_MENU=1`) the same menu is drawn for fingers instead (`runtime/touch_menu.c`,
+  - It is drawn in the player's Window Design (save data 0x02072909, bits 0-2): each design's panels and backdrop cut from the game's Settings screen by `tools/ui/window_designs.py` into `runtime/ui_designs.inc`, drawn by `ui_design_panel_in` (corners 16x8, the fill repeated) and `ui_design_back` (the design's two backdrop stripes).
+  - It is drawn only as the steel screen (`runtime/touch_menu.c`, on every platform; the old 256x192 key screen was removed; keys and mouse steer it too; keys and gamepads start on the sections: Up/Down choose one, A or Right enter its rows, where Up/Down wrap within the section and B returns to the sections; B there, SELECT anywhere and the header's "Back to game" close it,
     on the battle UI's layer over the screen's rows the whole window wide, phones being wider than the picture,
     `display_menu_point` mapping touches): a header with Back, the sections
     on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Touch pad, Tools;
