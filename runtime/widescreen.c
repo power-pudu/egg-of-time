@@ -1736,6 +1736,16 @@ static FogStep fog_steps[3];
 static int fog_age, fog_known;
 static int32_t fog_own[2]; /* BG0's move on this frame's screen less its drift, by axis (1/256 pixel; measure_rates) */
 static int fog_at(const FogStep *s, int a) { return (a ? s->vofs : s->hofs) * 16 + (a ? s->fy : s->fx); } /* 1/16 */
+/* Whether a scroll is a step's, or in fast forward, where the game ran two frames to each one drawn, between the last
+ * two steps: walking, BG0 showed the frame between them, never taken. */
+static int fog_between(int a, int b, int at) {
+    int d = ((a - b + 256) & 0x1FF) - 256, e = ((at - b + 256) & 0x1FF) - 256;
+    return d >= 0 ? e >= 0 && e <= d : e <= 0 && e >= d;
+}
+static int fog_shows(uint16_t h, uint16_t v) {
+    for (int i = 1; i >= 0; i--) if (h == fog_steps[i].hofs && v == fog_steps[i].vofs) return i ? 1 : sched_speed() > 1;
+    return sched_speed() > 1 && fog_between(fog_steps[0].hofs, fog_steps[1].hofs, h) && fog_between(fog_steps[0].vofs, fog_steps[1].vofs, v);
+}
 static void field_fog_step(uint32_t scroll, uint32_t here) {
     static int idle = 17;
     static uint32_t fog_room;
@@ -1754,7 +1764,11 @@ static void field_fog_step(uint32_t scroll, uint32_t here) {
      * OBJ window the room has on: taken for no fog, its drift was seen only after its first whole steps, and its
      * margins held the room map's cells, bare of smoke, for about a second. */
     uint16_t bld = io_get16(0x50);
-    int shown = (io_get16(0x10) & 0x1FF) == fog_steps[1].hofs && (io_get16(0x12) & 0x1FF) == fog_steps[1].vofs &&
+    /* In fast forward the step is taken every other frame of the game's, and BG0 can show the latest one or the frame
+     * between the two (fog_shows): taken for no fog, it lost its own layer, and Trann Dome's margins flickered with it
+     * unblended (#139). */
+    uint16_t h = io_get16(0x10) & 0x1FF, v = io_get16(0x12) & 0x1FF;
+    int shown = fog_shows(h, v) &&
                 ((bld >> 6) & 3) == 1 && (bld & 1) && (!(io_get32(0) & 0xE000) || (io_get16(0x4a) & 1));
     if (idle > 16 || !shown) { /* no count going on: no drifting layer 2 */
         fog_age = fog_known = 0;
@@ -1778,6 +1792,10 @@ int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy) {
         const FogStep *s = &fog_steps[i];
         if (((s->hofs ^ hofs) & 0x1FF) || ((s->vofs ^ vofs) & 0x1FF)) continue;
         *dx = -s->fx / 16.0f, *dy = -s->fy / 16.0f;
+        return 1;
+    }
+    if (fog_shows(hofs & 0x1FF, vofs & 0x1FF)) { /* fast forward: the frame between the last two steps */
+        *dx = -fog_steps[0].fx / 16.0f, *dy = -fog_steps[0].fy / 16.0f;
         return 1;
     }
     return 0;

@@ -3864,6 +3864,10 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
             c = blend(col[0], col[1], ea, eb);
             weight = ea, added = blend(col[1], 0, eb, 0);
         } else if ((ctl & 0x20) && first) {
+            /* Beyond the room a layer blended over the room's has nothing under it but the void: blended over that
+             * (black), as the fog drawn as a layer of its own is. At 60 fps Trann Dome's fog (BG0, over BG1-BG3)
+             * repeated into the margins unblended, bright beside the dim room (#139). */
+            if (effect == 1 && beyond && layer[1] == 5 && (bldcnt >> 8 & 0xF)) second = 1, col[1] = 0;
             if (effect == 1 && second) {
                 blended = 1;
                 c = blend(col[0], col[1], eva, evb), sprite_shows |= layer[1] == 4;
