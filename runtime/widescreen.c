@@ -609,6 +609,10 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
+/* Lucca's house (location 0x004), where the Sun Stone's beam rises to the screen's top: above it, it goes on rising
+ * as it did (video.c window_beyond), kept to this room as other effects' shapes carried on above are whole. */
+int ws_lucca_beam(void) { return room_location() == 0x004; }
+
 /* The Sun Shrine (2300 A.D., location 0xff), where the charged Moonstone's flash (BLDCNT brighten) changes at line 126,
  * two lines above the text box: those two lines and the room under the box keep its first line's blending (video.c),
  * kept to this room as MOTHER's light in Lavos's room needs its last line's. */

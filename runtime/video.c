@@ -18,6 +18,11 @@
 
 /* ---- VRAM banks ---- */
 
+/* A shape's rise to the screen's top (rise_track): its top line on the frame before, the lines it rises a frame and the
+ * rows above the screen shown, x256. */
+typedef struct { int top, fx, rows; } Rise;
+enum { ROWS_ALL = 1 << 20 };
+
 typedef struct Bank { uint32_t off, size; uint16_t cnt_reg; } Bank;
 static const Bank banks[9] = {
     {0x00000, 0x20000, 0x240}, {0x20000, 0x20000, 0x241}, {0x40000, 0x20000, 0x242}, {0x60000, 0x20000, 0x243},
@@ -126,6 +131,7 @@ typedef struct Engine {
     int rays;                /* effect_rows: the windows (bit per window) drawn as rays beyond the band; RAYS_KEPT: the
                               * band not stretched, the effect having had rays */
     int rays_seen;           /* the effect running has had rays */
+    Rise rays_rise;          /* effect_rows: the band's rise to the screen's top (rise_track), rows above it shown */
     int rays_up, rays_down;  /* the rays go on beyond the band's top, its bottom (the lines a menu or the text box
                               * blanks); else the effect ends there */
     float ring_cx, ring_cy, ring_outer, ring_inner; /* the ring's circles (ring_inner 0: a disc) */
@@ -2495,6 +2501,19 @@ static int map_period(const Engine *e, int bg, uint32_t dispcnt) {
     return 0;
 }
 
+/* A shape rising to the screen's top edge (ws_lucca_beam, the Sun Stone's beam): above the edge it goes on rising
+ * as it did, the rows there shown as far as it would have got. Without, it rose a line every frame or two and, at
+ * the edge, filled the rows above to the picture's top at once. */
+static void rise_track(Rise *r, int top, int edge) {
+    if (top > edge) {
+        int by = r->top > top ? r->top - top : 0;
+        r->fx = r->top < 0 ? 0 : r->fx + ((by << 8) - r->fx) / 8; /* averaged over the frames before */
+        r->rows = 0;
+    } else if (r->fx <= 0) r->rows = ROWS_ALL;
+    else if (r->rows < ROWS_ALL) r->rows += r->fx;
+    r->top = top;
+}
+
 static float sym_mid[2];  /* by window: its shape's centre column, seen symmetric on the frames before */
 static uint8_t sym_seen;   /* the windows (bit per window) whose centre stands */
 /* By window and end: the half ellipse it went on as on the frame before, from that end line. A side of an end that
@@ -2505,6 +2524,7 @@ static uint8_t sym_seen;   /* the windows (bit per window) whose centre stands *
  * slopes, inside the ellipse. */
 static Ellipse kept_half[2][2];
 static int kept_y[2][2] = {{-1, -1}, {-1, -1}};
+static Rise rise[2] = {{-1, 0, ROWS_ALL}, {-1, 0, ROWS_ALL}}; /* by window (ws_lucca_beam) */
 static void window_beyond(void) {
     beyond_on[0] = beyond_on[1] = 0;
     int x[2], blank = 1;
@@ -2536,8 +2556,11 @@ static void window_beyond(void) {
         }
         if (top < 0) {
             kept_y[w][0] = kept_y[w][1] = -1;
+            rise[w].top = -1;
             continue;
         }
+        /* A shape rising to the screen's top (ws_lucca_beam): the rows above show as far as it would have risen. */
+        rise_track(&rise[w], top, beyond_first ? beyond_first : win_top);
         /* Split at the widest line, among those the screen's sides cut when there are any (the middle of them). */
         int split = cut0 >= 0 ? (cut0 + cut1) / 2 : widest;
         if (split < 0) split = (top + bottom) / 2;
@@ -2647,6 +2670,7 @@ static void window_beyond(void) {
                     else a = e0, b = SDL_min(b, e1);
                 }
                 if (a > b) gone = 1;
+                if (!end && i << 8 >= rise[w].rows && ws_lucca_beam()) gone = 1;
                 if (gone) { sp[0] = sp[1] = 0; continue; }
                 sp[0] = (int16_t)SDL_clamp(SDL_lroundf(a), -0x7FFF, 0x7FFF);
                 sp[1] = (int16_t)SDL_clamp(SDL_lroundf(b) + 1, -0x7FFF, 0x7FFF);
@@ -2767,6 +2791,7 @@ static void effect_rows(Engine *e) {
             for (int w = 0; w < 2; w++)
                 if (win_span(y, w, &x[0], &x[1]) && (x[0] < 0 || x[1] >= SCREEN_W || x[1] - x[0] > BEAM_WIDTH)) beam = 0;
         e->rays_up = top <= 0 || (top == BATTLE_TOP && !beam);
+        rise_track(&e->rays_rise, e->lines_top[0], 0);
         /* Line 145 is the menu's edge only with the menu at the bottom: a triple tech's pyramid, lines 56-145, was taken
          * for a shape ending there (its top under line 46 the only sign of the menu's place) and ended flat. */
         e->rays_down = bottom >= SCREEN_H - 1 || bottom == BATTLE_BOTTOM - 1 ||
@@ -3705,7 +3730,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                      : e->ring_wins == 1 && in_w1y && in_window(vx, vwx, w1h, ext1) ? (winin >> 8) & 0x3F
                      : winobj && o->win[x] ? (winout >> 8) & 0x3F
                                            : winout & 0x3F;
-        } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up : e->rays_down)) {
+        } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up && (!ws_lucca_beam() || (e->band_top - vy) << 8 <= e->rays_rise.rows) : e->rays_down)) {
             ctl = winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F; /* the effect ended above, below */
         } else if (ray_row && (win0 || win1 || winobj)) {
             int end = vy >= e->band_top;
@@ -4643,7 +4668,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                          : e->ring_wins == 1 && in_w1y && in_window(vx, vwx, w1h, ext1) ? (winin >> 8) & 0x3F
                          : winobj && o->win[x] ? (winout >> 8) & 0x3F
                                                : winout & 0x3F;
-            } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up : e->rays_down)) {
+            } else if (ray_row && (win0 || win1 || winobj) && !(vy < e->band_top ? e->rays_up && (!ws_lucca_beam() || (e->band_top - vy) << 8 <= e->rays_rise.rows) : e->rays_down)) {
                 ctl = winobj && o->win[x] ? (winout >> 8) & 0x3F : winout & 0x3F; /* the effect ended above, below */
             } else if (ray_row && (win0 || win1 || winobj)) {
                 int end = vy >= e->band_top;
