@@ -237,7 +237,7 @@ void la_init(int (*active)(void)) {
 }
 
 static int cheats_on(void) {
-    for (int s = SET_CHEATS; s <= SET_CHEAT_GOLD; s++) {
+    for (int s = SET_CHEATS; s < SET_COUNT; s++) {
         if (display_setting_get(s)) return 1;
     }
     return 0;

@@ -227,12 +227,14 @@ static Setting settings[SET_COUNT] = {
     [SET_STEAM_SOUNDS] = {"steamsounds", "Override sounds", 2, 1, yesno_names, yesno_labels},
     [SET_STEAM_TEXT] = {"steamtext", "Use Steam translation", 2, 0, yesno_names, yesno_labels},
     [SET_STEAM_LANG] = {"steamlang", "Translation language", 1, 0, steam_lang_default, NULL}, /* the list: list_steam_languages */
-    /* Cheats (cheats.c): EXP and TP won in battle multiplied, the party's HP and MP kept full, the gold at its most. */
+    /* Cheats (cheats.c): EXP and TP won in battle multiplied, the party's HP and MP kept full, the gold at its most,
+     * enemies waiting while a command is chosen. */
     [SET_CHEAT_EXP] = {"cheatexp", "EXP multiplier", 5, 0, multiplier_names, multiplier_labels},
     [SET_CHEAT_TP] = {"cheattp", "TP multiplier", 5, 0, multiplier_names, multiplier_labels},
     [SET_CHEAT_HP] = {"cheathp", "Infinite HP", 2, 0, onoff_names, onoff_labels},
     [SET_CHEAT_MP] = {"cheatmp", "Infinite MP", 2, 0, onoff_names, onoff_labels},
     [SET_CHEAT_GOLD] = {"cheatgold", "Infinite money", 2, 0, onoff_names, onoff_labels},
+    [SET_CHEAT_TURNS] = {"cheatturns", "Turn-based battles", 2, 0, onoff_names, onoff_labels},
 };
 #define SETTING(id) (settings[id].value)
 
