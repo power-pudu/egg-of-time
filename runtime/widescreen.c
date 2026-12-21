@@ -70,6 +70,9 @@ static int field_rows; /* this frame's rows above and below the screen in the fi
 static int short_room;  /* the room's rows are fewer than the zoomed view's: it is centred, black beyond (ws_room_rows) */
 static int view_x, view_y; /* the view's shift from the camera (the room's ends) for this frame's scroll */
 static int next_x, next_y; /* and for the next frame's, from the camera in RAM */
+/* By axis: the shift follows the camera (a room's end, or a room shorter than the view kept in place), the camera it
+ * was found for, and how far the camera the BGs show is past that one (ws_view_lead). */
+static int next_track[2], next_cam[2], view_lead[2];
 static int oam_x, oam_y;   /* the one this frame's sprites were placed with (ws_sprite_lag) */
 static int view_loaded;    /* a state was loaded: its sprite view says the shift */
 static int room_loaded;    /* and its room is no room just entered (fill_field_margins) */
@@ -775,14 +778,28 @@ static int tile_black(uint32_t t) {
  * is the sky beyond it: the clouds under the Blackbird's wing.) Blended onto the room's layer 0 (BG2, or BG1 for its
  * priority tiles), that is: as Dalton calls the Golem Boss over the Epoch, the game has every layer a first target with
  * no second one for a second, and the clouds, taken for an overlay, left the rows above and below the Epoch as void. */
-static int overlays(void) { /* bit 0 layer 1 (BG3), bit 1 layer 2 (BG0) */
+/* Or not yet found drifting, with tiles in every row of its map, as the overlay has: Trann Dome's clouds (location
+ * 0xd2, layer 2) drift a row every few frames and were found so ~20 frames in, the rows below the bounds turning into
+ * the void then; the view went from centred in the room to its bottom end, a snap as the scene faded in (#139). */
+static int covers_map(uint32_t scroll, uint32_t tilesets, int L) {
+    int rows = (rt_r8(scroll + 0x1b + 2 * L) + 1) * 2;
+    for (int r = 0; r < rows; r++)
+        if (!(room_tile(scroll, tilesets, L, 0, r) & 0x3FF)) return 0;
+    return 1;
+}
+
+static int overlays(uint32_t scroll, uint32_t tilesets) { /* bit 0 layer 1 (BG3), bit 1 layer 2 (BG0) */
     uint16_t bld = io_get16(0x50);
-    return ((bld >> 6) & 3) == 1 && (bld >> 8 & 6) ? drift & ((bld >> 3 & 1) | (bld & 1) << 1) : 0;
+    if (((bld >> 6) & 3) != 1 || !(bld >> 8 & 6)) return 0;
+    int blended = (bld >> 3 & 1) | (bld & 1) << 1, over = drift & blended;
+    for (int L = 1; L < 3; L++)
+        if ((blended & ~over) >> (L - 1) & 1 && covers_map(scroll, tilesets, L)) over |= 1 << (L - 1);
+    return over;
 }
 
 static int void_row(uint32_t scroll, uint32_t tilesets, int left, int right, int r, int beyond) {
     uint32_t first[4];
-    int stray = 0, over = overlays();
+    int stray = 0, over = overlays(scroll, tilesets);
     for (int i = 0; i < 4; i++) {
         first[i] = room_tile(scroll, tilesets, 0, left * 2 + (i & 1), r * 2 + (i >> 1));
         if (!tile_black(first[i])) return 0;
@@ -801,7 +818,7 @@ static int void_row(uint32_t scroll, uint32_t tilesets, int left, int right, int
 /* A metatile column of the void, as void_row, over rows top..bottom. */
 static int void_column(uint32_t scroll, uint32_t tilesets, int top, int bottom, int m) {
     uint32_t first[4];
-    int over = overlays();
+    int over = overlays(scroll, tilesets);
     for (int i = 0; i < 4; i++) {
         first[i] = room_tile(scroll, tilesets, 0, m * 2 + (i & 1), top * 2 + (i >> 1));
         if (!tile_black(first[i])) return 0;
@@ -2034,7 +2051,7 @@ int ws_drift_dy(int bg) {
 }
 
 void ws_bg_shift(int bg, int *x, int *y) {
-    *x = bg_shift(bg, 0, view_x), *y = bg_shift(bg, 1, view_y);
+    *x = bg_shift(bg, 0, view_x - view_lead[0]), *y = bg_shift(bg, 1, view_y - view_lead[1]);
 }
 
 static int filled_bgs; /* the BGs filled beyond the screen from the room's layers (BG2, BG3, BG0); none out of the field */
@@ -2587,8 +2604,36 @@ static int view_shift(int lo, int hi, int size, int pad, int at_lo, int at_hi) {
     return at_lo && lo + pad > 0 ? lo + pad : at_hi && hi - size - pad < 0 ? hi - size - pad : 0;
 }
 
+/* view_shift follows the camera there (centred or at an end), also where that comes to 0. */
+static int shift_tracks(int lo, int hi, int size, int pad, int at_lo, int at_hi) {
+    return (at_lo && at_hi && hi - lo <= size + 2 * pad) || (at_lo && lo + pad > 0) || (at_hi && hi - size - pad < 0);
+}
+
 static void zoom_find(void);
 static void wave_find(void);
+
+/* The camera the BGs show against the one the shift was found for, from BG2's scroll as it steps (it holds layer 0).
+ * The BGs show the camera in RAM a frame late, the shift is found from RAM a frame ahead of its use, and the two
+ * meet. But a frame the game catches up on (two of its steps between two drawn: fast forward, where Trann Dome's
+ * walk goes 4 px a frame) has the BGs half a step past that camera: in a room shorter than the view, kept in place by
+ * a shift following the camera, the room went 2 px off while walking, and back as it stopped (#139). Taken in step
+ * whenever both hold still; a jump (a new room, a scene's cut) is no step. */
+static void find_view_lead(void) {
+    static int reg_cam[2], last_ofs[2], last_cam[2], known;
+    for (int a = 0; a < 2; a++) {
+        int ofs = io_get16(0x18 + 2 * a) & 511, step = ((ofs - last_ofs[a] + 256) & 511) - 256;
+        last_ofs[a] = ofs;
+        if (!known || !ss_in_field() || abs(step) > 16 || (!step && next_cam[a] == last_cam[a])) reg_cam[a] = next_cam[a];
+        else reg_cam[a] += step;
+        last_cam[a] = next_cam[a];
+        int lead = reg_cam[a] - next_cam[a];
+        if (abs(lead) > 8) reg_cam[a] = next_cam[a], lead = 0;
+        view_lead[a] = next_track[a] ? lead : 0;
+    }
+    known = 1;
+}
+
+void ws_view_lead(int *x, int *y) { *x = view_lead[0], *y = view_lead[1]; }
 
 void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, int steam) {
     ws_frame++;
@@ -2612,6 +2657,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     }
     oam_x = view_x, oam_y = view_y;
     view_x = next_x, view_y = next_y;
+    find_view_lead();
     if (!world_rows) shown_limit = 0;
     if (ss_in_field()) set_screen_view(field_margin);
     tent_back = 0;
@@ -2658,6 +2704,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
 
     video_set_zoom_cap(cap);
     next_x = next_y = 0;
+    next_track[0] = next_track[1] = 0;
     int lo, hi;
     short_room = 0;
     if (field && limit) {
@@ -2672,7 +2719,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
          * shift took the shake back off it at a room's end. The Ocean Palace (location 0x182) shakes the camera by a
          * pixel either way at the room's right end, which the DS screen shows; zoomed out, the view held still. */
         int sx = shake_off(0), sy = shake_off(1);
-        if (ws_view_span(&lo, &hi)) next_x = view_shift(lo + sx, hi + sx, SCREEN_W, limit, at_lo, at_hi);
+        if (ws_view_span(&lo, &hi)) next_x = view_shift(lo + sx, hi + sx, SCREEN_W, limit, at_lo, at_hi), next_track[0] = shift_tracks(lo + sx, hi + sx, SCREEN_W, limit, at_lo, at_hi);
         if (limit_rows && room_rows(&lo, &hi, &at_lo, &at_hi)) {
             /* Short only with nothing past both ends: in a cutscene the game can close the bounds round the screen
              * (Lavos's room after his fight, location 0x1a7: rows 3-14 of 0-17), the room going on past them. */
@@ -2685,6 +2732,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
             if (!fills) at_lo = at_hi = 1;
             next_y = from_top ? sy + limit_rows : at_bottom ? hi + sy - SCREEN_H - limit_rows : view_shift(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi);
             short_room = ends_void && shorter;
+            next_track[1] = !from_top && (at_bottom || shift_tracks(lo + sy, hi + sy, SCREEN_H, limit_rows, at_lo, at_hi));
             /* A sky on its own camera whose picture starts above the DS screen by less than the rows shown above it
              * (over Magus's castle, location 0xa5: 12 lines of filler above the clouds at the scene's start): the view
              * goes down so far as the sky's top, while the room has rows below for it. Filled, the filler showed the
@@ -2709,7 +2757,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
                     if (sky_need >= 0 && on - need <= step && need - on <= step) need = on;
                     if (need > room) need = room;
                     sky_need = need, sky_room_v = room_v;
-                    if (need > next_y) next_y = need;
+                    if (need > next_y) next_y = need, next_track[1] = 1;
                 } else sky_need = -1;
             } else sky_need = -1;
         }
@@ -2721,9 +2769,10 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     if (field)
         for (size_t i = 0; i < sizeof top_rooms / sizeof *top_rooms; i++)
             if (room_location() == top_rooms[i].location && top_rooms[i].y + limit_rows - room_view(1) > next_y)
-                next_y = top_rooms[i].y + limit_rows - room_view(1);
-    if (held_bgs && field) next_y = view_y; /* a held scene: the shift stays */
-    if (above_top && field && limit && limit_rows) next_y = view_y; /* a scene's pan above the room: the view goes with it */
+                next_y = top_rooms[i].y + limit_rows - room_view(1), next_track[1] = 1;
+    if (held_bgs && field) next_y = view_y, next_track[1] = 0; /* a held scene: the shift stays */
+    if (above_top && field && limit && limit_rows) next_y = view_y, next_track[1] = 0; /* a scene's pan above the room: the view goes with it */
+    for (int a = 0; a < 2; a++) next_cam[a] = field ? room_view(a) : 0;
     set_sprite_view(field_margin, field_rows, next_x, next_y);
     /* The world map's shift is this frame's: its BGs' scroll is the camera's above. Its sprites are in the 4:3 screen's
      * coordinates, moved by all of it. */
@@ -2731,7 +2780,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
 }
 
 void ws_view_shift(int *x, int *y, int *bgs) {
-    *x = view_x, *y = view_y, *bgs = view_bgs | held_bgs;
+    *x = view_x - view_lead[0], *y = view_y - view_lead[1], *bgs = view_bgs | held_bgs; /* the BGs' camera's */
 }
 
 /* The game moves its camera after the sprite view is set here, then places the sprites with that camera and this
@@ -2739,7 +2788,12 @@ void ws_view_shift(int *x, int *y, int *bgs) {
  * frames' starts ago, the BGs that of the last one. While the shift changes (the view reaching a room's end) the
  * sprites are that much off. */
 void ws_sprite_lag(int *x, int *y) {
-    *x = oam_x - view_x, *y = oam_y - view_y;
+    /* Fast forward: the game runs two of its frames to each one drawn, and the sprites are placed in the second, after
+     * the view was set for this one. They have this frame's view, and the camera in RAM where the BGs show half a step
+     * behind (ws_view_lead). Taken as two frames' starts ago, the room's people slid 2 px against the room while
+     * walking in Trann Dome, and jumped as the walk started and stopped (#139). */
+    if (sched_speed() > 1) *x = view_lead[0], *y = view_lead[1];
+    else *x = oam_x - view_x, *y = oam_y - view_y;
 }
 
 /* The game's software HDMA (the HBlank handler, ITCM 0x01ff8580): channels of 0x28 bytes from 0x027e0068 up to

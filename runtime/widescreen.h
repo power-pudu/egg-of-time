@@ -12,6 +12,7 @@
 void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, int steam);
 /* This frame's shift of the view from the camera at the room's ends (pixels, 0 normally), and the BGs that move by it. */
 void ws_view_shift(int *x, int *y, int *bgs);
+void ws_view_lead(int *x, int *y); /* the camera the BGs show, past the one the shift was found for */
 void ws_hold_scene(int bgs);
 int ws_omen_scene(void); /* the Black Omen appearing over the Earth (location 0x1f6) is shown */
 int ws_omen_kept(int x); /* BG2's column x (0..255) shows the Omen's own picture, not a column past its sides the wave brings in */

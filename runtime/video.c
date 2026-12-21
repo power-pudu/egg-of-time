@@ -3109,7 +3109,9 @@ static void engine_frame_start(Engine *e) {
             e->room_clip = e->margin && (!SDL_GetAtomicInt(&fill_sides) || e->repeat_bgs || e->radial_bgs || e->radial_kept) &&
                            ws_view_span(&e->room_x0, &e->room_x1);
             int rx = 0, ry = 0, rk = ws_camera(&rx, &ry); /* camera motion into this frame (camera smoothing) */
-            int cx = read_x, cy = read_y, known = read_known;
+            int lead_x, lead_y; /* the camera the BGs show, past the one the view's shift was found for (ws_view_lead) */
+            ws_view_lead(&lead_x, &lead_y);
+            int cx = read_x + lead_x, cy = read_y + lead_y, known = read_known;
             /* The view's place: the world map's camera has its shift in it already (ws_camera). */
             int vx = ss_in_overworld() ? 0 : e->view_x, vy = ss_in_overworld() ? 0 : e->view_y;
             read_known = rk, read_x = rx, read_y = ry;
