@@ -138,6 +138,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "discord_presence.h"
 #include "dispatch.h"
 #include "display.h"
 #include "rt.h"
@@ -847,6 +848,9 @@ static int text_px(uint32_t p) {
  * (both engines; entry 0 is transparent): told by grey alone, the Techs page's backdrop under the category was
  * taken for the bar of a tech being used, and the main screen showed the members' lines over the list. */
 static uint32_t design_backdrop[2 * 15];
+/* All the colours of the panels' stone and the buttons (BG palettes 1-3, both engines: the top screen's panels are in
+ * 2), whatever the design. */
+static uint32_t design_stone[2 * 3 * 15];
 
 static uint32_t design_colour(int engine, int palette, int i) {
     uint16_t c;
@@ -861,6 +865,7 @@ static void read_design_backdrop(void) {
     for (int e = 0; e < 2; e++) {
         for (int i = 1; i < 16; i++) {
             design_backdrop[e * 15 + i - 1] = design_colour(e, 4, i);
+            for (int pal = 1; pal <= 3; pal++) design_stone[(e * 3 + pal - 1) * 15 + i - 1] = design_colour(e, pal, i);
             for (int pal = 1; pal <= 3; pal += 2) {
                 uint32_t p = design_colour(e, pal, i), v = p & 0xFF;
                 if (p == BLACK || p == 0xFFFFFFFFu || ((p >> 8) & 0xFF) != v || ((p >> 16) & 0xFF) != v) continue;
@@ -868,6 +873,14 @@ static void read_design_backdrop(void) {
             }
         }
     }
+}
+
+/* A pixel of a panel's stone (or a button's), of whichever design. */
+static int design_stone_px(uint32_t p) {
+    for (size_t i = 0; i < SDL_arraysize(design_stone); i++) {
+        if (design_stone[i] == p) return 1;
+    }
+    return 0;
 }
 
 /* A pixel of the backdrop itself, of whichever design. */
@@ -981,7 +994,8 @@ static void compose_menu(uint32_t *main, const uint32_t *top, const uint32_t *bo
     for (int y = 83; y >= 36; y--) cp(&main[(y + 8) * SCREEN_W], &bottom[y * SCREEN_W], SCREEN_W * 4); /* first row */
     cp(&main[36 * SCREEN_W], &bottom[28 * SCREEN_W], 8 * SCREEN_W * 4); /* backdrop where it was */
     for (int i = 0; i < 3; i++) {
-        if (panel_at(top, 60, 24 + 48 * i)) menu_card(main, top, 24 + 48 * i, i * CARD_W, 1);
+        if (game_party(i) >= 0) menu_card(main, top, 24 + 48 * i, i * CARD_W, 1); /* by the party: panels told by
+                                                                                   * colour failed in some designs */
     }
     menu_bar(main, top, BAR_TO);
 }
@@ -1747,7 +1761,8 @@ static void compose_options(Scene sc, uint32_t *main, const uint32_t *bottom) {
  * are greys below 160. Main screen: tabs, the monster rows 24-133, the list lines 138 + 11 n, the count at 182. */
 static int bestiary_text(uint32_t p) {
     int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
-    return (text_px(p) && (r == 0 || r >= 160)) || (r > b + 60 && g > b + 40);
+    return (text_px(p) && (r == 0 || r >= 160))
+        || (r > b + 60 && g > b + 40 && !design_stone_px(p)); /* the wood and gold designs' stone is as yellow */
 }
 
 static void blit_bestiary_text(uint32_t *main, int dx, int dy, const uint32_t *bottom, int sx, int sy, int w, int h) {
@@ -2007,12 +2022,9 @@ static int bestiary_tab(const uint32_t *bottom) {
     return best;
 }
 
-/* A pixel of the panel's text or of an element's icon (coloured, warm as the pale square behind one, or a neutral grey
- * as its shading), not of its granite (a cool grey, its blue above its red). */
-static int bestiary_ink(uint32_t p) {
-    int r = p & 0xFF, g = (p >> 8) & 0xFF, b = (p >> 16) & 0xFF;
-    return bestiary_text(p) || SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 48 || r > b + 8 || (r == g && g == b);
-}
+/* A pixel of the panel's text or of an element's icon: anything not of its stone, the design's palette (told by
+ * colour, a green or wood stone passed for icons and the boxes' granite was nowhere to be found). */
+static int bestiary_ink(uint32_t p) { return bestiary_text(p) || !design_stone_px(p); } /* white and black: stone in some */
 
 /* The top screen's panel: a box x 121-254, rows 24-190, its frame 4 wide (rows 24-27 and 187-190, columns 121-124
  * and 251-254), its granite inside darkening downwards. */
@@ -2106,7 +2118,10 @@ static void bestiary_reflow(uint32_t *main, const uint32_t *top) {
     for (int y = 24; y < SCREEN_H; y++)
         for (int x = 0; x < 120; x++) {
             uint32_t p = top[y * SCREEN_W + x];
-            if ((p & 0xFF) != ((p >> 8) & 0xFF) || (p & 0xFF) != ((p >> 16) & 0xFF)) { m0 = SDL_min(m0, y), m1 = y + 1; break; }
+            if (((p & 0xFF) != ((p >> 8) & 0xFF) || (p & 0xFF) != ((p >> 16) & 0xFF)) && !design_backdrop_px(p)) {
+                m0 = SDL_min(m0, y), m1 = y + 1; /* not the backdrop: tinted in most designs */
+                break;
+            }
         }
     int shift = m0 >= m1 ? box_end - 24 : m1 - m0 > SCREEN_H - box_end ? SCREEN_H - m1
               : box_end + (SCREEN_H - box_end - (m1 - m0)) / 2 - m0;

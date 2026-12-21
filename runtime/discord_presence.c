@@ -42,6 +42,12 @@ static unsigned process_id(void) { return (unsigned)getpid(); }
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u) /* u16: the location id */
 #define PARTY_LIVE GAME_ADDR(0x020728fcu, 0x0207291cu) /* u32: pointer to the live party (3 x u8), changed at once */
 #define PARTY GAME_ADDR(0x020731f0u, 0x02073210u)    /* 3 x u8: the party's characters, 0xff none (save +0xd38): as of the last save */
+
+int game_party(int slot) {
+    uint32_t live = rt_r32(PARTY_LIVE), at = live >= 0x02000000u && live < 0x02400000u ? live : PARTY;
+    uint8_t c = rt_r8(at + (uint32_t)slot);
+    return c == 0xff ? -1 : c;
+}
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)    /* 16 bytes each: the names the player gave (save +0xc98) */
 #define PLAY_TIME GAME_ADDR(0x02073204u, 0x02073224u) /* u32: seconds played (save +0xd4c) */
 #define LOCATIONS 0x29D
@@ -386,8 +392,8 @@ void dp_frame(void) {
     }
     if (!names.tried) load_names();
     int battle = rt_overlay_resident(0) && rt_overlay_resident(3);
-    uint32_t live = rt_r32(PARTY_LIVE), at = live >= 0x02000000u && live < 0x02400000u ? live : PARTY;
-    uint32_t loc = rt_r16(LOCATION), party = rt_r8(at) | rt_r8(at + 1) << 8 | (uint32_t)rt_r8(at + 2) << 16;
+    uint32_t party = ((uint32_t)game_party(0) & 0xff) | ((uint32_t)game_party(1) & 0xff) << 8 | ((uint32_t)game_party(2) & 0xff) << 16;
+    uint32_t loc = rt_r16(LOCATION);
     uint32_t key = loc ^ party << 10 ^ (uint32_t)battle << 31 ^ (uint32_t)on << 30, time = rt_r32(PLAY_TIME);
     /* the play time steps each second: sent again when it no longer follows the clock (a save loaded) */
     int jumped = time < last_time || time > last_time + 2;
