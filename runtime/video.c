@@ -2971,7 +2971,9 @@ static void engine_frame_start(Engine *e) {
         e->draw_x0 = -e->margin, e->draw_x1 = SCREEN_W + e->margin;
         if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1, &e->draw_x0, &e->draw_x1);
         if (e->track_top) marker_seen = 0;
+        int remapped = 0; /* the BGs on another map or tiles than the last frame's (priority aside) */
         for (int bg = 0; bg < 4; bg++) {
+            if ((e->frame_bg[bg][0] ^ reg16(e, 0x08 + 2 * bg)) & ~3) remapped |= 1 << bg;
             e->frame_bg[bg][0] = reg16(e, 0x08 + 2 * bg);
             e->frame_bg[bg][1] = reg16(e, 0x10 + 4 * bg);
             e->frame_bg[bg][2] = reg16(e, 0x12 + 4 * bg);
@@ -3079,9 +3081,14 @@ static void engine_frame_start(Engine *e) {
             e->obj_spread = e->margin && ss_in_lavos_fall();
             e->edge_bgs = e->margin && ss_in_epoch_ride() ? 1 : 0; /* BG0: the cockpit */
             e->repeat_256 = e->margin && ss_in_race();
-            e->shown_bgs = e->shown_now, e->shown_now = 0;
+            /* What the sides showed of a layer the game has since put on another map is no more: as the pendant's
+             * flash ends at Trann Dome's time gate (#139), BG0 goes from the blue flash, seen at the sides, to the
+             * portal's map; taken for the layer the sides showed, the portal's circles repeated alone in the zoom
+             * out's rows above the room for a frame, or those rows kept the flash's blue as the void. */
+            int stale = e->shown_now & remapped;
+            e->shown_bgs = e->shown_now & ~remapped, e->shown_now = 0;
             e->fill_bgs = e->fill_now, e->fill_now = 0;
-            e->void_col = e->void_now == 1 ? e->void_now_col : 0xFF000000u, e->void_now = 0;
+            e->void_col = e->void_now == 1 && !stale ? e->void_now_col : 0xFF000000u, e->void_now = 0;
             for (int bg = 0; bg < 4; bg++) e->tile_rows[bg] = (uint8_t)(e->margin && (dispcnt & (0x100u << bg)) ? map_period(e, bg, dispcnt) : 0);
             e->omen = e->margin && ws_omen_scene();
             e->radial_bgs = e->margin ? (uint8_t)ws_radial(&e->radial) : 0;
