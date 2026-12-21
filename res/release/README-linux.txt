@@ -18,6 +18,8 @@ Getting started (Linux x86-64)
 2. Extract this folder anywhere you can write to:  tar xzf EggOfTime-*-linux-x64.tar.gz
 3. Start "Egg of Time" (cd "Egg of Time" && "./Egg of Time") and choose your ROM file (.nds).
    It is copied to rom/CT.nds. You can also pass the ROM:  "./Egg of Time" path/to/rom.nds
+   To add it to your application menu with its icon, run ./install-desktop-entry.sh once
+   (again if you move the folder).
 4. The first start builds the game from your ROM: a few minutes, with a progress bar. Later starts
    begin at once. A new version of Egg of Time builds it again when it needs to.
 

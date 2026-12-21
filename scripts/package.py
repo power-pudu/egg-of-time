@@ -158,7 +158,7 @@ def zig_subset(zig_dir, kit_include):
 
 def mode(name, isdir):
     """Executable only where it runs (copies from a Windows drive are all 0777)."""
-    return 0o755 if isdir or name in ("Egg of Time", "dsd", "xdelta3", "zig", "AppRun") or ".so." in name else 0o644
+    return 0o755 if isdir or name in ("Egg of Time", "dsd", "xdelta3", "zig", "AppRun", "install-desktop-entry.sh") or ".so." in name else 0o644
 
 INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -262,11 +262,31 @@ Terminal=false
 """
 
 
+INSTALL_DESKTOP = """#!/bin/sh
+# Adds Egg of Time to the application menu, with its icon, for this folder where it is now.
+here="$(dirname "$(readlink -f "$0")")"
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "$apps"
+cat > "$apps/eggoftime.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Egg of Time
+Comment=Native PC port of Chrono Trigger (Nintendo DS)
+Exec="$here/Egg of Time" %f
+Path=$here
+Icon=$here/eggoftime.png
+Categories=Game;RolePlaying;
+Terminal=false
+END
+echo "Added $apps/eggoftime.desktop"
+"""
+
+
 def appimage(out, target, tool, runtime, update):
     """Packs the release folder as an AppImage, with its update information and .zsync file when update is given."""
     with tempfile.TemporaryDirectory() as tmp:
         appdir = os.path.join(tmp, "EggOfTime.AppDir")
-        shutil.copytree(out, appdir)
+        shutil.copytree(out, appdir, ignore=shutil.ignore_patterns("install-desktop-entry.sh"))
         for name, text in (("AppRun", APP_RUN), ("eggoftime.desktop", DESKTOP)):
             with open(os.path.join(appdir, name), "w", newline="\n") as f:
                 f.write(text)
@@ -342,6 +362,11 @@ def main():
     readme = "README.txt" if WINDOWS else "README-macos.txt" if MACOS else "README-linux.txt"
     copy(os.path.join(ROOT, "res", "release", readme), os.path.join(out, "README.txt"))
     copy(os.path.join(ROOT, "LICENSE.md"), os.path.join(out, "LICENSE.md"))
+    if not WINDOWS and not MACOS:  # the application menu entry; its name is the window's app ID (runtime/main.c)
+        copy(os.path.join(ROOT, "res", "icon.png"), os.path.join(out, "eggoftime.png"))
+        with open(os.path.join(out, "install-desktop-entry.sh"), "w", newline="\n") as f:
+            f.write(INSTALL_DESKTOP)
+        os.chmod(os.path.join(out, "install-desktop-entry.sh"), 0o755)
     # RecompLauncher reads it from the top of the release (and from the AppImage's root, made from this folder).
     copy(os.path.join(ROOT, "recomplauncher.json"), os.path.join(out, "recomplauncher.json"))
     implib = os.path.join(args.build, "libeggoftime.a")

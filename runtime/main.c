@@ -483,6 +483,8 @@ int main(int argc, char **argv) {
      * portrait. Portrait comes as a layout of its own (later). */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
+    /* Wayland and X11 match the window to eggoftime.desktop by this name, for its icon in the taskbar. */
+    SDL_SetHint(SDL_HINT_APP_ID, "eggoftime");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_Init: %s", SDL_GetError());
         return 1;
