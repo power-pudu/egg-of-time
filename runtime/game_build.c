@@ -263,7 +263,10 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         for (int j = 0; j < got; j++) shown[k + j] = lines[k + j];
         k += got;
     }
-    SDL_Gamepad *pad = NULL;
+    /* Kept open from one screen to the next: a gamepad opened again reads every button up on its first frame, so the
+     * button that answered a screen, still held, answered the next one too (the warning's B: "Go to the title
+     * screen" resumed the game, #60). */
+    static SDL_Gamepad *pad;
     uint32_t held = ~0u; /* keys held when the screen opens act only once released */
     int at = 0, chosen = -2, touch_held = 1; /* likewise a finger: a pick needs a new press */
     rt_log("choose: %s (at %llu ms)", count > 1 ? text[1] : text[0], (unsigned long long)SDL_GetTicks());
@@ -324,7 +327,6 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         SDL_Delay(16);
     }
     tap_since = ~(Uint64)0; /* taps count only while a choice screen is open */
-    if (pad) SDL_CloseGamepad(pad);
     return chosen;
 }
 
