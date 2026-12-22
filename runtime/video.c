@@ -3890,11 +3890,12 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
             ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
         if (!pass && !side && !margin_kept && (side_col(wx) || side_col(vx))) { /* what the screen shows of each BG (repeat_bgs) */
-            if (layer[0] < 4) acc->shown |= (uint8_t)(1 << layer[0]);
-            if (layer[1] < 4 && blended) acc->shown |= (uint8_t)(1 << layer[1]);
-            /* Nor a layer shown through a window alone, an effect's shape (#135: the tech tutorial's yellow line, BG0
-             * inside WIN0, at the sides took the room's one colour away and the void beside the screen went black). */
+            /* A layer shown through a window alone is an effect's shape, not the room's picture (#135: the tech
+             * tutorial's yellow line, BG0 inside WIN0, at the sides took the room's one colour away and the void beside
+             * the screen went black; and seen there, the void was stale for a frame as the game put BG0 back on its map). */
             int window_only = layer[0] < 4 && (win0 || win1 || winobj) && !(winout >> layer[0] & 1);
+            if (layer[0] < 4 && !window_only) acc->shown |= (uint8_t)(1 << layer[0]);
+            if (layer[1] < 4 && blended) acc->shown |= (uint8_t)(1 << layer[1]);
             if (side_col(wx) && !beyond && !gap && layer[0] != 4 && !window_only) {
                 if (!acc->void_now) acc->void_col = dst[x];
                 acc->void_now |= (uint8_t)(1 | (dst[x] != acc->void_col) << 1);
@@ -4825,11 +4826,12 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             if (pass == 2 && (o->placed[x] & OPAQUE) && (ctl & 0x10) && !ui_stays[y * VIDEO_LINE_MAX + x]) /* covered */
                 ui_placed[y * VIDEO_LINE_MAX + x] = to_rgba(o->placed[x] & 0x7FFF);
             if (!pass && !side && !margin_kept && (side_col(wx) || side_col(vx))) { /* what the screen shows of each BG (repeat_bgs) */
-                if (layer[0] < 4) e->shown_now |= (uint8_t)(1 << layer[0]);
-                if (layer[1] < 4 && blended) e->shown_now |= (uint8_t)(1 << layer[1]);
-                /* Nor a layer shown through a window alone, an effect's shape (#135: the tech tutorial's yellow line, BG0
-                 * inside WIN0, at the sides took the room's one colour away and the void beside the screen went black). */
+                /* A layer shown through a window alone is an effect's shape, not the room's picture (#135: the tech
+                 * tutorial's yellow line, BG0 inside WIN0, at the sides took the room's one colour away and the void beside
+                 * the screen went black; and seen there, the void was stale for a frame as the game put BG0 back on its map). */
                 int window_only = layer[0] < 4 && (win0 || win1 || winobj) && !(winout >> layer[0] & 1);
+                if (layer[0] < 4 && !window_only) e->shown_now |= (uint8_t)(1 << layer[0]);
+                if (layer[1] < 4 && blended) e->shown_now |= (uint8_t)(1 << layer[1]);
                 if (side_col(wx) && !beyond && !gap && layer[0] != 4 && !window_only) {
                     if (!e->void_now) e->void_now_col = dst[x];
                     e->void_now |= (uint8_t)(1 | (dst[x] != e->void_now_col) << 1);
