@@ -25,6 +25,10 @@ ov000 021111f4 rt_ct_battle_rewards wrap jp=02111214
 # Battle command menu, each frame its command list is up: Turn-based battles keeps the battle paused there
 # (runtime/cheats.c).
 ov003 0216228c rt_ct_battle_command wrap
+# Field event script opcodes 0xd8 (a battle) and 0xe3 (the player's control): No random encounters skips the field's
+# enemies' battles from where their scripts take the player's control (runtime/cheats.c).
+ov004 0212e5b0 rt_ct_event_battle wrap
+ov004 0212ea3c rt_ct_event_control wrap
 
 # Front end (the save check, logos, intro movie and title in turn), its intro movie and the scenes' result
 # (the next state): Skip intro logos / Skip intro movie

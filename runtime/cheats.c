@@ -7,6 +7,8 @@
  *   - Infinite money: each frame, the gold is put back to the most the game allows, 9,999,999.
  *   - Turn-based battles: the battle also pauses while a member's command list (Attack, Tech, Item) is up, not only
  *     in its tech and item lists as Wait does; Battle Mode is kept on Wait while it is on.
+ *   - No random encounters: an event's battle with plain flags (the field's enemies) ends as it starts, as if won
+ *     without a fight; the story's battles (bosses) still start.
  *
  * The game's data, Chrono Trigger DS: the characters' stats, 0x60 bytes each (Crono, Marle, Lucca, Robo, Frog, Ayla,
  * Magus): +0 max HP, +2 HP, +4 max MP, +6 MP (main 0x0202b244 and 0x0202b304 set HP and MP, capped at the maximum).
@@ -20,7 +22,13 @@
  * (read by ov003 0x02131fd4 and 0x0216d868); +0x15d6 is Battle Mode as the battle began (0xff Wait, 0 Active, from
  * the save configuration *(0x020708d0) byte 0 bit 6: ov003 0x0215307c). The command menu (ov003 0x021621f0) puts
  * +0x15d6 in +0x15d5 for its tech and item lists and 0 on its command list (ov003 0x0216228c); +0x14eb bit 7: no
- * member commanded, +0x14f1: the list open (0 the commands). */
+ * member commanded, +0x14f1: the list open (0 the commands).
+ * The field's event scripts: opcode 0xd8 starts a battle (ov004 0x0212e5b0, the same in the Japanese version), two
+ * flag bytes after it. It runs twice: the first time it sets the event state's +0x3b bit 0 (battle under way) and
+ * waits; once the battle has ended (+0x3c bit 0) it clears that and steps past its 3 bytes. The event state is
+ * *(0x020708d4); the script's position, 16-bit, at 0x0207b448, in *(0x0207b50c) + 0x2001. Flags seen: the Guardia
+ * Forest's enemies 02 00, Magus's castle's 12 40 and 80 00, Magus 93 e0. The field's enemies' scripts take the player's control first (opcode 0xe3 00:
+ * the event state's +0x43, 1 = the player walks; ov004 0x0212ea3c), and a battle's end gives it back. */
 #include <SDL3/SDL.h>
 
 #include "cheats.h"
@@ -41,6 +49,9 @@
 #define BATTLE_WAIT 0x15d6u
 #define COMMANDED 0x14ebu
 #define LIST_OPEN 0x14f1u
+#define EVENT_STATE GAME_ADDR(0x020708d4u, 0x020708f4u)
+#define EVENT_PC GAME_ADDR(0x0207b448u, 0x0207b468u)
+#define EVENT_SCRIPT GAME_ADDR(0x0207b50cu, 0x0207b52cu)
 
 static const int multipliers[] = {1, 2, 4, 8, 10}; /* SET_CHEAT_EXP and SET_CHEAT_TP values */
 
@@ -100,3 +111,49 @@ void cheats_frame(void) {
         if (mp) w16u(b + 7, rt_r16(s + 4));
     }
 }
+
+
+/* The event script at its position (op 0 there), 0 when it is not in RAM. */
+static uint32_t event_script(void) {
+    uint32_t script = rt_r32(EVENT_SCRIPT) + 0x2001u + rt_r16(EVENT_PC);
+    return in_ram(script) ? script : 0;
+}
+
+/* 1 if the battle at a (opcode 0xd8) is one No random encounters skips: the field's enemies'.
+ * shortcut: a boss = 0x80 in the second flag byte, from four samples (Guardia Forest's enemies 02 00, Magus's
+ * castle's 12 40 and 80 00, Magus 93 e0); change if a boss turns out skipped. */
+static int skipped_battle(uint32_t a) {
+    uint32_t st = rt_r32(EVENT_STATE);
+    return display_setting_get(SET_CHEAT_ENCOUNTERS) && a && in_ram(st) && !(rt_r8(st + 0x3b) & 1) &&
+           rt_r8(a) == 0xd8 && !(rt_r8(a + 2) & 0x80);
+}
+
+/* ov004 0x0212e5b0, the event opcode 0xd8 (a battle): No random encounters marks a skipped battle as ended before it
+ * starts, so the script goes on past it as after a battle, and gives the player's control back. */
+void rt_ct_event_battle(CPU *cpu) {
+    uint32_t script = event_script();
+    if (skipped_battle(script)) {
+        uint32_t st = rt_r32(EVENT_STATE);
+        rt_w8(st + 0x3c, rt_r8(st + 0x3c) | 1);
+        rt_w8(st + 0x43, 1); /* the player's control back, as a battle's end gives it */
+    }
+    rt_call_wrapped(cpu, "ov004", 0x0212e5b0u);
+}
+
+/* The field enemies' battles: their scripts take the player's control (0xe3 00), set the enemies up and show them,
+ * move the camera (0xe7) and the party to its places (0xd9, 6 bytes), then start the battle (0xd8). With a skipped
+ * battle within reach after 0xe3 00, the script goes straight past it: the enemies never show and the player keeps
+ * control. shortcut: the battle is found by its bytes (0xd9 7 bytes before a 0xd8) within 0x80 bytes, not by
+ * decoding the opcodes between; decode them if a false match turns up. */
+void rt_ct_event_control(CPU *cpu) {
+    uint32_t script = event_script();
+    if (script && display_setting_get(SET_CHEAT_ENCOUNTERS) && rt_r8(script + 1) == 0)
+        for (uint32_t i = 9; i < 0x80; i++)
+            if (rt_r8(script + i - 7) == 0xd9 && skipped_battle(script + i)) {
+                rt_w16(EVENT_PC, rt_r16(EVENT_PC) + i);
+                rt_ct_event_battle(cpu); /* ends at once, the script going on after it */
+                return;
+            }
+    rt_call_wrapped(cpu, "ov004", 0x0212ea3cu);
+}
+

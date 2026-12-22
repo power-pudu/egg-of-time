@@ -140,6 +140,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_CHEAT_MP] = "Keeps the party's MP at its maximum.",
     [SET_CHEAT_GOLD] = "Keeps the gold at 9,999,999.",
     [SET_CHEAT_TURNS] = "Enemies wait while you choose a command.",
+    [SET_CHEAT_ENCOUNTERS] = "Field enemies don't start battles. Bosses still do.",
     [ROW_AUDIO] = "Volume of the music and sound effects.",
     [ROW_CONTROLS] = "Keyboard keys and gamepad buttons.",
     [ROW_CHEATS] = "EXP and TP multipliers, infinite HP, MP, money, turn-based battles.",

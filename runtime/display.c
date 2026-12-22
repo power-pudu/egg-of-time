@@ -235,6 +235,7 @@ static Setting settings[SET_COUNT] = {
     [SET_CHEAT_MP] = {"cheatmp", "Infinite MP", 2, 0, onoff_names, onoff_labels},
     [SET_CHEAT_GOLD] = {"cheatgold", "Infinite money", 2, 0, onoff_names, onoff_labels},
     [SET_CHEAT_TURNS] = {"cheatturns", "Turn-based battles", 2, 0, onoff_names, onoff_labels},
+    [SET_CHEAT_ENCOUNTERS] = {"cheatencounters", "No random encounters", 2, 0, onoff_names, onoff_labels},
 };
 #define SETTING(id) (settings[id].value)
 
