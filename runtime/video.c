@@ -5241,11 +5241,6 @@ void video_set_frameskip(int mode) { SDL_SetAtomicInt(&frameskip_mode, mode); }
 static int frame_skipped(void) {
     int mode = SDL_GetAtomicInt(&frameskip_mode);
     int skip = mode == 1 ? skip_run < SKIP_RUN && sched_video_lag() >= SKIP_LAG : mode >= 2 && skip_run < mode - 1;
-    /* Fast forward: one frame of every `speed` drawn. The window shows about one game frame per present anyway, and
-     * drawing them all took most of the game thread: through a load the game is busy every frame (the Epoch's time
-     * gauge opening), and at 2x drawing left it about 1 ms a frame, the screen black 0.6 s instead of 0.1 s. */
-    int speed = sched_speed();
-    if (speed > 1 && skip_run < speed - 1) skip = 1;
     skip_run = skip ? skip_run + 1 : 0;
     return skip;
 }

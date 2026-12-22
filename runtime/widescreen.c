@@ -2809,8 +2809,10 @@ void ws_sprite_lag(int *x, int *y) {
     /* Fast forward: the game runs two of its frames to each one drawn, and the sprites are placed in the second, after
      * the view was set for this one. They have this frame's view, and the camera in RAM where the BGs show half a step
      * behind (ws_view_lead). Taken as two frames' starts ago, the room's people slid 2 px against the room while
-     * walking in Trann Dome, and jumped as the walk started and stopped (#139). */
-    if (sched_speed() > 1) *x = view_lead[0], *y = view_lead[1];
+     * walking in Trann Dome, and jumped as the walk started and stopped (#139). The field's alone: the world map's
+     * sprites are moved by all its shift (oam_x 0), and taken as the field's, Lavos rising there lost it in fast
+     * forward, back at the DS screen's place. */
+    if (sched_speed() > 1 && !world_margin) *x = view_lead[0], *y = view_lead[1];
     else *x = oam_x - view_x, *y = oam_y - view_y;
 }
 
