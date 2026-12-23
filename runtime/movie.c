@@ -47,6 +47,7 @@
 #include "ui_text.h"
 
 #define SKIPPED_FLAG GAME_ADDR(0x0207b3d0u, 0x0207b3f0u) /* set by the game's per-frame callbacks when the player skips */
+#define SND_FLUSH_COMMAND 0x020051d0u /* the sound library: sends the queued sound commands (r0 = 1: waits for room) */
 #define LATE_DROP 0.1            /* seconds: a frame this late is not shown (decoding is behind) */
 #define AUDIO_AHEAD 0.3          /* seconds of audio kept queued ahead of the speakers */
 #define VIDEO_AHEAD 240          /* packets: the most video read ahead of decoding to reach that audio */
@@ -448,6 +449,9 @@ static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys, 
         lock = SDL_CreateMutex();
         latest = av_frame_alloc();
     }
+    /* The game stops its music before a movie, but the command stays queued until its player, starting the movie's
+     * sound, sends the queue (ov017 0x02198584): sent here, or the music plays on beside a scene's movie. */
+    rt_call_game(cpu, SND_FLUSH_COMMAND, 1, 0, 0);
     p.prev_keys = rt_keys;
     p.prev_touch = rt_touch_down;
     p.clock_ns = SDL_GetTicksNS();

@@ -1042,6 +1042,8 @@ original bytes, and caches the result per region until the region is written.
   scheduler and sound driver skip the time, as after a host stall). The 0x02198da0 start callback must still run:
   the intro's sets the scene's result (data + 0x7a0 = 3), which the front end reads next (without it, a black
   screen); the end callback frees what it set up; the per-frame one (bottom-screen animation) is left out.
+  The game asks for its music to stop before a movie, but the command stays in the sound library's queue until its
+  player starts the movie's sound; a replacement sends the queue itself (SND flush, main 0x020051d0).
   Skipping (START or a touch, as the game's per-frame callbacks do; for the intro, whose callback ov017 0x02199930
   takes any newly pressed button (mask 0xfff, 0x02199894), any button) sets their "skipped" byte at 0x0207b3d0.
   Taps (a click, a finger) during any cutscene, the game's own player too (`movie_running`: both players' wrappers
