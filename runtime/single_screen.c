@@ -994,8 +994,9 @@ static void compose_menu(uint32_t *main, const uint32_t *top, const uint32_t *bo
     for (int y = 83; y >= 36; y--) cp(&main[(y + 8) * SCREEN_W], &bottom[y * SCREEN_W], SCREEN_W * 4); /* first row */
     cp(&main[36 * SCREEN_W], &bottom[28 * SCREEN_W], 8 * SCREEN_W * 4); /* backdrop where it was */
     for (int i = 0; i < 3; i++) {
-        if (game_party(i) >= 0) menu_card(main, top, 24 + 48 * i, i * CARD_W, 1); /* by the party: panels told by
-                                                                                   * colour failed in some designs */
+        int c = game_party(i); /* by the party: panels told by colour failed in some designs. A slot never filled holds
+                                * 0x80, not a character 0-6: a card for it was the bare backdrop (#142) */
+        if (c >= 0 && c < 7) menu_card(main, top, 24 + 48 * i, i * CARD_W, 1);
     }
     menu_bar(main, top, BAR_TO);
 }
