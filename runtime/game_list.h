@@ -48,6 +48,11 @@ int gl_text_height(const char *msg, int fs);
 /* Glyphs as pixel values (1-2 the letter, 3 its shadow) into a w x h mask from (x, y), clipped. */
 void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h);
 
+/* Item id's text in msg (item_mes.msg: its description), found drawn at (x, y) on the bottom screen left of column x1,
+ * letters white and shadows black: whole, as pixel values into the w x h mask from the same x, row 0. Its end column; 0
+ * if another text is there. */
+int gl_item_text(const char *msg, uint16_t id, const uint32_t *bottom, int x, int y, int x1, uint8_t *mask, int w, int h);
+
 /* ---- the finger (main.c), on the list shown now (one at a time) ---- */
 
 /* Game thread, each frame of a list's scene: published (on: it scrolls, items top.. shown by the game, cur chosen),

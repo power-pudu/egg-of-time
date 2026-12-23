@@ -145,6 +145,7 @@
 #include "shop_list.h"
 #include "equip_list.h"
 #include "extras_list.h"
+#include "game_list.h"
 #include "ui_panel.h"
 #include "ui_text.h"
 #include "single_screen.h"
@@ -2240,7 +2241,7 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
  * defense values are coloured, else attack), these spans of its line packed.
  * The item's panel (x 8-127, rows 64-159, with its shadow) holds up to three lines of text 16 rows apart and the
  * members who can use the item in rows 122-151: the lines go 8 rows apart, and under them a box of the panel's own
- * rows shows the description in up to two lines, broken between words. */
+ * rows shows the description in up to three lines, broken between words. */
 #define SHOP_SHIFT 14
 #define SHOP_B_X 224    /* the help bar's B button: x 224-254, rows 168-190 of the bottom screen... */
 #define SHOP_B_W 31
@@ -2263,16 +2264,21 @@ static const struct { uint8_t x, w; } SHOP_SPANS[] = {{40, 9}, {66, 15}, {91, 7}
 #define SHOP_PANEL_Y 50 /* on the main screen */
 static const struct { uint8_t y, h; } SHOP_PANEL_ROWS[] = {{64, 5}, {74, 8}, {90, 8}, {106, 8}, {122, 30}, {154, 6}};
 
-static int shop_fg(uint32_t p) {
-    return p == BLACK || (p & 0xFF) > 80 || ((p >> 8) & 0xFF) > 80 || ((p >> 16) & 0xFF) > 80;
-}
-
+/* Text, icons: black, or a channel above 80, or above the backdrop's own where it is brighter (some Window Designs'):
+ * its brightest in the column's rows 24-32, over the names, and a dither step. */
 static void blit_shop_fg(uint32_t *main, int dx, int dy, const uint32_t *top, int sx, int sy, int w, int h) {
-    for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
+    for (int x = 0; x < w; x++) {
+        uint32_t limit[3] = {80, 80, 80};
+        for (int y = 24; y < 33; y++)
+            for (int c = 0; c < 3; c++) {
+                uint32_t v = top[y * SCREEN_W + sx + x] >> 8 * c & 0xFF;
+                if (v > 80) limit[c] = SDL_max(limit[c], v + 24);
+            }
+        for (int y = 0; y < h; y++) {
             const uint32_t *pp = &top[(sy + y) * SCREEN_W + sx + x];
             uint32_t p = *pp;
-            if (shop_fg(p)) put_text(&main[(dy + y) * SCREEN_W + dx + x], pp);
+            if (p == BLACK || (p & 0xFF) > limit[0] || (p >> 8 & 0xFF) > limit[1] || (p >> 16 & 0xFF) > limit[2])
+                put_text(&main[(dy + y) * SCREEN_W + dx + x], pp);
         }
     }
 }
@@ -2281,30 +2287,46 @@ static void blit_shop_panel_row(uint32_t *main, int dy, const uint32_t *bottom, 
     cp(&main[dy * SCREEN_W + SHOP_PANEL_X], &bottom[sy * SCREEN_W + SHOP_PANEL_X], SHOP_PANEL_W * 4);
 }
 
-static void compose_shop_panel(uint32_t *main, const uint32_t *bottom) {
-    enum { TEXT_X0 = 6, TEXT_X1 = 222, TEXT_Y = 176, TEXT_H = 10, BOX_X = 13, BOX_W = 110, WORD_GAP = 3, LINES = 2 };
-    /* The panel's black shadow: nothing else is there (Buy / Sell, nothing available). */
-    if (bottom[63 * SCREEN_W + 64] != BLACK || bottom[159 * SCREEN_W + 64] != BLACK || bottom[110 * SCREEN_W + 127] != BLACK) return;
-    int dy = SHOP_PANEL_Y;
-    for (size_t i = 0; i < SDL_arraysize(SHOP_PANEL_ROWS); i++) {
-        for (int y = 0; y < SHOP_PANEL_ROWS[i].h; y++) blit_shop_panel_row(main, dy++, bottom, SHOP_PANEL_ROWS[i].y + y);
-    }
-    /* The box: the panel's top edge, its fill above the first line (rows 68-73), repeated, and its bottom edge. */
-    int box = dy;
-    for (int y = 0; y < 4; y++) blit_shop_panel_row(main, dy++, bottom, 64 + y);
-    while (dy < SHOP_PANEL_Y + 96 - 6) blit_shop_panel_row(main, dy, bottom, 68 + (dy - box) % 6), dy++;
-    for (int y = 0; y < 6; y++) blit_shop_panel_row(main, dy++, bottom, 154 + y);
-    uint8_t used[TEXT_X1] = {0};
-    int last = -1;
-    for (int x = TEXT_X0; x < TEXT_X1; x++) {
-        for (int y = 0; y < TEXT_H; y++) {
+/* A row of the panel with no text (columns inside its frame). */
+static int shop_panel_blank(const uint32_t *bottom, int y0, int h) {
+    for (int y = y0; y < y0 + h; y++)
+        for (int x = 14; x < 122; x++)
+            if (bottom[y * SCREEN_W + x] == BLACK || bottom[y * SCREEN_W + x] == 0xFFFFFFFFu) return 0;
+    return 1;
+}
+
+/* over: the description runs under the help bar's B button (a translation's, longer than the bar): it is read from the
+ * game's text, whole. */
+static void compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, int *over) {
+    enum { TEXT_X0 = 6, TEXT_X1 = 222, TEXT_Y = 176, TEXT_H = 10, STRIP_W = 320, BOX_X = 13, BOX_W = 110, WORD_GAP = 3, LINES = 3 };
+    static uint32_t strip[TEXT_H * STRIP_W]; /* the description on one line; 0: no text */
+    memset(strip, 0, sizeof strip);
+    *over = 0;
+    for (int y = 0; y < TEXT_H; y++)
+        for (int x = TEXT_X0; x < TEXT_X1; x++) {
             uint32_t p = bottom[(TEXT_Y + y) * SCREEN_W + x];
-            used[x] |= p == BLACK || p == 0xFFFFFFFFu;
+            if ((p != BLACK && p != 0xFFFFFFFFu) || p == bottom[172 * SCREEN_W + x]) continue; /* row 172: over the text; the bar's frame, white in the blue design */
+            strip[y * STRIP_W + x] = p;
+            *over |= x >= TEXT_X1 - 4; /* up to the button: under it too, maybe */
         }
+    int whole = 0, id = *over ? shop_list_chosen(sc.obj) : -1;
+    static uint8_t mask[(TEXT_H + 1) * STRIP_W];
+    if (id >= 0 && gl_item_text("item_mes.msg", (uint16_t)id, bottom, TEXT_X0 + 2, TEXT_Y - 1, TEXT_X1, mask, STRIP_W, TEXT_H + 1)) {
+        whole = 1;
+        for (int i = 0; i < TEXT_H * STRIP_W; i++) strip[i] = !mask[i + STRIP_W] ? 0 : mask[i + STRIP_W] == 3 ? BLACK : 0xFFFFFFFFu;
+    }
+    /* The panel, whatever the Window Design: the shadow over it and its own under it in one colour, and a light edge
+     * under the first; else nothing is there (Buy / Sell, nothing available). */
+    uint32_t shadow = bottom[63 * SCREEN_W + 64];
+    if (bottom[159 * SCREEN_W + 64] != shadow || green(bottom[64 * SCREEN_W + 64]) <= 2 * green(shadow) + 4) return;
+    uint8_t used[STRIP_W] = {0};
+    int last = -1;
+    for (int x = TEXT_X0; x < STRIP_W; x++) {
+        for (int y = 0; y < TEXT_H; y++) used[x] |= strip[y * STRIP_W + x] != 0;
         if (used[x]) last = x;
     }
-    int at = TEXT_X0;
-    for (int line = 0; line < LINES && last >= 0; line++) {
+    int from[LINES], to[LINES], lines = 0;
+    for (int at = TEXT_X0; lines < LINES; at = to[lines++]) {
         while (at <= last && !used[at]) at++;
         if (at > last) break;
         int end = at + BOX_W; /* one word too long for the line: cut */
@@ -2318,15 +2340,27 @@ static void compose_shop_panel(uint32_t *main, const uint32_t *bottom) {
             }
             if (word_end) end = word_end;
         }
-        for (int y = 0; y < TEXT_H; y++) {
-            for (int x = at; x < end; x++) {
-                const uint32_t *pp = &bottom[(TEXT_Y + y) * SCREEN_W + x];
-                uint32_t p = *pp;
-                if (p == BLACK || p == 0xFFFFFFFFu) put_text(&main[(box + 4 + line * TEXT_H + y) * SCREEN_W + BOX_X + x - at], pp);
-            }
-        }
-        at = end;
+        from[lines] = at, to[lines] = end;
     }
+    /* A third line: 8 rows of the panel without text make room, its third line's or among the members'. */
+    int cut = lines < 3 ? -1 : shop_panel_blank(bottom, 106, 8) ? 3 : shop_panel_blank(bottom, 122, 30) ? 4 : -1;
+    if (lines == 3 && cut < 0) lines = 2;
+    int dy = SHOP_PANEL_Y, pitch = lines == 3 ? TEXT_H - 1 : TEXT_H;
+    for (int i = 0; i < (int)SDL_arraysize(SHOP_PANEL_ROWS); i++) {
+        for (int y = i == cut ? 8 : 0; y < SHOP_PANEL_ROWS[i].h; y++) blit_shop_panel_row(main, dy++, bottom, SHOP_PANEL_ROWS[i].y + y);
+    }
+    /* The box: the panel's top edge, its fill above the first line (rows 68-73), repeated, and its bottom edge. */
+    int box = dy;
+    for (int y = 0; y < 4; y++) blit_shop_panel_row(main, dy++, bottom, 64 + y);
+    while (dy < SHOP_PANEL_Y + 96 - 6) blit_shop_panel_row(main, dy, bottom, 68 + (dy - box) % 6), dy++;
+    for (int y = 0; y < 6; y++) blit_shop_panel_row(main, dy++, bottom, 154 + y);
+    for (int line = 0; line < lines; line++)
+        for (int y = 0; y < TEXT_H; y++)
+            for (int x = from[line]; x < to[line]; x++) {
+                const uint32_t *p = &strip[y * STRIP_W + x];
+                if (*p) put_text(&main[(box + 4 + line * pitch + y) * SCREEN_W + BOX_X + x - from[line]],
+                                 whole ? p : &bottom[(TEXT_Y + y) * SCREEN_W + x]);
+            }
 }
 
 /* Whether any member's line (from row 21: attack, 31: defense) has a value with the item in colour. */
@@ -2364,7 +2398,8 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
         if (up) cp(&main[y * SCREEN_W + SHOP_UP_X], have_under ? under_arrow[r] : have_down ? under_down[r] : &row[SHOP_UP_X - SHOP_UP_W],
                    SHOP_UP_W * 4); /* none yet: the same columns under the list */
     }
-    compose_shop_panel(main, bottom);
+    int over;
+    compose_shop_panel(sc, main, bottom, &over);
     /* The list scrolls under the finger (shop_list.c; main.c, SS_TAP_LIST), not by its arrows: its down arrow under
      * it painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out).
      * Then the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
@@ -2376,8 +2411,11 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
            : &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4); /* none yet: the same columns above the list */
     shop_list_draw(main);
     add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
+    static uint32_t button[SHOP_B_H][SHOP_B_W]; /* as a frame without the description over it showed it, in these colours */
+    for (int y = 0; y < SHOP_B_H && !over; y++) memcpy(button[y], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], sizeof button[y]);
+    int kept = over && !memcmp(button[0], &bottom[SHOP_B_Y * SCREEN_W + SHOP_B_X], sizeof button[0]);
     for (int y = 0; y < SHOP_B_H; y++)
-        cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
+        cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], kept ? button[y] : &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
     int line = shop_changed(top, 21) || !shop_changed(top, 31) ? 21 : 31;
     for (int m = 0, n = 0; m < 8; m++) { /* the party (three at most), then the others */
         int sx = 128 * (m >> 2), sy = 24 + 40 * (m & 3);

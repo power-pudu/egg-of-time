@@ -62,7 +62,7 @@ int shop_list_arrow(const uint32_t *bottom, int y0) {
         for (int x = 180; x < 204; x++) {
             uint32_t p = bottom[y * 256 + x];
             int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
-            n += SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 60;
+            n += g >= r + 60 && b >= r + 30; /* teal: no Window Design's stone or backdrop is */
         }
     return n >= 20;
 }
@@ -111,6 +111,13 @@ void shop_list_frame(uint32_t obj, const uint32_t *bottom) {
         gl_keep_rim(&S.l, bottom, lit);
     }
     publish();
+}
+
+int shop_list_chosen(uint32_t obj) {
+    static int id = -1; /* kept in the purchase box: another mode, no list */
+    int cur = (int)rt_r32(obj + SHOP_CUR);
+    if (read_list(obj)) id = cur >= 0 && cur < S.l.count ? S.l.ids[cur] : -1;
+    return id;
 }
 
 void shop_list_draw(uint32_t *main) {

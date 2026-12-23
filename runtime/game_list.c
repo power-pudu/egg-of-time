@@ -93,13 +93,13 @@ static int player_name_glyphs(const Source *o, int k, int *g, int cap) {
     return n;
 }
 
-static int name_glyphs(const Source *o, int s, int *g) {
+static int slot_glyphs(const Source *o, int s, int slot, int *g, int cap) {
     if (s < 0 || s >= o->strings) return 0;
-    uint32_t i = (uint32_t)(s * o->slots + lang_slot(o)), total = (uint32_t)(o->slots * o->strings);
+    uint32_t i = (uint32_t)(s * o->slots + slot), total = (uint32_t)(o->slots * o->strings);
     uint32_t a = le32(o->msg + 16 + 4 * i), b = i + 1 < total ? le32(o->msg + 20 + 4 * i) : o->msg_size;
     if (a > b || b > o->msg_size) return 0;
     int n = 0;
-    for (uint32_t p = a; p < b && n < GLYPHS;) { /* UTF-8 over the game's codes; the last byte ends it */
+    for (uint32_t p = a; p < b && n < cap;) { /* UTF-8 over the game's codes; the last byte ends it */
         const uint8_t *m = o->msg;
         uint32_t c = m[p];
         if (c < 0x80 || c >= 0xF0) p++;
@@ -108,11 +108,13 @@ static int name_glyphs(const Source *o, int s, int *g) {
         else p++;
         if (p >= b) break; /* the end code */
         if ((int)c < o->font.count) g[n++] = (int)c;
-        else if (c >= NAME_CODE && c < NAME_CODE + 8) n += player_name_glyphs(o, (int)(c - NAME_CODE), g + n, GLYPHS - n);
+        else if (c >= NAME_CODE && c < NAME_CODE + 8) n += player_name_glyphs(o, (int)(c - NAME_CODE), g + n, cap - n);
         /* other control codes left out */
     }
     return n;
 }
+
+static int name_glyphs(const Source *o, int s, int *g) { return slot_glyphs(o, s, lang_slot(o), g, GLYPHS); }
 
 /* The glyphs of number v in the font; their count, 0 if it lacks a digit. */
 static int number_glyphs(const Source *o, int v, int *g) {
@@ -338,6 +340,23 @@ void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uin
             }
         x += r[0];
     }
+}
+
+int gl_item_text(const char *msg, uint16_t id, const uint32_t *bottom, int x, int y, int x1, uint8_t *mask, int w, int h) {
+    const Source *o = text_source(msg, 0);
+    int g[96], s = (int)rt_r16(GAME_ADDR(ITEM_BASE, 0x0205fb4cu) + 2u * (uint32_t)(id >> 12)) + (id & 0xFFF);
+    for (int slot = 0; o && slot < o->slots; slot++) { /* each language's: the Japanese game's English is its slot 1 */
+        int n = slot_glyphs(o, s, slot, g, (int)SDL_arraysize(g)), seen = 0, same = 0;
+        if (!n) continue;
+        memset(mask, 0, (size_t)(w * h));
+        gl_text_put(msg, 0, g, n, x, 0, mask, w, h);
+        for (int i = 0; i < w * h; i++) {
+            if (!mask[i] || i % w >= x1) continue;
+            seen++, same += bottom[(y + i / w) * 256 + i % w] == (mask[i] == 3 ? 0xFF000000u : 0xFFFFFFFFu);
+        }
+        if (seen >= 40 && same == seen) return x + width_of(o, g, n);
+    }
+    return 0;
 }
 
 /* ---- the finger ---- */
