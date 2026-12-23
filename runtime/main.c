@@ -9,6 +9,8 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <io.h>
+#define fileno _fileno
 #endif
 
 #include "auto_battle.h"
@@ -17,6 +19,7 @@
 #include "battle_ui.h"
 #include "cheevos.h"
 #include "controls.h"
+#include "crash.h"
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
@@ -163,6 +166,7 @@ static void open_log(void) {
     if (log_file) {
         if (!default_log_output) SDL_GetLogOutputFunction(&default_log_output, &default_log_userdata);
         SDL_SetLogOutputFunction(log_output, NULL);
+        crash_log_to(fileno(log_file));
     } else {
         rt_log("cannot write %s", path);
     }
@@ -180,6 +184,7 @@ void rt_set_data_dir(const char *dir) {
     snprintf(install_dir, sizeof install_dir, "%s", data_dir);
     make_mod_folders();
     if (default_log_output) SDL_SetLogOutputFunction(default_log_output, default_log_userdata);
+    crash_log_to(-1);
     if (log_file) fclose(log_file), log_file = NULL;
     open_log();
 }
@@ -260,6 +265,7 @@ static void keep_on_fast_cores(void) {
 }
 
 static int SDLCALL game_thread(void *arg) {
+    crash_game_thread();
     (void)arg;
     keep_on_fast_cores();
     rt_threads_run(rt_boot);
@@ -478,6 +484,9 @@ static SDL_Gamepad *first_gamepad(void) {
 
 int main(int argc, char **argv) {
     open_log();
+    crash_init();
+    rt_log("Egg of Time %s, %s, SDL %d.%d.%d, %d cores, %d MB", EGG_VERSION, SDL_GetPlatform(), SDL_VERSIONNUM_MAJOR(SDL_GetVersion()),
+           SDL_VERSIONNUM_MINOR(SDL_GetVersion()), SDL_VERSIONNUM_MICRO(SDL_GetVersion()), SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 #ifdef __ANDROID__
     /* Landscape, either way up (the manifest's sensorLandscape): SDL otherwise lets a resizable window turn to
      * portrait. Portrait comes as a layout of its own (later). */
@@ -600,6 +609,7 @@ int main(int argc, char **argv) {
      * building the game, it did not, and the TV stayed black). */
     android_set_second_mode(display_setting_get(SET_SECOND));
     while (running && !SDL_GetAtomicInt(&game_finished)) {
+        crash_test("main");
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             display_event(&e);
@@ -1031,5 +1041,6 @@ int main(int argc, char **argv) {
     if (!SDL_GetAtomicInt(&game_finished)) resume_on_leave(); /* where the player was, for the next start */
     rt_state_wait_written(3000); /* a save state being written is finished first */
     if (SDL_GetAtomicInt(&game_finished) || rt_stop_game(1000)) SDL_Quit();
+    rt_log("closed normally"); /* a log without it, and without a crash report: ended from outside */
     return 0;
 }

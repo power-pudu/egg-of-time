@@ -102,7 +102,7 @@ target_include_directories(rl_achievements PUBLIC third_party/rl_achievements
 target_compile_options(rl_achievements PRIVATE -w)
 set_target_properties(rl_achievements PROPERTIES C_EXTENSIONS ON)
 
-# The version the runtime gives RetroAchievements (its user agent); releases set it to their tag.
+# The version the runtime writes to its log and gives RetroAchievements (its user agent); releases set it to their tag.
 set(EGG_VERSION "dev" CACHE STRING "Version of this build")
 
 set(RUNTIME_SOURCES
@@ -110,6 +110,7 @@ set(RUNTIME_SOURCES
     runtime/strips.c
     runtime/boot.c
     runtime/controls.c
+    runtime/crash.c
     runtime/cpu.c
     runtime/display.c
     runtime/game_build.c

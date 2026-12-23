@@ -12,6 +12,7 @@
 #include "code_hint.h"
 #include "cheevos.h"
 #include "local_achievements.h"
+#include "crash.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "discord_presence.h"
@@ -119,6 +120,7 @@ static void video_line_start(uint64_t abs_line) {
     uint16_t ds = io_get16(0x004);
     if (line == 192) {
         rt_frame_count++;
+        crash_test("game");
         video_end_frame();
         cheevos_frame();
         sp_frame();

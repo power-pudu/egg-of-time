@@ -34,6 +34,10 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "display.h"
 #include "button_art.h"
@@ -519,6 +523,36 @@ static void save_settings(void) {
         fprintf(f, "%s = %s\n", settings[i].key, v);
     }
     fclose(f);
+}
+
+/* What a crash report needs to be read: every setting at the start (each change is logged as it is made), and what
+ * draws. */
+static void log_settings(void) {
+    char line[2048];
+    int n = snprintf(line, sizeof line, "settings: swap %d", swapped);
+    for (int i = 0; i < SET_COUNT && n < (int)sizeof line; i++)
+        n += snprintf(line + n, sizeof line - (size_t)n, ", %s %s", settings[i].key, settings[i].names[settings[i].value]);
+    rt_log("%s", line);
+}
+
+static void log_renderer(SDL_Window *win, SDL_Renderer *ren) {
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(win, &w, &h);
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win));
+    rt_log("renderer: %s, window %d x %d, screen %d x %d at %.0f Hz", SDL_GetRendererName(ren), w, h, m ? m->w : 0, m ? m->h : 0,
+           m ? m->refresh_rate : 0);
+#ifdef _WIN32
+    DISPLAY_DEVICEA d = {.cb = sizeof d};
+    for (DWORD i = 0; EnumDisplayDevicesA(NULL, i, &d, 0); i++) {
+        static const char root[] = "\\Registry\\Machine\\";
+        char version[64] = "unknown";
+        DWORD size = sizeof version;
+        if (!(d.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) continue;
+        if (!SDL_strncasecmp(d.DeviceKey, root, sizeof root - 1))
+            RegGetValueA(HKEY_LOCAL_MACHINE, d.DeviceKey + sizeof root - 1, "DriverVersion", RRF_RT_REG_SZ, NULL, version, &size);
+        rt_log("graphics card: %s, driver %s", d.DeviceString, version);
+    }
+#endif
 }
 
 /* ---- geometry ---- */
@@ -1559,6 +1593,8 @@ int display_init(void) {
     SDL_SetRenderVSync(ren, SETTING(SET_VSYNC));
     if (SETTING(SET_WINDOW) != WINDOW_WINDOWED) last_full = SETTING(SET_WINDOW);
     if (!force_windowed) apply_window_mode(win, SETTING(SET_WINDOW));
+    log_settings();
+    log_renderer(win, ren);
     if (!create_textures(&primary, 7)) return 0;
 #ifndef __ANDROID__ /* Android: the activity's second display, told once the game's loop runs (main.c) */
     if (SETTING(SET_SECOND)) {
@@ -1740,6 +1776,7 @@ int display_key(SDL_Scancode sc) {
     case SDL_SCANCODE_F3:
         swapped = !swapped;
         reupload = 1; /* with the second window, the screens change windows */
+        rt_log("setting: swap = %d", swapped);
         show_message("%s", swapped ? "Screens swapped" : "Screens in normal order");
         break;
     case SDL_SCANCODE_F4:
@@ -1873,6 +1910,7 @@ const char *display_setting_label(int id, int v) {
 }
 
 void display_setting_set(int id, int v) {
+    rt_log("setting: %s = %s", settings[id].title, display_setting_label(id, v)); /* before it is applied: a crash there shows it */
     if (is_language(id)) {
         settings[SET_STEAM_TEXT].value = v >= settings[id].count;
         if (v >= settings[id].count) {
