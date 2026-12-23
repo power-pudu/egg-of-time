@@ -959,8 +959,8 @@ static int text_span(const uint32_t *top, int y0, int h, int x0, int x1, int *fr
 /* The top screen's time and gold bar at row y of the main screen (Main Menu and Save pages): emptied with its own
  * text-free middle (x 95-184: the time ends by x 92, 7 digits of gold start from x 191), then TIME and the time
  * at the left (5 columns apart, as the gold and its G), the location (the panel above the bar, x 128-255 rows
- * 136-167, when there: the Save page's empty files have none) between them, the gold at the right. */
-static void menu_bar(uint32_t *main, const uint32_t *top, int y) {
+ * 136-167, when there (located): the Save page's empty files have none) between them, the gold at the right. */
+static void menu_bar(uint32_t *main, const uint32_t *top, int y, int located) {
     blit(main, 0, y, top, 0, BAR_Y, SCREEN_W, BAR_H);
     for (int x = 4; x < SCREEN_W - 4; x += 90) blit(main, x, y, top, 95, BAR_Y, SDL_min(90, SCREEN_W - 4 - x), BAR_H);
     int ft = 0, fv = 0, fg = 0, ty = BAR_Y + BAR_TEXT + 1;
@@ -968,7 +968,7 @@ static void menu_bar(uint32_t *main, const uint32_t *top, int y) {
     blit(main, 6, y + BAR_TEXT, top, ft, BAR_Y + BAR_TEXT, wt, 9);                    /* TIME */
     blit(main, 6 + wt + 3, y + BAR_TEXT, top, fv, BAR_Y + BAR_TEXT, wv, 9);           /* the time */
     blit(main, SCREEN_W - 6 - wg, y + BAR_TEXT, top, fg, BAR_Y + BAR_TEXT, wg, 9);   /* the gold and G */
-    if (!panel_at(top, 200, 136)) return; /* the backdrop: its stone is the backdrop's colours in some designs */
+    if (!located) return;
     int f1 = 0, f2 = 0, w1 = text_span(top, 143, 7, 132, 252, &f1), w2 = text_span(top, 154, 7, 132, 252, &f2);
     /* Between the time and the gold: on one line when it fits, else its two lines one above the other (the bar's
      * 23 rows hold two text rows), each centred, kept off the time and the gold when it can be. */
@@ -998,7 +998,7 @@ static void compose_menu(uint32_t *main, const uint32_t *top, const uint32_t *bo
                                 * 0x80, not a character 0-6: a card for it was the bare backdrop (#142) */
         if (c >= 0 && c < 7) menu_card(main, top, 24 + 48 * i, i * CARD_W, 1);
     }
-    menu_bar(main, top, BAR_TO);
+    menu_bar(main, top, BAR_TO, 1); /* always there: panel_at misses the blue design's (two bright lines) */
 }
 
 /* Field menu, Equipment page (see the top). Top screen: title rows 0-22, portrait x 8-50 and element rows 31-73,
@@ -1346,7 +1346,7 @@ static void compose_save(uint32_t *main, const uint32_t *top, const uint32_t *bo
         save_text(main, 160, y + 1, top, tx, ty, 90);       /* LV, HP */
         save_text(main, 160, y + 11, top, tx, ty + 11, 90); /* MP */
     }
-    menu_bar(main, top, SAVE_BAR_TO);
+    menu_bar(main, top, SAVE_BAR_TO, panel_at(top, 200, 136)); /* the backdrop's stone is its colours in some designs */
 }
 
 /* Extras, the Theater (ov009; see the top). Top screen: the title bar (rows 0-23) over the logo. Bottom screen: the
