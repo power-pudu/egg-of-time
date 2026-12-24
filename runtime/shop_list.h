@@ -14,8 +14,14 @@ enum { SHOP_LIST_SHIFT = 14, SHOP_LIST_X = 136, SHOP_LIST_W = 112, SHOP_LIST_TOP
 void shop_list_frame(uint32_t obj, const uint32_t *bottom);
 /* Then, over the composed main screen: the list at its scroll. */
 void shop_list_draw(uint32_t *main);
+/* Whether the game shows its list, at rest (the chosen frame on the chosen row). */
+int shop_list_shown(void);
+/* Whether the game slides its rows a step (no chosen frame shown). */
+int shop_list_sliding(void);
 /* The chosen item's id (in its purchase box too), -1 if none. */
 int shop_list_chosen(uint32_t obj);
+/* Whether the shop shows a list (else Buy / Sell or the purchase box). */
+int shop_list_open(uint32_t obj);
 /* Whether the game's list shows its arrow above (y0 26) or under it (y0 150) on the bottom screen. */
 int shop_list_arrow(const uint32_t *bottom, int y0);
 /* Each frame that shows no shop. */

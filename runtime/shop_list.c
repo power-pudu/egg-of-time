@@ -45,13 +45,13 @@
 #define SHOP_ROWS_DRAW 0x0212a9d4u /* ov012 (thumb): the four rows drawn from the first shown */
 #define SHOP_CHOSEN 0x0212ac24u    /* ov012 (thumb): the chosen item's panel and the members' stats drawn */
 
-/* The bottom screen's first band row; frames the chosen frame may be missing before the list is the game's (its
- * purchase box). */
-enum { FIRST_Y = 38, AWAY_FRAMES = 8 };
+/* The bottom screen's first band row; frames the chosen frame may be missing (it slides a row in
+ * about 10) before the list is the game's. */
+enum { FIRST_Y = 38, AWAY_FRAMES = 20 };
 
 static struct {
     GameList l;
-    int on, top, cur, away, tried;
+    int on, top, cur, away, shown;
 } S = {.l = {.bx = SHOP_LIST_X, .bw = SHOP_LIST_W, .first_y = FIRST_Y, .shown = SHOP_LIST_SHOWN, .mx = SHOP_LIST_X,
              .my0 = SHOP_LIST_TOP, .my1 = SHOP_LIST_BOTTOM}};
 
@@ -75,10 +75,15 @@ void shop_list_leave(void) {
     publish();
 }
 
+int shop_list_open(uint32_t obj) {
+    int mode = (int)rt_r8(obj + SHOP_MODE);
+    return mode == 1 || mode == 3;
+}
+
 /* The list the shop shows, read: 0 if none (another page) or not read right. */
 static int read_list(uint32_t obj) {
     int mode = (int)rt_r8(obj + SHOP_MODE), tab = (int)(int8_t)rt_r8(obj + SHOP_TAB);
-    if ((mode != 1 && mode != 3) || tab < 0 || tab > 4) return 0;
+    if (!shop_list_open(obj) || tab < 0 || tab > 4) return 0;
     int count = (int)rt_r32(obj + (mode == 1 ? SHOP_BUY_COUNT : SHOP_SELL_COUNT) + 4u * (uint32_t)tab);
     if (count <= 0 || count > (mode == 1 ? 0x50 / 4 : GL_MAX)) return 0;
     for (int i = 0; i < count; i++) {
@@ -98,20 +103,25 @@ static int read_list(uint32_t obj) {
 
 void shop_list_frame(uint32_t obj, const uint32_t *bottom) {
     int top = (int)rt_r32(obj + SHOP_TOP), cur = (int)rt_r32(obj + SHOP_CUR);
-    if (!read_list(obj) || S.l.count <= SHOP_LIST_SHOWN || top < 0 || top > S.l.count - SHOP_LIST_SHOWN || cur < top
+    int lit = gl_lit_row(&S.l, bottom), read = read_list(obj);
+    S.shown = read && lit >= 0 && lit == cur - top;
+    if (!read || S.l.count <= SHOP_LIST_SHOWN || top < 0 || top > S.l.count - SHOP_LIST_SHOWN || cur < top
         || cur >= top + SHOP_LIST_SHOWN) { /* four items at most: the game's own */
         shop_list_leave();
         return;
     }
     S.on = 1, S.top = top, S.cur = cur;
-    int lit = gl_lit_row(&S.l, bottom);
-    S.away = lit == cur - top ? 0 : SDL_min(S.away + 1, AWAY_FRAMES);
-    if (lit == cur - top) {
-        if (!S.l.matched && S.tried++ < 3) gl_match(&S.l, bottom, top, lit);
+    S.away = S.shown ? 0 : SDL_min(S.away + 1, AWAY_FRAMES);
+    if (S.shown) {
+        gl_match(&S.l, bottom, top, lit);
         gl_keep_rim(&S.l, bottom, lit);
     }
     publish();
 }
+
+int shop_list_shown(void) { return S.shown; }
+
+int shop_list_sliding(void) { return S.on && S.away > 0 && S.away < AWAY_FRAMES; }
 
 int shop_list_chosen(uint32_t obj) {
     static int id = -1; /* kept in the purchase box: another mode, no list */

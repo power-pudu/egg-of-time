@@ -844,30 +844,37 @@ int main(int argc, char **argv) {
          * takes a finger on it), another made the chosen one. While the list does not scroll (four items at most, or
          * the game shows its purchase box) a tap touches where it began. */
         enum { LIST_PULSE_MS = 170 }; /* a touch held ~10 game frames: the game takes one after 8 */
-        static int list_on, list_moved, list_bx, list_by, list_my, list_tx, list_ty, list_cur_seen = -1;
+        enum { LIST_PICK_MS = 1000 }; /* a tapped item is the chosen one by then */
+        static int list_on, list_moved, list_bx, list_by, list_my, list_tx, list_ty, list_cur_seen = -1, list_picked;
         static float list_off;
         static BuiScroll list_scroll;
-        static Uint64 list_until;
+        static Uint64 list_until, list_pick_until;
         GlPlace lp = {0};
         int l_ready = gl_place(&lp), l_count = lp.count, l_top = lp.top, l_cur = lp.cur;
         float l_max = (float)SDL_max(l_count * GL_PITCH - lp.view, 0);
         if (!l_ready) {
-            list_scroll = (BuiScroll){0}, list_cur_seen = -1;
+            list_scroll = (BuiScroll){0}, list_cur_seen = -1, list_pick_until = 0;
         } else if (l_cur != list_cur_seen) { /* the game's own view at first and on a jump (the Dojo's tabs); the
-                                              * chosen item kept in view (the view may show fewer rows than the game's) */
+                                              * chosen item kept in view (the view may show fewer rows than the game's).
+                                              * An item tapped stays under the finger, whatever the game chooses on
+                                              * its way to it */
             float a = (float)(l_cur * GL_PITCH), b = a + GL_PITCH;
-            if (list_cur_seen < 0 || SDL_abs(l_cur - list_cur_seen) > 1) list_off = (float)(l_top * GL_PITCH);
-            if (a < list_off) list_off = a;
-            else if (b > list_off + lp.view) list_off = b - lp.view;
+            int tapped = now_ms < list_pick_until;
+            if (!tapped && (list_cur_seen < 0 || SDL_abs(l_cur - list_cur_seen) > 1)) list_off = (float)(l_top * GL_PITCH);
+            if (!tapped || l_cur == list_picked) list_off = SDL_clamp(list_off, b - lp.view, a);
             list_cur_seen = l_cur;
         }
+        /* only a press that begins on it: one that closed the box over it (its B button) goes on over the list */
+        static int finger_was;
+        int finger = down || auto_finger, pressed = finger && !finger_was;
+        finger_was = finger;
+        if (tap_got == SS_TAP_LIST && !pressed && !list_on) tap_got = SS_TAP_NONE;
         if (tap_got == SS_TAP_LIST && !list_on) list_on = 1, list_moved = 0, list_bx = tx_, list_by = ty_, list_my = finger_main_y;
         if (list_on) {
             tap_got = SS_TAP_NONE, touching = 0, tap_select = 0;
             list_moved |= SDL_abs(finger_main_y - list_my) >= BUI_DRAG_START;
-            int l_down = down || auto_finger;
-            if (l_ready) battle_ui_scroll(&list_scroll, &list_off, l_max, l_down, (float)finger_main_y, now_ms);
-            if (!l_down) {
+            if (l_ready) battle_ui_scroll(&list_scroll, &list_off, l_max, finger, (float)finger_main_y, now_ms);
+            if (!finger) {
                 int i = (list_my - lp.my0 + (int)list_off) / GL_PITCH;
                 if (list_moved) {
                     /* a drag: nothing touched */
@@ -877,7 +884,7 @@ int main(int argc, char **argv) {
                     list_tx = lp.touch_x, list_until = now_ms + LIST_PULSE_MS;
                     list_ty = lp.first_y + (l_cur - l_top) * GL_PITCH + GL_PITCH / 2;
                 } else if (i >= 0 && i < l_count) {
-                    gl_pick(i);
+                    gl_pick(i), list_picked = i, list_pick_until = now_ms + LIST_PICK_MS;
                 }
                 list_on = 0;
             }

@@ -2256,6 +2256,8 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
 #define SHOP_LIST_Y0 24
 #define SHOP_LIST_Y1 134
 #define SHOP_B_TO_Y 134 /* ...on the main screen in the empty rows 134-156 under the list (the grid from 157) */
+#define SHOP_B_BOX_X 137 /* ...in the purchase box, left of its button (x 168-247, main rows 122-144) */
+#define SHOP_B_BOX_Y 122
 #define SHOP_GRID_Y 154
 #define SHOP_LINE_H 11
 static const struct { uint8_t x, w; } SHOP_SPANS[] = {{40, 9}, {66, 15}, {91, 7}, {104, 16}};
@@ -2296,8 +2298,8 @@ static int shop_panel_blank(const uint32_t *bottom, int y0, int h) {
 }
 
 /* over: the description runs under the help bar's B button (a translation's, longer than the bar): it is read from the
- * game's text, whole. */
-static void compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, int *over) {
+ * game's text, whole. Whether the item's panel is there. */
+static int compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, int *over) {
     enum { TEXT_X0 = 6, TEXT_X1 = 222, TEXT_Y = 176, TEXT_H = 10, STRIP_W = 320, BOX_X = 13, BOX_W = 110, WORD_GAP = 3, LINES = 3 };
     static uint32_t strip[TEXT_H * STRIP_W]; /* the description on one line; 0: no text */
     memset(strip, 0, sizeof strip);
@@ -2318,7 +2320,7 @@ static void compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom,
     /* The panel, whatever the Window Design: the shadow over it and its own under it in one colour, and a light edge
      * under the first; else nothing is there (Buy / Sell, nothing available). */
     uint32_t shadow = bottom[63 * SCREEN_W + 64];
-    if (bottom[159 * SCREEN_W + 64] != shadow || green(bottom[64 * SCREEN_W + 64]) <= 2 * green(shadow) + 4) return;
+    if (bottom[159 * SCREEN_W + 64] != shadow || green(bottom[64 * SCREEN_W + 64]) <= 2 * green(shadow) + 4) return 0;
     uint8_t used[STRIP_W] = {0};
     int last = -1;
     for (int x = TEXT_X0; x < STRIP_W; x++) {
@@ -2361,6 +2363,7 @@ static void compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom,
                 if (*p) put_text(&main[(box + 4 + line * pitch + y) * SCREEN_W + BOX_X + x - from[line]],
                                  whole ? p : &bottom[(TEXT_Y + y) * SCREEN_W + x]);
             }
+    return 1;
 }
 
 /* Whether any member's line (from row 21: attack, 31: defense) has a value with the item in colour. */
@@ -2398,24 +2401,33 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
         if (up) cp(&main[y * SCREEN_W + SHOP_UP_X], have_under ? under_arrow[r] : have_down ? under_down[r] : &row[SHOP_UP_X - SHOP_UP_W],
                    SHOP_UP_W * 4); /* none yet: the same columns under the list */
     }
-    int over;
-    compose_shop_panel(sc, main, bottom, &over);
+    int over, box = compose_shop_panel(sc, main, bottom, &over) && !shop_list_open(sc.obj); /* the purchase box */
     /* The list scrolls under the finger (shop_list.c; main.c, SS_TAP_LIST), not by its arrows: its down arrow under
      * it painted over with the backdrop beside it (its up arrow is above the list, where the shift leaves it out).
      * Then the help bar's B button (the way out: the grid takes the bar's place) in the empty rows under the list. */
     int down = shop_list_arrow(bottom, 150);
-    for (int y = 0; y < SHOP_UP_H && !down; y++)
+    for (int y = 0; y < SHOP_UP_H && !down && shop_list_shown(); y++)
         cp(under_down[y], &main[(SHOP_DOWN_TO_Y + y) * SCREEN_W + SHOP_UP_X], SHOP_UP_W * 4), have_down = 1;
     for (int y = SHOP_DOWN_TO_Y; y < SHOP_DOWN_TO_Y + SHOP_UP_H && down; y++)
         cp(&main[y * SCREEN_W + SHOP_UP_X], have_down ? under_down[y - SHOP_DOWN_TO_Y] : have_under ? under_arrow[(y - SHOP_DOWN_TO_Y) % SHOP_SHIFT]
            : &main[y * SCREEN_W + SHOP_UP_X - SHOP_UP_W], SHOP_UP_W * 4); /* none yet: the same columns above the list */
+    /* The game's rows sliding a step reach over the backdrop around its list: as the last frame without showed it. */
+    static uint32_t calm[SCREEN_H - SHOP_LIST_Y1][SHOP_LIST_X1 - SHOP_LIST_X0];
+    int sliding = shop_list_sliding();
+    for (int y = SHOP_LIST_Y1; y < SCREEN_H; y++) {
+        uint32_t *row = &main[y * SCREEN_W + SHOP_LIST_X0], *was = calm[y - SHOP_LIST_Y1];
+        if (sliding) cp(row, was, sizeof calm[0]);
+        else if (shop_list_shown()) memcpy(was, row, sizeof calm[0]);
+    }
     shop_list_draw(main);
+    int bx = box ? SHOP_B_BOX_X : SHOP_B_X, by = box ? SHOP_B_BOX_Y : SHOP_B_TO_Y;
+    add_tap(bx, by, bx + SHOP_B_W, by + SHOP_B_H, SS_TAP_TOUCH, SHOP_B_X + SHOP_B_W / 2, SHOP_B_Y + SHOP_B_H / 2); /* before the list's, which it is over in the box */
     add_tap(SHOP_LIST_X0, SHOP_LIST_Y0, SHOP_LIST_X1, SHOP_LIST_Y1, SS_TAP_LIST, 0, SHOP_SHIFT);
     static uint32_t button[SHOP_B_H][SHOP_B_W]; /* as a frame without the description over it showed it, in these colours */
     for (int y = 0; y < SHOP_B_H && !over; y++) memcpy(button[y], &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], sizeof button[y]);
     int kept = over && !memcmp(button[0], &bottom[SHOP_B_Y * SCREEN_W + SHOP_B_X], sizeof button[0]);
     for (int y = 0; y < SHOP_B_H; y++)
-        cp(&main[(SHOP_B_TO_Y + y) * SCREEN_W + SHOP_B_X], kept ? button[y] : &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
+        cp(&main[(by + y) * SCREEN_W + bx], kept ? button[y] : &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
     int line = shop_changed(top, 21) || !shop_changed(top, 31) ? 21 : 31;
     for (int m = 0, n = 0; m < 8; m++) { /* the party (three at most), then the others */
         int sx = 128 * (m >> 2), sy = 24 + 40 * (m & 3);

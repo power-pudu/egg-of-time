@@ -20,7 +20,8 @@
 #include "rt.h"
 #include "ui_text.h"
 
-#define ITEM_BASE 0x0205fb2cu /* main: u16 by kind (id >> 12), its first item's string (main 0x02040204) */
+#define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* main: u16 by kind (id >> 12), its first item's string (main 0x02040204) */
+#define WINDOW_DESIGN GAME_ADDR(0x02072909u, 0x02072929u) /* main: bits 0-2, the Window Design (0-7) */
 /* The names the player gave: 16 bytes each, the 7 characters then the Epoch, Shift-JIS (full-width Latin in the USA and
  * European games). The text's name codes NAME_CODE + k stand for name k (main 0x02038c38: the name's pointer). */
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)
@@ -61,8 +62,11 @@ static int load(void) {
     return ready > 0;
 }
 
-/* The text file's slot for the language the game runs in (USA and Europe: English 1, French 3; Japan: 0). */
-static int lang_slot(const Source *o) { return o->slots < 4 ? 0 : rt_language() == LANGUAGE_ID_FRENCH ? 3 : 1; }
+/* The text file's slot for the language the game runs in (USA and Europe: English 1, French 3; Japan: Japanese 0, English 1). */
+static int lang_slot(const Source *o) {
+    if (o->slots < 4) return o->slots > 1 && rt_language() == LANGUAGE_ID_ENGLISH;
+    return rt_language() == LANGUAGE_ID_FRENCH ? 3 : 1;
+}
 
 /* The glyphs of string s (at most GLYPHS); their count. */
 /* The glyph of ASCII letter a in the font (its ASCII table, after the header); -1 if it lacks one. */
@@ -166,15 +170,16 @@ const uint32_t *gl_band(const GameList *l, const uint32_t *bottom, int k) {
     return &bottom[(l->first_y + k * GL_PITCH) * 256 + l->bx];
 }
 
-static int saturated(uint32_t p) {
+/* The chosen frame's teal (it glows up to 0xb5efef): no Window Design's button edge is. */
+static int teal(uint32_t p) {
     int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
-    return SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 60;
+    return g >= r + 40 && b >= r + 40;
 }
 
 int gl_lit_row(const GameList *l, const uint32_t *bottom) {
     int lit = -1;
     for (int k = 0; k < l->shown; k++) {
-        if (!saturated(gl_band(l, bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256])) continue;
+        if (!teal(gl_band(l, bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256])) continue;
         if (lit >= 0) return -1;
         lit = k;
     }
@@ -204,7 +209,7 @@ static int agreement(const GameList *l, const uint32_t *bottom, uint8_t (*masks)
     return same;
 }
 
-int gl_match(GameList *l, const uint32_t *bottom, int top, int lit) {
+static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
     static uint8_t masks[8][GL_MAX_W * GL_PITCH];
     if (!load() || l->bw > GL_MAX_W) return 0;
     int rows = SDL_min(SDL_min(l->shown, 8), l->count - top), best = 0, bsrc = 0, bdx = 0, bdy = 0, bdelta = 0, total;
@@ -249,6 +254,12 @@ int gl_match(GameList *l, const uint32_t *bottom, int top, int lit) {
         }
     l->matched = 1;
     return 1;
+}
+
+void gl_match(GameList *l, const uint32_t *bottom, int top, int lit) {
+    int look = 1 + ((rt_r8(WINDOW_DESIGN) & 7) | rt_language() << 3);
+    if (l->look != look) l->look = look, l->matched = l->tried = 0;
+    if (!l->matched && l->tried < 3) l->tried++, match(l, bottom, top, lit);
 }
 
 void gl_keep_rim(GameList *l, const uint32_t *bottom, int lit) {
@@ -344,7 +355,7 @@ void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uin
 
 int gl_item_text(const char *msg, uint16_t id, const uint32_t *bottom, int x, int y, int x1, uint8_t *mask, int w, int h) {
     const Source *o = text_source(msg, 0);
-    int g[96], s = (int)rt_r16(GAME_ADDR(ITEM_BASE, 0x0205fb4cu) + 2u * (uint32_t)(id >> 12)) + (id & 0xFFF);
+    int g[96], s = (int)rt_r16(ITEM_BASE + 2u * (uint32_t)(id >> 12)) + (id & 0xFFF);
     for (int slot = 0; o && slot < o->slots; slot++) { /* each language's: the Japanese game's English is its slot 1 */
         int n = slot_glyphs(o, s, slot, g, (int)SDL_arraysize(g)), seen = 0, same = 0;
         if (!n) continue;

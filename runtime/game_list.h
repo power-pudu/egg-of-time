@@ -19,6 +19,7 @@ typedef struct GameList {
     uint16_t ids[GL_MAX];
     int16_t counts[GL_MAX];
     /* found from the game's buttons (gl_match) */
+    int look, tried; /* the Window Design and language they were found in; how often it was tried */
     int matched, src, dx, dy, delta, count_rx, count_dy, has_lit_rim;
     uint32_t colour[4];
     uint32_t steel[GL_MAX_W * GL_PITCH], lit_rim[GL_MAX_W * GL_PITCH];
@@ -28,9 +29,10 @@ typedef struct GameList {
 int gl_lit_row(const GameList *l, const uint32_t *bottom);
 /* The bottom screen's band of row k. */
 const uint32_t *gl_band(const GameList *l, const uint32_t *bottom, int k);
-/* Game thread: the place and colours of the names (and counts) in the buttons the game shows (items top.., lit the
- * chosen row), and the steel under them; 0 if not found (text or font not readable, or another layout). */
-int gl_match(GameList *l, const uint32_t *bottom, int top, int lit);
+/* Game thread, each frame with a chosen row: the place and colours of the names (and counts) in the buttons the game
+ * shows (items top.., lit the chosen row), and the steel under them, found once per Window Design and language
+ * (matched: 0 if text or font not readable, or another layout). */
+void gl_match(GameList *l, const uint32_t *bottom, int top, int lit);
 /* The chosen frame as the game draws it now (it glows), from row lit. */
 void gl_keep_rim(GameList *l, const uint32_t *bottom, int lit);
 /* The list over the main screen, scrolled off rows past its first item, item cur in the chosen frame. */

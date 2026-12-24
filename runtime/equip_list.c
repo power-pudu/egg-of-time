@@ -29,7 +29,7 @@ enum { PICKING = 5, SCROLL_UP = 6, SCROLL_DOWN = 7, SHOWN = 4, FIRST_Y = 38, AWA
 
 static struct {
     GameList l;
-    int on, top, cur, away, tried, want; /* want: 1 + an item tapped, being brought into the game's rows */
+    int on, top, cur, away, want; /* want: 1 + an item tapped, being brought into the game's rows */
 } S = {.l = {.bx = EQUIP_LIST_X, .bw = EQUIP_LIST_W, .first_y = FIRST_Y, .shown = SHOWN, .mx = EQUIP_LIST_X,
              .my0 = EQUIP_LIST_TOP, .my1 = EQUIP_LIST_BOTTOM}};
 
@@ -82,7 +82,7 @@ int equip_list_frame(uint32_t page, const uint32_t *bottom) {
     int lit = state == PICKING ? gl_lit_row(&S.l, bottom) : -1;
     if (lit == row) {
         S.away = 0;
-        if (!S.l.matched && S.tried++ < 3) gl_match(&S.l, bottom, top, lit);
+        gl_match(&S.l, bottom, top, lit);
         gl_keep_rim(&S.l, bottom, lit);
     } else if (state == PICKING) {
         S.away = SDL_min(S.away + 1, AWAY_FRAMES);
