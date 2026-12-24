@@ -2656,6 +2656,7 @@ int ss_in_warp(void) { return current().kind == SCENE_WARP; }
 int ss_in_overworld(void) { return current().kind == SCENE_OVERWORLD; }
 int ss_in_race(void) { return current().kind == SCENE_RACE; }
 int ss_in_epoch_ride(void) { return current().kind == SCENE_EPOCH_RIDE; }
+int ss_in_ages(void) { return current().kind == SCENE_AGES; }
 int ss_in_lavos_fall(void) { return current().kind == SCENE_LAVOS_FALL; }
 int ss_bottom_shift(int *rows) {
     *rows = AGES_SELECTOR_ROWS;

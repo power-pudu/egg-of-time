@@ -5238,9 +5238,22 @@ static int skip_frame, skip_run; /* this frame is skipped; frames skipped in a r
 
 void video_set_frameskip(int mode) { SDL_SetAtomicInt(&frameskip_mode, mode); }
 
+/* The Epoch's time travel screen opening in fast forward: the scene loads behind a black screen (master brightness),
+ * the game busy every frame, and at 2x drawing left it almost no time: black 0.8 s instead of 0.07 s (#141). Nothing
+ * shows in those frames, so they are not drawn, after the first black one and up to SKIP_RUN in a row. This scene's
+ * alone: skipping frames through all of fast forward made it choppy (#127). */
+static int ages_loading(void) {
+    static int was_black;
+    int black = sched_speed() > 1 && (io_get16(0x6C) & 0xC01F) == 0x8010 && (io_get16(0x106C) & 0xC01F) == 0x8010 && ss_in_ages();
+    int loading = black && was_black && skip_run < SKIP_RUN;
+    was_black = black;
+    return loading;
+}
+
 static int frame_skipped(void) {
     int mode = SDL_GetAtomicInt(&frameskip_mode);
     int skip = mode == 1 ? skip_run < SKIP_RUN && sched_video_lag() >= SKIP_LAG : mode >= 2 && skip_run < mode - 1;
+    if (ages_loading()) skip = 1;
     skip_run = skip ? skip_run + 1 : 0;
     return skip;
 }

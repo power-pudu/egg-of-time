@@ -32,6 +32,7 @@ int ss_in_field(void);                /* the field (towns, maps) is running: wid
 int ss_in_warp(void);                 /* the warp through a time gate is running (widescreen, stretched sprites) */
 int ss_in_overworld(void);            /* the world map is running (widescreen) */
 int ss_in_epoch_ride(void);           /* the Epoch's cockpit over the lava (widescreen, dashboard widened) */
+int ss_in_ages(void);                 /* the age selector (the Epoch's time travel screen) */
 int ss_in_lavos_fall(void);           /* Lavos falling through space to the planet (widescreen) */
 int ss_in_extras(void);               /* the title's Extras menu or one of its pages (ov009) */
 int ss_in_race(void);                 /* the race against Johnny is running (widescreen, sky layers repeated) */
