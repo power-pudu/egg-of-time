@@ -74,6 +74,7 @@ static int next_x, next_y; /* and for the next frame's, from the camera in RAM *
  * was found for, and how far the camera the BGs show is past that one (ws_view_lead). */
 static int next_track[2], next_cam[2], view_lead[2];
 static int oam_x, oam_y;   /* the one this frame's sprites were placed with (ws_sprite_lag) */
+static int omen_epoch_gone = -1; /* frames since the game hid the Epoch (omen_epoch_keep); 0: not hidden, -1: not seen flying yet */
 static int view_loaded;    /* a state was loaded: its sprite view says the shift */
 static int room_loaded;    /* and its room is no room just entered (fill_field_margins) */
 static int view_bgs;       /* the BGs it moves */
@@ -126,7 +127,7 @@ void ws_reset(void) { room_copy.of = 0, tent_reset(); }
 
 void ws_state(RtStateIO *s) {
     if (!rt_state_optional(s, "ws_room_copy", &room_copy, sizeof room_copy) && rt_state_loading(s)) room_copy.of = 0;
-    if (rt_state_loading(s)) view_loaded = room_loaded = 1;
+    if (rt_state_loading(s)) view_loaded = room_loaded = 1, omen_epoch_gone = -1;
 }
 
 /* Layer L's camera: its top-left tile column and row in the room map, layer 0's (+4, +8). Layer 1 has its own
@@ -1132,6 +1133,30 @@ static int field_margin; /* this frame's margin columns in the field, 0 elsewher
  * object was still culled, and showed suddenly once its place reached the view. Zoomed out, the view's top reaches
  * this much further up. */
 #define ART_BELOW 80 /* px */
+/* The Black Omen's entrance (location 0x1c1): the Epoch flies past from below, again and again. The game stops it 17 px
+ * past the DS screen's right edge and hides it there (its object's byte +0x31 cleared) for 5 s before the next pass: in
+ * the margins it vanished in mid air (#148). Here it stays shown for that time and is drawn going on as it flew, until
+ * it is out of the view: the drawing only, the game's place for it stays. The field's objects are 0x58 bytes each, the
+ * scene's actors (0x158 each, their sprite instance at +0x5ae8) in order from the second on. */
+#define OMEN_ENTRANCE 0x1c1
+#define OMEN_EPOCH 16
+#define OMEN_EPOCH_END 0x11 /* the metatile column it stops in */
+#define OMEN_EPOCH_OBJECT (GAME_ADDR(0x020745dcu, 0x020745fcu) + (OMEN_EPOCH + 1) * 0x58u)
+/* A whole pass: the pixels it moves, in how many frames. */
+#define OMEN_EPOCH_DX 105
+#define OMEN_EPOCH_DY -161
+#define OMEN_EPOCH_FRAMES 457
+
+static int omen_epoch_keep(uint32_t object) { /* once a frame: it is hidden, and to be shown all the same */
+    if (rt_r16(LOCATION) != OMEN_ENTRANCE) omen_epoch_gone = -1;
+    else if (object == OMEN_EPOCH_OBJECT) {
+        if (rt_r8(object + 0x31)) omen_epoch_gone = 0;
+        else if (rt_r8(object + 0x27) != OMEN_EPOCH_END) omen_epoch_gone = -1;
+        else if (omen_epoch_gone >= 0) return ++omen_epoch_gone;
+    }
+    return 0;
+}
+
 static void game_object_visible(CPU *cpu) { rt_call_wrapped(cpu, "ov004", 0x02130dbcu); } /* the original */
 void rt_ws_object_visible(CPU *cpu) {
     uint32_t scroll = rt_r32(SCROLL);
@@ -1141,12 +1166,16 @@ void rt_ws_object_visible(CPU *cpu) {
         game_object_visible(cpu);
         return;
     }
+    uint32_t kept = omen_epoch_keep(R[0]) ? R[0] + 0x31 : 0;
+    if (kept) db -= OMEN_EPOCH_DY / 8; /* it is drawn above its place: in the view with its place below it */
     int left = rt_r16(scroll + 4), right = rt_r16(scroll + 6), top = rt_r16(scroll + 8), bottom = rt_r16(scroll + 0xa);
     rt_w16(scroll + 4, (uint16_t)(left + dl > 0 ? left + dl : 0));
     rt_w16(scroll + 6, (uint16_t)(right + dr > 0 ? right + dr : 0));
     rt_w16(scroll + 8, (uint16_t)(top + dt > 0 ? top + dt : 0));
     rt_w16(scroll + 0xa, (uint16_t)(bottom + db > 0 ? bottom + db : 0));
+    if (kept) rt_w8(kept, 1);
     game_object_visible(cpu);
+    if (kept) rt_w8(kept, 0);
     rt_w16(scroll + 4, (uint16_t)left);
     rt_w16(scroll + 6, (uint16_t)right);
     rt_w16(scroll + 8, (uint16_t)top);
@@ -1339,9 +1368,15 @@ static int drifts_here(uint32_t cell) {
     return 0;
 }
 
+static int omen_epoch_cell(uint32_t cell) {
+    uint32_t base = rt_r32(CURRENT_SCENE);
+    return ram_ptr(base) && rt_r32(base + 0x5ae8u + OMEN_EPOCH * 0x158u) == cell;
+}
+
 static void game_draw_cell(CPU *cpu) { rt_call_wrapped(cpu, "main", 0x02019fd4u); } /* the original */
 void rt_ws_draw_cell(CPU *cpu) {
-    if ((!field_rows && !next_x && !next_y) || cpu->resume_pc) {
+    int gone = omen_epoch_gone > 0 && rt_r16(LOCATION) == OMEN_ENTRANCE && omen_epoch_cell(R[1]) ? omen_epoch_gone : 0;
+    if ((!field_rows && !next_x && !next_y && !gone) || cpu->resume_pc) {
         game_draw_cell(cpu);
         return;
     }
@@ -1379,7 +1414,14 @@ void rt_ws_draw_cell(CPU *cpu) {
         }
         drift_dy = dy / 4096, drift_dx = dx / 4096;
     }
-    game_draw_cell(cpu);
+    if (gone) {
+        int32_t dx = OMEN_EPOCH_DX * 4096 / OMEN_EPOCH_FRAMES * gone, dy = OMEN_EPOCH_DY * 4096 / OMEN_EPOCH_FRAMES * gone;
+        rt_w32(matrix + 0x10, rt_r32(matrix + 0x10) + (uint32_t)dx);
+        rt_w32(matrix + 0x14, height + (uint32_t)dy);
+        cell_y += dy / 4096;
+    }
+    /* Above or below the view: not drawn, as its 8-bit Y would come back in at the other end. */
+    if (!gone || (cell_y > -32 && cell_y < SCREEN_H + 2 * field_rows + 32)) game_draw_cell(cpu);
     rt_w32(matrix + 0x10, place);
     rt_w32(matrix + 0x14, height);
     drawn_drift = NULL;
