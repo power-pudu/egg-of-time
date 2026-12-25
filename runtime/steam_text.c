@@ -835,19 +835,19 @@ static int find_heap_fns(void) {
  * and others), and a message box waiting for a press goes on from there, so the text being read finishes in the old
  * language: an old block is freed once the game lets the file go (no buffer holds its new block: a new room, or the
  * next change of language), or nothing points into it any more. Freed earlier, the game put other text there and
- * the box read it from the middle (an empty box, the next line above it). Its first bytes, header included, tell it
- * is still that block (a save state loaded since: left alone). */
+ * the box read it from the middle (an empty box, the next line above it). Its first bytes, header included, tell it is still that block, and no
+ * buffer holds it (a save state loaded since: left alone). */
 #define RETIRED_KEEP 64
-typedef struct Retired { uint32_t ptr, end, to, to_len; uint8_t head[RETIRED_KEEP]; } Retired;
+typedef struct Retired { uint32_t ptr, len, end, to, to_len; uint8_t head[RETIRED_KEEP]; } Retired;
 static Retired *retired;
 
-static void retire(uint32_t ptr, uint32_t to, uint32_t to_len) {
+static void retire(uint32_t ptr, uint32_t len, uint32_t to, uint32_t to_len) {
     uint32_t at = ptr - 0x02000000u, size = le32(&rt_main_ram[at - 24]);
     Retired *r = realloc(retired, (size_t)(retired_count + 1) * sizeof *r);
     if (!r) return;
     retired = r;
     Retired *n = &retired[retired_count++];
-    n->ptr = ptr, n->end = ptr - 12 + size, n->to = to, n->to_len = to_len;
+    n->ptr = ptr, n->len = len, n->end = ptr - 12 + size, n->to = to, n->to_len = to_len;
     memcpy(n->head, &rt_main_ram[at - 28], RETIRED_KEEP);
 }
 
@@ -863,7 +863,7 @@ static void retired_free(CPU *cpu) {
     for (int k = 0; k < retired_count; k++) {
         const Retired *r = &retired[k];
         const uint8_t *h = &rt_main_ram[r->ptr - 0x02000000u - 28]; /* its links to the blocks around (8..15) change */
-        if (memcmp(h, r->head, 8) || memcmp(h + 16, r->head + 16, RETIRED_KEEP - 16)) state[k] = 2;
+        if (memcmp(h, r->head, 8) || memcmp(h + 16, r->head + 16, RETIRED_KEEP - 16) || copy_holders(r->ptr, r->len)) state[k] = 2;
         else if (copy_holders(r->to, r->to_len)) state[k] = 1, scan = 1;
     }
     for (uint32_t b = 0; scan && b + 4 <= RT_MAIN_RAM_SIZE; b += 4) {
@@ -887,6 +887,12 @@ static void retired_free(CPU *cpu) {
     retired_count = kept;
     free(state);
 }
+
+/* The text drawer's own pointer to the file with the letters of the names the player gave (its codes for 0-9, A-Z, a-z:
+ * main 0x02039e78), kept from boot on beside the buffer's, without its size. It finds each letter from the file's
+ * start, so it goes on in the new block at once. Left on the old one, which is freed at the next change of language,
+ * it read whatever took its place, and every name in a text box was "eeeee" (#145). */
+#define NAME_LETTERS GAME_ADDR(0x0207090cu, 0x0207092cu)
 
 /* The copies waiting (moving) moved, each to a block of the game's heap of the size of the file now served: the
  * buffers holding it (data and size as read) point to the new block; the old one is freed once nothing reads it
@@ -932,7 +938,8 @@ void st_safe_point(CPU *cpu) {
             put32(&rt_main_ram[b + 4], to);
             put32(&rt_main_ram[b + 8], nl);
         }
-        retire(ptr, to, nl);
+        if (rt_r32(NAME_LETTERS) == ptr) rt_w32(NAME_LETTERS, to);
+        retire(ptr, m->len, to, nl);
         moved++;
     }
     memcpy(cpu->r, saved, sizeof saved);
