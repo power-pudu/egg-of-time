@@ -2272,9 +2272,15 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * whole all round, whether or not it is seen drifting (only while the camera holds). Each time the clouds over the
      * Blackbird's deck (location 0x16b, a room wider than the screen) passed the origin as the party walked, they were
      * taken for the room's layer 1: filled with its rows, left in their map as streaks, and moved by the view's shift. */
-    static uint32_t free1_room;
-    if (settled && (rt_r8(scroll + 0x37) & 2) && (io_get16(0x0e) >> 14) == 1 && !bg_near(3, scroll, 1) && !on_bg2_map(3)) free1_room = here;
-    free_bgs = free1_room == here ? 8 : 0;
+    /* For the whole visit only once it moved while off it: the last room's scroll, left in the registers while the room
+     * loads, can outlast the settling. The sky at the Prison Towers bridge (location 0x1c), a picture fixed to the
+     * screen, was then taken for such a layer on some visits, and repeated: a cut in the clouds, a strip above (#153). */
+    static uint32_t free1_room, off1_room, off1_scroll;
+    uint32_t scroll1 = io_get16(0x1c) | (uint32_t)io_get16(0x1e) << 16;
+    int off1 = settled && (rt_r8(scroll + 0x37) & 2) && (io_get16(0x0e) >> 14) == 1 && !bg_near(3, scroll, 1) && !on_bg2_map(3);
+    if (off1 && off1_room == here && scroll1 != off1_scroll) free1_room = here;
+    off1_room = off1 ? here : 0, off1_scroll = scroll1;
+    free_bgs = off1 || free1_room == here ? 8 : 0;
     if (free_bgs) ok1 = 0;
     /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
      * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
@@ -2725,6 +2731,10 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * them the view showed its rows cut or repeated. These rooms only. */
     int peak = room_location();
     int cap = steam_ready && ((peak >= 0xf4 && peak <= 0xf7) || peak == 0x104 || peak == 0x106) ? 224 : 0;
+    /* The Prison Towers bridge (location 0x1c): its towers' art starts 16 rows above the DS screen, crossing it and in
+     * the Dragon Tank's fight alike. Zoomed out further, with the Steam edges or without, they ended in a straight cut
+     * under the sky (#153). */
+    if (field && peak == 0x1c) cap = SCREEN_H + 2 * 16;
 
     video_set_zoom_cap(cap);
     next_x = next_y = 0;
