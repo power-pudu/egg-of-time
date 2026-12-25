@@ -20,7 +20,7 @@ typedef struct GameList {
     int16_t counts[GL_MAX];
     /* found from the game's buttons (gl_match) */
     int look, tried; /* the Window Design and language they were found in; how often it was tried */
-    int matched, src, dx, dy, delta, count_rx, count_dy, has_lit_rim;
+    int matched, src, dx, dy, delta, count_rx, count_dy, count_wide, has_lit_rim;
     uint32_t colour[4];
     uint32_t steel[GL_MAX_W * GL_PITCH], lit_rim[GL_MAX_W * GL_PITCH];
 } GameList;

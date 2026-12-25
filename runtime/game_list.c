@@ -5,7 +5,8 @@
  * (msg/big/item.msg, or msg/small/sfc_item.msg: whichever the game's buttons show) is read as the ROM's file table
  * holds it (a Steam translation's when one is served), in the slot of the language the game runs in; its codes are
  * the glyphs of the message font of its folder (msgcmn.fnt, 2 bits a pixel: 1 and 2 the letter, 3 its shadow), and
- * that font's ASCII table gives the digits of a count.
+ * that font's ASCII table gives the digits of a count (the game played in Japanese: its small font's wide digits, the
+ * first string of msg/small/system.msg).
  *
  * The buttons are the game's own steel: at each pixel, one shown whose letters do not cover it there. The names'
  * place (and the counts', right-aligned) and colours are found once by matching the buttons the game shows. Game
@@ -118,6 +119,8 @@ static int slot_glyphs(const Source *o, int s, int slot, int *g, int cap) {
     return n;
 }
 
+static Source *text_source(const char *msg, int fs);
+
 static int name_glyphs(const Source *o, int s, int *g) { return slot_glyphs(o, s, lang_slot(o), g, GLYPHS); }
 
 /* The glyphs of number v in the font; their count, 0 if it lacks a digit. */
@@ -155,12 +158,26 @@ static void glyphs_mask(const Source *o, const int *g, int n, int x, int y0, int
     }
 }
 
+/* The glyphs of count v and, in *o, their font: the names' (*o as given), or (wide) that of the wide digits; how many, 0
+ * if a digit is missing. */
+static int count_glyphs(const Source **o, int wide, int v, int *g) {
+    int n = number_glyphs(*o, v, g), digits[GLYPHS];
+    if (!wide) return n;
+    const Source *w = text_source("system.msg", 1);
+    if (!w || name_glyphs(w, 0, digits) != 10) return 0;
+    char s[12];
+    n = SDL_snprintf(s, sizeof s, "%d", v);
+    for (int i = 0; i < n; i++) g[i] = digits[s[i] - '0'];
+    *o = w;
+    return n;
+}
+
 /* Item i's name (at the place found, or the one given) and count into a band-sized mask. */
-static void item_mask(const GameList *l, const Source *o, int i, int delta, int dx, int dy, int rx, int cdy, uint8_t *mask) {
+static void item_mask(const GameList *l, const Source *o, int i, int delta, int dx, int dy, int rx, int cdy, int wide, uint8_t *mask) {
     int g[GLYPHS], n = name_glyphs(o, item_string(l->ids[i]) + delta, g);
     memset(mask, 0, (size_t)(l->bw * GL_PITCH));
     glyphs_mask(o, g, n, dx, dy, l->bw, mask);
-    if (rx >= 0 && l->counts[i] >= 0 && (n = number_glyphs(o, l->counts[i], g)) > 0)
+    if (rx >= 0 && l->counts[i] >= 0 && (n = count_glyphs(&o, wide, l->counts[i], g)) > 0)
         glyphs_mask(o, g, n, rx - width_of(o, g, n), cdy, l->bw, mask);
 }
 
@@ -218,7 +235,7 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
             for (int dy = GL_GAP; dy <= GL_GAP + GL_BUTTON_H - src[si].font.height; dy++)
                 for (int dx = GL_EDGE; dx <= 40; dx++) {
                     uint32_t want[4] = {0};
-                    for (int k = 0; k < rows; k++) item_mask(l, &src[si], top + k, delta, dx, dy, -1, 0, masks[k]);
+                    for (int k = 0; k < rows; k++) item_mask(l, &src[si], top + k, delta, dx, dy, -1, 0, 0, masks[k]);
                     int same = agreement(l, bottom, masks, rows, want, &total);
                     if (total >= 40 && same * 100 >= total * 97 && same > best)
                         best = same, bsrc = si, bdx = dx, bdy = dy, bdelta = delta;
@@ -226,23 +243,29 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
     if (!best) return 0;
     const Source *o = &src[bsrc];
     uint32_t colour[4] = {0};
-    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, -1, 0, masks[k]);
+    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, -1, 0, 0, masks[k]);
     agreement(l, bottom, masks, rows, colour, &total);
     /* the counts, right-aligned: where all the masks keep the names' colours with the most pixels */
-    int brx = -1, bcdy = bdy, cbest = 0, any = 0;
+    int brx = -1, bcdy = bdy, cbest = 0, any = 0, wide = 0;
     for (int k = 0; k < rows; k++) any |= l->counts[top + k] >= 0;
-    for (int cdy = bdy - 2; any && cdy <= bdy + 2; cdy++)
-        for (int rx = l->bw / 2; rx <= l->bw - GL_EDGE; rx++) {
-            uint32_t want[4];
-            memcpy(want, colour, sizeof want);
-            for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, rx, cdy, masks[k]);
-            int same = agreement(l, bottom, masks, rows, want, &total);
-            if (same * 100 >= total * 97 && same > cbest) cbest = same, brx = rx, bcdy = cdy;
-        }
+    for (int w = 0; w < 2 && any && brx < 0; w++) {
+        const Source *ds = o;
+        int g[GLYPHS];
+        if (w && !count_glyphs(&ds, 1, 0, g)) break; /* no wide digits */
+        wide = w;
+        for (int cdy = bdy - 2; cdy <= bdy + 2; cdy++)
+            for (int rx = l->bw / 2; rx <= l->bw - GL_EDGE; rx++) {
+                uint32_t want[4];
+                memcpy(want, colour, sizeof want);
+                for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, rx, cdy, w, masks[k]);
+                int same = agreement(l, bottom, masks, rows, want, &total);
+                if (same * 100 >= total * 97 && same > cbest) cbest = same, brx = rx, bcdy = cdy;
+            }
+    }
     if (any && brx < 0) return 0;
-    l->src = bsrc, l->dx = bdx, l->dy = bdy, l->delta = bdelta, l->count_rx = brx, l->count_dy = bcdy;
+    l->src = bsrc, l->dx = bdx, l->dy = bdy, l->delta = bdelta, l->count_rx = brx, l->count_dy = bcdy, l->count_wide = wide;
     memcpy(l->colour, colour, sizeof colour);
-    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, brx, bcdy, masks[k]);
+    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, brx, bcdy, wide, masks[k]);
     for (int y = 0; y < GL_PITCH; y++) /* the steel: a button's showing no letter there (the edge: an unlit one's) */
         for (int x = 0; x < l->bw; x++) {
             int got = 0;
@@ -277,7 +300,7 @@ void gl_draw(const GameList *l, uint32_t *main, int off, int cur) {
         int c = y - l->my0 + off, i = c / GL_PITCH, r = c % GL_PITCH;
         if (i >= l->count) continue;
         if (mask_list != l || i != mask_item || l->ids[i] != mask_id || l->counts[i] != mask_n) {
-            item_mask(l, &src[l->src], i, l->delta, l->dx, l->dy, l->count_rx, l->count_dy, mask);
+            item_mask(l, &src[l->src], i, l->delta, l->dx, l->dy, l->count_rx, l->count_dy, l->count_wide, mask);
             mask_list = l, mask_item = i, mask_id = l->ids[i], mask_n = l->counts[i];
         }
         uint32_t *d = &main[y * 256 + l->mx];
@@ -292,7 +315,7 @@ void gl_draw(const GameList *l, uint32_t *main, int off, int cur) {
 
 /* ---- text from any of the game's text files, for other lists (extras_list.c) ---- */
 
-enum { TEXT_FILES = 8 };
+enum { TEXT_FILES = 9 };
 static struct { char msg[48]; Source o[SOURCE_COUNT]; int tried; } texts[TEXT_FILES];
 
 /* The text file msg (a name in msg/big and msg/small) with each folder's font; NULL if neither is read. */
