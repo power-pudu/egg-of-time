@@ -2013,6 +2013,12 @@ static void measure_rates(uint32_t scroll, uint32_t room, int free) {
                  * elevator ride put layer 1 at 0 a frame before the cab's BG3 showed it, and that frame the cab's
                  * inner wall went by a share of the view's shift near none, 5 rows down. */
                 int now = own_l1 && pos0 >= 8 && pos1 >= 0 && pos1 <= 2 * pos0 ? pos1 * 256 / pos0 : 256;
+                /* A layer the room never scrolls (+0x37 bit 1), held at its map's origin, stands still however near the
+                 * room's own origin the camera is. Taken to go with the room there, the sky at the Dragon Tank's bridge
+                 * (location 0x1c, the camera at tile row 4) had its rate fall from the room's to none over the scene's
+                 * tremors, and the view, going down by the sky's rows over that rate to its top (ws_fill_margins),
+                 * left the bridge, the party and the tank above the screen, zoomed out (#145). */
+                if (own_l1 && !pos1 && (rt_r8(scroll + 0x37) & 2)) now = 0;
                 prior = fresh || !ws_elevator() ? now : rates.prior[a];
                 rates.prior[a] = now;
             }
