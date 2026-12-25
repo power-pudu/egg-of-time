@@ -1027,6 +1027,7 @@ static int cyan(uint32_t p) {
 static void equip_slot(uint32_t *main, const uint32_t *bottom, int n, int dx, int dy) {
     int sy = 36 + EQ_ROW * n;
     blit(main, dx + 4, dy + 4, bottom, 8, sy + 4, 112, EQ_ROW - 4);
+    add_tap(dx + 4, dy, dx + 120, dy + EQ_ROW, SS_TAP_TOUCH, 64, sy + 16); /* its middle: at its top edge the game takes the slot above */
     for (int y = 0; y < 7; y++) {
         for (int x = 0; x < 64; x++) {
             const uint32_t *pp = &bottom[(sy + y) * SCREEN_W + 4 + x];
