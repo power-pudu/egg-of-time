@@ -2243,7 +2243,7 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
  * members who can use the item in rows 122-151: the lines go 8 rows apart, and under them a box of the panel's own
  * rows shows the description in up to three lines, broken between words.
  * The Japanese game's letters are taller and wider (Steam's Asian languages' in the panel too): a line of the panel
- * is 10 rows from row 72, a name x 40-88 from row 8 of the member's 40, a value 20 columns, so the panel's lines go
+ * is 10 rows from row 72, a name x 40-88 from row 8 of the member's 40, a value 21 columns, so the panel's lines go
  * 10 rows apart and the members in two columns. */
 #define SHOP_SHIFT 14
 #define SHOP_B_X 224    /* the help bar's B button: x 224-254, rows 168-190 of the bottom screen... */
@@ -2272,7 +2272,7 @@ typedef struct { uint8_t y, h; } ShopRows;
 static const ShopRows SHOP_PANEL_ROWS[] = {{64, 5}, {74, 8}, {90, 8}, {106, 8}, {122, 30}, {154, 6}};
 static const ShopRows SHOP_PANEL_TALL[] = {{64, 5}, {72, 10}, {88, 10}, {104, 10}, {120, 32}, {154, 6}};
 /* A member's line in tall letters: the name, then the icon, the value, the arrow and the new value. */
-static const struct { uint8_t x, w, to; } SHOP_TALL_SPANS[] = {{40, 9, 49}, {60, 20, 60}, {88, 9, 80}, {101, 19, 89}};
+static const struct { uint8_t x, w, to; } SHOP_TALL_SPANS[] = {{41, 8, 49}, {59, 21, 58}, {88, 10, 79}, {99, 21, 89}};
 #define SHOP_TALL_NAME_W 49
 #define SHOP_TALL_COL_W 111
 
