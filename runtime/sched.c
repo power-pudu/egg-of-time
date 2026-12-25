@@ -314,6 +314,10 @@ static int ff_hold(uint64_t *now) {
     return 1;
 }
 
+/* Looks at the clock (sched_update calls) a line is held for its interrupt at the largest lag before video goes on
+ * without it: far more than a handler makes, few for code spinning on VCOUNT. */
+#define HELD_LOOKS_MAX 64
+
 void sched_update(void) {
     uint64_t now = sched_now();
     ff_hold(&now);
@@ -328,18 +332,22 @@ void sched_update(void) {
      * a stall is never caught up in one go inside a handler or with interrupts masked (time beyond it is dropped):
      * the HBlank interrupts of those lines merged, the game's software HDMA (HBlank handler) missed the line ending
      * the text box, and the rest of the frame was drawn with the box's one-screen BG0/BG1 and no window (the field's
-     * trees and the time gate gone). */
+     * trees and the time gate gone). And only once held for HELD_LOOKS_MAX calls: stepped at the first, with the HBlank
+     * handler about to run or reading VCOUNT, the software HDMA wrote its next line's entry a line early, and the room's
+     * line under a text box at the top flickered (#149). */
+    static int held_looks;
     int stepped = 0; /* went on past a pending interrupt or a running handler (far behind) */
     for (;;) {
         int in_handler = rt_cur_cpu && (rt_cur_cpu->cpsr_ctl & 0x1F) == 0x12; /* IRQ mode */
         if (line_phase != LINE_DRAWN && (irq_wanted() || in_handler)) {
-            if (line - line_done >= VIDEO_MAX_LAG && !stepped) {
+            if (line - line_done >= VIDEO_MAX_LAG && !stepped && ++held_looks >= HELD_LOOKS_MAX) {
                 stepped = 1;
             } else {
                 rt_poll_pending = 1;
                 break;
             }
         }
+        held_looks = 0;
         if (line_phase == LINE_STARTED) {
             uint32_t l = (uint32_t)(line_done % RT_FRAME_LINES);
             if (l < 192) video_render_line((int)l);
