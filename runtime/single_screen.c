@@ -2241,7 +2241,10 @@ static void compose_bestiary(Scene sc, uint32_t *main, const uint32_t *top, cons
  * defense values are coloured, else attack), these spans of its line packed.
  * The item's panel (x 8-127, rows 64-159, with its shadow) holds up to three lines of text 16 rows apart and the
  * members who can use the item in rows 122-151: the lines go 8 rows apart, and under them a box of the panel's own
- * rows shows the description in up to three lines, broken between words. */
+ * rows shows the description in up to three lines, broken between words.
+ * The Japanese game's letters are taller and wider (Steam's Asian languages' in the panel too): a line of the panel
+ * is 10 rows from row 72, a name x 40-88 from row 8 of the member's 40, a value 20 columns, so the panel's lines go
+ * 10 rows apart and the members in two columns. */
 #define SHOP_SHIFT 14
 #define SHOP_B_X 224    /* the help bar's B button: x 224-254, rows 168-190 of the bottom screen... */
 #define SHOP_B_W 31
@@ -2264,17 +2267,24 @@ static const struct { uint8_t x, w; } SHOP_SPANS[] = {{40, 9}, {66, 15}, {91, 7}
 #define SHOP_PANEL_X 8
 #define SHOP_PANEL_W 120
 #define SHOP_PANEL_Y 50 /* on the main screen */
-static const struct { uint8_t y, h; } SHOP_PANEL_ROWS[] = {{64, 5}, {74, 8}, {90, 8}, {106, 8}, {122, 30}, {154, 6}};
+#define SHOP_PANEL_H 96
+typedef struct { uint8_t y, h; } ShopRows;
+static const ShopRows SHOP_PANEL_ROWS[] = {{64, 5}, {74, 8}, {90, 8}, {106, 8}, {122, 30}, {154, 6}};
+static const ShopRows SHOP_PANEL_TALL[] = {{64, 5}, {72, 10}, {88, 10}, {104, 10}, {120, 32}, {154, 6}};
+/* A member's line in tall letters: the name, then the icon, the value, the arrow and the new value. */
+static const struct { uint8_t x, w, to; } SHOP_TALL_SPANS[] = {{40, 9, 49}, {60, 20, 60}, {88, 9, 80}, {101, 19, 89}};
+#define SHOP_TALL_NAME_W 49
+#define SHOP_TALL_COL_W 111
 
 /* Text, icons: black, or a channel above 80, or above the backdrop's own where it is brighter (some Window Designs'):
- * its brightest in the column's rows 24-32, over the names, and a dither step. */
+ * its brightest in the column's rows 24-31, over the names, and a dither step. */
 static void blit_shop_fg(uint32_t *main, int dx, int dy, const uint32_t *top, int sx, int sy, int w, int h) {
     for (int x = 0; x < w; x++) {
         uint32_t limit[3] = {80, 80, 80};
-        for (int y = 24; y < 33; y++)
+        for (int y = 24; y < 32; y++)
             for (int c = 0; c < 3; c++) {
                 uint32_t v = top[y * SCREEN_W + sx + x] >> 8 * c & 0xFF;
-                if (v > 80) limit[c] = SDL_max(limit[c], v + 24);
+                if (v > 80) limit[c] = SDL_max(limit[c], v + 32);
             }
         for (int y = 0; y < h; y++) {
             const uint32_t *pp = &top[(sy + y) * SCREEN_W + sx + x];
@@ -2300,7 +2310,7 @@ static int shop_panel_blank(const uint32_t *bottom, int y0, int h) {
 /* over: the description runs under the help bar's B button (a translation's, longer than the bar): it is read from the
  * game's text, whole. Whether the item's panel is there. */
 static int compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, int *over) {
-    enum { TEXT_X0 = 6, TEXT_X1 = 222, TEXT_Y = 176, TEXT_H = 10, STRIP_W = 320, BOX_X = 13, BOX_W = 110, WORD_GAP = 3, LINES = 3 };
+    enum { TEXT_X0 = 6, TEXT_X1 = 222, TEXT_Y = 175, TEXT_H = 11, STRIP_W = 320, BOX_X = 13, BOX_W = 110, WORD_GAP = 3, LINES = 3 };
     static uint32_t strip[TEXT_H * STRIP_W]; /* the description on one line; 0: no text */
     memset(strip, 0, sizeof strip);
     *over = 0;
@@ -2312,10 +2322,10 @@ static int compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, 
             *over |= x >= TEXT_X1 - 4; /* up to the button: under it too, maybe */
         }
     int whole = 0, id = *over ? shop_list_chosen(sc.obj) : -1;
-    static uint8_t mask[(TEXT_H + 1) * STRIP_W];
-    if (id >= 0 && gl_item_text("item_mes.msg", (uint16_t)id, bottom, TEXT_X0 + 2, TEXT_Y - 1, TEXT_X1, mask, STRIP_W, TEXT_H + 1)) {
+    static uint8_t mask[TEXT_H * STRIP_W];
+    if (id >= 0 && gl_item_text("item_mes.msg", (uint16_t)id, bottom, TEXT_X0 + 2, TEXT_Y, TEXT_X1, mask, STRIP_W, TEXT_H)) {
         whole = 1;
-        for (int i = 0; i < TEXT_H * STRIP_W; i++) strip[i] = !mask[i + STRIP_W] ? 0 : mask[i + STRIP_W] == 3 ? BLACK : 0xFFFFFFFFu;
+        for (int i = 0; i < TEXT_H * STRIP_W; i++) strip[i] = !mask[i] ? 0 : mask[i] == 3 ? BLACK : 0xFFFFFFFFu;
     }
     /* The panel, whatever the Window Design: the shadow over it and its own under it in one colour, and a light edge
      * under the first; else nothing is there (Buy / Sell, nothing available). */
@@ -2331,36 +2341,50 @@ static int compose_shop_panel(Scene sc, uint32_t *main, const uint32_t *bottom, 
     for (int at = TEXT_X0; lines < LINES; at = to[lines++]) {
         while (at <= last && !used[at]) at++;
         if (at > last) break;
-        int end = at + BOX_W; /* one word too long for the line: cut */
+        int end = at + BOX_W;
         if (last < end) {
             end = last + 1;
         } else {
-            int run = 0, word_end = 0;
+            int run = 0, word_end = 0, letter_end = 0;
             for (int x = at; x < at + BOX_W; x++) {
                 if (used[x]) run = 0;
                 else if (++run == WORD_GAP) word_end = x - WORD_GAP + 1;
+                else if (run == 1) letter_end = x;
             }
-            if (word_end) end = word_end;
+            if (word_end || letter_end) end = word_end ? word_end : letter_end; /* no space (Japanese): between letters */
         }
         from[lines] = at, to[lines] = end;
     }
-    /* A third line: 8 rows of the panel without text make room, its third line's or among the members'. */
-    int cut = lines < 3 ? -1 : shop_panel_blank(bottom, 106, 8) ? 3 : shop_panel_blank(bottom, 122, 30) ? 4 : -1;
-    if (lines == 3 && cut < 0) lines = 2;
-    int dy = SHOP_PANEL_Y, pitch = lines == 3 ? TEXT_H - 1 : TEXT_H;
-    for (int i = 0; i < (int)SDL_arraysize(SHOP_PANEL_ROWS); i++) {
-        for (int y = i == cut ? 8 : 0; y < SHOP_PANEL_ROWS[i].h; y++) blit_shop_panel_row(main, dy++, bottom, SHOP_PANEL_ROWS[i].y + y);
+    int tall = !shop_panel_blank(bottom, 72, 2);
+    const ShopRows *rows = tall ? SHOP_PANEL_TALL : SHOP_PANEL_ROWS;
+    int skip[SDL_arraysize(SHOP_PANEL_ROWS)] = {0}, panel_h = SHOP_PANEL_H, pitch = 10;
+    if (tall) {
+        /* What the description's lines need: from the rows without text, else the panel grows into the gap under it. */
+        int need = 5 + 3 * 10 + 32 + 6 + 3 + SDL_max(lines, 1) * pitch + 1 + 6 - SHOP_PANEL_H;
+        for (int i = 3; i <= 4 && need > 0; i++)
+            if (shop_panel_blank(bottom, rows[i].y, rows[i].h)) skip[i] = SDL_min(need, rows[i].h), need -= skip[i];
+        if (need > 7) lines--, need -= pitch; /* a third line beside equipment's stats: no room */
+        panel_h += SDL_max(need, 0);
+    } else if (lines == 3) { /* 8 rows of the panel without text make room, its third line's or among the members' */
+        int cut = shop_panel_blank(bottom, 106, 8) ? 3 : shop_panel_blank(bottom, 122, 30) ? 4 : -1;
+        if (cut < 0) lines = 2;
+        else skip[cut] = 8, pitch = 9;
     }
-    /* The box: the panel's top edge, its fill above the first line (rows 68-73), repeated, and its bottom edge. */
-    int box = dy;
+    int dy = SHOP_PANEL_Y;
+    for (int i = 0; i < (int)SDL_arraysize(SHOP_PANEL_ROWS); i++) {
+        for (int y = skip[i]; y < rows[i].h; y++) blit_shop_panel_row(main, dy++, bottom, rows[i].y + y);
+    }
+    /* The box: the panel's top edge, its fill above the first line (rows 68-73, tall letters' 68-71), repeated, and its
+     * bottom edge. */
+    int box = dy, fill = tall ? 4 : 6;
     for (int y = 0; y < 4; y++) blit_shop_panel_row(main, dy++, bottom, 64 + y);
-    while (dy < SHOP_PANEL_Y + 96 - 6) blit_shop_panel_row(main, dy, bottom, 68 + (dy - box) % 6), dy++;
+    while (dy < SHOP_PANEL_Y + panel_h - 6) blit_shop_panel_row(main, dy, bottom, 68 + (dy - box) % fill), dy++;
     for (int y = 0; y < 6; y++) blit_shop_panel_row(main, dy++, bottom, 154 + y);
     for (int line = 0; line < lines; line++)
         for (int y = 0; y < TEXT_H; y++)
             for (int x = from[line]; x < to[line]; x++) {
                 const uint32_t *p = &strip[y * STRIP_W + x];
-                if (*p) put_text(&main[(box + 4 + line * pitch + y) * SCREEN_W + BOX_X + x - from[line]],
+                if (*p) put_text(&main[(box + 3 + line * pitch + y) * SCREEN_W + BOX_X + x - from[line]],
                                  whole ? p : &bottom[(TEXT_Y + y) * SCREEN_W + x]);
             }
     return 1;
@@ -2378,6 +2402,32 @@ static int shop_changed(const uint32_t *top, int line) {
         }
     }
     return 0;
+}
+
+/* Whether member m (0-7, down the two columns; 3: none) has a name in rows y0 to y1 of its 40. */
+static int shop_named(const uint32_t *top, int m, int y0, int y1) {
+    for (int y = 24 + 40 * (m & 3) + y0; y < 24 + 40 * (m & 3) + y1 && m != 3; y++)
+        for (int x = 128 * (m >> 2) + 40; x < 128 * (m >> 2) + 68; x++)
+            if (top[y * SCREEN_W + x] == 0xFFFFFFFFu) return 1;
+    return 0;
+}
+
+/* The members in tall letters: two columns, the party first; a fourth line closer together. */
+static void shop_members_tall(uint32_t *main, const uint32_t *top, int line) {
+    int count = 0;
+    for (int m = 0; m < 8; m++) count += shop_named(top, m, 8, 17);
+    int y0 = count > 6 ? SHOP_GRID_Y - 2 : SHOP_GRID_Y + 3, pitch = count > 6 ? 10 : SHOP_LINE_H;
+    for (int m = 0, n = 0; m < 8; m++) {
+        if (!shop_named(top, m, 8, 17)) continue;
+        int sx = 128 * (m >> 2), sy = 24 + 40 * (m & 3), x = 2 + SHOP_TALL_COL_W * (n % 2), y = y0 + pitch * (n / 2);
+        n++;
+        blit_shop_fg(main, x, y, top, sx + 40, sy + 8, SHOP_TALL_NAME_W, 10);
+        for (size_t k = 0; k < SDL_arraysize(SHOP_TALL_SPANS); k++) {
+            int from = sx + SHOP_TALL_SPANS[k].x, w = SHOP_TALL_SPANS[k].w, text = k < 2; /* no arrow or new value: no shadow */
+            for (int i = 0; i < 8 * w && !text; i++) text = top[(sy + line + i / w) * SCREEN_W + from + i % w] == BLACK;
+            if (text) blit_shop_fg(main, x + SHOP_TALL_SPANS[k].to, y + 2, top, from, sy + line, w, 8);
+        }
+    }
 }
 
 static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
@@ -2429,13 +2479,14 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
     for (int y = 0; y < SHOP_B_H; y++)
         cp(&main[(by + y) * SCREEN_W + bx], kept ? button[y] : &bottom[(SHOP_B_Y + y) * SCREEN_W + SHOP_B_X], SHOP_B_W * 4);
     int line = shop_changed(top, 21) || !shop_changed(top, 31) ? 21 : 31;
+    for (int m = 0; m < 8; m++)
+        if (shop_named(top, m, 8, 10)) { /* letters above the others' first row */
+            shop_members_tall(main, top, line);
+            return;
+        }
     for (int m = 0, n = 0; m < 8; m++) { /* the party (three at most), then the others */
         int sx = 128 * (m >> 2), sy = 24 + 40 * (m & 3);
-        int named = 0; /* a name: text in its place */
-        for (int y = sy + 10; y < sy + 17 && m != 3; y++) {
-            for (int x = sx + 40; x < sx + 68; x++) named |= top[y * SCREEN_W + x] == 0xFFFFFFFFu;
-        }
-        if (!named) {
+        if (!shop_named(top, m, 10, 17)) {
             if (m < 3) n = 3; /* the party ends: the others from the second line */
             continue;
         }
