@@ -2591,13 +2591,19 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
         for (int bg = 0; bg < 4; bg++) pan_top_y[bg] = steam_oy[bg] < pan_top_y[bg] ? steam_oy[bg] : pan_top_y[bg];
     }
     pan_top_shown = pan_top_y;
+    /* The guillotine room (location 0x1e): the map rows under its bounds hold the guillotine's pieces, which the scene
+     * copies in, and zoomed out they stood in the view's corner (#152). The bounds' last row, filler, goes on there
+     * instead. This room only. */
+    int end_row = room_location() == 0x1e ? (int)rt_r8(scroll + 0x19) : -1;
+    if (camr + SCREEN_H / 8 > end_row * 2 + 2) end_row = -1; /* the game's own rows are past the bounds */
     for (int c = left; c <= right; c++) {
         for (int r = top; r <= bottom; r++) {
             /* The game's own: its columns, the rows of the 4:3 view and the 25th that a fine scroll shows. Told by their
              * place in the ring: while a room loads, the camera can be outside the new room's bounds for a few frames
              * (0, 16 after the Lab 32 race), and the view's shift to the room's ends then takes the range around the
              * ring, onto the game's own cells. */
-            if (((c - camc) & 63) < 32 && ((r - camr) & 31) <= SCREEN_H / 8) continue;
+            int past_end = end_row >= 0 && r > end_row * 2 + 1; /* the game's spare row under the screen can be one */
+            if (!past_end && ((c - camc) & 63) < 32 && ((r - camr) & 31) <= SCREEN_H / 8) continue;
             /* Zoomed out with camera smoothing, the rows (the shown ones and 4 guard rows each side, 256 lines) span 33
              * tile rows with a fine scroll, one more than the ring: a guard row shares its ring row with the shown
              * row 32 away, and written last, the bottom guard row stood in the top row (location 0x178: lights
@@ -2608,7 +2614,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
             if ((r < shown_top && r + 32 <= bottom && (r + 32 <= shown_bottom || cam_up)) ||
                 (r > shown_bottom && r - 32 >= top && (r - 32 >= shown_top || !cam_up)))
                 continue;
-            int fr = pan_above && r < pan_top_row ? pan_top_row : r;
+            int fr = pan_above && r < pan_top_row ? pan_top_row : past_end ? end_row * 2 + (r & 1) : r;
             uint32_t t0 = fill_tile(scroll, tilesets, 0, c, cut_row(scroll, tilesets, 0, c, fr, left, right, camr, dc1, dr1), camr, dc1, dr1);
             uint32_t t1 = fill_tile(scroll, tilesets, 1, c, cut_row(scroll, tilesets, 1, c, fr, left, right, camr, dc1, dr1), camr, dc1, dr1);
             int pri0 = (t0 >> 16) & 0xFF, pri1 = (t1 >> 16) & 0xFF;
