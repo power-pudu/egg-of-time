@@ -82,6 +82,7 @@ int ws_wide_picture_bgs(void);
 /* In the field: the BGs (bit per BG: BG0, BG3) at scroll 0 that hold a picture of their own, not the room map's
  * layer (the prison bridge's sky); their margins show the screen reflected. 0 otherwise. */
 int ws_picture_bgs(void);
+int ws_ring_bgs(void); /* of those, the ones whose rows go on in their own map past the screen's top and bottom */
 /* The world map's clouds (BG0, scrolled to hofs, vofs this frame): where its drift counter places them between
  * whole pixels, in screen pixels (*dx right, *dy down); 0 when they are not drifting. Once per frame. */
 int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy);

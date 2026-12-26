@@ -1089,6 +1089,10 @@ int ws_radial(WsRadial *r) {
 
 static int picture_bgs;
 int ws_picture_bgs(void) { return picture_bgs; }
+/* Lavos's room (location 0x1a7): the water, BG3 and BG0, scrolls down maps whose rows go on round with no seam.
+ * Reflected at the view's top and bottom, its waves turned back there and ran the other way; blended over the room from
+ * a loaded state's start, they were an overlay, its edge rows stretched into streaks. */
+int ws_ring_bgs(void) { return room_location() == 0x1a7 ? 1 << 3 | 1 : 0; }
 static int zoom_bgs; /* BGs scaled to cover the view whatever else they are (Death Peak's summit's sky, video.c bg_zoomed) */
 /* Pictures seen in this room not blended over it: reflected at the sides, so they stay reflected once blended (not an
  * overlay, its edges stretched). Lavos's room (location 0x1a7): its water, BG3, loads reflected and is blended over

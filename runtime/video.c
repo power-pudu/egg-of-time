@@ -201,6 +201,7 @@ typedef struct Engine {
     uint16_t frame_bg[4][3]; /* widescreen: BGxCNT, HOFS, VOFS as the frame started, and its blending: */
     uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
     uint16_t frame_bld[2];   /* BLDCNT, BLDALPHA (see margin_bg) */
+    uint8_t ring_bgs;        /* of mirror_bg, those reflected at the sides alone, their rows going on in their map (ws_ring_bgs) */
     uint8_t mirror_bg;       /* widescreen: text BGs whose margins show the screen reflected (see picture_256) */
     uint8_t zoom_bgs;        /* widescreen: text BGs whose screen picture is scaled to cover the view (bg_zoomed) */
     uint32_t room_map[4];    /* widescreen: each BG's map (base, content) while no battle effect set the windows */
@@ -1142,7 +1143,7 @@ static void bg_text_steps(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *
      * BG0 there, was read that many rows lower under zoom out: drawn above the box, or off the screen. */
     int pics = m && !box_bg(e, bg) ? e->mirror_bg | e->overlay_bgs | e->clip_bgs : 0;
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
-    if ((pics & e->mirror_bg) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    if ((pics & e->mirror_bg & ~e->ring_bgs) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
     int past = ((pics & e->overlay_bgs) >> bg & 1) && overlay_past(e, bg, y);
     if ((pics & e->overlay_bgs) >> bg & 1) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
@@ -1224,7 +1225,7 @@ static void bg_text_ref(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t *ou
      * BG0 there, was read that many rows lower under zoom out: drawn above the box, or off the screen. */
     int pics = m && !box_bg(e, bg) ? e->mirror_bg | e->overlay_bgs | e->clip_bgs : 0;
     /* A picture reflected at the screen's sides is at its top and bottom too; an overlay goes on as its edge rows. */
-    if ((pics & e->mirror_bg) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
+    if ((pics & e->mirror_bg & ~e->ring_bgs) >> bg & 1) y = y < 0 ? -1 - y : y >= SCREEN_H ? 2 * SCREEN_H - 1 - y : y;
     int past = ((pics & e->overlay_bgs) >> bg & 1) && overlay_past(e, bg, y);
     if ((pics & e->overlay_bgs) >> bg & 1) y = overlay_row(e, bg, y);
     /* A BG of a room that repeats down its rows, showing them so on the screen, repeats them beyond it: a layer the
@@ -3034,9 +3035,10 @@ static void engine_frame_start(Engine *e) {
             for (int bg = 0; bg < 4 && win_ext_on; bg++) e->mirror_bg |= (uint8_t)(picture_256(e, bg, dispcnt) << bg);
             for (int bg = 0; bg < 4 && e->margin && !win_ext_on; bg++) e->room_map[bg] = map_key(e, bg, dispcnt);
             if (e->margin) e->mirror_bg |= (uint8_t)ws_picture_bgs();
+            e->ring_bgs = e->margin ? (uint8_t)ws_ring_bgs() : 0;
             /* Of the room's pictures, those blended over it (first targets of alpha blending) are overlays. */
             uint16_t bldcnt = reg16(e, 0x50);
-            e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF & ~ws_seen_pictures()) : 0;
+            e->overlay_bgs = e->margin && ((bldcnt >> 6) & 3) == 1 ? (uint8_t)(ws_picture_bgs() & bldcnt & 0xF & ~ws_seen_pictures() & ~e->ring_bgs) : 0;
             e->free_bgs = e->margin ? (uint8_t)ws_free_bgs() : 0;
             e->stream_bgs = e->margin ? (uint8_t)ws_streamed_bgs() : 0;
             e->clip_bgs = 0;
