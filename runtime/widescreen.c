@@ -15,7 +15,8 @@
  *     and bits 0-1 of byte 1), flips (byte 1 bits 2-3), palette (byte 1 high nibble), priority (byte 2);
  *   - targets (checked against the game's own columns in the Millennial Fair, every cell): layer 2 -> BG0 with its
  *     palette remapped through the table at 0x02058714; layer 0 -> BG2 and layer 1 -> BG3 with the palette as it is;
- *     priority tiles of either go to BG1 instead (layer 1's first); a target without a tile gets entry 0.
+ *     priority tiles of either go to BG1 instead, layer 1's only where layer 0 has none or an empty one (main
+ *     0x02036444, 0x02036520); a target without a tile gets entry 0.
  * A layer is filled only when its BG scroll is within a tile of its ring origin (a layer scrolling on its own, or a
  * map that is not 512x256, is left alone).
  * Battles (ov003 in the slot of the field's ov004) keep the room on screen but reuse its map for their own data,
@@ -321,6 +322,11 @@ static int cut_row(uint32_t scroll, uint32_t tilesets, int L, int c, int r, int 
     return r;
 }
 
+/* Of a cell's tiles t0, t1 (layers 0, 1), layer 1's is the one on BG1: a priority tile, and layer 0's is none or empty. */
+static int pri1_shows(uint32_t t0, uint32_t t1) {
+    return (t1 >> 16) & 0xFF && !((t0 >> 16) & 0xFF && t0 & 0x3FF);
+}
+
 static uint16_t map_entry(int L, uint32_t t) {
     uint32_t b0 = t & 0xFF, b1 = (t >> 8) & 0xFF, pal = b1 >> 4;
     if (L == 2) pal = rt_r8(PAL_REMAP + pal);
@@ -429,7 +435,7 @@ static int bg_holds_layer(int bg, uint32_t scroll, uint32_t tilesets, int L) {
 }
 
 /* BG1 holds the priority tiles of layers 0 and 1 as the fill would write them, layer 1's included: the cells the game
- * drew in the 4:3 view agree (9 in 10) where layer 1 has a priority tile. Layer 1 then goes into BG1 beyond the
+ * drew in the 4:3 view agree (9 in 10) where layer 1's priority tile shows. Layer 1 then goes into BG1 beyond the
  * screen even while BG3 is not filled (drifting): Future's corridor, its walls' priority tiles the dark strips at the
  * screen's sides, had BG1 written without them above and below the screen, the strips cut there. */
 static int bg1_holds_pri1(uint32_t scroll, uint32_t tilesets) {
@@ -442,7 +448,7 @@ static int bg1_holds_pri1(uint32_t scroll, uint32_t tilesets) {
         int slot = (oc + k) & 63;
         for (int r = 0; r < SCREEN_H / 8; r++) {
             uint32_t t1 = room_tile(scroll, tilesets, 1, camc + k, camr + r);
-            if (!((t1 >> 16) & 0xFF)) continue;
+            if (!pri1_shows(room_tile(scroll, tilesets, 0, camc + k, camr + r), t1)) continue;
             const uint8_t *p = video_vram_ptr(base + (uint32_t)(slot >> 5) * 0x800u + (uint32_t)((orow + r) & 31) * 64 + (uint32_t)(slot & 31) * 2);
             uint16_t v = 0;
             if (p) memcpy(&v, p, 2);
@@ -2624,7 +2630,7 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
                     uint16_t v = 0;
                     if (p) memcpy(&v, p, 2);
                     put(1, slot, row, v);
-                } else if (L == 0 && okhi) put(1, slot, row, hi1 && pri1 && (t1 & 0x3FF) ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
+                } else if (L == 0 && okhi) put(1, slot, row, hi1 && pri1_shows(t0, t1) && (t1 & 0x3FF) ? map_entry(1, t1) : pri0 ? map_entry(0, t0) : 0);
             }
         }
     }
