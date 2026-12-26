@@ -1088,13 +1088,8 @@ static int upload_hd(View *v, int tex, const VideoHd *src, const uint32_t *px, i
         if (!hd_tex[tex]) return 0;
         SDL_SetTextureScaleMode(hd_tex[tex], SDL_SCALEMODE_LINEAR);
         SDL_SetTextureBlendMode(hd_tex[tex], SDL_BLENDMODE_BLEND_PREMULTIPLIED); /* its pixels are opaque or 0 */
-        v->hd_rect[tex] = (SDL_Rect){0, 0, VIDEO_LINE_MAX, VIDEO_ROWS_MAX}; /* all of it, the first time */
+        v->hd_rect[tex] = (SDL_Rect){0, 0, full_w / k, full_h / k}; /* all of it, the first time */
     }
-    SDL_Rect all = {0, 0, w, h}, at = r;
-    SDL_GetRectUnion(&at, &v->hd_rect[tex], &at);
-    if (!SDL_GetRectIntersection(&at, &all, &at)) return 0;
-    v->hd_rect[tex] = r;
-    int ow = at.w * k;
     static size_t have;
     size_t need = (size_t)VIDEO_LINE_MAX * VIDEO_ROWS_MAX * k * k;
     if (have < need) {
@@ -1103,6 +1098,16 @@ static int upload_hd(View *v, int tex, const VideoHd *src, const uint32_t *px, i
         have = hd_px ? need : 0;
         if (!hd_px) return 0;
     }
+    SDL_Rect at = r, was = v->hd_rect[tex];
+    if (was.x + was.w > w || was.y + was.h > h) {
+        /* Drawn last in a larger picture than this one: made transparent here, as only this one's pixels are drawn
+         * below (a place name of the world map, faded to black, came back beside the next one when a frame between was
+         * a smaller picture, #136). */
+        SDL_memset4(hd_px, 0, (size_t)was.w * was.h * k * k);
+        SDL_UpdateTexture(hd_tex[tex], &(SDL_Rect){was.x * k, was.y * k, was.w * k, was.h * k}, hd_px, was.w * k * 4);
+    } else SDL_GetRectUnion(&at, &was, &at);
+    v->hd_rect[tex] = r;
+    int ow = at.w * k;
     compose_hd(&(HdJob){src, px, hd_frame->palette, SETTING(SET_COLOR) ? gamma_lut : NULL, hd_px, w, h, k, at.x, at.x + at.w,
                         at.y, at.y, at.y + at.h, tex == 4 && still_over});
     SDL_UpdateTexture(hd_tex[tex], &(SDL_Rect){at.x * k, at.y * k, ow, at.h * k}, hd_px, ow * 4);
