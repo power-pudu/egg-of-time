@@ -20,6 +20,7 @@
 #include "gfx_font.h"
 #include "gfx_rom.h"
 #include "rt.h"
+#include "single_screen.h"
 #include "ui_text.h"
 
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* main: u16 by kind (id >> 12), its first item's string (main 0x02040204) */
@@ -323,10 +324,13 @@ void gl_draw(const GameList *l, uint32_t *main, int off, int cur) {
         uint32_t *d = &main[y * 256 + l->mx];
         const uint32_t *steel = &l->steel[r * l->bw], *rim = &l->lit_rim[r * l->bw];
         int chosen = i == cur && l->has_lit_rim && r >= GL_GAP && r < GL_GAP + GL_BUTTON_H; /* the gaps: backdrop */
+        int letters = 0, same = 1; /* the game's own letters there: their HD art stays */
         for (int x = 0; x < l->bw; x++) {
             int v = mask[r * l->bw + x];
+            if (v) letters = 1, same &= d[x] == l->colour[v];
             d[x] = v ? l->colour[v] : chosen && in_edge(l, x, r) ? rim[x] : steel[x];
         }
+        if (!letters || !same) ss_painted(d, l->bw);
     }
 }
 

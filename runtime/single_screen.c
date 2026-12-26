@@ -497,7 +497,8 @@ uint32_t ss_game_keys(uint32_t keys) {
 
 /* Where each main screen pixel was taken from (HD art and fonts follow it there, video.c): an index into the top
  * screen, SCREEN_W * SCREEN_H plus one into the bottom screen, or -1. Kept by put and cp, the composing's copies;
- * a pixel drawn some other way keeps a stale entry, which video.c drops as the colours no longer match. */
+ * a pixel drawn some other way keeps a stale entry, which video.c drops as the colours no longer match; where they
+ * may match by chance (a picture's white over a letter's) it is dropped here (painted). */
 static uint32_t *o_main;
 static int32_t *o_map, *o_pending; /* o_pending: the origins, cleared once something is put together */
 static uint32_t *o_under; /* by main pixel: the colour a letter moved there was put over (0: none) */
@@ -524,6 +525,18 @@ static void origins_ready(void) {
     if (!o_pending) return;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) o_pending[i] = -1, o_under[i] = 0;
     o_map = o_pending, o_pending = NULL;
+}
+
+/* Columns x0 to x1 - 1 of rows y0 to y1 - 1 of the main screen drawn over: taken from nowhere. */
+static void painted(int x0, int y0, int x1, int y1) {
+    for (int y = y0; o_map && y < y1; y++)
+        for (int x = x0; x < x1; x++) o_map[y * SCREEN_W + x] = -1, o_under[y * SCREEN_W + x] = 0;
+}
+
+void ss_painted(const uint32_t *d, int n) {
+    if (d < o_main || d >= o_main + SCREEN_W * SCREEN_H) return;
+    int at = (int)(d - o_main), x = at % SCREEN_W, y = at / SCREEN_W;
+    painted(x, y, x + n, y + 1);
 }
 
 /* *d = *s, d's origin s's. */
@@ -1362,6 +1375,7 @@ static void compose_save(uint32_t *main, const uint32_t *top, const uint32_t *bo
 
 /* Rows y0 to y1 - 1 of the main screen: the bottom screen's backdrop, its stripes running across as at its left edge. */
 static void extras_backdrop(uint32_t *main, const uint32_t *bottom, int y0, int y1) {
+    painted(0, y0, SCREEN_W, y1);
     for (int y = y0; y < y1; y++)
         for (int x = 0; x < SCREEN_W; x++) main[y * SCREEN_W + x] = bottom[y * SCREEN_W + (x & 15)];
 }
@@ -1444,6 +1458,7 @@ static void extras_y_button(uint32_t *main) {
     const char *label = ui_text_in(ui_game_language(), "{Y} Full screen");
     UiRect yb = {0, EXTRAS_Y_Y0, ui_text_width(label) + 8, UI_FONT_H + 6};
     yb.x = EXTRAS_Y_X1 - yb.w;
+    painted(yb.x, yb.y, yb.x + yb.w, yb.y + yb.h);
     ui_panel(main, yb, &UI_BUTTON);
     ui_draw_text(main, label, yb.x + 4, yb.y + 3, 0xFFFFFFFFu);
     add_tap(yb.x, yb.y, yb.x + yb.w, yb.y + yb.h, SS_TAP_KEYS, KEY_Y, 0);
@@ -2206,6 +2221,7 @@ static void bestiary_list(Scene sc, uint32_t *main, const uint32_t *top, const u
     if (xl_frame(XL_BESTIARY, sc.obj, bottom, LX, BESTIARY_LIST_Y, SCREEN_H)) {
         int lw = xl_width();
         xl_place(SCREEN_W - lw);
+        painted(LX, BESTIARY_LIST_Y, SCREEN_W, SCREEN_H);
         for (int y = BESTIARY_LIST_Y; y < SCREEN_H; y++) /* the top screen's backdrop beside the panel (its fade to
                                                        * x 119) continued at its lightest behind the list */
             for (int x = LX; x < SCREEN_W; x++) main[y * SCREEN_W + x] = top[(24 + (y - 24) % 12) * SCREEN_W + LX - 1];

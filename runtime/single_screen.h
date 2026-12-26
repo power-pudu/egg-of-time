@@ -85,6 +85,9 @@ enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
 enum { SS_TAP_NONE, SS_TAP_TOUCH, SS_TAP_MENU, SS_TAP_KEYS, SS_TAP_DRAG, SS_TAP_LIST };
 typedef struct SsTap { short x0, y0, x1, y1, action, bx, by; } SsTap;
 typedef struct SsTaps { int n; SsTap tap[8]; } SsTaps;
+/* While the main screen is put together: another file draws n pixels at d in it (within a row), no longer taken from where
+ * those there were. */
+void ss_painted(const uint32_t *d, int n);
 int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
                const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
                SsTaps *taps);
