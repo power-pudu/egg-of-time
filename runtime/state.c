@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "modern_menu.h"
 #include "movie.h"
 #include "local_achievements.h"
 #include "rt.h"
@@ -253,6 +254,7 @@ void rt_state_poll(CPU *cpu) {
     int req = rt_state_request;
     if (req == RT_STATE_SAVE || req == RT_STATE_SAVE_RESUME) {
         /* The running thread must be at a poll with a known address, outside interrupt handlers. */
+        if (mm_is_open() && cpu->poll_pc != rt_menu_door()) return; /* a modern menu saves between its waits */
         if (cpu != rt_cur_cpu || !cpu->poll_pc || cpu->irq_depth || !rt_threads_can_save()) return;
         if (rt_state_writing()) return; /* the last one is still being written: this one waits, play does not */
         char path[1024], side_path[1100], side[96];
@@ -280,12 +282,12 @@ void rt_state_poll(CPU *cpu) {
             snprintf(rt_state_refused, sizeof rt_state_refused, "%s", rt_state_load_path);
             return;
         }
-        movie_reset();
+        movie_reset(), mm_reset();
         rt_threads_restart(0); /* continues in rt_state_apply_requested, on the scheduler */
     } else if (rt_state_request == RT_STATE_REBOOT) {
         rt_state_request = 0;
         rt_log("reboot");
-        movie_reset();
+        movie_reset(), mm_reset();
         rt_threads_restart(1); /* continues in rt_boot, on a new boot thread */
     }
 }

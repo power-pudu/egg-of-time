@@ -42,6 +42,7 @@ void video_affine_ref_written(int engine, int bg); /* BGxX/BGxY written: reload 
 
 void video_reset(void);
 void video_render_line(int line); /* visible lines 0..191 */
+int video_lines_drawn(void); /* game thread: since the start, skipped frames' not counted */
 void video_end_frame(void);       /* start of VBlank: publish the finished frame */
 
 /* Columns to draw beyond each side of the top screen from the next frame on (0 = none; any thread). */

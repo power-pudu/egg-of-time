@@ -159,6 +159,7 @@ set(RUNTIME_SOURCES
     runtime/steam_text.c
     runtime/local_achievements.c
     runtime/system_menu.c
+    runtime/modern_menu.c
     runtime/selftest.c
     runtime/shader.c
     runtime/shader_glsl.c

@@ -57,6 +57,7 @@
 #include "battle_list.h"
 #include "battle_ui.h"
 #include "code_hint.h"
+#include "modern_menu.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
 #include "second_display.h"
@@ -211,6 +212,8 @@ static Setting settings[SET_COUNT] = {
     [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
     /* The game shown in Discord with the area, era and party (discord_presence.c). */
     [SET_DISCORD] = {"discord", "Discord status", 2, 1, onoff_names, onoff_labels},
+    /* The game's menus and System Settings in the runtime's own design (modern_menu.c); Off: the game's, the steel one. */
+    [SET_MODERN_UI] = {"modernui", "Modern UI", 2, 0, onoff_names, onoff_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
@@ -1708,7 +1711,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     int moved = still_on && still_at ? still_at->over : 0;
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
-    if (new_frame || reupload || (reupload_second && bottom_away)) {
+    int modern = mm_is_open(); /* a modern menu has the window: no screen is composed or uploaded */
+    if (!modern && (new_frame || reupload || (reupload_second && bottom_away))) {
         hd_frame = hd;
         if (bottom_away) submit_second(screens[1]);
         int shown[3] = {0};
@@ -1735,7 +1739,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie) draw_screens(&primary);
+    if (!movie && modern) mm_draw(ren);
+    else if (!movie) draw_screens(&primary);
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
     draw_code_hint();
@@ -1753,7 +1758,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        draw_screens(&secondary);
+        if (!modern) draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
     if (second_moved && SDL_GetTicks() - second_moved >= 500) {

@@ -1,0 +1,30 @@
+/* The modern menus (Modern UI on): the game's field menu drawn by the runtime, with none of the DS menu loaded or
+ * drawn. The game goes into its menus through one function (main 0x0202edf8), which loads their code (overlays 12
+ * and 18) and runs their scene; it is wrapped here, and instead waits in it for each VBlank, doing what the menu asks
+ * with the game's own routines. The host thread takes the keys and draws. */
+#pragma once
+
+#include <stdint.h>
+
+#include <SDL3/SDL.h>
+
+/* The DS menu's page numbers (the byte at 0x0207321c). */
+enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_SAVE_AFTER, MM_PAGES };
+
+typedef enum {
+    MM_REQ_NONE,
+    MM_REQ_CLOSE,    /* back to the game */
+    MM_REQ_OLD_PAGE, /* a: the DS menu's page, until it is left */
+    MM_REQ_SOUND     /* a: the menu sound (0 cursor, 1 refused) */
+} MmReqKind;
+typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
+
+int mm_is_open(void); /* any thread: a modern page has the window, the DS screens are not drawn */
+/* Host thread. */
+uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
+int mm_request(MmReq r);           /* 0 while the one before is still to be done */
+int mm_result(int *value);         /* 1 once, when the last request is done */
+void mm_draw(SDL_Renderer *ren);   /* the page, over the whole window */
+/* Game thread: a state load or a reboot leaves the menu (state.c). */
+void mm_reset(void);
+uint32_t rt_menu_door(void); /* where the game goes into its menus: the address a state saved in a modern one goes on at */

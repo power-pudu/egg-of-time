@@ -37,6 +37,10 @@ main 0204bfcc rt_ct_front_end wrap jp=0204bffc
 main 0204c668 rt_ct_intro wrap jp=0204c698
 ov007 02121704 rt_ct_scene_result wrap
 
+# The way into the game's menus (it loads overlays 12 and 18 and runs their scene): the modern menus instead
+# (runtime/modern_menu.c).
+main 0202edf8 rt_ct_menu_door wrap jp=0202ee04
+
 # Title idle timeout (30 s to the intro movie): held off while System Settings is open (runtime/patches.c).
 ov007 02127618 rt_ct_title_idle wrap jp=021274f0
 

@@ -6,6 +6,7 @@
 #include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
+#include "modern_menu.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_edges.h"
@@ -5273,7 +5274,7 @@ static int ages_loading(void) {
 static int frame_skipped(void) {
     int mode = SDL_GetAtomicInt(&frameskip_mode);
     int skip = mode == 1 ? skip_run < SKIP_RUN && sched_video_lag() >= SKIP_LAG : mode >= 2 && skip_run < mode - 1;
-    if (ages_loading()) skip = 1;
+    if (ages_loading() || mm_is_open()) skip = 1;
     skip_run = skip ? skip_run + 1 : 0;
     return skip;
 }
@@ -5283,9 +5284,13 @@ static void side_line(void *ctx) {
     draw_engine_rows(&engines[1], *(const int *)ctx);
 }
 
+static int lines_drawn;
+int video_lines_drawn(void) { return lines_drawn; }
+
 void video_render_line(int line) {
     if (line == 0) gx_frame_start(), skip_frame = frame_skipped();
     if (skip_frame) return;
+    lines_drawn++;
     if (line == 0) sampler_start();
     if (line == 0) hd_on = gfxmod_hd_scale() > 0;
     if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {

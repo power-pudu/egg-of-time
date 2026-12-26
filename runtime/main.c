@@ -26,6 +26,7 @@
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
+#include "modern_menu.h"
 #include "movie.h"
 #include "local_achievements.h"
 #include "button_art.h"
@@ -902,7 +903,7 @@ int main(int argc, char **argv) {
             rt_touch_x = tx_;
             rt_touch_y = ty_;
         }
-        rt_touch_down = touching;
+        rt_touch_down = touching && !mm_is_open();
         if (mb) mouse_used = SDL_GetTicks(); /* not while a button is held (touching the bottom screen) */
         if (SDL_CursorVisible() && SDL_GetTicks() - mouse_used >= CURSOR_HIDE_MS) SDL_HideCursor();
 
@@ -947,7 +948,7 @@ int main(int argc, char **argv) {
         if (menu_touch && !capturing && !was_capturing && (in_keys & ~menu_keys_prev & (KEY_L | KEY_R)))
             tmenu_section_step(in_keys & KEY_L ? -1 : 1);
         menu_keys_prev = in_keys, was_capturing = capturing;
-        rt_keys = sysmenu_input(tmenu_keys(in_keys));
+        rt_keys = sysmenu_input(mm_input(tmenu_keys(in_keys)));
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger), and through a
          * battle with Auto Battle on (auto_battle.c). */
         int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF) || auto_battle_frame();
@@ -956,6 +957,7 @@ int main(int argc, char **argv) {
         int cam_dx, cam_dy, cam_cut;
         uint64_t frame_t, serial = video_frame_serial(&cam_dx, &cam_dy, &cam_cut, &frame_t);
         int new_frame = serial != shown_serial;
+        if (mm_is_open()) shown_serial = serial, new_frame = 0; /* the DS screens are not shown */
         if (new_frame) {
             if (shown_serial && frame_t > shown_t) { /* measured game frame period */
                 game_period = (game_period * 7 + SDL_clamp(frame_t - shown_t, 8000000u, 34000000u)) / 8;
@@ -999,7 +1001,7 @@ int main(int argc, char **argv) {
         if (frame_ns) {
             uint64_t t = SDL_GetTicksNS();
             next_present = next_present + frame_ns > t ? next_present + frame_ns : t; /* never catch up a backlog */
-            if (display_follows_game() && !ff && !sysmenu_is_open()) {
+            if (display_follows_game() && !ff && !sysmenu_is_open() && !mm_is_open()) {
                 /* The game's 59.83 frames a second against 60 presents drift through each other every 5.8 s: for a
                  * moment a frame lands right on a present, and frames repeat and skip, which a moving camera shows
                  * as a stutter (a state load moves that moment, to just after it). So a frame is presented as it
