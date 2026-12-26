@@ -80,7 +80,7 @@ void rt_ct_menu_door(CPU *cpu) {
     }
     if (!lock) lock = SDL_CreateMutex();
     Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
-    mm_reset();
+    mm_reset(), mm_pages_new();
     mm_snapshot(cpu);
     if (SDL_getenv("EGG_MENU_CHECK")) mm_check(cpu);
     int lines = video_lines_drawn();
@@ -156,9 +156,12 @@ int mm_result(int *value) {
 
 void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
 
+static int has_input(void) { return mm_is_open() ? 1 : mm_covers() ? 2 : 0; }
+void mm_finger(int down, float x, float y) { mm_pages_finger(down, x, y, has_input() != seen_open || !seen_open); }
+int mm_back(void) { return has_input() ? mm_pages_back(), 1 : 0; }
 uint32_t mm_input(uint32_t keys) {
     static uint32_t repeat_key, repeat_at;
-    int open = mm_is_open() ? 1 : mm_covers() ? 2 : 0;
+    int open = has_input();
     if (open != seen_open) {
         seen_open = open, held = keys;
         if (open == 1) mm_pages_open();
@@ -180,12 +183,12 @@ uint32_t mm_input(uint32_t keys) {
     return 0;
 }
 
-void mm_draw(SDL_Renderer *ren) {
+void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static uint64_t total;
     static int frames;
     uint64_t t = SDL_GetPerformanceCounter();
     const MmData *d = mm_data();
-    if (!mm_ready() || !mmd_begin(ren, d->design)) return;
+    if (!mm_ready() || !mmd_begin(ren, area, d->design)) return;
     if (mm_shown()) mm_pages_draw(d);
     else mm_settings_question(); /* Quick load's, over the game */
     mmd_end();

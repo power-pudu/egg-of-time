@@ -48,6 +48,24 @@ static void techs_key(uint32_t k) {
         else ui_shake();
     }
 }
+enum { PLACE = 0x200, GROUP = 0x300 }; /* ui_touch: + which; a tech: its row */
+static uint32_t techs_touch(int id, float across) {
+    (void)across;
+    if (id & UI_FACE) {
+        who = id & 0xff;
+        if (!any(group)) group = 0;
+        look();
+    } else if (id >= GROUP) group = id - GROUP, look();
+    else if (id >= PLACE) {
+        MmUse u = {0};
+        mmr_tech_use(D, who, ids[list.cur], &u);
+        return using = u.all ? using : id - PLACE, KEY_A;
+    } else if (using < 0 && list.cur == id) return KEY_A;
+    else using = -1, list.cur = id;
+    mm_sound(MM_SOUND_CURSOR);
+    return 0;
+}
+static void techs_drag(int rows) { if (using < 0) ui_list_drag(&list, TECH_FIT, rows); }
 static void techs_done(int ok) {
     MmUse u;
     if (!ok) {
@@ -69,6 +87,7 @@ static void techs_draw(void) {
         if (!any(g)) continue;
         float kx = x + (float)g * (kw + 4);
         const uint32_t *t = T(T_TECH_KINDS + g);
+        ui_touch(GROUP + g, kx, y - 6, kw + 4, 30);
         mmd_box(kx, y, kw, 21, g == group ? mml.lit : mml.panel, mml.edge);
         mmd_text(t, kx + SDL_max((kw - mmd_text_width(t)) / 2, 3), y + 6, kw - 6, g == group ? MM_WHITE : mml.dim);
     }
@@ -83,6 +102,7 @@ static void techs_draw(void) {
         MmUse each;
         int on = i == list.cur;
         float ry = ly + 1 + (float)(i * ROW_H) - off, dx = on && using < 0 ? ui_shaken() : 0, nx = x + (std ? 3 : 6) + dx, r = x + w - (std ? 5 : 10) - (float)wide + dx;
+        ui_touch(i, x, ry, w, ROW_H);
         if (on && using < 0) mmd_lit(x + 1, ry, w - 2 - (float)wide, ROW_H);
         else if (on) mmd_fill(x + 1, ry, w - 2 - (float)wide, ROW_H, mml.lit);
         mmd_alpha(base * (mmr_tech_use(D, who, e.id, &each) ? 1 : on ? 0.75f : 0.5f));
@@ -118,6 +138,7 @@ static void techs_draw(void) {
             if (c < 0) continue;
             float ty = y + 25 + 59 * (float)n++;
             if (i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 22;
+            ui_touch(PLACE + i, px, ty, pw, 59);
             ui_target(c, px, ty, pw, 1, on, on ? &u : NULL, c == who ? t.cost[0] : 0);
         }
     } else if (!list.n) ui_target(who, px, y, pw, 1, 0, NULL, 0);
@@ -125,7 +146,7 @@ static void techs_draw(void) {
     if (list.n) mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(list.n ? mm_letters(mm_text(MMT_TECH_MES, t.id)) : T(T_TECH_KINDS), !usable);
 }
-const Page techs_page = {techs_open, techs_key, techs_draw, techs_done};
+const Page techs_page = {techs_open, techs_key, techs_draw, techs_done, techs_touch, techs_drag};
 
 /* ---- Party: the three who fight, the others under them; at the right what they can do together ---- */
 
@@ -171,6 +192,7 @@ static void party_key(uint32_t k) {
     } else return;
     mm_sound(MM_SOUND_CURSOR);
 }
+static uint32_t party_touch(int id, float across) { return (void)across, here = id, KEY_A; }
 static void party_done(int ok) {
     if (ok) held = -1, ui_flash(), mm_sound(MM_SOUND_CURSOR);
     else ui_shake();
@@ -202,6 +224,7 @@ static void party_draw(void) {
             int k = i - first_of(row_of(i));
             float px = x + (float)k * ((big ? big_w : small_w) + 4), py = big ? y : y + big_h + 4 + (float)(row_of(i) - 1) * 57;
             float pw = big ? big_w : small_w, ph = big ? big_h : 53;
+            ui_touch(i, px, py, pw, ph);
             if (i == here) hand_x = px, hand_y = py + (big ? 50 : 4), px += ui_shaken();
             if (pass) {
                 py -= 1 - cosf((float)(mmd.now % 1000) * 6.2832f / 1000);
@@ -258,4 +281,4 @@ static void party_draw(void) {
     mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(T(T_SELECT_MEMBERS), D->fixed[seat[here]]);
 }
-const Page party_page = {party_open, party_key, party_draw, party_done};
+const Page party_page = {party_open, party_key, party_draw, party_done, party_touch, NULL};

@@ -35,13 +35,15 @@ int mm_modern(void);  /* any thread: Modern UI is on */
 int mm_covers(void);  /* host: System Settings is open, and drawn by the modern menus */
 int mm_shown(void);   /* host: a modern page has the whole window */
 /* Host thread. */
+void mm_finger(int down, float x, float y); /* each frame, before mm_input: the mouse or a finger at a point of the menu, in its pixels */
+int mm_back(void); /* the phone's Back, as B; 0 when it is not for the menu */
 uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
 enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED };
 void mm_sound(int sound);          /* the game's menu sound */
-void mm_draw(SDL_Renderer *ren);   /* the page, over the whole window */
+void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the whole window */
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);

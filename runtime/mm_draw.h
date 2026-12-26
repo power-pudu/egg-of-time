@@ -19,6 +19,7 @@ typedef struct MmStage {
     int design;        /* the game's Window Design, 0 to 7 */
 } MmStage;
 extern MmStage mmd;
+SDL_FRect mmd_pixels(float x, float y, float w, float h); /* a box of the page in the menu's pixels, cut as the drawing is */
 
 /* Colours of a design: the backdrop's sides and middle, the bars, the panels, a chosen panel, the edges. */
 typedef struct MmLook { uint32_t mid, side, bar, panel, lit, edge, dim, cog2, cog3, hand, held; } MmLook;
@@ -39,7 +40,7 @@ enum {
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
 
-int mmd_begin(SDL_Renderer *ren, int design); /* 0: nothing can be drawn */
+int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design); /* 0: nothing can be drawn */
 void mmd_end(void);
 void mmd_drop(void); /* the texture's contents are made again (mods or font settings changed) */
 

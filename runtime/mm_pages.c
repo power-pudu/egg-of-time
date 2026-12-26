@@ -15,9 +15,51 @@ enum { HIT_MS = 140, FLASH_MS = 160, SHAKE_MS = 240 };
 const MmData *D;
 static int page, cur, leaving, waiting;
 static uint32_t hit_ms, flash_ms, shake_ms; /* hit: an entry was chosen; it flashes, then opens */
-static int next_page;
+static int next_page, came_from; /* came_from: the page to come back to from one of the game's own */
 
 static void go(int p);
+
+/* ---- touch ---- */
+
+enum { HITS = 128 };
+static struct { int id; SDL_FRect r; } hit[HITS]; /* what the last picture has to touch */
+static int hits, tapped = -1;
+static float tapped_at;
+
+void ui_touch(int id, float x, float y, float w, float h) {
+    if (hits < HITS) hit[hits].id = id, hit[hits++].r = mmd_pixels(x, y, w, h);
+}
+static int hit_at(float x, float y, int list) { /* the topmost there; or the list */
+    for (int i = hits - 1; i >= 0; i--)
+        if ((hit[i].id == UI_LIST) == list && SDL_PointInRectFloat(&(SDL_FPoint){x, y}, &hit[i].r)) return i;
+    return -1;
+}
+static void drag(int rows);
+void mm_pages_finger(int down, float x, float y, int fresh) {
+    static int was, id, on_list, moved;
+    static SDL_FRect r;
+    static float last, held_x, held_y;
+    if (fresh) was = down, id = -1, on_list = 0; /* a press begun before the menu opened is not its */
+    if (down && !was) {
+        int i = hit_at(x, y, 0);
+        id = i < 0 ? -1 : hit[i].id, on_list = hit_at(x, y, 1) >= 0, moved = 0, last = y;
+        if (i >= 0) r = hit[i].r;
+    }
+    if (down) held_x = x, held_y = y; /* let go, there is no finger to ask where */
+    if (down && id >= 0 && id & UI_LIVE) tapped = id, tapped_at = r.w > 0 ? SDL_clamp((x - r.x) / r.w, 0, 1) : 0;
+    else if (down && on_list) {
+        float row = ROW_H * mmd.scale;
+        int rows = (int)((last - y) / (moved ? row : row / 2));
+        if (rows) drag(moved ? rows : SDL_clamp(rows, -1, 1)), last = moved ? last - (float)rows * row : y, moved = 1;
+    }
+    if (!down && was && id >= 0 && !(id & UI_LIVE) && !moved && SDL_PointInRectFloat(&(SDL_FPoint){held_x, held_y}, &r)) tapped = id;
+    was = down;
+}
+void mm_pages_back(void) { tapped = UI_KEYS | KEY_B; }
+void ui_list_drag(UiList *l, int fit, int rows) {
+    l->top = SDL_clamp(l->top + rows, 0, SDL_max(l->n - fit, 0));
+    l->cur = SDL_clamp(l->cur, l->top, SDL_max(SDL_min(l->top + fit, l->n) - 1, 0));
+}
 
 /* ---- shared pieces ---- */
 
@@ -33,6 +75,12 @@ const uint32_t *ui_line(int p) {
 
 void ui_leave(void) { go(-1); }
 void ui_ask(MmReq r) { waiting = mm_request(r); }
+void ui_old_page(int p) {
+    ui_ask((MmReq){MM_REQ_OLD_PAGE, p, 0, 0});
+    if (!waiting) return;
+    came_from = page;
+    sysmenu_close(); /* or it would cover that page */
+}
 void ui_shake(void) { shake_ms = mmd.now | 1, mm_sound(MM_SOUND_REFUSED); }
 float ui_shaken(void) {
     uint32_t t = mmd.now - shake_ms;
@@ -49,19 +97,24 @@ float ui_top(const uint32_t *title) {
 }
 float ui_separator(float x) { return mmd_fill(x, 7, 1, 12, mml.edge), x + 9; }
 
+void ui_lr(float x, int left) {
+    mmd_key(x, 7, 16, left ? "L" : "R", 0);
+    ui_touch(UI_KEYS | (left ? KEY_L : KEY_R), x - (left ? 12 : 2), 0, 30, TOP_H);
+}
 void ui_members(int c) {
     float x = mmd.w - margin() - 16;
-    mmd_key(x, 7, 16, "R", 0);
+    ui_lr(x, 0);
     for (int i = 8; i >= 0; i--) {
         int m = D->place[i];
         if (m < 0) continue;
         x -= 23;
+        ui_touch(UI_FACE | m, x, 0, 23, TOP_H);
         if (m == c) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
         else mmd_tint(MM_WHITE, 0.45f);
         mmd_art(MM_SMALL + m, 0, x + 3, 5);
         mmd_tint(MM_WHITE, 1);
     }
-    mmd_key(x - 20, 7, 16, "L", 0);
+    ui_lr(x - 20, 1);
 }
 int ui_next_member(int c, int by) {
     int i = 0;
@@ -94,6 +147,7 @@ const char *ui_key_label(const char *key) {
 }
 
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
+    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : KEY_SELECT;
     key = ui_key_label(key);
     float w = mmd_text_width(word), a = mmd_alpha(off ? 0.35f : 1), y = mmd.h - 17;
     mmd_text(word, x - w, y, 0, MM_WHITE);
@@ -101,6 +155,7 @@ float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
     float k = SDL_strlen(key) > 1 ? 8 + mmd_text_width(mm_words(key)) : round ? 14 : 16;
     mmd_key(x - w - 4 - k, y - 1.5f, k, key, round);
     mmd_alpha(a);
+    ui_touch(UI_KEYS | does, x - w - 10 - k, mmd.h - FOOT_H, w + k + 16, FOOT_H);
     return x - w - 4 - k - 12;
 }
 float ui_foot(void) {
@@ -245,6 +300,8 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     mmd_page(0);
     float a = mmd_alpha(0.6f);
     mmd_fill(0, 0, mmd.w, mmd.h, 0), mmd_alpha(a);
+    hits = 0; /* nothing under it is touched */
+    if (yes < 0) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     w = SDL_min(w + 32, mmd.w);
     float h = 20 + (float)lines * 14 - 4 + (yes >= 0 ? 28 : 0), x = (mmd.w - w) / 2, y = (mmd.h - h) / 2;
     mmd_box(x, y, w, h, mml.panel, mml.edge);
@@ -256,6 +313,7 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
         const uint32_t *t = mm_text(MMT_START, 15 + i);
         float bx = x + w / 2 + (i ? 4 : -54), by = y + h - 28, tw = mmd_text_width(t);
         int on = yes != i;
+        ui_touch(i ? UI_NO : UI_YES, bx - (i ? 4 : 10), by - 8, 64, 34);
         mmd_box(bx, by, 50, 18, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
         if (on) mmd_text_flat(t, bx + (50 - tw) / 2, by + 5, 0x111111);
         else mmd_text(t, bx + (50 - tw) / 2, by + 5, 0, MM_WHITE);
@@ -278,6 +336,7 @@ int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, floa
     float h = ui_list_height(l->n, fit);
     mmd_panel(x, y, w, h);
     mmd_clip(x + 1, y + 1, w - 2, h - 2);
+    ui_touch(UI_LIST, x, y, w, h);
     *off = l->at, *last = SDL_min((int)ceilf(l->at / ROW_H) + fit, l->n);
     return SDL_max((int)(l->at / ROW_H), 0);
 }
@@ -302,6 +361,8 @@ static void main_key(uint32_t k) {
         ui_leave();
     }
 }
+
+static uint32_t main_touch(int id, float across) { return (void)across, cur = id, KEY_A; }
 
 static void card(int c, float x, float y, float w, float h) {
     const MmChar *m = &D->ch[c];
@@ -350,6 +411,7 @@ static void main_draw(void) {
     for (int i = 0; i < ENTRIES; i++) {
         int on = i == cur, off = entries[i] == MM_SAVE && !D->can_save;
         float y = 36 + (float)i * 32, ex = mx + (on ? 3 : 0);
+        ui_touch(i, mx - 10, y - 2, mw + 14, 32);
         if (on) mmd_lit(ex, y, mw, 28);
         else mmd_panel(ex, y, mw, 28);
         if (on && hit_ms && mmd.now - hit_ms < HIT_MS / 2) mmd_fill(ex + 1, y + 1, mw - 2, 26, MM_WHITE);
@@ -397,7 +459,7 @@ static void main_draw(void) {
 
 /* ---- the pages ---- */
 
-static const Page main_page = {NULL, main_key, main_draw, NULL};
+static const Page main_page = {NULL, main_key, main_draw, NULL, main_touch, NULL};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page,
@@ -412,17 +474,21 @@ static void go(int p) {
         leaving = 1;
         return;
     }
-    page = p;
+    page = p, hits = 0;
     mmd_cursor_jump();
     if (pages[p]->open) pages[p]->open();
 }
 
+static void drag(int rows) { if (pages[page]->drag && !waiting && !leaving && !hit_ms && !mm_settings_grabs()) pages[page]->drag(rows); }
+
+void mm_pages_new(void) { came_from = 0; }
 void mm_pages_open(void) {
     D = mm_data();
     page = MM_MAIN, leaving = waiting = 0, hit_ms = flash_ms = shake_ms = 0;
     mm_result(NULL);
     mmd_cursor_jump();
-    if (D->number != MM_MAIN) go(D->number);
+    if (came_from) go(came_from), came_from = 0;
+    else if (D->number != MM_MAIN) go(D->number);
 }
 
 void mm_pages_settings(void) {
@@ -435,7 +501,17 @@ void mm_pages_settings(void) {
 void mm_pages_frame(uint32_t pressed) {
     D = mm_data();
     pressed = as_assigned(pressed);
-    if (mm_settings_asks(pressed)) return;
+    int tap = tapped;
+    tapped = -1;
+    if (tap >= 0 && mm_settings_grabs()) { /* a tap elsewhere ends the typing, and hides the keyboard */
+        sysmenu_stop_typing();
+        return;
+    }
+    if (tap >= 0 && tap & UI_KEYS) pressed |= (uint32_t)(tap & 0xffff), tap = -1;
+    if (mm_settings_asks(pressed)) {
+        if (tap == UI_YES || tap == UI_NO) sysmenu_answer(tap == UI_YES);
+        return;
+    }
     if (waiting) {
         int ok;
         if (!mm_result(&ok)) return;
@@ -456,11 +532,12 @@ void mm_pages_frame(uint32_t pressed) {
         go(next_page);
         return;
     }
+    if (tap >= 0 && pages[page]->touch) pressed |= pages[page]->touch(tap, tapped_at);
     if (pressed) pages[page]->key(pressed);
 }
 
 void mm_pages_draw(const MmData *d) {
-    D = d;
+    D = d, hits = 0;
     mmd_backdrop();
     mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
     pages[page]->draw();

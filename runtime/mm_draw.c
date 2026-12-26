@@ -571,9 +571,9 @@ static void set_look(int design) {
 
 void mmd_drop(void) { made_scale = 0; }
 
-int mmd_begin(SDL_Renderer *ren, int design) {
-    int w, h;
-    if (!SDL_GetRenderOutputSize(ren, &w, &h) || w < 16 || h < 16 || !mm_font()->data) return 0;
+int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
+    int w = area->w, h = area->h;
+    if (w < 16 || h < 16 || !mm_font()->data) return 0;
     if (ren != renderer) atlas = NULL, renderer = ren, made_scale = 0; /* its textures went with the old one */
     if (!atlas) {
         atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
@@ -596,6 +596,7 @@ int mmd_begin(SDL_Renderer *ren, int design) {
         made_design = mmd.design, made_scale = mmd.scale;
         empty();
     }
+    SDL_SetRenderViewport(ren, area);
     quads = 0, alpha = 1, tint = MM_WHITE, tint_dim = 1;
     mmd_page(0), mmd_clip(0, 0, 0, 0);
     return 1;
@@ -603,6 +604,7 @@ int mmd_begin(SDL_Renderer *ren, int design) {
 
 void mmd_end(void) {
     if (quads) SDL_RenderGeometry(renderer, atlas, vertices, quads * 4, indices, quads * 6);
+    SDL_SetRenderViewport(renderer, NULL);
     last_quads = quads;
 }
 int mmd_quads(void) { return last_quads; }
@@ -616,6 +618,11 @@ float mmd_alpha(float a) {
 void mmd_clip(float x, float y, float w, float h) {
     if (w <= 0) clip_x0 = clip_y0 = 0, clip_x1 = clip_y1 = 1e9f;
     else clip_x0 = px_x(x), clip_y0 = px_y(y), clip_x1 = px_x(x + w), clip_y1 = px_y(y + h);
+}
+
+SDL_FRect mmd_pixels(float x, float y, float w, float h) {
+    float x0 = SDL_max(px_x(x), clip_x0), y0 = SDL_max(px_y(y), clip_y0), x1 = SDL_min(px_x(x + w), clip_x1), y1 = SDL_min(px_y(y + h), clip_y1);
+    return (SDL_FRect){x0, y0, SDL_max(x1 - x0, 0), SDL_max(y1 - y0, 0)};
 }
 
 /* ---- pieces ---- */

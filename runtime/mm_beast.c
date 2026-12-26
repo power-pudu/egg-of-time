@@ -38,6 +38,17 @@ static void beast_key(uint32_t k) {
     }
 }
 
+static uint32_t beast_touch(int id, float across) {
+    (void)across;
+    list.cur = id, since = mmd.now, mm_sound(MM_SOUND_CURSOR);
+    return 0;
+}
+static void beast_drag(int rows) {
+    int was = list.cur;
+    ui_list_drag(&list, FIT, rows);
+    if (list.cur != was) since = mmd.now;
+}
+
 /* ---- the texts' lines ---- */
 
 static int ends(uint32_t c) { return c == MMT_END || c == MMT_BREAK; }
@@ -164,6 +175,7 @@ static void beast_draw(void) {
     for (int i = first; i < last; i++) {
         float ry = y + 1 + (float)(i * ROW_H) - off, end = x + lw - (std ? 8 : 12);
         int seen = known(i);
+        ui_touch(i, x, ry, lw, ROW_H);
         if (i == k) mmd_lit(x + 1, ry, lw - 7, ROW_H);
         float a = mmd_alpha(seen ? 1 : i == k ? 0.9f : 0.6f);
         SDL_snprintf(s, sizeof s, "%03d", i + 1);
@@ -264,4 +276,4 @@ static void beast_draw(void) {
     mmd_cursor(x - 13, y + 5 + (float)((list.cur - list.top) * ROW_H));
     ui_foot_usual(ui_line(MM_BESTIARY), 1);
 }
-const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL};
+const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL, beast_touch, beast_drag};

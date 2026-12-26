@@ -1736,13 +1736,14 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload = 0;
     }
     SDL_Renderer *ren = primary.ren;
+    SDL_Rect area = output_area(ren); /* clear of a phone's camera */
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie && modern) mm_draw(ren);
+    if (!movie && modern) mm_draw(ren, &area);
     else if (!movie) {
         draw_screens(&primary);
-        if (mm_covers()) mm_draw(ren); /* Quick load's question, over the game */
+        if (mm_covers()) mm_draw(ren, &area); /* Quick load's question, over the game */
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
@@ -2035,6 +2036,12 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
         return h->action;
     }
     return BUI_HIT_NONE;
+}
+
+void display_modern_point(float wx, float wy, float *x, float *y) {
+    SDL_Rect a = output_area(primary.ren);
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
+    *x -= (float)a.x, *y -= (float)a.y;
 }
 
 int display_menu_point(float wx, float wy, int *lx, float *ly) {

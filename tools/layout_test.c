@@ -65,6 +65,7 @@ int display_second_display(void) { return 0; }
 int ss_pad_wanted(void) { return 1; }
 int ss_battle_ui_wanted(void) { return 0; }
 int sysmenu_is_open(void) { return 0; }
+int mm_is_open(void) { return 0; }
 int ui_text_width(const char *s) { return 6 * (int)SDL_strlen(s); }
 void ui_draw_text_flat(uint32_t *screen, const char *s, int x, int y, uint32_t color) { (void)screen, (void)s, (void)x, (void)y, (void)color; }
 

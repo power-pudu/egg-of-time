@@ -7,11 +7,14 @@
 #include "modern_menu.h"
 #include "rt.h"
 
+typedef struct UiList { int cur, top, n; float at; uint32_t ms; } UiList;
 typedef struct Page {
     void (*open)(void);
     void (*key)(uint32_t pressed);
     void (*draw)(void);
     void (*done)(int ok); /* the last request's answer; the state is the new one */
+    uint32_t (*touch)(int id, float at); /* a tap on what it gave to ui_touch: its cursor goes there; the keys that then act */
+    void (*drag)(int rows);              /* its list under a finger, down by so many rows */
 } Page;
 extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page;
 
@@ -33,6 +36,7 @@ static inline float page_gap(void) { return mmd.std ? 10 : 12; }
 
 void ui_leave(void);         /* back from the page */
 void ui_ask(MmReq r);        /* a request; the keys wait for its answer */
+void ui_old_page(int page);  /* the game's own page, then back to this one */
 void ui_shake(void);         /* refused: its sound, and what is chosen shakes */
 float ui_shaken(void);       /* what to add to its x */
 void ui_flash(void);         /* done: what is chosen flashes */
@@ -43,6 +47,7 @@ const uint32_t *title_text(int page);
 const uint32_t *ui_line(int page); /* what the main menu says of it */
 float ui_top(const uint32_t *title); /* the bar above, with the title; the x after it. Not in the page (mmd_page(0)) */
 float ui_separator(float x);
+void ui_lr(float x, int left); /* the L or R key up there */
 void ui_members(int c);      /* the bar above's right end: L, the members' faces, c's lit, R */
 int ui_next_member(int c, int by);
 float ui_foot(void);                                                        /* the bar below; the x its keys end at */
@@ -63,6 +68,12 @@ void ui_item_icon(int item, int c, float cx, float cy); /* c: whose weapon, -1 i
 /* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
 
+/* Touch: what is drawn at a box, the last given on top. Acted on when let go there; UI_LIVE at once, and following the
+ * finger (at: how far across it is, 0 to 1). A press that moves on a UI_LIST drags the page's list. */
+enum { UI_KEYS = 1 << 24 /* | keys: as those pressed */, UI_FACE = 1 << 25 /* | a member */, UI_LIST = 1 << 26, UI_YES = 1 << 27, UI_NO = UI_YES | 1, UI_LIVE = 1 << 28 };
+void ui_touch(int id, float x, float y, float w, float h);
+void ui_list_drag(UiList *l, int fit, int rows);
+
 /* A box over everything, dimmed: n texts, a line of one below the other (-1: only the first line of the one), and Yes and
  * No, yes chosen or not (-1: without them). lead: the first line is the question, those after it dim (else the first is). */
 void ui_question(const uint32_t *const *text, int n, int yes, int lead);
@@ -73,7 +84,6 @@ int mm_settings_grabs(void);            /* a text is typed, or a key given to a 
 void mm_settings_question(void);        /* draws it */
 
 /* A list with rows of ROW_H, `fit` of them seen. */
-typedef struct UiList { int cur, top, n; float at; uint32_t ms; } UiList;
 int ui_list_move(UiList *l, uint32_t pressed); /* up and down; 1 if it moved */
 float ui_list_height(int n, int fit);
 /* Its panel; rows from the return value to *last are to be drawn, at y + 1 + i * ROW_H - *off. Then ui_list_end. */

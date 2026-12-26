@@ -84,6 +84,19 @@ static void equip_key(uint32_t k) {
         else ui_shake();
     } else if (has(k, KEY_B | KEY_X)) ui_leave();
 }
+enum { PIECE = 0x100, PLACE = 0x200, TAB = 0x300 }; /* ui_touch: + which; a slot or an item: itself */
+static uint32_t equip_touch(int id, float across) {
+    (void)across;
+    if (id & UI_FACE) who = id & 0xff, picking = 0, look();
+    else if (id < PIECE) return slot = id, picking = 0, look(), KEY_A;
+    else if (picking && bag.cur == id - PIECE) return KEY_A;
+    else picking = 1, bag.cur = id - PIECE;
+    mm_sound(MM_SOUND_CURSOR);
+    return 0;
+}
+static void equip_drag(int rows) {
+    if (bag.n > FIT) picking = 1, ui_list_drag(&bag, FIT, rows);
+}
 static void equip_done(int ok) {
     if (!ok) {
         ui_shake();
@@ -112,6 +125,7 @@ static void equip_draw(void) {
     for (int i = 0; i < 4; i++) {
         int on = i == slot, item = m->gear[slot_kind[i]], two = has_effect(item);
         float sy = y + (float)i * 46, dx = on && !picking ? ui_shaken() : 0, a = mmd_alpha(picking && !on ? 0.5f : 1), p = std ? 5 : 8;
+        ui_touch(i, sx, sy, sw, 44);
         if (on && !picking) mmd_lit(sx + dx, sy, sw, 42), hand_y = sy + 15;
         else mmd_box(sx, sy, sw, 42, on ? mml.lit : mml.panel, mml.edge);
         if (on && ui_flashing()) mmd_fill(sx + 1, sy + 1, sw - 2, 40, MM_WHITE);
@@ -132,6 +146,7 @@ static void equip_draw(void) {
     int last, first = ui_list_begin(&bag, bx, y, bw, FIT, &last, &off), wide = bag.n > FIT ? 5 : 0;
     for (int i = first; i < last; i++) {
         float ry = y + 1 + (float)(i * ROW_H) - off, dx = picking && i == bag.cur ? ui_shaken() : 0, r = bx + bw - (std ? 7 : 10) - (float)wide + dx;
+        ui_touch(PIECE + i, bx, ry, bw, ROW_H);
         if (picking && i == bag.cur) mmd_lit(bx + 1, ry, bw - 2 - (float)wide, ROW_H);
         int item = pieces[i], count = 0;
         for (int b = 0; b < MM_BAG; b++) if (D->bag[b].item == item) count = D->bag[b].count;
@@ -153,7 +168,7 @@ static void equip_draw(void) {
     mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(mm_item_line(picking ? pieces[bag.cur] : m->gear[slot_kind[slot]]), !bag.n);
 }
-const Page equipment_page = {equip_open, equip_key, equip_draw, equip_done};
+const Page equipment_page = {equip_open, equip_key, equip_draw, equip_done, equip_touch, equip_drag};
 
 /* ---- Inventory: two columns; at the right the party an item is used on, or who can wear it ---- */
 
@@ -204,6 +219,24 @@ static void bag_key(uint32_t k) {
         lines.cur = at / 2, mm_sound(MM_SOUND_CURSOR);
     }
 }
+static uint32_t bag_touch(int id, float across) {
+    MmUse u = {0};
+    (void)across;
+    if (id >= TAB) show_tab(id - TAB);
+    else if (id >= PLACE) {
+        if (!owned || !mmr_item_use(D, own[at].item, &u)) return 0;
+        if (using >= 0) return using = u.all ? using : id - PLACE, KEY_A;
+        using = u.all ? next_place(-1, 1) : id - PLACE;
+    } else if (using < 0 && at == id) return KEY_A;
+    else using = -1, at = id, lines.cur = at / 2;
+    mm_sound(MM_SOUND_CURSOR);
+    return 0;
+}
+static void bag_drag(int rows) {
+    if (using >= 0) return;
+    ui_list_drag(&lines, FIT, rows);
+    at = SDL_clamp(lines.cur * 2 + at % 2, 0, SDL_max(owned - 1, 0));
+}
 static void bag_done(int ok) {
     int item = owned ? own[at].item : 0, was = using >= 0;
     if (!ok) {
@@ -220,15 +253,16 @@ static void bag_done(int ok) {
 static void bag_tabs(void) {
     static const uint8_t icon[] = {MM_ICON_BAG, MM_ICON_WEAPON, MM_ICON_HELM, MM_ICON_ARMOR, MM_ICON_RING, MM_ICON_KEY};
     float x = mmd.w - mmd.ox - (mmd.std ? 16 : 20) - 16;
-    mmd_key(x, 7, 16, "R", 0);
+    ui_lr(x, 0);
     for (int i = TABS - 1; i >= 0; i--) {
         x -= 23;
+        ui_touch(TAB + i, x, 0, 23, TOP_H);
         if (i == tab) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
         else mmd_tint(MM_WHITE, 0.45f);
         mmd_art_at(MM_ICON + icon[i], 0, x + 11, 13);
         mmd_tint(MM_WHITE, 1);
     }
-    mmd_key(x - 20, 7, 16, "L", 0);
+    ui_lr(x - 20, 1);
 }
 
 /* Who can wear the piece, and what it would do to its first stat. */
@@ -277,6 +311,7 @@ static void bag_draw(void) {
         MmUse each;
         int on = i == at, dull = kind == MM_CONSUMABLE && !mmr_item_use(D, own[i].item, &each);
         float rx = x + 1 + (float)(i % 2) * (cw + gap), ry = y + 1 + (float)(i / 2 * ROW_H) - off, dx = on && using < 0 ? ui_shaken() : 0, nx = rx + (std ? 4 : 6) + dx;
+        ui_touch(i, rx, ry, cw, ROW_H);
         if (on && using < 0) mmd_lit(rx, ry, cw, ROW_H), hand_x = rx;
         else if (on) mmd_fill(rx, ry, cw, ROW_H, mml.lit);
         float b = mmd_alpha((using >= 0 ? 0.55f : 1) * (dull ? 0.6f : 1));
@@ -297,6 +332,7 @@ static void bag_draw(void) {
             if (c < 0) continue;
             float ty = y + 86 * (float)n++;
             if (i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 35;
+            ui_touch(PLACE + i, px, ty, pw, 84);
             ui_target(c, px, ty, pw, 0, on, on && usable ? &u : NULL, 0);
         }
     } else if (item && kind <= MM_ACCESSORY) bearers(item, px, y, pw);
@@ -306,4 +342,4 @@ static void bag_draw(void) {
     if (using < 0) r = ui_foot_key("SELECT", T(T_SORT), r, !owned);
     if (item) ui_foot_line(mm_item_line(item), r);
 }
-const Page inventory_page = {bag_open, bag_key, bag_draw, bag_done};
+const Page inventory_page = {bag_open, bag_key, bag_draw, bag_done, bag_touch, bag_drag};

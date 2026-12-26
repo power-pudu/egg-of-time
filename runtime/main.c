@@ -26,6 +26,7 @@
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
+#include "mm_draw.h"
 #include "modern_menu.h"
 #include "movie.h"
 #include "local_achievements.h"
@@ -625,8 +626,8 @@ int main(int argc, char **argv) {
             }
             if (e.type == SDL_EVENT_QUIT) running = 0;
             else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
-            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && sysmenu_is_open()) {
-                tmenu_back(); /* the phone's Back, as B */
+            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && (sysmenu_is_open() || mm_is_open())) {
+                if (!mm_back()) tmenu_back(); /* the phone's Back, as B */
                 continue;
             }
             else if (sysmenu_text_event(&e)) continue; /* System Settings > RetroAchievements: typing */
@@ -736,11 +737,19 @@ int main(int argc, char **argv) {
          * also while it is closed, so the press that opens it is not taken as a tap. */
         int menu_touch = sysmenu_is_open(), mlx = 0;
         float mly = 0;
+        int modern_touch = mm_is_open() || mm_covers();
+        if (modern_touch) {
+            float px = 0, py = 0;
+            display_modern_point(mx, my, &px, &py);
+            if (auto_on) px = (float)ax * mmd.scale, py = (float)ay * mmd.scale; /* a test's: in the menu's units */
+            mm_finger(down || auto_on, px, py);
+        } else mm_finger(down, 0, 0);
         if (menu_touch && auto_on && alayer) tmenu_finger(1, ax, (float)ay, now_ms);
         else tmenu_finger(down && (!menu_touch || display_menu_point(mx, my, &mlx, &mly)), mlx, mly, now_ms);
 #ifdef __ANDROID__
         static int back_trapped = -1; /* the phone's Back reaches the menu (tmenu_back) while it is open */
-        if (back_trapped != menu_touch) SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, menu_touch ? "1" : "0"), back_trapped = menu_touch;
+        int trap = menu_touch || modern_touch;
+        if (back_trapped != trap) SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, trap ? "1" : "0"), back_trapped = trap;
         static int keyboard_was; /* the phone's Back hides the keyboard itself, unseen here: the typing ends with it */
         int keyboard = display_screen_keyboard_shown();
         if (keyboard_was && !keyboard && sysmenu_typing()) sysmenu_stop_typing();

@@ -17,6 +17,7 @@
 #include "display.h"
 #include "rt.h"
 #include "second_display.h"
+#include "modern_menu.h"
 #include "single_screen.h"
 #include "system_menu.h"
 #include "ui_font.h"
@@ -61,7 +62,7 @@ int vpad_enabled(void) {
 static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && ss_battle_ui_wanted(); }
 static int shown(void) {
     if (second_display_tv()) return vpad_enabled() && !device_used;
-    return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open();
+    return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open() && !mm_is_open();
 }
 /* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
 static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }

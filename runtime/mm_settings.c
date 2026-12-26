@@ -241,10 +241,44 @@ static void settings_key(uint32_t k) {
             break;
         default:
             if (!a) break;
-            if (cat == CAT_GAME) ui_ask((MmReq){MM_REQ_OLD_PAGE, MM_SETTINGS, 0, 0});
+            if (cat == CAT_GAME) ui_old_page(MM_SETTINGS);
             else sysmenu_press(ids[at], KEY_A);
         }
     }
+}
+
+/* Touch: ui_touch's id tells what of row i it is, and which value or half. */
+enum { ON_CATEGORY = 1, ON_ROW, ON_VALUE, ON_HALF, ON_SLIDER, ON_CELL };
+#define PART(what, v, i) ((what) << 20 | (v) << 12 | (i))
+static uint32_t settings_touch(int id, float across) {
+    int what = id >> 20 & 15, v = id >> 12 & 255, i = id & 4095;
+    if (what == ON_CATEGORY) {
+        inside = 0, show(v - 1), rt_menu_cursor_sound();
+        return 0;
+    }
+    gather();
+    if (i >= n) return 0;
+    Line l = line_of(i);
+    if (!inside || i != at) {
+        inside = 1, cell = what == ON_CELL ? v : cell, to_row(i);
+        if (what != ON_SLIDER) rt_menu_cursor_sound();
+    }
+    if (what == ON_VALUE) change(v);
+    if (what == ON_HALF) change(l.current + (v ? 1 : -1));
+    if (what == ON_SLIDER) change((int)(across * (float)(l.count - 1) + 0.5f));
+    if (what == ON_CELL) cell = v, cursor_there();
+    return what == ON_CELL || l.kind == SM_ROW_ACTION || l.kind == SM_ROW_FIELD ? KEY_A : 0;
+}
+static void settings_drag(int rows) {
+    gather();
+    int last = n;
+    for (float h = 0; last > 0 && (h += height(line_of(last - 1).kind, 0)) <= LIST_H;) last--;
+    if (groups() || !last) return;
+    top = SDL_clamp(top + rows, 0, last);
+    int i = SDL_clamp(top, 0, n - 1);
+    while (i < n - 1 && heading(i)) i++;
+    inside = 1;
+    if (i != at) to_row(i);
 }
 
 /* ---- drawing ---- */
@@ -322,6 +356,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             char s[2] = {"ABXY"[k], 0};
             const uint32_t *t = mm_words(s);
             float x = r -= 14;
+            ui_touch(PART(ON_VALUE, k, i), x - gap / 2, y, 14 + gap, ROW_H);
             if (k == l->current) round_shape(x, my, 14, 14, MM_WHITE), mmd_text_flat(t, x + (14 - mmd_text_width(t)) / 2 + 0.5f, my + 2, MM_KEY_INK);
             else round_shape(x, my, 14, 14, mml.dim), round_shape(x + 1, my + 1, 12, 12, ground), mmd_text(t, x + (14 - mmd_text_width(t)) / 2 + 0.5f, my + 2, 0, mml.dim);
             r -= k ? gap : 0;
@@ -333,6 +368,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             uint32_t edge, fill = mmd_design(k, &edge);
             char s[2] = {(char)('1' + k), 0};
             r -= w;
+            ui_touch(PART(ON_VALUE, k, i), r - gap / 2, y, w + gap, TALL_H);
             if (k == l->current) mmd_fill(r - 2, my - 4, w + 4, 22, MM_WHITE), mmd_fill(r - 1, my - 3, w + 2, 20, 0);
             mmd_box(r, my - 2, w, 18, fill, edge);
             const uint32_t *t = mm_words(s);
@@ -347,12 +383,14 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
                 int v = l->kind == SM_ROW_SWITCH ? 1 - k : k;
                 const uint32_t *t = mm_words(LABEL(v));
                 float w = SDL_max(mmd_text_width(t) + 10, 37);
+                ui_touch(PART(ON_VALUE, v, i), r - w - gap / 2, y, w + gap, ROW_H);
                 r -= w, pill(t, r, my, w, v == l->current), r -= k ? gap : 0;
             }
             return r;
         } else {
             const uint32_t *t = mm_words(LABEL(l->current));
             float w = SDL_min(mmd_text_width(t), m), x = r - 7 - gap - m, dots = l->count < 13 ? 6 * (float)l->count - 2 : 0;
+            for (int k = 0; k < 2; k++) ui_touch(PART(ON_HALF, k, i), x - gap - 12 + (float)k * (m / 2 + gap + 12), y, m / 2 + gap + 12, ROW_H);
             if (on) {
                 float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
                 mmd_arrow(r - 5, my + 3, 1, MM_WHITE), mmd_alpha(l->current ? 1 : 0.25f);
@@ -367,6 +405,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
         SDL_snprintf(s, sizeof s, "%d%%", l->current * 100 / SDL_max(l->count - 1, 1));
         mmd_text_right(mm_words(s), r, my + 2, 0, MM_WHITE);
         float w = mmd.std ? 85 : 99, x = r - 26 - gap - 7 - gap - w;
+        ui_touch(UI_LIVE | PART(ON_SLIDER, 0, i), x, y, w, ROW_H);
         if (on) {
             float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
             mmd_arrow(x + w + gap + 1, my + 3, 1, MM_WHITE), mmd_alpha(l->current ? 1 : 0.25f);
@@ -396,6 +435,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             SmRow row = sysmenu_row(id, 512); /* its texts last until the next one */
             const char *s = k ? row.value2 : row.value;
             r -= w;
+            ui_touch(PART(ON_CELL, k, i), r, y, w + gap, ROW_H);
             if (on && k == cell) mmd_box(r, my - 0.5f, w, 15, ground, MM_WHITE);
             if (on && k == cell && controls_capturing()) mmd_text(mm_words(s), r + (w - SDL_min(mmd_text_width(mm_words(s)), w - 4)) / 2, my + 2, w - 4, MM_WHITE);
             else bound(s, r, my - 0.5f, w);
@@ -430,6 +470,7 @@ static float row(int i, float x, float y, float w, float m, int first, float *ha
         return h;
     }
     int on = inside && i == at;
+    ui_touch(PART(ON_ROW, 0, i), x, y, w, h);
     if (on) mmd_lit(x, y, w, h), *hand = y + (h - 12) / 2;
     if (l.kind == SM_ROW_ACHIEVEMENT) achievement(i, x, y, w);
     else {
@@ -466,7 +507,7 @@ static void settings_draw(void) {
     #define NAME(C) ((C) == CAT_GAME ? mm_words(ui_text("Game")) : mm_words(sysmenu_section_title(C)))
     mmd_text(NAME(cat), tx, 8, 0, MM_WHITE);
     float kx = mmd.w - mmd.ox - (std ? 16 : 20) - 16;
-    mmd_key(kx, 7, 16, "R", 0), mmd_key(kx - 20, 7, 16, "L", 0);
+    ui_lr(kx, 0), ui_lr(kx - 20, 1);
 
     mmd_page(1);
     float x = page_x(), cw = std ? 85 : 103, hand_x = x, hand = 0, y = TOP + 1;
@@ -475,6 +516,7 @@ static void settings_draw(void) {
     mmd_panel(x, TOP, cw, 2 + ROW_H * (float)cats);
     for (int c = CAT_GAME; c < SM_SEC_COUNT; c++) {
         if (!listed(c)) continue;
+        ui_touch(PART(ON_CATEGORY, c + 1, 0), x, y, cw, ROW_H);
         if (c == cat && inside) mmd_fill(x + 1, y, cw - 2, ROW_H, mml.lit);
         else if (c == cat) mmd_lit(x + 1, y, cw - 2, ROW_H), hand = y + 4;
         mmd_text(NAME(c), x + (std ? 5 : 7), y + 5, cw - (std ? 10 : 14), MM_WHITE);
@@ -508,6 +550,7 @@ static void settings_draw(void) {
         }
         int more = top > 0 || end < n;
         mmd_panel(lx, TOP, lw, h + 2);
+        if (more) ui_touch(UI_LIST, lx, TOP, lw, h + 2);
         float ry = TOP + 1;
         for (int i = top; i < end; i++) ry += row(i, lx + 1, ry, lw - 2 - (more ? 5 : 0), std ? 95 : 99, i == top, &hand);
         if (more) {
@@ -532,4 +575,4 @@ void mm_settings_question(void) {
     if (lines) ui_question(t, lines, yes, 1);
 }
 
-const Page settings_page = {settings_open, settings_key, settings_draw, NULL};
+const Page settings_page = {settings_open, settings_key, settings_draw, NULL, settings_touch, settings_drag};

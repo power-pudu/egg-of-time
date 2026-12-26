@@ -41,6 +41,12 @@ static void save_key(uint32_t k) {
     } else return;
     mm_sound(MM_SOUND_CURSOR);
 }
+static uint32_t save_touch(int id, float across) {
+    (void)across;
+    if (id == UI_YES || id == UI_NO) yes = id == UI_YES;
+    else at = id;
+    return KEY_A;
+}
 /* The save's answer: 1, 2 for the first of all, or less 0 the string that tells what failed. */
 static void save_done(int ok) {
     if (state != SAVING) return;
@@ -68,6 +74,7 @@ static void save_draw(void) {
     for (int i = 0; i < 3; i++) {
         const MmCardFile *f = &D->file[i];
         float fx = x, fy = y + 86 * (float)i, in = fx + nw + 1 + pad, iw = w - nw - 2 - 2 * pad;
+        ui_touch(i, fx, fy, w, 84);
         if (i == at) mmd_lit(fx, fy, w, 82), hand = fy + 35;
         else mmd_panel(fx, fy, w, 82);
         if (i == at && ui_flashing()) mmd_fill(fx + 1, fy + 1, w - 2, 80, MM_WHITE);
@@ -111,7 +118,7 @@ static void save_draw(void) {
     if (state == ASK) {
         const uint32_t *q[] = {S(S_FILE + at), S(f->state == MM_FILE_EMPTY ? S_NEW : f->state == MM_FILE_GOOD ? S_OVER : S_OVER_BAD)};
         ui_question(q, 2, yes, 0);
-    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, 0, 0); /* its first line: nothing is lost here by leaving */
+    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, -1, 0); /* its first line: nothing is lost here by leaving */
     else if (state == SAID) {
         ui_question((const uint32_t *[]){S(said)}, 1, -1, 1);
         if (said == S_DONE && mmd.now - said_ms > 1200) {
@@ -120,4 +127,4 @@ static void save_draw(void) {
         }
     }
 }
-const Page save_page = {save_open, save_key, save_draw, save_done};
+const Page save_page = {save_open, save_key, save_draw, save_done, save_touch, NULL};

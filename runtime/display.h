@@ -43,6 +43,7 @@ int display_battle_layer_point(int lx, int ly, float *wx, float *wy);
 /* System Settings drawn by touch_menu.c on that layer: the layer point of a window point (ly: rows, with the part);
  * 0 when it is not shown. */
 int display_menu_point(float wx, float wy, int *lx, float *ly);
+void display_modern_point(float wx, float wy, float *x, float *y); /* a point of the window in the pixels the modern menus are drawn in */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);

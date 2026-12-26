@@ -959,6 +959,12 @@ static const Text texts[] = {
      "Auto-Kampf: Aus", "Battaglia automatica: No", "Combate automÃ¡tico: No",
      "자동 전투: 끔", "自动战斗: 关", "自動戰鬥: 關"},
     /* The modern menus' Settings: the game's own settings, whose values are pictures in the game */
+    {"Screens", "Écrans", "画面", "Bildschirme", "Schermi", "Pantallas", "화면", "屏幕", "螢幕"},
+    {"Picture", "Image", "映像", "Bild", "Immagine", "Imagen", "영상", "画面", "畫面"},
+    {"Sound", "Son", "サウンド", "Ton", "Audio", "Sonido", "사운드", "声音", "聲音"},
+    {"Touch pad", "Manette tactile", "タッチパッド", "Touchpad", "Touchpad", "Mando táctil", "터치 패드", "触摸手柄", "觸控手把"},
+    {"Steam version", "Version Steam", "Steam版", "Steam-Version", "Versione Steam", "Versión de Steam", "Steam 버전", "Steam 版", "Steam 版"},
+    {"Tools", "Outils", "ツール", "Werkzeuge", "Strumenti", "Herramientas", "도구", "工具", "工具"},
     {"General", "Général", "全般",
      "Allgemein", "Generale", "General",
      "일반", "常规", "一般"},
