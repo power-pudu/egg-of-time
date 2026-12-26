@@ -80,6 +80,7 @@ static int view_loaded;    /* a state was loaded: its sprite view says the shift
 static int room_loaded;    /* and its room is no room just entered (fill_field_margins) */
 static int view_bgs;       /* the BGs it moves */
 static int world_dx, world_dy; /* the world map's: the view's shift from the camera at the map's ends (0 normally) */
+static int world_drift;    /* the world map's layers 1 and 2 are clouds drifting sideways over its land (world_shift) */
 static int drift;          /* the room's layers 1 (bit 0, BG3) and 2 (bit 1, BG0) drifting on their own (fill_field_margins) */
 static int on_l1; /* BG3 on layer 1's ring origin every frame since the room came */
 enum { STREAM_ABOVE = 6 }; /* ring rows above the screen of a streamed BG3: 32 less the screen's 25, and one spare */
@@ -128,7 +129,7 @@ void ws_reset(void) { room_copy.of = 0, tent_reset(); }
 
 void ws_state(RtStateIO *s) {
     if (!rt_state_optional(s, "ws_room_copy", &room_copy, sizeof room_copy) && rt_state_loading(s)) room_copy.of = 0;
-    if (rt_state_loading(s)) view_loaded = room_loaded = 1, omen_epoch_gone = -1;
+    if (rt_state_loading(s)) view_loaded = room_loaded = 1, omen_epoch_gone = -1, world_drift = 0;
 }
 
 /* Layer L's camera: its top-left tile column and row in the room map, layer 0's (+4, +8). Layer 1 has its own
@@ -1941,6 +1942,13 @@ static void world_shift(int limit, int limit_rows) {
     int cx[3], cy[3];
     for (int L = 1; L < 4; L++) cx[L - 1] = rt_r16(w + 0x22a4 + 2 * L), cy[L - 1] = rt_r16(w + 0x22ac + 2 * L);
     int x = mid3(cx[0], cx[1], cx[2]), y = mid3(cy[0], cy[1], cy[2]), ext[4];
+    /* Walking in Zeal, layers 1 and 2 are clouds drifting sideways together over the land, layer 3: the middle was
+     * theirs, and the view, stopped at the map's side, went with them, the islands sliding off it (#155). A shake moves
+     * layer 3 with the others held; once those step with layer 3 held they drift, and the land has the camera. */
+    static int last_x, last_land;
+    if (x != last_x && cx[2] == last_land) world_drift = 1;
+    last_x = x, last_land = cx[2];
+    if (world_drift) x = cx[2];
     if (!ram_ptr(map) || x >= 0x600 || y >= 0x400 || !world_extent(map, ext)) return;
     if (ext[0] > 0 || ext[1] < 0x5f) world_dx = view_shift(ext[0] * 16 - x, (ext[1] + 1) * 16 - x, SCREEN_W, limit, 1, 1);
     /* Zeal sinking as the Ocean Palace rises (location 0x1f5): the view stops at the map's top, and zoomed out its
@@ -2724,6 +2732,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     world_rows = world_margin ? rows : 0;
     world_dx = world_dy = 0;
     if (world_margin) world_shift(limit, limit_rows), fill_world_margins(margin, rows);
+    if (ss_in_field()) world_drift = 0;
     int field = margin > 0 && ss_in_field();
     uint32_t scroll = rt_r32(SCROLL);
     int outside = field && ram_ptr(scroll) ? view_outside(scroll) : 0;
