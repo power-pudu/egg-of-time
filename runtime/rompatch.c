@@ -135,14 +135,11 @@ static int apply_bps(const uint8_t *patch, size_t n, const uint8_t *src, size_t 
         if (!bps_varint(patch, n - 12, &pos, &action)) goto bad;
         size_t len = (size_t)(action >> 2) + 1;
         switch (action & 3) {
-        case 0: { /* source read: length bytes at an absolute source offset */
-            uint64_t offset;
-            if (!bps_varint(patch, n - 12, &pos, &offset)) goto bad;
-            if (offset > src_size || len > src_size - (size_t)offset || len > size - at) goto bad;
-            memcpy(dst + at, src + (size_t)offset, len);
+        case 0: /* source read: length bytes of the source at the output position */
+            if (at > src_size || len > src_size - at || len > size - at) goto bad;
+            memcpy(dst + at, src + at, len);
             at += len;
             break;
-        }
         case 1: /* target read: length literal bytes from the patch */
             if (len > n - 12 - pos || len > size - at) goto bad;
             memcpy(dst + at, patch + pos, len);
