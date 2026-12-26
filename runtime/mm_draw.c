@@ -17,6 +17,7 @@
 #include "ui_text.h"
 
 #include "mm_art.inc"
+#include "rt.h"
 
 #define ATLAS 2048
 #define QUADS 4096
@@ -138,7 +139,7 @@ static GfxBlob *open_kept(int which, const char *path) {
 }
 
 /* Cell `cell` of the sheet at `path` (without its ending), in the colours of `palette` from row `row` on. */
-static int cell_image(Image *m, const char *path, const char *palette, int cell, int row) {
+static int cell_image_at(Image *m, const char *path, const char *palette, int cell, int row, int *x, int *y) {
     char name[64];
     SDL_snprintf(name, sizeof name, "%s.NCGR", path);
     GfxBlob *cg = open_kept(0, name);
@@ -155,9 +156,14 @@ static int cell_image(Image *m, const char *path, const char *palette, int cell,
         gfx_draw(&l, &t, px);
         for (int i = 0; i < l.w * l.h; i++) if (px[i]) m->px[i] = pack(rgb_of(pal.c[(px[i] + 16 * row) & 255]), 1);
     }
+    *x = l.x, *y = l.y;
     free(px);
     free(l.tiles);
     return ok;
+}
+static int cell_image(Image *m, const char *path, const char *palette, int cell, int row) {
+    int x, y;
+    return cell_image_at(m, path, palette, cell, row, &x, &y);
 }
 
 /* Without the clear lines around what is drawn: some cells are wider than their picture. */
@@ -224,6 +230,92 @@ static int body_image(Image *m, int c) {
     free(px), free(l.tiles);
     gfx_close(&g), gfx_close(&s);
     return ok;
+}
+
+/* The Bestiary's pictures (overlay 18's 0x02199bb8). An entry's record, ten numbers: 2 the monster, 3 the cell of its
+ * sprite, 4 what is drawn with it (3: the entries of the same number at 5 are its other parts), 7 and 8 where its origin
+ * goes on the screen, 9 its place among the parts. The bosses' table is before the others', which the list has first. */
+enum { BEAST_W = 120, BEAST_H = 167, BEAST_TOP = 24, BOSSES = 88 };
+int mmd_beast_part(int k, int field) {
+    static int16_t *all;
+    static int tried;
+    if (!tried) {
+        static const uint8_t start[] = {1, 0, 41, 0, 144, 0, 17, 0};
+        uint32_t size = 0;
+        uint8_t *code = gfx_overlay(18, &size);
+        tried = 1;
+        for (uint32_t o = 0; code && !all && o + MM_BEASTS * 20 <= size; o += 2)
+            if (!memcmp(code + o, start, sizeof start) && (all = malloc(MM_BEASTS * 20)) != NULL)
+                for (uint32_t i = 0; i < MM_BEASTS * 10; i++) all[i] = (int16_t)gfx_le16(code + o + 2 * i);
+        SDL_free(code);
+    }
+    if (!all || k < 0 || k >= MM_BEASTS) return -1;
+    return all[(k < MM_BEASTS - BOSSES ? k + BOSSES : k - (MM_BEASTS - BOSSES)) * 10 + field];
+}
+/* A cell onto the picture, its origin at (x, y) of the DS's screen. */
+static void beast_cell(Image *m, const char *path, const char *palette, int cell, int x, int y, float a) {
+    Image c;
+    int ox, oy;
+    if (!cell_image_at(&c, path, palette, cell, 0, &ox, &oy)) return;
+    for (int i = 0; i < c.w * c.h; i++) {
+        int px = x + ox + i % c.w, py = y - BEAST_TOP + oy + i / c.w;
+        uint32_t p = c.px[i];
+        if (p && px >= 0 && px < BEAST_W && py >= 0 && py < BEAST_H) over(&m->px[py * BEAST_W + px], (p & 255) << 16 | (p & 0xff00) | (p >> 16 & 255), a);
+    }
+    free(c.px);
+}
+static void beast_sprite(Image *m, int monster, int cell, int x, int y, float a) { /* the battle's */
+    char path[40], palette[40];
+    SDL_snprintf(path, sizeof path, "Chara/Chara_%04d", monster + 0x107);
+    SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", (int)rt_r16(GAME_ADDR(0x02058d48u, 0x02058d68u) + 12 * (uint32_t)monster + 2));
+    beast_cell(m, path, palette, cell, x, y, a);
+}
+static void beast_drawn(Image *m, int monster, int x, int y, float a) { /* the Bestiary's own */
+    char path[40], palette[40];
+    int n = monster == 0xe7 || monster == 0xec ? 0xeb : monster;
+    SDL_snprintf(path, sizeof path, "menu/obj/mon_%d", n + 0x107), SDL_snprintf(palette, sizeof palette, "%s.NCLR", path);
+    beast_cell(m, path, palette, 0, x, y, a);
+}
+static int is_one_of(int v, const int16_t *list, int n) {
+    for (int i = 0; i < n; i++) if (list[i] == v) return 1;
+    return 0;
+}
+static int beast_image(Image *m, int k) {
+    static const int16_t drawn[] = {9, 10, 0xad, 0xbe, 0xcb, 0xd1, 0xf7}, backed[] = {0xbc, 0xbd, 0xd4, 0xe7, 0xeb, 0xec, 0x128};
+    enum { ROOM = 7 /* the parts seen in their room */ };
+    if (!image(m, BEAST_W, BEAST_H)) return 0;
+    int parts = mmd_beast_part(k, 4) == 3 ? mmd_beast_part(k, 5) : 0, e = mmd_beast_part(k, 2);
+    if (parts == ROOM) {
+        const GfxFile *gf = gfx_find("menu/bg/monBG_ncg.bin"), *sf = gfx_find("menu/bg/monBG_nsc.bin"), *pf = gfx_find("menu/bg/monBG_ncl.bin");
+        GfxBlob g = gf ? gfx_open(gf) : (GfxBlob){0}, s = sf ? gfx_open(sf) : (GfxBlob){0};
+        GfxTiles t;
+        GfxPalette pal;
+        GfxLayout l = {0};
+        uint8_t *px = NULL;
+        if (g.data && s.data && pf && gfx_read_tiles(&g, &t) && gfx_read_palette(pf, &pal) && gfx_screen_layout(&s, t.bpp8, &l) && (px = calloc((size_t)l.w, (size_t)l.h)) != NULL) {
+            gfx_draw(&l, &t, px);
+            for (int i = 0; i < BEAST_W * BEAST_H; i++)
+                if (i % BEAST_W < l.w && i / BEAST_W + BEAST_TOP < l.h) m->px[i] = pack(rgb_of(pal.c[px[(i / BEAST_W + BEAST_TOP) * l.w + i % BEAST_W]]), 1);
+        }
+        free(px), free(l.tiles);
+        gfx_close(&g), gfx_close(&s);
+    }
+    if (is_one_of(e, backed, 7)) { /* its body behind it */
+        int x = mmd_beast_part(k, 7), y = mmd_beast_part(k, 8);
+        if (e >= 0xe7) x = 61, y = 95;
+        else if (e == 0xd4) x = 60, y = 100;
+        beast_drawn(m, e, x, y, 1);
+        if (e == 0x128) beast_sprite(m, 0x103, 0, 60, 80, 1);
+    }
+    for (int order = parts ? 9 : 0; order >= 0; order--) /* the first on top */
+        for (int i = parts ? 0 : k; i < (parts ? MM_BEASTS : k + 1); i++) {
+            if (parts && (mmd_beast_part(i, 4) != 3 || mmd_beast_part(i, 5) != parts || mmd_beast_part(i, 9) != order)) continue;
+            int n = mmd_beast_part(i, 2), x = mmd_beast_part(i, 7), y = mmd_beast_part(i, 8);
+            float a = i == k ? 1 : 0.5f; /* the other parts fainter */
+            if (is_one_of(n, drawn, 7)) beast_drawn(m, n, x, y, a);
+            else beast_sprite(m, n, mmd_beast_part(i, 3), x, y, a);
+        }
+    return 1;
 }
 
 /* ---- our pictures ---- */
@@ -355,7 +447,7 @@ static Sprite *find(uint32_t key) {
     return NULL;
 }
 
-enum { KEY_ART = 0x40000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
+enum { KEY_ART = 0x40000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_BEAST, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
 
 static Sprite *sprite(uint32_t key, int art, int frame) {
     Sprite *s = find(key);
@@ -585,6 +677,23 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
 void mmd_art_part(int a, int frame, float x, float y, float sx, float sy, float w, float h) {
     const Sprite *s = art(a, frame);
     if (s) draw(s, x, y, sx, sy, SDL_min(w, (float)s->w - sx), SDL_min(h, (float)s->h - sy), 1, 1, color_of(tint, tint_dim, alpha));
+}
+
+void mmd_beast(int k, float x, float y) {
+    static int kept = -1;
+    Sprite *s = find(KEY_BEAST);
+    if (!s || kept != k) {
+        Image m;
+        if (full || !beast_image(&m, k)) return;
+        if (!s) s = place(KEY_BEAST, &m);
+        else {
+            SDL_Rect r = {s->x, s->y, BEAST_W, BEAST_H};
+            SDL_UpdateTexture(atlas, &r, m.px, BEAST_W * 4);
+        }
+        free(m.px);
+        kept = k;
+    }
+    draw(s, x, y, 0, 0, BEAST_W, BEAST_H, 1, 1, color_of(MM_WHITE, 1, alpha));
 }
 
 /* ---- text ---- */

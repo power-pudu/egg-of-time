@@ -32,7 +32,7 @@ typedef struct MmData {
     struct { uint16_t item; uint8_t count; } bag[MM_BAG];
     int gold, seconds, location, can_save, number, forced; /* number: the menu the game asked for; forced: a story's party change */
     int design, language, era, area; /* era: a string of the menu's texts, area: of the map's; -1 none */
-    uint8_t techs[40], config[16];
+    uint8_t techs[40], config[16], seen[38]; /* seen: a bit a monster, those met */
     MmCardFile file[3]; /* as mm_game.c last read them */
     int last_file;
 } MmData;
@@ -45,8 +45,8 @@ const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_FILES };
-enum { MMT_CAP = 192 };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_FILES };
+enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */
 #define MMT_CHAR 0x1000000u
@@ -56,6 +56,7 @@ enum { MMT_CAP = 192 };
 /* String s of a file in the game's language, the names the player gave put in: the last eight stay readable at once. */
 const uint32_t *mm_text(int file, int s);
 const uint32_t *mm_words(const char *utf8); /* the same for the port's own words, as they are */
+uint32_t mm_letter(uint32_t c);             /* a character's */
 const uint32_t *mm_char_name(int c);
 const uint32_t *mm_file_name(int file, int c); /* as the file calls them */
 const uint32_t *mm_item_name(int item);

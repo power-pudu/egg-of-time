@@ -35,7 +35,6 @@ enum {
     MM_HAND = 0x310, MM_BOSS = 0x311,
     MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330,
     MM_ENTRY = 0x340 /* + the main menu's entry (its page number) */,
-    MM_BEAST = 0x400 /* + the monster */,
 };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
@@ -65,6 +64,10 @@ float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times 
 float mmd_art_at(int art, int frame, float cx, float cy);
 /* The part of it from (sx, sy), w x h. */
 void mmd_art_part(int art, int frame, float x, float y, float sx, float sy, float w, float h);
+/* The Bestiary's picture of its entry k, 120 x 167: the last one asked for is kept. */
+enum { MM_BEASTS = 246 };
+void mmd_beast(int k, float x, float y);
+int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */
 void mmd_tint(uint32_t color, float dim); /* the pictures' colour after this (0xffffff, 1: their own) */
 
 /* Text: codes (mm_data.h), 10 units tall. Past max_w (0: any) its spaces, then its letters, are narrowed. Returns the

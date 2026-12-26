@@ -15,7 +15,7 @@ typedef struct GfxTiles { const uint8_t *data; uint32_t size, offset; int bpp8; 
 /* A tile placed in an image: its bytes at `off` in the sheet, drawn at (x, y), flipped, in palette row `row`. */
 typedef struct GfxPlace { uint32_t off; int x, y, bpp8, hflip, vflip, row; } GfxPlace;
 /* An image as its tiles, in drawing order (later ones on top). */
-typedef struct GfxLayout { int w, h, bpp8, count; GfxPlace *tiles; } GfxLayout;
+typedef struct GfxLayout { int w, h, bpp8, count; GfxPlace *tiles; int x, y; } GfxLayout; /* x, y: a cell's corner from its origin */
 
 uint32_t gfx_le16(const uint8_t *p);
 uint32_t gfx_le32(const uint8_t *p);
@@ -24,6 +24,8 @@ uint32_t gfx_le32(const uint8_t *p);
 int gfx_list_files(void);
 const GfxFile *gfx_file(int i);
 const GfxFile *gfx_find(const char *path);
+/* ARM9 overlay n's code as the ROM's file has it, unpacked (for SDL_free; NULL: none). */
+uint8_t *gfx_overlay(uint32_t n, uint32_t *size);
 int gfx_ends_with(const char *s, const char *end);
 
 GfxBlob gfx_open(const GfxFile *f);

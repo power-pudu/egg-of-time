@@ -30,7 +30,7 @@
 #define CODE_NONE 0x3eu /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -134,6 +134,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     d.number = rt_r8(MENU_NUMBER), d.forced = !rt_r8(MENU_NUMBER + 1);
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
     for (uint32_t i = 0; i < sizeof d.config; i++) d.config[i] = (uint8_t)rt_r8(STATE + 0x880 + i);
+    for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
     d.design = d.config[1] & 7, d.language = (int)rt_language();
     if (!location_strings(d.location, &d.era, &d.area)) d.era = d.area = -1;
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
@@ -187,6 +188,8 @@ const uint32_t *mm_words(const char *s) {
     t[n] = MMT_END;
     return t;
 }
+
+uint32_t mm_letter(uint32_t c) { return letter_of(c); }
 
 /* The name the player gave character k: Shift-JIS, its Latin letters full-width in the USA and European games. */
 static int codes_of(const uint8_t *s, uint32_t *t, int cap) {

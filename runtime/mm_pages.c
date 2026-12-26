@@ -25,7 +25,7 @@ const uint32_t *title_text(int p) {
     static const uint8_t of[] = {30, 31, 32, 33, 34, 35, 36, 37, 37};
     return T(of[p]);
 }
-static const uint32_t *line_text(int p) {
+const uint32_t *ui_line(int p) {
     static const uint8_t of[] = {30, 144, 145, 146, 152, 147, 148, 150, 150};
     return mm_after_colon(T(of[p]));
 }
@@ -370,7 +370,7 @@ static void main_draw(void) {
     mmd_cursor(mx - (std ? 15 : 15), 36 + (float)cur * 32 + 8);
 
     int off = entries[cur] == MM_SAVE && !D->can_save;
-    ui_foot_usual(off ? T(T_NO_SAVE) : line_text(entries[cur]), off);
+    ui_foot_usual(off ? T(T_NO_SAVE) : ui_line(entries[cur]), off);
 }
 
 /* ---- the pages ---- */
@@ -379,6 +379,7 @@ static const Page main_page = {NULL, main_key, main_draw, NULL};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page,
+    [MM_BESTIARY] = &bestiary_page,
 };
 
 /* To page p, or out (-1): back to the main menu from a page it opened, else to the game. */

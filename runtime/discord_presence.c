@@ -108,21 +108,14 @@ static int open_text(Text *t, const char *path) {
 
 /* Overlay 12's per-location table, from the ROM. */
 static int read_table(void) {
-    const uint8_t *rom = rt_rom.data;
-    uint32_t ovt = le32(rom + 0x50), ovt_size = le32(rom + 0x54), fat = le32(rom + 0x48), e = ovt + 32 * 12;
-    if (ovt_size < 32 * 13 || (uint64_t)e + 32 > rt_rom.size) return 0;
-    uint32_t file = le32(rom + e + 24), packed = le32(rom + e + 28);
-    if ((uint64_t)fat + 8ull * file + 8 > rt_rom.size) return 0;
-    uint32_t start = le32(rom + fat + 8 * file), end = le32(rom + fat + 8 * file + 4), size = end - start;
-    if (end < start || end > rt_rom.size) return 0;
-    uint8_t *ov = packed >> 24 & 1 ? blz_decompress(rom + start, size, &size) : NULL;
-    const uint8_t *code = ov ? ov : packed >> 24 & 1 ? NULL : rom + start;
+    uint32_t size = 0;
+    uint8_t *code = gfx_overlay(12, &size);
     int ok = 0;
     for (uint32_t o = 0; code && !ok && o + sizeof names.table <= size; o += 2)
         if (!memcmp(code + o, TABLE_START, sizeof TABLE_START)) memcpy(names.table, code + o, sizeof names.table), ok = 1;
     for (uint32_t o = 0; code && o + sizeof names.chapters <= size; o++)
         if (!memcmp(code + o, CHAPTERS_START, sizeof CHAPTERS_START)) { memcpy(names.chapters, code + o, sizeof names.chapters); break; }
-    SDL_free(ov);
+    SDL_free(code);
     return ok;
 }
 

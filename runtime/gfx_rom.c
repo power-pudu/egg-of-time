@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "blz.h"
 #include "gfx_rom.h"
 #include "rt.h"
 
@@ -92,6 +93,21 @@ const GfxFile *gfx_find(const char *path) {
         if (!strcmp(files[i].path, path)) return &files[i];
     }
     return NULL;
+}
+
+uint8_t *gfx_overlay(uint32_t n, uint32_t *size) {
+    const uint8_t *rom = rt_rom.data;
+    uint32_t ovt = le32(rom + 0x50), ovt_size = le32(rom + 0x54), fat = le32(rom + 0x48), e = ovt + 32 * n;
+    if (ovt_size < 32 * (n + 1) || (uint64_t)e + 32 > rt_rom.size) return NULL;
+    uint32_t file = le32(rom + e + 24), packed = le32(rom + e + 28);
+    if ((uint64_t)fat + 8ull * file + 8 > rt_rom.size) return NULL;
+    uint32_t start = le32(rom + fat + 8 * file), end = le32(rom + fat + 8 * file + 4);
+    if (end < start || end > rt_rom.size) return NULL;
+    *size = end - start;
+    if (packed >> 24 & 1) return blz_decompress(rom + start, *size, size);
+    uint8_t *code = SDL_malloc(*size + 1);
+    if (code) memcpy(code, rom + start, *size);
+    return code;
 }
 
 int gfx_ends_with(const char *s, const char *end) {
@@ -318,7 +334,7 @@ int gfx_sheet_layout(const GfxTiles *t, GfxLayout *l) {
     int tile_bytes = t->bpp8 ? 64 : 32, count = (int)(t->size / (uint32_t)tile_bytes);
     if (!count) return 0;
     int w = SDL_min(count, 16), cap = count;
-    *l = (GfxLayout){w * 8, (count + w - 1) / w * 8, t->bpp8, 0, malloc((size_t)count * sizeof *l->tiles)};
+    *l = (GfxLayout){w * 8, (count + w - 1) / w * 8, t->bpp8, 0, malloc((size_t)count * sizeof *l->tiles), 0, 0};
     for (int i = 0; i < count; i++) *place_at(l, &cap) = (GfxPlace){(uint32_t)(i * tile_bytes), i % w * 8, i / w * 8, t->bpp8, 0, 0, 0};
     return 1;
 }
@@ -365,7 +381,7 @@ int gfx_cell_layout(const GfxBlob *b, uint32_t c, GfxLayout *l) {
         bpp8 |= o.bpp8;
     }
     if (x0 >= x1 || x1 - x0 > CELL_MAX || y1 - y0 > CELL_MAX) return 0;
-    *l = (GfxLayout){x1 - x0, y1 - y0, bpp8, 0, NULL};
+    *l = (GfxLayout){x1 - x0, y1 - y0, bpp8, 0, NULL, x0, y0};
     for (uint32_t k = n; k-- > 0;) { /* the first entry is drawn on top, as on the DS */
         Obj o;
         if (!read_obj(d + at + k * 6, &o)) continue;
@@ -389,7 +405,7 @@ int gfx_screen_layout(const GfxBlob *b, int bpp8, GfxLayout *l) {
     int w = d[8], h = d[9], cap = w * h;
     uint32_t entry = d[6] & 1 ? 1 : 2;
     if (!w || !h || (uint64_t)w * h * entry > b->size - 12) return 0;
-    *l = (GfxLayout){w * 8, h * 8, bpp8, 0, malloc((size_t)cap * sizeof *l->tiles)};
+    *l = (GfxLayout){w * 8, h * 8, bpp8, 0, malloc((size_t)cap * sizeof *l->tiles), 0, 0};
     int tile_bytes = bpp8 ? 64 : 32;
     for (int i = 0; i < w * h; i++) {
         uint32_t v = entry == 2 ? le16(d + 12 + i * 2) : d[12 + i], tile = entry == 2 ? v & 0x3ff : v;

@@ -13,7 +13,7 @@ typedef struct Page {
     void (*draw)(void);
     void (*done)(int ok); /* the last request's answer; the state is the new one */
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page, save_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
@@ -40,6 +40,7 @@ int ui_flashing(void);
 
 const uint32_t *T(int s);    /* menu.msg's */
 const uint32_t *title_text(int page);
+const uint32_t *ui_line(int page); /* what the main menu says of it */
 float ui_top(const uint32_t *title); /* the bar above, with the title; the x after it. Not in the page (mmd_page(0)) */
 float ui_separator(float x);
 void ui_members(int c);      /* the bar above's right end: L, the members' faces, c's lit, R */
