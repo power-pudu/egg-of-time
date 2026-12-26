@@ -43,6 +43,15 @@ void gfxfont_view_scale(int scale);
  * characters or it cannot fit. Game thread. */
 int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, int right, const char *text, int x, int y, int colour);
 
+/* The letters as the font mods have the game draw them, for text matched on its screens or drawn as its own (game_list.c).
+ * Game thread. Glyph g of the big font (small: the small one): its pixel values (0-3), GFXFONT_DRAWN_W a row, and its
+ * advance; NULL: as in the ROM (no font mod, or Mods off). */
+#define GFXFONT_DRAWN_W 16
+const uint8_t *gfxfont_drawn(int small, int g, int *adv);
+/* Changes when the letters do (Mods, the font's size, the screens' scale); 0 without a font mod. Once a frame, before
+ * gfxfont_drawn, which gives the letters as of the last call. */
+uint32_t gfxfont_stamp(void);
+
 /* HD tiles of letters, numbered from GFXFONT_TILES (gfxmod_find, gfxmod_tile). Game thread, but for gfxfont_tile's
  * pixels, which stay readable. */
 #define GFXFONT_TILES 0x400000u

@@ -20,11 +20,14 @@ typedef struct GameList {
     int16_t counts[GL_MAX];
     /* found from the game's buttons (gl_match) */
     int look, tried; /* the Window Design and language they were found in; how often it was tried */
+    uint32_t letters; /* the letters they were found with (gfxfont_stamp) */
     int matched, src, dx, dy, delta, count_rx, count_dy, count_wide, has_lit_rim;
     uint32_t colour[4];
     uint32_t steel[GL_MAX_W * GL_PITCH], lit_rim[GL_MAX_W * GL_PITCH];
 } GameList;
 
+/* The chosen frame's colour (it glows): no Window Design's button edge has it. */
+int gl_teal(uint32_t p);
 /* The row (0 to shown - 1) whose button the game frames in colour (the chosen one), -1 if none or more than one. */
 int gl_lit_row(const GameList *l, const uint32_t *bottom);
 /* The bottom screen's band of row k. */
@@ -43,7 +46,8 @@ void gl_draw(const GameList *l, uint32_t *main, int off, int cur);
 
 /* String s's glyphs (at most 48), in the language the game runs in; their count (0: none, or not read). */
 int gl_text_glyphs(const char *msg, int fs, int s, int *g);
-/* The glyphs of ASCII text (digits, "???") from the font's ASCII table; their count, 0 if it lacks one. */
+/* The glyphs of ASCII text (digits, "???") from the font's ASCII table (the small system.msg, digits alone: its wide
+ * ones); their count, 0 if it lacks one. */
 int gl_text_number(const char *msg, int fs, const char *digits, int *g);
 int gl_text_width(const char *msg, int fs, const int *g, int n);
 int gl_text_height(const char *msg, int fs);

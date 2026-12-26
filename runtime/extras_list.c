@@ -65,9 +65,11 @@
 
 #include "dispatch.h"
 #include "game_list.h"
+#include "gfx_font.h"
 #include "recomp.h"
 #include "rt.h"
 #include "single_screen.h"
+#include "ui_text.h"
 
 #define TH_ORDER 0x021410acu     /* ov009: u32 by row, the movie */
 #define TH_COUNT 0x19ccu         /* the scene's: u16, the movies listed */
@@ -124,6 +126,7 @@ static struct {
     Page p;
     int first_y, shown;                       /* the page's bands: the first one's row, how many shown */
     int on, fs, tfs, ny, nx, ty, tcx2, found; /* found: the fonts and places, from rows the game shows */
+    uint32_t letters;                         /* the letters found with (gfxfont_stamp) */
     int cut;                                  /* columns left out of the middle of the titles' buttons */
     int have[STATES];                         /* the steel and colours of rows in that state, kept */
     uint32_t steel[STATES][XL_W * GL_PITCH];
@@ -147,11 +150,15 @@ static struct {
 
 static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(bits + (uint32_t)(i >> 3)) >> (i & 7) & 1); }
 
-/* Glyphs g into the band-sized mask from (x, y), within columns x0..x0 + w - 1 of the band, their values + add. */
-static void put_in(const Page *p, int fs, const int *g, int n, int x, int y, int x0, int w, int add, uint8_t *mask) {
+/* The text file whose fonts the rows' numbers are in: the page's, or the small font's wide digits (the Japanese
+ * game's), in system.msg (the pages' files are in the big font's folder alone). */
+static const char *number_msg(const Page *p, int fs) { return fs ? "system.msg" : p->msg; }
+
+/* msg's glyphs g into the band-sized mask from (x, y), within columns x0..x0 + w - 1 of the band, their values + add. */
+static void put_in(const char *msg, int fs, const int *g, int n, int x, int y, int x0, int w, int add, uint8_t *mask) {
     static uint8_t t[XL_W * GL_PITCH];
     memset(t, 0, (size_t)w * GL_PITCH);
-    gl_text_put(p->msg, fs, g, n, x, y, t, w, GL_PITCH);
+    gl_text_put(msg, fs, g, n, x, y, t, w, GL_PITCH);
     for (int r = 0; r < GL_PITCH; r++)
         for (int c = 0; c < w; c++)
             if (t[r * w + c]) mask[r * XL_W + x0 + c] = (uint8_t)(t[r * w + c] + add);
@@ -175,6 +182,15 @@ static int cell_at(const Page *p, int x) {
     return x >= cell_x(p, k) && x < cell_x(p, k) + cell_w(p) && k < FACE_CELLS ? k : -1;
 }
 
+/* Row i's title in font tfs, or "???": in Japanese the big font's full-width ones, which its ASCII table lacks. */
+static int title_glyphs(const Page *p, int i, int tfs, int *g) {
+    enum { WIDE_QUESTION = 71 };
+    if (p->open[i]) return gl_text_glyphs(p->msg, tfs, p->string[i], g);
+    if (tfs || !RT_JAPAN || rt_language() != LANGUAGE_ID_JAPANESE) return gl_text_number(p->msg, tfs, "???", g);
+    g[0] = g[1] = g[2] = WIDE_QUESTION;
+    return 3;
+}
+
 /* Row i's number and title (or "???") as pixel values into a band-sized mask, at the places given: the number
  * centred on half-column nx of its cell from row ny ("116", its ones narrow, a column right of "001"), the title
  * centred on half-column tcx2 of its button from row ty (an odd tcx2: an odd width's spare column to the left; the
@@ -184,12 +200,12 @@ static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int 
     char num[8];
     memset(mask, 0, XL_W * GL_PITCH);
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
-    if (p->kind != XL_ATLAS && (n = gl_text_number(p->msg, fs, num, g)) > 0)
-        put_in(p, fs, g, n, (nx - gl_text_width(p->msg, fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
-    n = p->open[i] ? gl_text_glyphs(p->msg, tfs, p->string[i], g) : gl_text_number(p->msg, tfs, "???", g);
+    if (p->kind != XL_ATLAS && (n = gl_text_number(number_msg(p, fs), fs, num, g)) > 0)
+        put_in(number_msg(p, fs), fs, g, n, (nx - gl_text_width(number_msg(p, fs), fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
+    n = title_glyphs(p, i, tfs, g);
     if (!p->open[i] && p->kind == XL_DOJO) tcx2 = TITLE_W; /* without faces, its "???" on the whole button */
     int tx = LEFT_ALIGNED(p->kind) ? tcx2 : (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1;
-    if (n > 0) put_in(p, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask);
+    if (n > 0) put_in(p->msg, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask);
     for (int k = 0; k < FACE_CELLS && cell_key(p, i, k) >= 0; k++) /* a cell by picture */
         for (int y = FACE_Y; y < FACE_Y + FACE; y++)
             memset(&mask[y * XL_W + cell_x(p, k)], IN_FACE, (size_t)cell_w(p));
@@ -236,7 +252,7 @@ static int match(const uint32_t *bottom) {
     for (int k = 0; k < X.shown && X.p.top + k < X.p.count; k++) rows[n] = k, state[n] = state_of(&X.p, X.p.top + k), n++;
     int best = X.p.kind == XL_ATLAS; /* no numbers there */
     for (int fs = 0; fs < 2 && X.p.kind != XL_ATLAS; fs++) {
-        int h = gl_text_height(X.p.msg, fs);
+        int h = gl_text_height(number_msg(&X.p, fs), fs);
         if (!h) continue;
         for (int ny = GL_GAP; ny + h <= GL_GAP + GL_BUTTON_H; ny++)
             for (int nx = 16; nx < 2 * NUM_W - 8; nx++) {
@@ -283,7 +299,8 @@ static void keep_states(const uint32_t *bottom) {
         memcpy(X.colour[s], want[0], sizeof X.colour[s]);
         /* The steel never from 2 pixels round any letter of ours: the game's letters there can be others than ours
          * (a row it is drawing anew, or a frame behind ours, its number placed otherwise) and would stay behind every
-         * card; there the steel beside, from the left (the button's face is plain round its letters). */
+         * card; there the steel beside, from the left (the button's face is plain round its letters), or from above
+         * where the letters start by the button's edge (the Japanese numbers: left of them, the chosen one's frame). */
         static uint8_t near[XL_W * GL_PITCH];
         memset(near, 0, sizeof near);
         for (int k = 0; k < n; k++)
@@ -296,13 +313,15 @@ static void keep_states(const uint32_t *bottom) {
                             if (y + dy >= 0 && y + dy < GL_PITCH && x + dx >= 0 && x + dx < XL_W) near[(y + dy) * XL_W + x + dx] = 1;
                 }
         for (int y = 0; y < GL_PITCH; y++)
-            for (int x = 0; x < XL_W; x++) {
+            for (int x = 0, start = 0; x < XL_W; x++) { /* start: where the letters' run began */
                 int i = y * XL_W + x, got = 0;
+                if (near[i] && (!x || !near[i - 1])) start = x;
                 for (int k = 0; k < n && !got && !near[i]; k++)
                     if (!masks[k][i]) X.steel[s][i] = band(bottom, rows[k])[y * 256 + x], got = 1;
                 if (!got) /* by letters: the steel beside (in a picture's cell, on this state's button, the plain
                            * steel) */
                     X.steel[s][i] = s != PLAIN && X.have[PLAIN] && masks[0][i] == IN_FACE ? X.steel[PLAIN][i]
+                                  : near[i] && start <= GL_EDGE && y ? X.steel[s][i - XL_W]
                                   : x ? X.steel[s][i - 1] : 0;
             }
         X.have[s] = 1;
@@ -333,11 +352,11 @@ static int saturated(uint32_t p) {
     return SDL_max(r, SDL_max(g, b)) - SDL_min(r, SDL_min(g, b)) >= 60;
 }
 
-/* The game shows its rows as read: the chosen one framed in colour (its left edge), the others not; none framed
+/* The game shows its rows as read: the chosen one framed in teal (its left edge), the others not; none framed
  * while a track plays. */
 static int rows_as_read(const uint32_t *bottom) {
     for (int k = 0; k < X.shown && X.p.top + k < X.p.count; k++)
-        if (saturated(band(bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256]) != (!X.p.off && X.p.top + k == X.p.cur))
+        if (gl_teal(band(bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256]) != (!X.p.off && X.p.top + k == X.p.cur))
             return 0;
     return 1;
 }
@@ -412,7 +431,7 @@ static int cut_for(const Page *p) {
         return 0;
     int g[48], wmax = 0;
     for (int i = 0; i < p->count; i++) {
-        int n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
+        int n = title_glyphs(p, i, X.tfs, g);
         if (n > 0) wmax = SDL_max(wmax, gl_text_width(p->msg, X.tfs, g, n));
     }
     if (p->kind == XL_BESTIARY) return XL_W - BEAST_CARD_W; /* its cards drawn apart (beast_row) */
@@ -431,7 +450,9 @@ int xl_frame(int kind, uint32_t obj, const uint32_t *bottom, int x0, int y0, int
         xl_leave();
         return 0;
     }
-    if (X.p.kind != p.kind || X.p.msg != p.msg) X.found = 0, memset(X.have, 0, sizeof X.have);
+    uint32_t letters = gfxfont_stamp();
+    if (X.p.kind != p.kind || X.p.msg != p.msg || X.letters != letters) X.found = 0, memset(X.have, 0, sizeof X.have);
+    X.letters = letters;
     X.first_y = X_SHOWN(kind) == 4 ? 38 : 14, X.shown = X_SHOWN(kind);
     X.p = p, X.l.count = p.count, X.l.mx = x0, X.l.my0 = y0, X.l.my1 = y1;
     X.l.first_y = X.first_y, X.l.shown = X.shown;
@@ -462,9 +483,10 @@ static void beast_mask(int i, uint8_t *mask) {
     char num[8];
     memset(mask, 0, W * GL_PITCH);
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
-    if ((n = gl_text_number(p->msg, X.fs, num, g)) > 0)
-        gl_text_put(p->msg, X.fs, g, n, (X.nx - gl_text_width(p->msg, X.fs, g, n)) >> 1, X.ny, mask, W, GL_PITCH);
-    n = p->open[i] ? gl_text_glyphs(p->msg, X.tfs, p->string[i], g) : gl_text_number(p->msg, X.tfs, "???", g);
+    const char *nm = number_msg(p, X.fs);
+    if ((n = gl_text_number(nm, X.fs, num, g)) > 0)
+        gl_text_put(nm, X.fs, g, n, (X.nx - gl_text_width(nm, X.fs, g, n)) >> 1, X.ny, mask, W, GL_PITCH);
+    n = title_glyphs(p, i, X.tfs, g);
     if (n <= 0) return;
     int x0 = BEAST_ICON_X + 4, x1 = W - BEAST_END - 2 - (p->icon[i] >= 0 ? BEAST_ICON_W + BEAST_BADGE_R : 0);
     static uint8_t t[W * GL_PITCH];

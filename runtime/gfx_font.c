@@ -592,6 +592,15 @@ static void compose(const Rec *r, int scale) {
 
 /* ---- the game's calls ---- */
 
+/* Font f's glyphs to be built anew if its size or the screens' scale changed. */
+static void refresh(Font *f) {
+    uint32_t key = (uint32_t)SDL_lroundf(letter_px(f) * 64) << 8 | (uint32_t)font_scale(f);
+    if (f->key == key) return;
+    f->key = key;
+    f->gen++;
+    recs_clear(); /* the tiles' records refer to glyphs as they were */
+}
+
 /* The font whose file in RAM is at `data` (by its height and glyph count), its glyphs built for the current size
  * and screens' scale. */
 static Font *font_at(uint32_t data) {
@@ -600,14 +609,31 @@ static Font *font_at(uint32_t data) {
     for (int i = 0; i < font_count; i++) {
         Font *f = &fonts[i];
         if (f->height != height || f->count != count) continue;
-        uint32_t key = (uint32_t)SDL_lroundf(letter_px(f) * 64) << 8 | (uint32_t)font_scale(f);
         f->data = data; /* the game may hold more than one copy of a font: the same file */
-        if (f->key != key) {
-            f->key = key;
-            f->gen++;
-            recs_clear(); /* the tiles' records refer to glyphs as they were */
-        }
+        refresh(f);
         return f;
+    }
+    return NULL;
+}
+
+uint32_t gfxfont_stamp(void) {
+    if (!display_setting_get(SET_MODS) && !SDL_GetAtomicInt(&extras_on)) return 0;
+    uint32_t stamp = 0;
+    for (int i = 0; i < font_count; i++) refresh(&fonts[i]), stamp += fonts[i].gen;
+    return stamp;
+}
+
+const uint8_t *gfxfont_drawn(int small, int g, int *adv) {
+    if (!display_setting_get(SET_MODS) && !SDL_GetAtomicInt(&extras_on)) return NULL;
+    for (int i = 0; i < font_count; i++) {
+        Font *f = &fonts[i];
+        if (f->small != small || g < 0 || g >= f->count) continue;
+        if (!f->gen) refresh(f);
+        /* a letter of the ROM's is read from the game's copy of the font, known once the game has drawn with it */
+        if (!f->data && !(f->ttf && f->chars[g] && stbtt_FindGlyphIndex(&f->info, (int)f->chars[g]))) return NULL;
+        const Glyph *gl = glyph(f, g);
+        *adv = gl->adv;
+        return gl->native[0];
     }
     return NULL;
 }

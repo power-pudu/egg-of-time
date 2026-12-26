@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "gfx_font.h"
 #include "gfx_rom.h"
 #include "rt.h"
 #include "ui_text.h"
@@ -35,7 +36,7 @@ typedef struct Source {
     GfxFont font;
     const uint8_t *msg;
     uint32_t msg_size;
-    int slots, strings, ok;
+    int slots, strings, ok, small; /* small: the small folder's font */
 } Source;
 static const char *const SOURCES[SOURCE_COUNT][2] = {{"msg/big/msgcmn.fnt", "msg/big/item.msg"},
                                                      {"msg/small/msgcmn.fnt", "msg/small/sfc_item.msg"}};
@@ -47,7 +48,7 @@ static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (ui
 static int open_source(Source *o, const char *font, const char *msg) {
     const GfxFile *ff = gfx_find(font), *mf = gfx_find(msg);
     if (!ff || !mf) return 0;
-    o->font_blob = gfx_open(ff);
+    o->font_blob = gfx_open(ff), o->small = strstr(font, "/small/") != NULL;
     const uint8_t *m = rt_rom.data + mf->offset; /* a text file: as it is */
     if (!gfx_read_font(&o->font_blob, &o->font) || mf->size < 16 || memcmp(m, "\0\0\0\0TEXT", 8)) return 0;
     o->msg = m, o->msg_size = mf->size, o->slots = m[8], o->strings = m[9] | m[10] << 8 | m[11] << 16;
@@ -134,11 +135,26 @@ static int number_glyphs(const Source *o, int v, int *g) {
 
 static int item_string(uint16_t id) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)(id >> 12)) + (id & 0xFFF); }
 
+/* Glyph g as the game draws it: a font mod's letter, else the ROM's; 0 if the font lacks it. */
+typedef struct Letter { const uint8_t *drawn, *rom; int adv, w; } Letter;
+static int letter(const Source *o, int g, Letter *l) {
+    l->rom = gfx_font_glyph(&o->font, g);
+    if (!l->rom) return 0;
+    l->adv = l->rom[0], l->w = l->rom[1] * 8 / o->font.bpp;
+    l->drawn = gfxfont_drawn(o->small, g, &l->adv);
+    if (l->drawn) l->w = GFXFONT_DRAWN_W;
+    return 1;
+}
+
+static int letter_px(const Source *o, const Letter *l, int x, int y) {
+    return l->drawn ? l->drawn[y * GFXFONT_DRAWN_W + x] : gfx_font_px(&o->font, l->rom, x, y);
+}
+
 static int width_of(const Source *o, const int *g, int n) {
     int w = 0;
     for (int k = 0; k < n; k++) {
-        const uint8_t *r = gfx_font_glyph(&o->font, g[k]);
-        if (r) w += r[0];
+        Letter l;
+        if (letter(o, g[k], &l)) w += l.adv;
     }
     return w;
 }
@@ -146,15 +162,15 @@ static int width_of(const Source *o, const int *g, int n) {
 /* Glyphs g drawn as pixel values (0-3) into a band-sized mask (width w) from (x, y), inside the button's edge. */
 static void glyphs_mask(const Source *o, const int *g, int n, int x, int y0, int w, uint8_t *mask) {
     for (int k = 0; k < n; k++) {
-        const uint8_t *r = gfx_font_glyph(&o->font, g[k]);
-        if (!r) continue;
+        Letter l;
+        if (!letter(o, g[k], &l)) continue;
         for (int y = 0; y < o->font.height; y++)
-            for (int gx = 0; gx < r[1] * 8 / o->font.bpp; gx++) {
-                int v = gfx_font_px(&o->font, r, gx, y), px = x + gx, py = y0 + y;
+            for (int gx = 0; gx < l.w; gx++) {
+                int v = letter_px(o, &l, gx, y), px = x + gx, py = y0 + y;
                 if (v && px >= GL_EDGE && px < w - GL_EDGE && py >= GL_GAP + GL_EDGE && py < GL_GAP + GL_BUTTON_H - GL_EDGE)
                     mask[py * w + px] = (uint8_t)v;
             }
-        x += r[0];
+        x += l.adv;
     }
 }
 
@@ -188,7 +204,7 @@ const uint32_t *gl_band(const GameList *l, const uint32_t *bottom, int k) {
 }
 
 /* The chosen frame's teal (it glows up to 0xb5efef): no Window Design's button edge is. */
-static int teal(uint32_t p) {
+int gl_teal(uint32_t p) {
     int r = p & 0xFF, g = p >> 8 & 0xFF, b = p >> 16 & 0xFF;
     return g >= r + 40 && b >= r + 40;
 }
@@ -196,7 +212,7 @@ static int teal(uint32_t p) {
 int gl_lit_row(const GameList *l, const uint32_t *bottom) {
     int lit = -1;
     for (int k = 0; k < l->shown; k++) {
-        if (!teal(gl_band(l, bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256])) continue;
+        if (!gl_teal(gl_band(l, bottom, k)[(GL_GAP + GL_BUTTON_H / 2) * 256])) continue;
         if (lit >= 0) return -1;
         lit = k;
     }
@@ -281,7 +297,8 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
 
 void gl_match(GameList *l, const uint32_t *bottom, int top, int lit) {
     int look = 1 + ((rt_r8(WINDOW_DESIGN) & 7) | rt_language() << 3);
-    if (l->look != look) l->look = look, l->matched = l->tried = 0;
+    uint32_t letters = gfxfont_stamp();
+    if (l->look != look || l->letters != letters) l->look = look, l->letters = letters, l->matched = l->tried = 0;
     if (!l->matched && l->tried < 3) l->tried++, match(l, bottom, top, lit);
 }
 
@@ -346,7 +363,11 @@ int gl_text_glyphs(const char *msg, int fs, int s, int *g) {
 
 int gl_text_number(const char *msg, int fs, const char *digits, int *g) {
     const Source *o = text_source(msg, fs);
-    int n = 0;
+    int n = 0, wide[GLYPHS];
+    if (o && fs && !SDL_strcmp(msg, "system.msg") && name_glyphs(o, 0, wide) == 10) { /* its string 0: the wide digits */
+        for (; digits[n] && n < GLYPHS; n++) g[n] = wide[digits[n] - '0'];
+        return n;
+    }
     for (; o && digits[n] && n < GLYPHS; n++)
         if ((g[n] = ascii_glyph(o, (uint8_t)digits[n])) < 0) return 0;
     return o ? n : 0;
@@ -365,14 +386,14 @@ int gl_text_height(const char *msg, int fs) {
 void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h) {
     const Source *o = text_source(msg, fs);
     for (int k = 0; o && k < n; k++) {
-        const uint8_t *r = gfx_font_glyph(&o->font, g[k]);
-        if (!r) continue;
+        Letter l;
+        if (!letter(o, g[k], &l)) continue;
         for (int gy = 0; gy < o->font.height; gy++)
-            for (int gx = 0; gx < r[1] * 8 / o->font.bpp; gx++) {
-                int v = gfx_font_px(&o->font, r, gx, gy), px = x + gx, py = y + gy;
+            for (int gx = 0; gx < l.w; gx++) {
+                int v = letter_px(o, &l, gx, gy), px = x + gx, py = y + gy;
                 if (v && px >= 0 && px < w && py >= 0 && py < h) mask[py * w + px] = (uint8_t)v;
             }
-        x += r[0];
+        x += l.adv;
     }
 }
 
