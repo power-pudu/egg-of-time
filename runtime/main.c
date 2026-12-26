@@ -1,4 +1,7 @@
 /* Host entry point: SDL3 window, input and presentation; the game runs on its own thread. */
+#ifndef _WIN32
+#define _GNU_SOURCE   /* fileno */
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
