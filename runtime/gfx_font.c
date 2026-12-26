@@ -433,6 +433,41 @@ static Glyph *glyph(Font *f, int g) {
     return gl;
 }
 
+/* Glyph g of the big font for the modern menus (gfx_font.h): made anew from the ROM's font rom or the font mod's files,
+ * which do not change while the game runs, so any thread may ask while the game draws its own. */
+int gfxfont_menu_glyph(const GfxFont *rom, int g, uint32_t c, int scale, uint8_t *px, int *adv) {
+    static const char big[] = "msg/big/msgcmn.fnt";
+    const Font *f = NULL;
+    for (int i = 0; i < font_count && !f; i++) if (!strcmp(fonts[i].path, big)) f = &fonts[i];
+    if (f && g >= f->count) f = NULL;
+    int w = GLYPH_W * scale, rows = rom->height * scale, mods = display_setting_get(SET_MODS);
+    memset(px, 0, (size_t)w * (size_t)rows);
+    if (f && g >= 0 && f->chars[g]) c = f->chars[g];
+    int gi = f && f->ttf && c && mods ? stbtt_FindGlyphIndex(&f->info, (int)c) : 0;
+    if (gi) return *adv = ttf_glyph(f, &f->info, f->ascent, f->descent, gi, scale, px), 1;
+    const uint8_t *rec = g >= 0 ? gfx_font_glyph(rom, g) : NULL;
+    if (!rec) return 0;
+    *adv = rec[0];
+    int png = f && f->png && mods;
+    for (int y = 0; y < rows; y++) {
+        for (int x = 0; x < w; x++) {
+            uint8_t v = (uint8_t)(x / scale < rec[1] * 4 ? gfx_font_px(rom, rec, x / scale, y / scale) : 0);
+            if (png && x < f->cell_w * scale) {
+                int sx = g % GFX_FONT_COLUMNS * f->cell_w * f->png_scale + x * f->png_scale / scale;
+                int sy = g / GFX_FONT_COLUMNS * f->height * f->png_scale + y * f->png_scale / scale;
+                v = f->png[(size_t)sy * f->png_w + sx];
+            }
+            px[y * w + x] = v;
+        }
+    }
+    return 1;
+}
+int gfxfont_menu_hd(void) {
+    if (!display_setting_get(SET_MODS)) return 0;
+    for (int i = 0; i < font_count; i++) if (!fonts[i].small && (fonts[i].ttf || fonts[i].png)) return 1;
+    return 0;
+}
+
 /* ---- the HD tiles ---- */
 
 #define FT_SLOTS 4096

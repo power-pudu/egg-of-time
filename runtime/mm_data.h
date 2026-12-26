@@ -1,0 +1,52 @@
+/* What the modern menus know of the game: a copy of its state, taken by the game thread while it waits in the menu
+ * (mm_data.c), and its text files' strings. The host thread reads only these copies. */
+#pragma once
+
+#include <stdint.h>
+
+#include "gfx_rom.h"
+#include "recomp.h"
+
+enum MmStat { MM_ATTACK, MM_DEFENSE, MM_MDEFENSE, MM_STRENGTH, MM_MAGIC, MM_STAMINA, MM_SPEED, MM_ACCURACY, MM_EVASION, MM_STATS };
+enum { MM_CHARACTERS = 7, MM_BAG = 347, MM_NOBODY = 0x80 };
+/* An item's id: its kind in the high nibble. A member's gear: by kind. */
+enum { MM_WEAPON, MM_ARMOR, MM_HELM, MM_ACCESSORY, MM_CONSUMABLE, MM_KEY_ITEM, MM_KINDS };
+#define MM_KIND(item) ((item) >> 12)
+
+typedef struct MmChar {
+    int level, hp, hp_max, mp, mp_max, exp, exp_next, tp_next;
+    int stat[MM_STATS];
+    uint16_t gear[4]; /* by kind */
+} MmChar;
+typedef struct MmData {
+    MmChar ch[MM_CHARACTERS];
+    int place[9];     /* the character in each place (0 to 2 the party), -1 nobody */
+    int members;      /* how many there are */
+    struct { uint16_t item; uint8_t count; } bag[MM_BAG];
+    int gold, seconds, location, can_save, number, forced; /* number: the menu the game asked for; forced: a story's party change */
+    int design, language, era, area; /* era: a string of the menu's texts, area: of the map's; -1 none */
+    uint8_t techs[40], config[16];
+} MmData;
+
+/* Game thread. */
+void mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
+/* Host thread. */
+const MmData *mm_data(void); /* the latest copy, the same until the next call */
+const GfxFont *mm_font(void);
+
+/* The game's text files. */
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_FILES };
+enum { MMT_CAP = 192 };
+/* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
+ * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */
+#define MMT_CHAR 0x1000000u
+#define MMT_BREAK 0x2000000u
+#define MMT_CODE 0x4000000u /* + another control code */
+#define MMT_END 0xffffffffu
+/* String s of a file in the game's language, the names the player gave put in: the last eight stay readable at once. */
+const uint32_t *mm_text(int file, int s);
+const uint32_t *mm_words(const char *utf8); /* the same for the port's own words, as they are */
+const uint32_t *mm_char_name(int c);
+const uint32_t *mm_item_name(int item);
+const uint32_t *mm_item_line(int item);     /* the footer's */
+const uint32_t *mm_after_colon(const uint32_t *t); /* "Equipment: Change..." from "Change" */

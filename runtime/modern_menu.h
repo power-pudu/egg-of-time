@@ -14,8 +14,7 @@ enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, 
 typedef enum {
     MM_REQ_NONE,
     MM_REQ_CLOSE,    /* back to the game */
-    MM_REQ_OLD_PAGE, /* a: the DS menu's page, until it is left */
-    MM_REQ_SOUND     /* a: the menu sound (0 cursor, 1 refused) */
+    MM_REQ_OLD_PAGE  /* a: the DS menu's page, until it is left */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
@@ -24,6 +23,8 @@ int mm_is_open(void); /* any thread: a modern page has the window, the DS screen
 uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_result(int *value);         /* 1 once, when the last request is done */
+enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED };
+void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren);   /* the page, over the whole window */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);

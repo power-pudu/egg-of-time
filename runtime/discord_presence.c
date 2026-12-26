@@ -133,6 +133,14 @@ static void load_names(void) {
     names.ok = 1;
 }
 
+int location_strings(int location, int *era, int *area) {
+    if (!names.tried) load_names();
+    if (!names.ok || location < 0 || location >= LOCATIONS) return 0;
+    int e = names.table[2 * location], a = names.table[2 * location + 1];
+    *era = e == 0xff ? -1 : e, *area = a == 0xff ? -1 : a;
+    return 1;
+}
+
 /* Appends s to out (cap bytes, NUL-terminated). */
 static void put(char *out, size_t cap, const char *s) {
     size_t n = strlen(out);

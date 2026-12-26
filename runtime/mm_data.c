@@ -1,0 +1,236 @@
+/* The modern menus' copy of the game's state and texts (mm_data.h).
+ *
+ * The game's state is at 0x02072088: character c's record of 0x60 bytes at +0x88c + 0x60 c, the bag's 347 pairs of an
+ * item and how many at +0xb2c, the techs learned at +0x109f (a byte a character, from its top bit; the dual ones'
+ * and the triple ones' after), the gold at +0x1174, the seconds played at +0x117c, the settings at +0x880 (Window Design:
+ * the second's low three bits). Who is in each place is asked of the game (0x0202a834). */
+#include "mm_data.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "discord_presence.h"
+#include "rt.h"
+#include "steam_text.h"
+#include "ui_text.h"
+
+#define STATE GAME_ADDR(0x02072088u, 0x020720a8u)
+#define PLACE GAME_ADDR(0x0202a834u, 0x0202a830u)
+#define CAN_SAVE GAME_ADDR(0x0203f3acu, 0x0203f3dcu)
+#define PLAY_TIME GAME_ADDR(0x0202c95cu, 0x0202c958u) /* brings the seconds up to now */
+#define NAMES GAME_ADDR(0x02073150u, 0x02073170u)     /* 16 bytes each: the names the player gave */
+#define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu)
+#define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
+#define NAME_CODE GAME_ADDR(0x177u, 0x5e6u)           /* + k: name k in a text */
+#define CODE_BREAK 0x11u
+#define CODE_NONE 0x3eu /* the item names' icon */
+
+static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
+                                             "ex_mon", "ex_monspot", "ex_montec"};
+typedef struct Texts {
+    uint8_t *file[MMT_FILES];
+    uint32_t size[MMT_FILES];
+    int language;
+    char served[16];
+} Texts;
+
+static SDL_Mutex *lock;
+static MmData fresh, shown;    /* fresh: written by the game thread, under the lock */
+static uint8_t fresh_names[8][16], names[8][16];
+static Texts *fresh_texts, *texts; /* the first until the host has taken it */
+static int has_fresh, loaded_language = -1;
+static char loaded_served[16];
+static GfxBlob font_blob;
+static GfxFont font;
+
+/* ---- game thread ---- */
+
+static void load_texts(void) {
+    int language = (int)rt_language();
+    if (language == loaded_language && !strcmp(loaded_served, st_served())) return;
+    loaded_language = language;
+    SDL_strlcpy(loaded_served, st_served(), sizeof loaded_served);
+    Texts *t = calloc(1, sizeof *t);
+    if (!t) return;
+    t->language = language;
+    for (int i = 0; i < MMT_FILES; i++) {
+        char path[48];
+        SDL_snprintf(path, sizeof path, "msg/big/%s.msg", FILES[i]);
+        uint32_t size = 0;
+        const uint8_t *b = st_file_bytes(path, &size);
+        if (!b || size < 16 || memcmp(b, "\0\0\0\0TEXT", 8) || !(t->file[i] = malloc(size))) continue;
+        memcpy(t->file[i], b, size), t->size[i] = size;
+    }
+    SDL_LockMutex(lock);
+    Texts *old = fresh_texts;
+    fresh_texts = t;
+    SDL_UnlockMutex(lock);
+    if (old) {
+        for (int i = 0; i < MMT_FILES; i++) free(old->file[i]);
+        free(old);
+    }
+}
+
+void mm_snapshot(CPU *cpu) {
+    if (!lock) {
+        lock = SDL_CreateMutex();
+        if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
+        const GfxFile *f = gfx_find("msg/big/msgcmn.fnt");
+        if (f) font_blob = gfx_open(f), gfx_read_font(&font_blob, &font);
+    }
+    load_texts();
+    MmData d = {0};
+    rt_call_game(cpu, PLAY_TIME, STATE, 0, 0);
+    d.can_save = rt_call_game(cpu, CAN_SAVE, 0, 0, 0) != 0;
+    for (int c = 0; c < MM_CHARACTERS; c++) {
+        uint32_t r = STATE + 0x88c + 0x60u * (uint32_t)c;
+        MmChar *m = &d.ch[c];
+        m->hp = (int)rt_r16(r + 0x8), m->hp_max = (int)rt_r16(r + 0xa), m->mp = (int)rt_r16(r + 0xc), m->mp_max = (int)rt_r16(r + 0xe);
+        m->level = rt_r8(r + 0x19), m->exp = (int)rt_r32(r + 0x1c), m->exp_next = (int)rt_r16(r + 0x3a), m->tp_next = (int)rt_r16(r + 0x3c);
+        for (int k = 0; k < 4; k++) m->gear[k] = (uint16_t)rt_r16(r + 0x32 + 2u * (uint32_t)k);
+        static const uint8_t at[MM_STATS] = {0x4b, 0x4c, 0x4a, 0x44, 0x47, 0x45, 0x46, 0x48, 0x49};
+        for (int s = 0; s < MM_STATS; s++) m->stat[s] = rt_r8(r + at[s]);
+    }
+    for (int i = 0; i < 9; i++) {
+        uint32_t c = rt_call_game(cpu, PLACE, STATE, (uint32_t)i, 0) & 0xff;
+        d.place[i] = c < MM_CHARACTERS ? (int)c : -1;
+        d.members += c < MM_CHARACTERS;
+    }
+    for (int i = 0; i < MM_BAG; i++) {
+        uint32_t e = STATE + 0xb2c + 4u * (uint32_t)i;
+        d.bag[i].item = (uint16_t)rt_r16(e), d.bag[i].count = rt_r8(e + 2);
+    }
+    d.gold = (int)rt_r32(STATE + 0x1174), d.seconds = (int)rt_r32(STATE + 0x117c), d.location = (int)rt_r16(STATE + 0x18);
+    d.number = rt_r8(MENU_NUMBER), d.forced = !rt_r8(MENU_NUMBER + 1);
+    for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
+    for (uint32_t i = 0; i < sizeof d.config; i++) d.config[i] = (uint8_t)rt_r8(STATE + 0x880 + i);
+    d.design = d.config[1] & 7, d.language = (int)rt_language();
+    if (!location_strings(d.location, &d.era, &d.area)) d.era = d.area = -1;
+    SDL_LockMutex(lock);
+    fresh = d, has_fresh = 1;
+    for (uint32_t i = 0; i < 128; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
+    SDL_UnlockMutex(lock);
+}
+
+/* ---- host thread ---- */
+
+const MmData *mm_data(void) {
+    if (!lock) return &shown;
+    SDL_LockMutex(lock);
+    if (has_fresh) shown = fresh, memcpy(names, fresh_names, sizeof names), has_fresh = 0;
+    Texts *old = fresh_texts ? texts : NULL;
+    if (fresh_texts) texts = fresh_texts, fresh_texts = NULL;
+    SDL_UnlockMutex(lock);
+    if (old) {
+        for (int i = 0; i < MMT_FILES; i++) free(old->file[i]);
+        free(old);
+    }
+    return &shown;
+}
+
+const GfxFont *mm_font(void) { return &font; }
+
+/* The buffers mm_text and mm_words hand out in turn. */
+static uint32_t *buffer(void) {
+    static uint32_t ring[8][MMT_CAP + 1];
+    static int at;
+    return ring[at++ & 7];
+}
+
+static uint32_t letter_of(uint32_t c) {
+    if (c < 128) {
+        uint32_t g = gfx_le16(font.data + 12 + 2 * c);
+        if (g < (uint32_t)font.count) return g;
+    }
+    /* the USA and European font's French letters */
+    static const struct { uint16_t c, g; } more[] = {{0xe9, 25}, {0xe8, 59}, {0xea, 64}, {0xe2, 74}, {0xf4, 79}, {0xc2, 95}, {0xb0, 103}};
+    for (size_t i = 0; !RT_JAPAN && i < SDL_arraysize(more); i++) if (more[i].c == c) return more[i].g;
+    return MMT_CHAR + c;
+}
+
+const uint32_t *mm_words(const char *s) {
+    uint32_t *t = buffer();
+    int n = 0;
+    for (uint32_t c; font.data && n < MMT_CAP && (c = SDL_StepUTF8(&s, NULL)) != 0;) t[n++] = c == '\n' ? MMT_BREAK : letter_of(c);
+    t[n] = MMT_END;
+    return t;
+}
+
+/* The name the player gave character k: Shift-JIS, its Latin letters full-width in the USA and European games. */
+static int name_codes(int k, uint32_t *t, int cap) {
+    char utf8[64] = "", *u;
+    const uint8_t *s = names[k];
+    int n = 0, len = 0;
+    while (len < 16 && s[len]) len++;
+    char sj[17] = "";
+    memcpy(sj, s, (size_t)len);
+    int latin = 1;
+    for (int i = 0; i < len && n < cap;) { /* the usual case, without a converter */
+        uint32_t c = s[i++];
+        if (c >= 0x80 && i < len) {
+            uint32_t w = c << 8 | s[i++];
+            c = w == 0x8140 ? ' ' : w >= 0x824f && w <= 0x8258 ? '0' + (w - 0x824f) : w >= 0x8260 && w <= 0x8279 ? 'A' + (w - 0x8260)
+                : w >= 0x8281 && w <= 0x829a ? 'a' + (w - 0x8281) : 0;
+        }
+        if (!c || c >= 0x80) { latin = 0; break; }
+        t[n++] = letter_of(c);
+    }
+    if (latin) return n;
+    n = 0;
+    u = SDL_iconv_string("UTF-8", "SHIFT_JIS", sj, (size_t)len + 1);
+    if (u) SDL_strlcpy(utf8, u, sizeof utf8), SDL_free(u);
+    const char *p = utf8;
+    for (uint32_t c; n < cap && (c = SDL_StepUTF8(&p, NULL)) != 0;) t[n++] = letter_of(c);
+    return n;
+}
+
+const uint32_t *mm_text(int file, int s) {
+    static const uint32_t none[] = {MMT_END};
+    if (!texts || !texts->file[file]) return none;
+    const uint8_t *m = texts->file[file];
+    uint32_t size = texts->size[file], slots = m[8], strings = m[9] | (uint32_t)m[10] << 8 | (uint32_t)m[11] << 16;
+    if (s < 0 || (uint32_t)s >= strings || !slots || 16 + 4ull * slots * strings > size) return none;
+    uint32_t slot = slots < 4 ? slots > 1 && texts->language == LANGUAGE_ID_ENGLISH : texts->language == LANGUAGE_ID_FRENCH ? 3 : 1;
+    uint32_t i = (uint32_t)s * slots + slot, a = gfx_le32(m + 16 + 4 * i), b = i + 1 < slots * strings ? gfx_le32(m + 20 + 4 * i) : size;
+    if (a > b || b > size) return none;
+    uint32_t *t = buffer();
+    int n = 0;
+    for (uint32_t p = a; p < b && n < MMT_CAP;) { /* UTF-8 over the font's glyph numbers; the last byte ends it */
+        uint32_t c = m[p];
+        if (c < 0x80 || c >= 0xF0) p++;
+        else if (c < 0xE0 && p + 1 < b) c = (c & 0x1F) << 6 | (m[p + 1] & 0x3F), p += 2;
+        else if (p + 2 < b) c = (c & 0x0F) << 12 | (uint32_t)(m[p + 1] & 0x3F) << 6 | (m[p + 2] & 0x3F), p += 3;
+        else p++;
+        if (p >= b) break;
+        if (c == CODE_NONE) continue;
+        if (c == CODE_BREAK) t[n++] = MMT_BREAK;
+        else if (c >= NAME_CODE && c < NAME_CODE + 8) n += name_codes((int)(c - NAME_CODE), t + n, MMT_CAP - n);
+        else if (c >= 0xE000 && c <= 0xEFFF) t[n++] = MMT_CHAR + (c - 0xE000); /* a letter past the font's (gfx_font.h) */
+        else if (c >= 0x1000) t[n++] = MMT_CHAR + c;
+        else t[n++] = c < (uint32_t)font.count ? c : MMT_CODE + c;
+    }
+    t[n] = MMT_END;
+    return t;
+}
+
+const uint32_t *mm_char_name(int c) {
+    uint32_t *t = buffer();
+    t[name_codes(c, t, MMT_CAP)] = MMT_END;
+    return t;
+}
+
+static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)MM_KIND(item)) + (item & 0xfff); }
+const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
+const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
+
+const uint32_t *mm_after_colon(const uint32_t *t) {
+    uint32_t colon = letter_of(':'), wide = letter_of(0xff1a), space = letter_of(' ');
+    for (const uint32_t *p = t; *p != MMT_END; p++) {
+        if (*p != colon && *p != wide) continue;
+        for (p++; *p == space; p++) {}
+        return *p == MMT_END ? t : p;
+    }
+    return t;
+}

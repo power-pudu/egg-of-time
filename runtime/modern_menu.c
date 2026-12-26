@@ -3,6 +3,9 @@
 
 #include "display.h"
 #include "dispatch.h"
+#include "mm_data.h"
+#include "mm_draw.h"
+#include "mm_pages.h"
 #include "rt.h"
 #include "video.h"
 
@@ -11,7 +14,7 @@
 #define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; from 0xb: name entry, shops, ages */
 
-static SDL_AtomicInt is_open;
+static SDL_AtomicInt is_open, sound_asked; /* sound_asked: 1 + a sound */
 static SDL_Mutex *lock; /* the request and its result */
 static MmReq asked;
 static int answered, answer;
@@ -74,6 +77,7 @@ void rt_ct_menu_door(CPU *cpu) {
     if (!lock) lock = SDL_CreateMutex();
     Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
     mm_reset();
+    mm_snapshot(cpu);
     int lines = video_lines_drawn();
     rt_log("menu: page %d, overlays 12 and 18 resident %d %d", number, rt_overlay_resident(12), rt_overlay_resident(18));
     SDL_SetAtomicInt(&is_open, 1);
@@ -93,11 +97,13 @@ void rt_ct_menu_door(CPU *cpu) {
             SDL_SetAtomicInt(&is_open, 0);
             old_menu(cpu, &entry, r.a);
             rt_w8(MENU_NUMBER, (uint8_t)number);
-            SDL_SetAtomicInt(&is_open, 1);
+            mm_snapshot(cpu);
             done(1);
+            SDL_SetAtomicInt(&is_open, 1);
             break;
-        case MM_REQ_SOUND: rt_call_game(cpu, SOUND_EFFECT, (uint32_t)r.a, 0, 0), done(1); break;
         }
+        int sound = SDL_SetAtomicInt(&sound_asked, 0);
+        if (sound) rt_call_game(cpu, SOUND_EFFECT, (uint32_t)sound - 1, 0, 0);
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
@@ -127,19 +133,41 @@ int mm_result(int *value) {
     return got;
 }
 
+void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
+
 uint32_t mm_input(uint32_t keys) {
+    static uint32_t repeat_key, repeat_at;
     int open = mm_is_open();
-    if (open != seen_open) seen_open = open, held = keys;
+    if (open != seen_open) {
+        seen_open = open, held = keys;
+        if (open) mm_pages_open();
+    }
     held &= keys;
     keys &= ~held;
-    uint32_t pressed = keys & ~prev_keys;
+    uint32_t pressed = keys & ~prev_keys, now = (uint32_t)SDL_GetTicks();
     prev_keys = keys;
     if (!open) return keys;
-    if (pressed & KEY_B) mm_request((MmReq){MM_REQ_CLOSE, 0, 0, 0});
+    /* a direction held: again after a third of a second, then every 70 ms */
+    const uint32_t ways = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT;
+    if (pressed & ways) repeat_key = pressed & ways, repeat_at = now + 330;
+    uint32_t again = keys & repeat_key;
+    if (!again) repeat_key = 0;
+    else if ((int32_t)(now - repeat_at) >= 0) pressed |= again, repeat_at = now + 70;
+    mm_pages_frame(pressed);
     return 0;
 }
 
 void mm_draw(SDL_Renderer *ren) {
-    SDL_SetRenderDrawColor(ren, 60, 60, 66, 255);
-    SDL_RenderClear(ren);
+    static uint64_t total;
+    static int frames;
+    uint64_t t = SDL_GetPerformanceCounter();
+    const MmData *d = mm_data();
+    if (!mmd_begin(ren, d->design)) return;
+    mm_pages_draw(d);
+    mmd_end();
+    total += SDL_GetPerformanceCounter() - t;
+    if (++frames == 240) {
+        if (SDL_getenv("EGG_LOG_FPS")) rt_log("menu: %d quads, %.3f ms a frame", mmd_quads(), (double)total * 1000 / (double)SDL_GetPerformanceFrequency() / frames);
+        total = 0, frames = 0;
+    }
 }

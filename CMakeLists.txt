@@ -160,6 +160,9 @@ set(RUNTIME_SOURCES
     runtime/local_achievements.c
     runtime/system_menu.c
     runtime/modern_menu.c
+    runtime/mm_data.c
+    runtime/mm_draw.c
+    runtime/mm_pages.c
     runtime/selftest.c
     runtime/shader.c
     runtime/shader_glsl.c

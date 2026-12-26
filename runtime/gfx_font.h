@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "gfx_mod.h"
+#include "gfx_rom.h"
 #include "recomp.h"
 
 /* At start, from gfxmod_load (host thread, before the game runs): */
@@ -53,6 +54,12 @@ uint32_t gfxfont_art(int small, int g);
 /* Changes when the letters do (Mods, the font's size, the screens' scale); 0 without a font mod. Once a frame, before
  * gfxfont_drawn, which gives the letters as of the last call. */
 uint32_t gfxfont_stamp(void);
+
+/* For the modern menus, any thread: glyph g of the ROM's big font (-1: only character c, 0 when not known) as the font
+ * mods have it, `scale` pixels to one, into px (16 * scale a row, the font's height * scale rows; values 0-3); 0 if there
+ * is none. gfxfont_menu_hd: a font mod draws it finer than the ROM's pixels. */
+int gfxfont_menu_glyph(const GfxFont *rom, int g, uint32_t c, int scale, uint8_t *px, int *adv);
+int gfxfont_menu_hd(void);
 
 /* HD tiles of letters, numbered from GFXFONT_TILES (gfxmod_find, gfxmod_tile). Game thread, but for gfxfont_tile's
  * pixels, which stay readable. */

@@ -1,0 +1,688 @@
+/* The modern menus' drawing (mm_draw.h).
+ *
+ * One texture holds what has been needed so far, each picture put in it the first time it is drawn: the game's own
+ * pictures and letters read from the ROM at their own size (the letters of a font mod at the window's), our shapes
+ * (mm_art.inc) at the window's. A page is a list of quads over it, handed over in one call. The texture's pixels are
+ * premultiplied, so its scaling mixes no black into the edges. When it is full it is emptied, and the next frame puts
+ * back what that frame draws. */
+#include "mm_draw.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gfx_font.h"
+#include "gfx_rom.h"
+#include "ui_font.h"
+#include "ui_text.h"
+
+#include "mm_art.inc"
+
+#define ATLAS 2048
+#define QUADS 4096
+#define SLOTS 4096 /* a power of two */
+#define PI 3.14159265f
+
+MmStage mmd;
+MmLook mml;
+
+typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; } Sprite;
+static Sprite slots[SLOTS];
+static int used, pen_x, pen_y, pen_h, full;
+static SDL_Texture *atlas;
+static SDL_Renderer *renderer;
+static float made_scale;
+static int made_design = -1;
+
+static SDL_Vertex vertices[QUADS * 4];
+static int indices[QUADS * 6], quads, last_quads;
+
+static float base_x, base_y, alpha = 1, clip_x0, clip_y0, clip_x1, clip_y1, tint_dim = 1;
+static uint32_t tint = MM_WHITE;
+static float hand_x, hand_y;
+static int hand_known;
+static uint32_t hand_ms;
+
+/* ---- pixels ---- */
+
+typedef struct Image { int w, h; uint32_t *px; } Image; /* R, G, B, A bytes, premultiplied */
+
+static uint32_t pack(uint32_t rgb, float a) {
+    a = SDL_clamp(a, 0.0f, 1.0f);
+    uint32_t r = (uint32_t)((float)(rgb >> 16 & 255) * a + 0.5f), g = (uint32_t)((float)(rgb >> 8 & 255) * a + 0.5f), b = (uint32_t)((float)(rgb & 255) * a + 0.5f);
+    return r | g << 8 | b << 16 | (uint32_t)(a * 255 + 0.5f) << 24;
+}
+static void over(uint32_t *d, uint32_t rgb, float a) {
+    if (a <= 0) return;
+    uint32_t s = pack(rgb, a), o = *d, r = 0;
+    for (int k = 0; k < 32; k += 8) r |= SDL_min((s >> k & 255) + (uint32_t)((float)(o >> k & 255) * (1 - a) + 0.5f), 255u) << k;
+    *d = r;
+}
+static int image(Image *m, int w, int h) {
+    *m = (Image){w, h, calloc((size_t)w * (size_t)h, 4)};
+    return m->px != NULL;
+}
+
+/* How far (x, y) is outside a shape of mm_art.inc's contours (negative: inside), in its units. */
+static float distance(const int16_t *shape, float x, float y) {
+    float best = 1e18f;
+    int in = 0;
+    for (const int16_t *p = shape; *p; p += 1 + 2 * p[0]) {
+        int n = p[0];
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            float ax = p[1 + 2 * j], ay = p[2 + 2 * j], bx = p[1 + 2 * i], by = p[2 + 2 * i], dx = bx - ax, dy = by - ay;
+            float l = dx * dx + dy * dy, t = l > 0 ? SDL_clamp(((x - ax) * dx + (y - ay) * dy) / l, 0.0f, 1.0f) : 0;
+            float ex = x - ax - t * dx, ey = y - ay - t * dy;
+            best = SDL_min(best, ex * ex + ey * ey);
+            if ((ay > y) != (by > y) && x < ax + (y - ay) / dy * dx) in = !in;
+        }
+    }
+    best = sqrtf(best);
+    return in ? -best : best;
+}
+
+/* A shape drawn with its (0, 0) at pixel (ox, oy), k pixels to its unit; line: a line around it, that many pixels wide. */
+static void shape(Image *m, const int16_t *s, float ox, float oy, float k, uint32_t fill, float a, uint32_t line_color, float line) {
+    for (int y = 0; y < m->h; y++) {
+        for (int x = 0; x < m->w; x++) {
+            float d = distance(s, ((float)x + 0.5f - ox) / k, ((float)y + 0.5f - oy) / k) * k;
+            if (d > line / 2 + 1) continue;
+            uint32_t *p = &m->px[y * m->w + x];
+            over(p, fill, a * SDL_clamp(0.5f - d, 0.0f, 1.0f));
+            if (line > 0) over(p, line_color, SDL_clamp(line / 2 + 0.5f - fabsf(d), 0.0f, 1.0f));
+        }
+    }
+}
+
+/* A wheel of `teeth` teeth: radius r where they start, t their height, w0 and w1 how much of its pitch a tooth takes at
+ * its foot and its tip, `holes` round holes of radius o, q from the middle; k pixels to a unit. One tooth is measured, the
+ * point turned to it. */
+static int wheel(Image *m, int teeth, float r, float t, float w0, float w1, int holes, float o, float q, float k, uint32_t fill, float line) {
+    int size = (int)ceilf((r + t + line) * k) * 2 + 2;
+    if (!image(m, size, size)) return 0;
+    float a = PI / (float)teeth, c = (float)size / 2;
+    int16_t wedge[1 + 14 + 1] = {7, 0, 0};
+    const float at[6][2] = {{-2 + w0, r}, {-w0, r}, {-w1, r + t}, {w1, r + t}, {w0, r}, {2 - w0, r}};
+    for (int i = 0; i < 6; i++) wedge[3 + 2 * i] = (int16_t)lroundf(at[i][1] * cosf(at[i][0] * a) * 100), wedge[4 + 2 * i] = (int16_t)lroundf(at[i][1] * sinf(at[i][0] * a) * 100);
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float px = ((float)x + 0.5f - c) / k, py = ((float)y + 0.5f - c) / k, l = sqrtf(px * px + py * py), d;
+            if (l > r + t + line) continue;
+            float g = atan2f(py, px), h = g - 2 * PI / (float)holes * (floorf(g / (2 * PI / (float)holes)) + 0.5f);
+            if (l < r * 0.94f) d = l - r;
+            else g -= 2 * a * roundf(g / (2 * a)), d = distance(wedge, l * cosf(g) * 100, l * sinf(g) * 100) / 100;
+            float hx = l * cosf(h) - q, hy = l * sinf(h);
+            d = SDL_max(d, o - sqrtf(hx * hx + hy * hy)) * k;
+            uint32_t *p = &m->px[y * size + x];
+            over(p, fill, SDL_clamp(0.5f - d, 0.0f, 1.0f));
+            over(p, mml.side, SDL_clamp(line * k / 2 + 0.5f - fabsf(d), 0.0f, 1.0f));
+        }
+    }
+    return 1;
+}
+
+/* ---- the game's pictures ---- */
+
+static uint32_t rgb_of(SDL_Color c) { return (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b; }
+
+/* A file kept open while the pictures of one are asked for in turn. */
+static GfxBlob *open_kept(int which, const char *path) {
+    static struct { char path[64]; GfxBlob b; } kept[2];
+    if (strcmp(kept[which].path, path)) {
+        gfx_close(&kept[which].b);
+        SDL_strlcpy(kept[which].path, path, sizeof kept[which].path);
+        const GfxFile *f = gfx_find(path);
+        if (f) kept[which].b = gfx_open(f);
+    }
+    return &kept[which].b;
+}
+
+/* Cell `cell` of the sheet at `path` (without its ending), in the colours of `palette` from row `row` on. */
+static int cell_image(Image *m, const char *path, const char *palette, int cell, int row) {
+    char name[64];
+    SDL_snprintf(name, sizeof name, "%s.NCGR", path);
+    GfxBlob *cg = open_kept(0, name);
+    SDL_snprintf(name, sizeof name, "%s.NCER", path);
+    GfxBlob *ce = open_kept(1, name);
+    const GfxFile *pf = gfx_find(palette);
+    GfxTiles t;
+    GfxPalette pal;
+    GfxLayout l;
+    if (!cg->data || !ce->data || !pf || !gfx_read_tiles(cg, &t) || !gfx_read_palette(pf, &pal) || !gfx_cell_layout(ce, (uint32_t)cell, &l)) return 0;
+    uint8_t *px = calloc((size_t)l.w, (size_t)l.h);
+    int ok = px && image(m, l.w, l.h);
+    if (ok) {
+        gfx_draw(&l, &t, px);
+        for (int i = 0; i < l.w * l.h; i++) if (px[i]) m->px[i] = pack(rgb_of(pal.c[(px[i] + 16 * row) & 255]), 1);
+    }
+    free(px);
+    free(l.tiles);
+    return ok;
+}
+
+/* Without the clear lines around what is drawn: some cells are wider than their picture. */
+static int trim(Image *m) {
+    int x0 = m->w, y0 = m->h, x1 = 0, y1 = 0;
+    for (int i = 0; i < m->w * m->h; i++) if (m->px[i]) x0 = SDL_min(x0, i % m->w), x1 = SDL_max(x1, i % m->w + 1), y0 = SDL_min(y0, i / m->w), y1 = i / m->w + 1;
+    for (int y = y0; y < y1; y++) memmove(m->px + (y - y0) * (x1 - x0), m->px + y * m->w + x0, (size_t)(x1 - x0) * 4);
+    if (x1 > x0) m->w = x1 - x0, m->h = y1 - y0;
+    return 1;
+}
+
+/* A walking character's picture, its feet in the middle of a 32 x 36 one's bottom. */
+static int walk_image(Image *m, int c, int frame) {
+    static const uint8_t first[] = {4, 10, 10, 4, 10, 11, 4}; /* of the six that walk to the front */
+    char path[32], palette[40];
+    SDL_snprintf(path, sizeof path, "Chara/Chara_%04d", c), SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", c);
+    Image a;
+    if (!cell_image(&a, path, palette, first[c] + frame, 0)) return 0;
+    int x0 = a.w, x1 = 0, y1 = 0; /* what of it is drawn */
+    for (int i = 0; i < a.w * a.h; i++) if (a.px[i]) x0 = SDL_min(x0, i % a.w), x1 = SDL_max(x1, i % a.w + 1), y1 = i / a.w + 1;
+    int ok = image(m, 32, 36);
+    for (int y = 0; ok && y < 36; y++)
+        for (int x = 0; x < 32; x++) {
+            int sx = x - (32 - (x1 - x0)) / 2 + x0, sy = y - 36 + y1;
+            if (sx >= x0 && sx < x1 && sy >= 0 && sy < y1) m->px[y * 32 + x] = a.px[sy * a.w + sx];
+        }
+    free(a.px);
+    return ok;
+}
+
+/* A character's portrait: the Theater's illustration, cut out of its white paper by our outline: the paper's share is
+ * taken out of the pixels it shows through. */
+static int body_image(Image *m, int c) {
+    static const uint8_t *const outlines[] = {outline_0, outline_1, outline_2, outline_3, outline_4, outline_5, outline_6};
+    static const uint8_t middle[] = {137, 135, 136, 140, 127, 126, 128}, top[] = {0, 6, 1, 20, 16, 4, 1};
+    char name[64];
+    SDL_snprintf(name, sizeof name, "menu/Extra/illust/%03d_ncg.bin", c);
+    const GfxFile *gf = gfx_find(name), *sf = gfx_find("menu/Extra/illust/bg_pct_illust_nsc.bin");
+    SDL_snprintf(name, sizeof name, "menu/Extra/illust/%03d_ncl.bin", c);
+    const GfxFile *pf = gfx_find(name);
+    if (!gf || !sf || !pf) return 0;
+    GfxBlob g = gfx_open(gf), s = gfx_open(sf);
+    GfxTiles t;
+    GfxPalette pal;
+    GfxLayout l = {0};
+    uint8_t *px = NULL;
+    int ok = gfx_read_tiles(&g, &t) && gfx_read_palette(pf, &pal) && gfx_screen_layout(&s, t.bpp8, &l) && (px = calloc((size_t)l.w, (size_t)l.h)) != NULL
+             && image(m, 120, 172);
+    if (ok) {
+        gfx_draw(&l, &t, px);
+        const uint8_t *o = outlines[c];
+        int left = 0, a = 0;
+        for (int i = 0; i < 120 * 172; i++) {
+            if (!left) left = (*o >> 4) + 1, a = *o++ & 15;
+            left--;
+            int x = middle[c] - 60 + i % 120, y = top[c] + i / 120;
+            if (!a || x >= l.w || y >= l.h) continue;
+            SDL_Color p = pal.c[px[y * l.w + x]];
+            int v[3] = {p.r, p.g, p.b};
+            for (int k = 0; k < 3; k++) v[k] = SDL_max(255 - (255 - v[k]) * 15 / a, 0);
+            m->px[i] = pack((uint32_t)(v[0] << 16 | v[1] << 8 | v[2]), (float)a / 15);
+        }
+    }
+    free(px), free(l.tiles);
+    gfx_close(&g), gfx_close(&s);
+    return ok;
+}
+
+/* ---- our pictures ---- */
+
+/* W white, o grey, d dark; each gets a black line around. By MmStat, then the star. */
+static const char *const small_art[] = {
+    NULL, NULL,
+    "WWWWWWWWW|WWWWdWWWW|WWWdddWWW|WdddddddW|WWWdddWWW|WWWWdWWWW|.WWWWWWW.|..WWWWW..|....W....",
+    ".........|.W.....W.|WW.....WW|WW.....WW|WWWWWWWWW|WW.....WW|WW.....WW|.W.....W.|.........",
+    "....W....|...WW....|...WWW...|.W.WWWW..|WWWWWWWW.|WWWWoWWWW|WWWooWWWW|.WWoooWW.|..WWWWW..",
+    ".........|.WW...WW.|WWWW.WWWW|WWWWWWWoW|WWWWWWWoW|.WWWWWoW.|..WWWWW..|...WWW...|....W....",
+    "...WWWW..|...oooo..|WW.WWWW..|...WWWW..|WW.WWWWW.|...WWWWWW|WW.WWWWWW|...oooooo|.........",
+    "....W....|..WWWWW..|.WW.W.WW.|.W.....W.|WWW.W.WWW|.W.....W.|.WW.W.WW.|..WWWWW..|....W....",
+    "....oo.WW|....oo.WW|..oooWWW.|.oooWWWW.|o.oW.WW.W|..oo.WW..|.oooWWWW.|.o..W..W.|oo.WW..WW",
+    ".........|....W....|....W....|.WWWWWWW.|..WWWWW..|..WWWWW..|..WW.WW..|.........|.........",
+};
+static int small_image(Image *m, const char *s) {
+    if (!s || !image(m, 11, 11)) return 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < 81; i++) {
+            char c = s[i / 9 * 10 + i % 9];
+            if (c == '.') continue;
+            uint32_t *p = &m->px[(i / 9 + 1) * 11 + i % 9 + 1];
+            if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : 0x181c22, 1);
+            else for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) p[y * 11 + x] = 0xff000000u;
+        }
+    return 1;
+}
+
+/* A menu entry's icon, 15 units, with its shadow a unit right and down. */
+static int entry_image(Image *m, int page) {
+    static const int16_t *const icons[] = {NULL, icon_equipment, icon_inventory, icon_techs, icon_bestiary, icon_settings, icon_party, icon_save};
+    int size = (int)ceilf(16 * made_scale);
+    float k = made_scale * 15 / 2400;
+    if (page < 1 || page > 7 || !image(m, size, size)) return 0;
+    for (int shadow = 1; shadow >= 0; shadow--) {
+        float o = shadow ? made_scale : 0;
+        uint32_t c = shadow ? 0 : 0xffffff;
+        if (page == 6) shape(m, icon_party_sides, o, o, k, c, 0.6f, 0, 0);
+        shape(m, icons[page], o, o, k, c, 1, 0, 0);
+    }
+    return 1;
+}
+
+/* The clockwork's: two small wheels, the big one, the hands. Its drawing is 0.53 / 3 units to a unit of its own. */
+#define CLOCK_K (0.53f / 3)
+enum { CLOCK_SMALL, CLOCK_SMALLER, CLOCK_BIG, CLOCK_HOUR, CLOCK_MINUTE, CLOCK_HUB };
+static int clock_image(Image *m, int part) {
+    float k = CLOCK_K * made_scale;
+    if (part <= CLOCK_SMALLER) {
+        int n = part == CLOCK_SMALL ? 24 : 16;
+        float r = (float)n * 3.5f;
+        return wheel(m, n, r - 4, 8, 0.6f, 0.3f, 5, r * 0.17f, r * 0.58f, k, mml.cog2, 3);
+    }
+    if (part == CLOCK_BIG) return wheel(m, 24, 196, 24, 0.56f, 0.46f, 6, 44, 122, k, mml.cog3, 3);
+    static const int16_t *const hour[] = {hand_hour_outer0, hand_hour_outer1, hand_hour_outer2, hand_hour_outer3, hand_hour_outer4, hand_hour_inner0, hand_hour_inner1, hand_hour_inner2};
+    static const int16_t *const minute[] = {hand_minute_outer0, hand_minute_outer1, hand_minute_outer2, hand_minute_outer3, hand_minute_outer4, hand_minute_inner0, hand_minute_inner1, hand_minute_inner2};
+    static const int16_t hub[] = {16, 2600, 0, 2402, 995, 1838, 1838, 995, 2402, 0, 2600, -995, 2402, -1838, 1838, -2402, 995, -2600, 0, -2402, -995, -1838, -1838, -995, -2402, 0, -2600, 995, -2402, 1838, -1838, 2402, -995, 0};
+    int half = part == CLOCK_HUB ? 30 : 64, up = part == CLOCK_HUB ? 30 : 220; /* its middle is the picture's: turned about it */
+    if (!image(m, (int)ceilf((float)half * 2 * k), (int)ceilf((float)up * 2 * k))) return 0;
+    float cx = (float)m->w / 2, cy = (float)m->h / 2;
+    if (part == CLOCK_HUB) {
+        shape(m, hub, cx, cy, k / 100, mml.hand, 1, mml.side, 3 * k);
+        shape(m, hub, cx, cy, k / 260, mml.side, 1, 0, 0);
+        return 1;
+    }
+    for (int i = 0; i < 8; i++) shape(m, (part == CLOCK_HOUR ? hour : minute)[i], cx, cy, k / 100, i < 5 ? mml.hand : mml.side, 1, mml.side, i < 5 ? 3 * k : 0);
+    return 1;
+}
+
+static int stripes_image(Image *m) {
+    if (!image(m, 4, 256)) return 0;
+    for (int i = 0; i < 4 * 256; i++) m->px[i] = i / 4 & 1 ? 0 : pack(0, 0.2f);
+    return 1;
+}
+
+static int art_image(Image *m, int art, int frame, float *unit) {
+    static const char icons[] = "menu/obj/icon", elements[] = "menu/obj/atricon";
+    int c = art & 15;
+    *unit = 1;
+    if (art >= MM_FACE && art < MM_FACE + 7) return cell_image(m, "menu/obj/face", "menu/obj/face.NCLR", c, c);
+    if (art >= MM_SMALL && art < MM_SMALL + 7) return cell_image(m, "menu/obj/chricon", "menu/obj/chara_00.NCLR", c, c);
+    if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
+    if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
+    if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
+    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", 4 + c, 0);
+    if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
+    if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
+    if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
+    if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c]);
+    if (art == MM_STAR) return small_image(m, small_art[MM_STATS]);
+    if (art >= MM_ENTRY && art < MM_ENTRY + 8) return *unit = 1 / made_scale, entry_image(m, c);
+    return 0;
+}
+
+/* ---- the texture ---- */
+
+static void empty(void) {
+    memset(slots, 0, sizeof slots);
+    used = 0, pen_x = pen_y = pen_h = 0, full = 0;
+}
+
+static Sprite *place(uint32_t key, const Image *m) {
+    uint32_t i = key * 2654435761u >> 20;
+    while (slots[i].key) i = (i + 1) & (SLOTS - 1);
+    int w = m ? m->w : 0, h = m ? m->h : 0;
+    if (pen_x + w + 2 > ATLAS) pen_x = 0, pen_y += pen_h, pen_h = 0;
+    if (pen_y + h + 2 > ATLAS || w + 2 > ATLAS || used > SLOTS * 3 / 4) {
+        full = 1;
+        return NULL;
+    }
+    slots[i] = (Sprite){key, (int16_t)(pen_x + 1), (int16_t)(pen_y + 1), (int16_t)w, (int16_t)h, 1, 0}; /* m NULL: known to be nothing */
+    used++;
+    if (!w) return &slots[i];
+    /* with the clear line around it: the texture may hold an older picture there */
+    uint32_t *px = calloc((size_t)(w + 2) * (size_t)(h + 2), 4);
+    if (px) {
+        for (int y = 0; y < h; y++) memcpy(px + (y + 1) * (w + 2) + 1, m->px + y * w, (size_t)w * 4);
+        SDL_Rect r = {pen_x, pen_y, w + 2, h + 2};
+        SDL_UpdateTexture(atlas, &r, px, (w + 2) * 4);
+        free(px);
+    }
+    pen_x += w + 2, pen_h = SDL_max(pen_h, h + 2);
+    return &slots[i];
+}
+
+static Sprite *find(uint32_t key) {
+    for (uint32_t i = key * 2654435761u >> 20; slots[i].key; i = (i + 1) & (SLOTS - 1)) if (slots[i].key == key) return &slots[i];
+    return NULL;
+}
+
+enum { KEY_ART = 0x40000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
+
+static Sprite *sprite(uint32_t key, int art, int frame) {
+    Sprite *s = find(key);
+    if (s || full) return s;
+    Image m = {0};
+    float unit = 1;
+    int ok;
+    if (key == KEY_WHITE) {
+        if ((ok = image(&m, 4, 4))) memset(m.px, 255, 64);
+    } else if (key == KEY_STRIPES) ok = stripes_image(&m);
+    else if (key & KEY_ART) ok = art_image(&m, art, frame, &unit);
+    else ok = clock_image(&m, art), unit = 1 / made_scale;
+    s = place(key, ok ? &m : NULL);
+    if (s) s->unit = unit;
+    free(m.px);
+    return s;
+}
+
+/* Letter c: white with its black shadow, or (flat) without. */
+static Sprite *letter(uint32_t c, int flat, int big) {
+    uint32_t key = (uint32_t)KEY_LETTER | (flat ? KEY_FLAT : 0) | c;
+    int hd = gfxfont_menu_hd();
+    if (big && hd) key |= KEY_BIG;
+    Sprite *s = find(key);
+    if (s || full) return s;
+    const GfxFont *font = mm_font();
+    int k = hd ? SDL_clamp((int)ceilf(made_scale * (big ? 2 : 1) - 0.05f), 1, 8) : 1, adv = 0, w = 16 * k, h = font->height * k;
+    uint8_t *px = calloc((size_t)(w * h), 1);
+    if (!px) return NULL;
+    if (c >= MMT_CODE) {
+    } else if (!gfxfont_menu_glyph(font, c < MMT_CHAR ? (int)c : -1, c < MMT_CHAR ? 0 : c - MMT_CHAR, k, px, &adv) && c >= MMT_CHAR && c < MMT_BREAK) {
+        static uint32_t screen[256 * 192]; /* the System Settings' letters have it */
+        char u[8] = "";
+        *SDL_UCS4ToUTF8(c - MMT_CHAR, u) = 0;
+        memset(screen, 0, 256 * 4 * UI_FONT_H);
+        ui_draw_text_flat(screen, u, 0, 0, 0xffffffffu);
+        adv = SDL_min(ui_text_width(u) + 1, 15);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int sx = x / k, sy = y / k - 1;
+                #define AT(X, Y) ((X) >= 0 && (Y) >= 0 && (X) < adv && (Y) < UI_FONT_H && screen[(Y) * 256 + (X)])
+                px[y * w + x] = AT(sx, sy) ? 1 : AT(sx - 1, sy) || AT(sx, sy - 1) || AT(sx - 1, sy - 1) ? 3 : 0;
+                #undef AT
+            }
+    }
+    int used_w = 0;
+    for (int i = 0; i < w * h; i++) if (px[i] && !(flat && px[i] == 3)) used_w = SDL_max(used_w, i % w + 1);
+    Image m = {0};
+    if (used_w && image(&m, used_w, h))
+        for (int i = 0; i < used_w * h; i++) {
+            int v = px[i / used_w * w + i % used_w];
+            m.px[i] = v == 3 ? flat ? 0 : 0xff000000u : v ? 0xffffffffu : 0;
+        }
+    s = place(key, m.px ? &m : NULL);
+    if (s) s->unit = 1.0f / (float)k, s->adv = (int16_t)adv;
+    free(m.px), free(px);
+    return s;
+}
+
+/* ---- quads ---- */
+
+static SDL_FColor color_of(uint32_t rgb, float dim, float a) {
+    float k = a / 255;
+    return (SDL_FColor){(float)(rgb >> 16 & 255) * k * dim, (float)(rgb >> 8 & 255) * k * dim, (float)(rgb & 255) * k * dim, a};
+}
+
+/* Window pixels x0 to x1, y0 to y1; the texture's u0 to u1, v0 to v1 (pixels). Cut to the clip. */
+static void quad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, SDL_FColor left, SDL_FColor right) {
+    if (quads == QUADS || x1 <= clip_x0 || y1 <= clip_y0 || x0 >= clip_x1 || y0 >= clip_y1 || x1 <= x0 || y1 <= y0) return;
+    float ku = (u1 - u0) / (x1 - x0), kv = (v1 - v0) / (y1 - y0);
+    if (x0 < clip_x0) u0 += (clip_x0 - x0) * ku, x0 = clip_x0;
+    if (y0 < clip_y0) v0 += (clip_y0 - y0) * kv, y0 = clip_y0;
+    if (x1 > clip_x1) u1 -= (x1 - clip_x1) * ku, x1 = clip_x1;
+    if (y1 > clip_y1) v1 -= (y1 - clip_y1) * kv, y1 = clip_y1;
+    SDL_Vertex *v = &vertices[quads++ * 4];
+    u0 /= ATLAS, u1 /= ATLAS, v0 /= ATLAS, v1 /= ATLAS;
+    v[0] = (SDL_Vertex){{x0, y0}, left, {u0, v0}}, v[1] = (SDL_Vertex){{x1, y0}, right, {u1, v0}};
+    v[2] = (SDL_Vertex){{x1, y1}, right, {u1, v1}}, v[3] = (SDL_Vertex){{x0, y1}, left, {u0, v1}};
+}
+
+static float px_x(float x) { return roundf((base_x + x) * mmd.scale); }
+static float px_y(float y) { return roundf((base_y + y) * mmd.scale); }
+
+static void fill2(float x, float y, float w, float h, SDL_FColor left, SDL_FColor right) {
+    const Sprite *s = sprite(KEY_WHITE, 0, 0);
+    if (s) quad(px_x(x), px_y(y), px_x(x + w), px_y(y + h), (float)s->x + 2, (float)s->y + 2, (float)s->x + 2, (float)s->y + 2, left, right);
+}
+
+void mmd_fill(float x, float y, float w, float h, uint32_t color) {
+    SDL_FColor c = color_of(color, 1, alpha);
+    fill2(x, y, w, h, c, c);
+}
+
+/* Sprite s's part (sx, sy, sw, sh: its pixels) at (x, y), k times its own size across. */
+static void draw(const Sprite *s, float x, float y, float sx, float sy, float sw, float sh, float kx, float ky, SDL_FColor c) {
+    if (!s || !s->w) return;
+    float x0 = px_x(x), y0 = px_y(y), w = sw * s->unit * kx * mmd.scale, h = sh * s->unit * ky * mmd.scale;
+    quad(x0, y0, x0 + w, y0 + h, (float)s->x + sx, (float)s->y + sy, (float)s->x + sx + sw, (float)s->y + sy + sh, c, c);
+}
+
+/* ---- the frame ---- */
+
+static uint32_t mix(uint32_t a, float p, uint32_t b) {
+    uint32_t r = 0;
+    for (int k = 0; k < 24; k += 8) r |= (uint32_t)((float)(a >> k & 255) * p + (float)(b >> k & 255) * (1 - p) + 0.5f) << k;
+    return r;
+}
+
+static void set_look(int design) {
+    /* the backdrop's middle and sides, a panel, a bar, a chosen panel, the edges: by Window Design */
+    static const uint32_t looks[8][6] = {
+        {0x383838, 0x0a0a0a, 0x272a2f, 0x454c55, 0x59626c, 0x7b848c}, {0x3f3b2e, 0x1b1212, 0x2e2a22, 0x544d3c, 0x6d6649, 0xa59c6b},
+        {0x2b2b59, 0x080a23, 0x0f0a3e, 0x1d146d, 0x353ea0, 0x8c9cc6}, {0x383038, 0x0a020a, 0x312e2e, 0x514d4b, 0x696866, 0x9c948c},
+        {0x26330b, 0x0a0a00, 0x13290d, 0x27461d, 0x356430, 0xcead7b}, {0x5f4417, 0x2b1205, 0x46320f, 0x694f1d, 0x87652a, 0xcead52},
+        {0x2e2b44, 0x000212, 0x16151f, 0x2d2938, 0x4c436a, 0xb5b5b5}, {0x762e24, 0x360808, 0x4a120b, 0x7d2b22, 0xa8322e, 0xe39a58}};
+    const uint32_t *l = looks[design];
+    mml = (MmLook){l[0], l[1], l[3], l[2], l[4], l[5], mix(l[5], 0.35f, 0xffffff), mix(l[5], 0.28f, l[1]), mix(l[5], 0.42f, l[1]), mix(l[5], 0.85f, l[1]),
+                   0xb2 >> design & 1 ? 0x1f4fa8 : 0xa04c10}; /* held: blue where the design is warm */
+}
+
+void mmd_drop(void) { made_scale = 0; }
+
+int mmd_begin(SDL_Renderer *ren, int design) {
+    int w, h;
+    if (!SDL_GetRenderOutputSize(ren, &w, &h) || w < 16 || h < 16 || !mm_font()->data) return 0;
+    if (ren != renderer) atlas = NULL, renderer = ren, made_scale = 0; /* its textures went with the old one */
+    if (!atlas) {
+        atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
+        if (!atlas) return 0;
+        SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_PIXELART);
+        for (int i = 0; i < QUADS; i++) {
+            static const int corner[] = {0, 1, 2, 0, 2, 3};
+            for (int k = 0; k < 6; k++) indices[i * 6 + k] = i * 4 + corner[k];
+        }
+    }
+    float fw = (float)w, fh = (float)h, pw;
+    mmd.std = fw / fh < 1.5f;
+    pw = mmd.std ? 480 : 640;
+    mmd.scale = SDL_min(fw / pw, fh / 360);
+    mmd.w = fw / mmd.scale, mmd.h = fh / mmd.scale, mmd.ox = (mmd.w - pw) / 2, mmd.oy = (mmd.h - 360) / 2;
+    mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
+    if (made_design != mmd.design || made_scale != mmd.scale || full) {
+        set_look(mmd.design);
+        made_design = mmd.design, made_scale = mmd.scale;
+        empty();
+    }
+    quads = 0, alpha = 1, tint = MM_WHITE, tint_dim = 1;
+    mmd_page(0), mmd_clip(0, 0, 0, 0);
+    return 1;
+}
+
+void mmd_end(void) {
+    if (quads) SDL_RenderGeometry(renderer, atlas, vertices, quads * 4, indices, quads * 6);
+    last_quads = quads;
+}
+int mmd_quads(void) { return last_quads; }
+
+void mmd_page(int in_page) { base_x = in_page ? mmd.ox : 0, base_y = in_page ? mmd.oy : 0; }
+float mmd_alpha(float a) {
+    float was = alpha;
+    alpha = a;
+    return was;
+}
+void mmd_clip(float x, float y, float w, float h) {
+    if (w <= 0) clip_x0 = clip_y0 = 0, clip_x1 = clip_y1 = 1e9f;
+    else clip_x0 = px_x(x), clip_y0 = px_y(y), clip_x1 = px_x(x + w), clip_y1 = px_y(y + h);
+}
+
+/* ---- pieces ---- */
+
+void mmd_backdrop(void) {
+    SDL_FColor side = color_of(mml.side, 1, 1), mid = color_of(mml.mid, 1, 1);
+    fill2(0, 0, mmd.w / 2, mmd.h, side, mid), fill2(mmd.w / 2, 0, mmd.w - mmd.w / 2, mmd.h, mid, side);
+    const Sprite *s = sprite(KEY_STRIPES, 0, 0);
+    for (float y = 0; s && y < mmd.h; y += 256) draw(s, 0, y, 1, 0, 2, 256, mmd.w / 2, 1, color_of(MM_WHITE, 1, 1));
+}
+
+static void edge(float x, float y, float w, float h, uint32_t c) {
+    mmd_fill(x, y, w, 1, c), mmd_fill(x, y + h - 1, w, 1, c), mmd_fill(x, y + 1, 1, h - 2, c), mmd_fill(x + w - 1, y + 1, 1, h - 2, c);
+}
+void mmd_box(float x, float y, float w, float h, uint32_t fill, uint32_t line) {
+    mmd_fill(x + 1, y + 1, w - 2, h - 2, fill), edge(x, y, w, h, line);
+}
+void mmd_panel(float x, float y, float w, float h) { mmd_box(x, y, w, h, mml.panel, mml.edge); }
+void mmd_lit(float x, float y, float w, float h) {
+    float t = 0.5f - 0.5f * cosf((float)(mmd.now % 2200) * 2 * PI / 2200);
+    mmd_box(x, y, w, h, mml.lit, mix(0x7dffe9, t, 0x0e8f7a));
+}
+
+void mmd_bar(float x, float y, float w, float h, int value, int max, int more, uint32_t color) {
+    float a = mmd_alpha(alpha * 0.47f), m = (float)SDL_max(max, 1);
+    mmd_fill(x, y, w, h, 0);
+    alpha = a;
+    if (more > value) mmd_fill(x, y, w * SDL_min((float)more / m, 1), h, mix(0xd8fff2, 0.72f + 0.28f * sinf((float)(mmd.now % 1200) * 2 * PI / 1200), mml.panel));
+    mmd_fill(x, y, w * SDL_clamp((float)value / m, 0.0f, 1.0f), h, color);
+}
+
+void mmd_triangle(float x, float y, int up, uint32_t color) {
+    for (int i = 0; i < 3; i++) mmd_fill(x + (float)i, up ? y + 3.4f - (float)i * 1.7f : y + (float)i * 1.7f, 6 - 2 * (float)i, 1.7f, color);
+}
+void mmd_arrow(float x, float y, int right, uint32_t color) {
+    for (int i = 0; i < 4; i++) mmd_fill(right ? x + (float)i : x + 3 - (float)i, y + (float)i, 1, 8 - 2 * (float)i, color);
+}
+
+void mmd_key(float x, float y, float w, const char *label, int round) {
+    if (round) mmd_fill(x + 3, y, w - 6, 13, MM_WHITE), mmd_fill(x + 1, y + 1, w - 2, 11, MM_WHITE), mmd_fill(x, y + 3, w, 7, MM_WHITE);
+    else mmd_fill(x + 1, y, w - 2, 13, MM_WHITE), mmd_fill(x, y + 1, w, 11, MM_WHITE);
+    const uint32_t *t = mm_words(label);
+    mmd_text_flat(t, x + (w - mmd_text_width(t)) / 2 + 0.5f, y + 1.5f, MM_KEY_INK);
+}
+
+void mmd_tint(uint32_t color, float dim) { tint = color, tint_dim = dim; }
+
+static Sprite *art(int a, int frame) { return sprite((uint32_t)(KEY_ART | a << 4 | frame), a, frame); }
+float mmd_art_scaled(int a, int frame, float x, float y, float k) {
+    const Sprite *s = art(a, frame);
+    if (!s) return 0;
+    draw(s, x, y, 0, 0, s->w, s->h, k, k, color_of(tint, tint_dim, alpha));
+    return (float)s->w * s->unit * k;
+}
+float mmd_art(int a, int frame, float x, float y) { return mmd_art_scaled(a, frame, x, y, 1); }
+float mmd_art_at(int a, int frame, float cx, float cy) {
+    const Sprite *s = art(a, frame);
+    return s ? mmd_art(a, frame, floorf(cx - (float)s->w * s->unit / 2), floorf(cy - (float)s->h * s->unit / 2)) : 0;
+}
+void mmd_art_part(int a, int frame, float x, float y, float sx, float sy, float w, float h) {
+    const Sprite *s = art(a, frame);
+    if (s) draw(s, x, y, sx, sy, SDL_min(w, (float)s->w - sx), SDL_min(h, (float)s->h - sy), 1, 1, color_of(tint, tint_dim, alpha));
+}
+
+/* ---- text ---- */
+
+static float text_width(const uint32_t *t, int big) {
+    float w = 0;
+    for (; *t != MMT_END && *t != MMT_BREAK; t++) {
+        const Sprite *s = letter(*t, 0, big);
+        if (s) w += s->adv;
+    }
+    return big ? w * 2 : w;
+}
+float mmd_text_width(const uint32_t *t) { return text_width(t, 0); }
+
+static float text(const uint32_t *t, float x, float y, float max_w, uint32_t color, int flat, int big) {
+    float w = text_width(t, big), k = big ? 2 : 1, space = 0, squeeze = 1, x0 = x;
+    if (max_w > 0 && w > max_w) { /* first the spaces, down to a unit; then all of it */
+        uint32_t gap = *mm_words(" ");
+        int spaces = 0;
+        const Sprite *g = letter(gap, 0, big);
+        for (const uint32_t *p = t; *p != MMT_END && *p != MMT_BREAK; p++) spaces += *p == gap;
+        if (spaces && g) space = SDL_min((w - max_w) / (float)spaces, SDL_max((float)g->adv * k - 1, 0)), w -= space * (float)spaces;
+        if (w > max_w) squeeze = max_w / w;
+    }
+    SDL_FColor c = color_of(color, 1, alpha);
+    uint32_t gap = space > 0 ? *mm_words(" ") : MMT_END;
+    for (; *t != MMT_END && *t != MMT_BREAK; t++) {
+        const Sprite *s = letter(*t, flat, big);
+        if (!s) continue;
+        draw(s, x, y, 0, 0, s->w, s->h, squeeze * k, k, c);
+        x += ((float)s->adv * k - (*t == gap ? space : 0)) * squeeze;
+    }
+    return x - x0;
+}
+float mmd_text(const uint32_t *t, float x, float y, float max_w, uint32_t color) { return text(t, x, y, max_w, color, 0, 0); }
+float mmd_text_right(const uint32_t *t, float x, float y, float max_w, uint32_t color) {
+    float w = mmd_text_width(t);
+    if (max_w > 0) w = SDL_min(w, max_w);
+    return text(t, x - w, y, max_w, color, 0, 0);
+}
+float mmd_text_flat(const uint32_t *t, float x, float y, uint32_t color) { return text(t, x, y, 0, color, 1, 0); }
+float mmd_text_big(const uint32_t *t, float x, float y, uint32_t color) { return text(t, x, y, 0, color, 0, 1); }
+
+float mmd_label(const char *s, float x, float y, float max_w, uint32_t color) { return mmd_text(mm_words(ui_text(s)), x, y, max_w, color); }
+float mmd_label_right(const char *s, float x, float y, float max_w, uint32_t color) { return mmd_text_right(mm_words(ui_text(s)), x, y, max_w, color); }
+float mmd_number(int v, float x, float y, uint32_t color) {
+    char s[16];
+    SDL_snprintf(s, sizeof s, "%d", v);
+    return mmd_text(mm_words(s), x, y, 0, color);
+}
+float mmd_number_right(int v, float x, float y, uint32_t color) {
+    char s[16];
+    SDL_snprintf(s, sizeof s, "%d", v);
+    return mmd_text_right(mm_words(s), x, y, 0, color);
+}
+
+/* ---- what moves ---- */
+
+void mmd_cursor_jump(void) { hand_known = 0; }
+void mmd_cursor(float x, float y) {
+    float dt = (float)(mmd.now - hand_ms) / 1000;
+    hand_ms = mmd.now;
+    float k = 1 - expf(-SDL_min(dt, 0.1f) * 30);
+    if (!hand_known) hand_x = x, hand_y = y, hand_known = 1;
+    hand_x += (x - hand_x) * k, hand_y += (y - hand_y) * k;
+    if (fabsf(hand_x - x) < 0.3f) hand_x = x;
+    if (fabsf(hand_y - y) < 0.3f) hand_y = y;
+    mmd_art(MM_HAND, 0, hand_x - 1 + 2 * cosf((float)(mmd.now % 1200) * 2 * PI / 1200), hand_y);
+}
+
+/* Clock part `part` turned by `turn` degrees about its middle, at (x, y) in units from the clock's. */
+static void clock_part(int part, float x, float y, float turn) {
+    const Sprite *s = sprite((uint32_t)(KEY_CLOCK | part | 0x10), part, 0);
+    if (!s || !s->w || quads == QUADS) return;
+    float cx = (mmd.w - 24 + x * CLOCK_K) * mmd.scale, cy = (mmd.h - 47.33f + y * CLOCK_K) * mmd.scale, a = turn * PI / 180, c = cosf(a), n = sinf(a);
+    float hw = (float)s->w / 2, hh = (float)s->h / 2;
+    SDL_Vertex *v = &vertices[quads++ * 4];
+    for (int i = 0; i < 4; i++) {
+        float dx = i == 1 || i == 2 ? hw : -hw, dy = i > 1 ? hh : -hh;
+        v[i] = (SDL_Vertex){{cx + dx * c - dy * n, cy + dx * n + dy * c}, {1, 1, 1, 1}, {((float)s->x + hw + dx) / ATLAS, ((float)s->y + hh + dy) / ATLAS}};
+    }
+}
+
+void mmd_clock(uint32_t seconds, int running) {
+    static uint32_t last, turned; /* ms the wheels have turned */
+    static uint32_t ticks, tick_ms;
+    if (running) turned += SDL_min(mmd.now - last, 100u);
+    last = mmd.now;
+    if (tick_ms + 1000 < turned || tick_ms > turned) tick_ms = turned, ticks++; /* the hands: a minute's step each second */
+    float p = SDL_min((float)(turned - tick_ms) / 160, 1), step = p >= 1 ? 1 : p + 0.45f * sinf(p * PI) * p; /* a step a little too far, and back */
+    float minutes = (float)(seconds / 60 % 720) + (float)(ticks % 720) + step - 1, turn = (float)(turned % 90000) / 250;
+    const float big = 172;
+    for (int i = 0; i < 2; i++) {
+        float r = i ? 56 : 84, a = (i ? 238.0f : 160.0f) * PI / 180;
+        clock_part(i ? CLOCK_SMALLER : CLOCK_SMALL, (big + r) * cosf(a), (big + r) * sinf(a), -turn * big / r);
+    }
+    clock_part(CLOCK_BIG, 0, 0, turn);
+    clock_part(CLOCK_HOUR, 0, 0, minutes / 2);
+    clock_part(CLOCK_MINUTE, 0, 0, minutes * 6);
+    clock_part(CLOCK_HUB, 0, 0, 0);
+}

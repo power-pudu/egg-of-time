@@ -1,0 +1,87 @@
+/* How the modern menus are drawn (mm_draw.c): everything from one texture in one draw call. Host thread.
+ *
+ * Places and sizes are in stage units, a unit a pixel of the game's art: the page is 360 tall, and 640 wide or, on
+ * screens narrower than 3:2, 480 (mmd.std). The rest of the window around it is backdrop (mmd.w x mmd.h in all). */
+#pragma once
+
+#include <stdint.h>
+
+#include <SDL3/SDL.h>
+
+#include "mm_data.h"
+
+typedef struct MmStage {
+    int std;           /* the narrow page */
+    float w, h;        /* the whole window, in units; the page is centred in it */
+    float ox, oy;      /* the page's corner */
+    float scale;       /* window pixels to a unit */
+    uint32_t now;      /* ms */
+    int design;        /* the game's Window Design, 0 to 7 */
+} MmStage;
+extern MmStage mmd;
+
+/* Colours of a design: the backdrop's sides and middle, the bars, the panels, a chosen panel, the edges. */
+typedef struct MmLook { uint32_t mid, side, bar, panel, lit, edge, dim, cog2, cog3, hand, held; } MmLook;
+extern MmLook mml;
+#define MM_WHITE 0xffffff
+#define MM_UP 0x7dffb0
+#define MM_DOWN 0xffb0a3
+#define MM_KEY_INK 0x111111
+
+/* Pictures. MM_FACE to MM_WALK: + the character (Crono, Marle, Lucca, Robo, Frog, Ayla, Magus). */
+enum {
+    MM_FACE = 0x100, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six */,
+    MM_ICON = 0x200 /* + a cell of the game's menu icons */, MM_ELEMENT = 0x300 /* + fire, water, dark, light */,
+    MM_HAND = 0x310, MM_BOSS = 0x311,
+    MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330,
+    MM_ENTRY = 0x340 /* + the main menu's entry (its page number) */,
+    MM_BEAST = 0x400 /* + the monster */,
+};
+enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
+       MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
+
+int mmd_begin(SDL_Renderer *ren, int design); /* 0: nothing can be drawn */
+void mmd_end(void);
+void mmd_drop(void); /* the texture's contents are made again (mods or font settings changed) */
+
+/* Drawn from here on: in the page (1) or from the window's corner (0); how opaque; only inside a box (w 0: all). */
+void mmd_page(int in_page);
+float mmd_alpha(float a); /* returns the one before */
+void mmd_clip(float x, float y, float w, float h);
+
+void mmd_backdrop(void);
+void mmd_fill(float x, float y, float w, float h, uint32_t color);
+void mmd_box(float x, float y, float w, float h, uint32_t fill, uint32_t edge); /* with an edge a unit wide */
+void mmd_panel(float x, float y, float w, float h);
+void mmd_lit(float x, float y, float w, float h);       /* a chosen one: its edge glows */
+void mmd_bar(float x, float y, float w, float h, int value, int max, int more, uint32_t color); /* a gauge; more: what it would be */
+void mmd_triangle(float x, float y, int up, uint32_t color); /* 6 x 5 */
+void mmd_arrow(float x, float y, int right, uint32_t color); /* 5 x 8 */
+void mmd_key(float x, float y, float w, const char *label, int round); /* a white key, 13 tall */
+
+/* A picture at its own size; mmd_art_at: with its middle at (x, y). Returns its width. */
+float mmd_art(int art, int frame, float x, float y);
+float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times its size */
+float mmd_art_at(int art, int frame, float cx, float cy);
+/* The part of it from (sx, sy), w x h. */
+void mmd_art_part(int art, int frame, float x, float y, float sx, float sy, float w, float h);
+void mmd_tint(uint32_t color, float dim); /* the pictures' colour after this (0xffffff, 1: their own) */
+
+/* Text: codes (mm_data.h), 10 units tall. Past max_w (0: any) its spaces, then its letters, are narrowed. Returns the
+ * width. mmd_text_right: ending at x. */
+float mmd_text(const uint32_t *t, float x, float y, float max_w, uint32_t color);
+float mmd_text_right(const uint32_t *t, float x, float y, float max_w, uint32_t color);
+float mmd_text_flat(const uint32_t *t, float x, float y, uint32_t color); /* without its shadow, for light grounds */
+float mmd_text_big(const uint32_t *t, float x, float y, uint32_t color);  /* twice the size */
+float mmd_text_width(const uint32_t *t);
+/* The same with the port's words (UTF-8, translated: ui_text) and numbers. */
+float mmd_label(const char *s, float x, float y, float max_w, uint32_t color);
+float mmd_label_right(const char *s, float x, float y, float max_w, uint32_t color);
+float mmd_number(int v, float x, float y, uint32_t color);       /* starting at x */
+float mmd_number_right(int v, float x, float y, uint32_t color); /* ending at x */
+
+void mmd_cursor(float x, float y); /* the hand, its tip at x, swaying; glides to a new place */
+void mmd_cursor_jump(void);        /* the next place at once (another page) */
+void mmd_clock(uint32_t seconds, int running); /* the clockwork at the window's bottom right */
+
+int mmd_quads(void); /* drawn in the last frame */
