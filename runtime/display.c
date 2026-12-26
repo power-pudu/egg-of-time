@@ -268,6 +268,7 @@ static char saved_shader[1024];                        /* eggoftime.ini's shader
 static int party_on;                                   /* the party layer is shown (camera smoothing) */
 static int still_on;                                   /* the still layer is shown (camera smoothing) */
 static int still_over;                                 /* it is the world map's clouds: over the picture, slid */
+static int still_slid;                                 /* or Zeal's: under the picture, slid */
 static float still_x, still_y;                         /* and moved this much more (between their whole pixels) */
 static int ui_on;                                      /* the UI layer is shown (zoom out) */
 /* The one-screen DS-mode battle UI (battle_ui.c): its layer over the picture, bui_w x bui_h (the picture's shown
@@ -1321,14 +1322,17 @@ static void draw_screens(View *v) {
         float hidden = SDL_clamp(slide_y, -gy, gy), o = slide_y - hidden; /* the slide from the hidden rows, and beyond them */
         screens[nshown] = screen;
         shown[nshown++] = (SDL_FRect){(float)x * n, (float)y * n, vw * n, vh * n};
-        if (still_on && !still_over) { /* what holds still on screen (the prison bridge's sky): under the slid picture, not slid */
+        if (still_on && !still_over && !still_slid) { /* what holds still on screen (the prison bridge's sky): under the slid picture, not slid */
             draw_tex(v, 4, (SDL_FRect){(float)main_guard, gy, vw, vh}, (SDL_FRect){(float)x * n, (float)y * n, vw * n, vh * n});
         }
         float rows = vh - SDL_fabsf(o), top = o < 0 ? -o : 0;
-        draw_tex(v, 2, (SDL_FRect){sx, gy + hidden + (o > 0 ? o : 0), vw, rows}, (SDL_FRect){(float)x * n, (top + y) * n, vw * n, rows * n});
-        if (o != 0) {
-            float edge = o > 0 ? main_h - 1 : 0, at = o > 0 ? rows : 0;
-            draw_tex(v, 2, (SDL_FRect){sx, edge, vw, 1}, (SDL_FRect){(float)x * n, (at + y) * n, vw * n, SDL_fabsf(o) * n});
+        for (int tex = still_slid ? 4 : 2; tex >= 2; tex -= 2) { /* Zeal's clouds, between their whole pixels, then the picture over them */
+            float tx = tex == 4 ? sx - still_x : sx;
+            draw_tex(v, tex, (SDL_FRect){tx, gy + hidden + (o > 0 ? o : 0), vw, rows}, (SDL_FRect){(float)x * n, (top + y) * n, vw * n, rows * n});
+            if (o != 0) {
+                float edge = o > 0 ? main_h - 1 : 0, at = o > 0 ? rows : 0;
+                draw_tex(v, tex, (SDL_FRect){tx, edge, vw, 1}, (SDL_FRect){(float)x * n, (at + y) * n, vw * n, SDL_fabsf(o) * n});
+            }
         }
         if (party_on) { /* the sprites the camera follows: not slid (drawn at the main screen's scale) */
             draw_tex(v, 3, (SDL_FRect){(float)main_guard, gy, vw, vh}, (SDL_FRect){(float)x * n, (float)y * n, vw * n, vh * n});
@@ -1696,7 +1700,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     ui_on = ui != NULL;
     party_on = main_guard && party;
     still_on = main_guard && still;
-    still_over = still_on && still_at && still_at->over, still_x = still_over ? still_at->x : 0, still_y = still_over ? still_at->y : 0;
+    int moved = still_on && still_at ? still_at->over : 0;
+    still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
     if (new_frame || reupload || (reupload_second && bottom_away)) {
         hd_frame = hd;

@@ -193,6 +193,7 @@ typedef struct Engine {
                      * prison bridge's sky): their pixels, and the backdrop's, go to the still layer when on top */
     int clouds;     /* camera smoothing on the world map: its drifting clouds (BG0, ws_world_clouds) go to the still
                      * layer, drawn over the picture where they are between their whole pixels (clouds_x, clouds_y) */
+    int sea;        /* and Zeal's clouds (BG2, ws_world_sea), whole under the picture, clouds_x on from their whole pixels */
     float clouds_x, clouds_y;
     int sel_shift, sel_rows; /* single screen's age selector: a second picture with the sprites starting above
                               * row sel_rows drawn sel_shift columns left (ss_bottom_shift, shifted_frame), with
@@ -728,7 +729,7 @@ static inline void copy_col(uint16_t *out, HdLine *hd, int to, int from) {
 static int still_layer(const Engine *e, int layer) { return layer == 5 || (layer < 4 && (e->still_bgs >> layer & 1)); }
 
 /* The still layer holds something this frame: still BGs, or the world map's clouds. */
-static int still_used(const Engine *e) { return e->still_bgs || e->clouds; }
+static int still_used(const Engine *e) { return e->still_bgs || e->clouds || e->sea; }
 
 /* Text BG bg's map entry under screen pixel (x, y), as bg_text_cols reads it. */
 static uint16_t bg_entry(const Engine *e, int bg, uint32_t dispcnt, int x, int y) {
@@ -2962,7 +2963,7 @@ static void engine_frame_start(Engine *e) {
         if (e->lines_top[1] == SCREEN_H) e->rays_seen = 0, e->ring_alt.keep = 0; /* no effect last frame */
         if (e->ring_keep) e->ring_keep--;
         e->ring_fits <<= 1;
-        e->party = e->sliding = e->still_bgs = e->clouds = 0;
+        e->party = e->sliding = e->still_bgs = e->clouds = e->sea = 0;
         e->view_x = e->view_y = e->view_bgs = e->obj_dx = e->obj_dy = 0;
         SDL_memset(e->bg_dx, 0, sizeof e->bg_dx), SDL_memset(e->bg_dy, 0, sizeof e->bg_dy), SDL_memset(e->drift_dy, 0, sizeof e->drift_dy);
         e->box_top = SCREEN_H;
@@ -3202,6 +3203,9 @@ static void engine_frame_start(Engine *e) {
             if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_overworld() && !e->still_bgs &&
                 ws_world_clouds(reg16(e, 0x10), reg16(e, 0x12), &e->clouds_x, &e->clouds_y))
                 e->clouds = 1;
+            else if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_overworld() && !e->still_bgs && (dispcnt & 0x400) &&
+                     (reg16(e, 0x0c) & 3) > (reg16(e, 0x0e) & 3) && ws_world_sea(reg16(e, 0x18), &e->clouds_x))
+                e->sea = 1, e->clouds_y = 0;
             /* So is the field's drifting fog (BG0 over the room: Arris Dome's lower floors), by the room's own drift
              * counter (ws_field_fog): a pixel every 8 frames, it went in steps. */
             else if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_field() && !e->still_bgs && (dispcnt & 0x100) &&
@@ -3659,6 +3663,12 @@ typedef struct MixCtx {
     MixAcc *acc; /* by chunk */
 } MixCtx;
 
+/* A pixel of Zeal's clouds (Engine.sea) with the land over it: what shows at the land's edge as they go between their
+ * whole pixels, faded as the clouds beside it. */
+static uint16_t sea_under(uint16_t c, uint16_t bldcnt, uint32_t ctl, int effect, int evy) {
+    return (ctl & 0x20) && (bldcnt & 4) && effect >= 2 ? brighten(c, evy, effect == 2) : c;
+}
+
 static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
     (void)worker;
     const MixCtx *c = ctx;
@@ -3917,7 +3927,10 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
         /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
         int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                        (!blended || still_layer(e, layer[1]));
+        int sea = e->sea && !pass && !cut && (src[2][x] & OPAQUE);
+        to_still |= sea && layer[0] == 2 && !blended;
         if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
+        else if (sea) still_frame[FROW(e, y) + x] = to_rgba(sea_under(src[2][x] & 0x7FFF, bldcnt, ctl, effect, evy)); /* under the land */
         if (cloud && !cut) /* the cloud with its share as alpha */
             still_frame[FROW(e, y) + x] = (to_rgba(src[0][x] & 0x7FFF) & 0xFFFFFFu) |
                                           (uint32_t)((bldcnt & 1) && effect == 1 ? eva * 255 / 16 : 255) << 24;
@@ -4853,7 +4866,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
             /* The still layer: a pixel of a still BG or the backdrop on top, not blended with a layer that slides. */
             int to_still = !pass && e->still_bgs && !cut && still_layer(e, layer[0]) &&
                            (!blended || still_layer(e, layer[1]));
+            int sea = e->sea && !pass && !cut && (src[2][x] & OPAQUE);
+            to_still |= sea && layer[0] == 2 && !blended;
             if (to_still) still_frame[FROW(e, y) + x] = dst[x], dst[x] = 0;
+            else if (sea) still_frame[FROW(e, y) + x] = to_rgba(sea_under(src[2][x] & 0x7FFF, bldcnt, ctl, effect, evy)); /* under the land */
             if (cloud && !cut) /* the cloud with its share as alpha */
                 still_frame[FROW(e, y) + x] = (to_rgba(src[0][x] & 0x7FFF) & 0xFFFFFFu) |
                                               (uint32_t)((bldcnt & 1) && effect == 1 ? eva * 255 / 16 : 255) << 24;
@@ -5221,7 +5237,7 @@ static void draw_engine_rows(Engine *e, int line) {
 static int frame_apart(void) {
     const Engine *a = &engines[0], *b = &engines[1];
 #define BOTH(f) (a->f && b->f)
-    return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(clouds) && !BOTH(sel_shift) &&
+    return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(clouds) && !BOTH(sea) && !BOTH(sel_shift) &&
            !BOTH(track_top) && !BOTH(band_rows);
 #undef BOTH
 }
@@ -5395,7 +5411,7 @@ void video_end_frame(void) {
         memcpy(&present_party[y * w], &party_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }
     present_still_on = still_used(et) && present_main_w == w;
-    present_still_over = et->clouds, present_still_x = et->clouds_x, present_still_y = et->clouds_y;
+    present_still_over = et->clouds ? 1 : et->sea ? 2 : 0, present_still_x = et->clouds_x, present_still_y = et->clouds_y;
     for (int y = 0; present_still_on && y < h; y++) {
         memcpy(&present_still[y * w], &still_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }

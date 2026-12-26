@@ -86,6 +86,9 @@ int ws_ring_bgs(void); /* of those, the ones whose rows go on in their own map p
 /* The world map's clouds (BG0, scrolled to hofs, vofs this frame): where its drift counter places them between
  * whole pixels, in screen pixels (*dx right, *dy down); 0 when they are not drifting. Once per frame. */
 int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy);
+/* Zeal's clouds (BG2, behind the islands), scrolled to hofs this frame: how far right of their whole pixels they are;
+ * 0 when they do not drift. */
+int ws_world_sea(uint16_t hofs, float *dx);
 /* The field's drifting fog (BG0) between its whole pixels, as ws_world_clouds: 0 when there is none. */
 int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy);
 /* A one-screen room holding a radial picture centred in it: the room's rectangle in screen coordinates (the camera's,
