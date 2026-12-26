@@ -28,6 +28,15 @@ static int fake_typing, typing_stopped;
 static const char *long_title = "A label far too long to fit in its row, sixty letters or so!";
 
 int sysmenu_is_open(void) { return fake_open; }
+int mm_covers(void) { return 0; }
+int controls_capturing(void) { return 0; }
+void sysmenu_f1(void) {}
+void rt_menu_cursor_sound(void) {}
+/* the game's memory, empty: battle_ui.c reads the design from it */
+RT_API uint8_t rt_main_ram[RT_MAIN_RAM_SIZE];
+RT_API uint32_t rt_dtcm_base;
+RT_API uint32_t rt_r8_slow(uint32_t a) { return (void)a, 0; }
+RtRom rt_rom;
 static int fake_page = SM_PAGE_SETTINGS, answered = -1;
 int sysmenu_page(void) { return fake_page; }
 void sysmenu_go(int page) { (void)page; }

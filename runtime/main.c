@@ -957,7 +957,7 @@ int main(int argc, char **argv) {
         int cam_dx, cam_dy, cam_cut;
         uint64_t frame_t, serial = video_frame_serial(&cam_dx, &cam_dy, &cam_cut, &frame_t);
         int new_frame = serial != shown_serial;
-        if (mm_is_open()) shown_serial = serial, new_frame = 0; /* the DS screens are not shown */
+        if (mm_shown()) shown_serial = serial, new_frame = 0; /* the DS screens are not shown */
         if (new_frame) {
             if (shown_serial && frame_t > shown_t) { /* measured game frame period */
                 game_period = (game_period * 7 + SDL_clamp(frame_t - shown_t, 8000000u, 34000000u)) / 8;

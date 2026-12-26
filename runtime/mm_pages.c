@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "mm_ui.h"
+#include "system_menu.h"
 
 enum { HIT_MS = 140, FLASH_MS = 160, SHAKE_MS = 240 };
 #define AREA_END_OF_TIME 0x5c /* map.msg's: no time passes there */
@@ -72,7 +73,28 @@ int ui_next_member(int c, int by) {
     return c;
 }
 
+/* The player's own Accept, Cancel and Main Menu buttons: the pages know them as A, B and X. */
+static int button_of(int action) { /* 0-2: which of A, B, X, Y it is; -1: no such setting */
+    static const uint8_t at[] = {4, 6, 5}, code[] = {0x80, 0x08, 0x40, 0x04};
+    for (int b = 0; b < 4; b++) if (D->config[at[action]] == code[b]) return b;
+    return -1;
+}
+static uint32_t as_assigned(uint32_t keys) {
+    static const uint32_t key[] = {KEY_A, KEY_B, KEY_X, KEY_Y};
+    int b[3];
+    for (int i = 0; i < 3; i++) if ((b[i] = button_of(i)) < 0) return keys;
+    uint32_t k = keys & ~(KEY_A | KEY_B | KEY_X | KEY_Y);
+    for (int i = 0; i < 3; i++) if (keys & key[b[i]]) k |= key[i];
+    return k;
+}
+const char *ui_key_label(const char *key) {
+    int b = SDL_strcmp(key, "A") == 0 ? button_of(0) : SDL_strcmp(key, "B") == 0 ? button_of(1) : -1;
+    static const char *const name[] = {"A", "B", "X", "Y"};
+    return b < 0 ? key : name[b];
+}
+
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
+    key = ui_key_label(key);
     float w = mmd_text_width(word), a = mmd_alpha(off ? 0.35f : 1), y = mmd.h - 17;
     mmd_text(word, x - w, y, 0, MM_WHITE);
     int round = SDL_strlen(key) == 1 && *key != 'L' && *key != 'R';
@@ -209,7 +231,7 @@ void ui_target(int c, float x, float y, float w, int small, int on, const MmUse 
     ui_gauge_change(ix, y + 30 + 2 * space, iw, T_MP, m->mp, mp, m->mp_max, MP_COLOR);
 }
 
-void ui_question(const uint32_t *const *text, int n, int yes) {
+void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     const uint32_t *line[8];
     int lines = 0;
     float w = 168;
@@ -228,7 +250,7 @@ void ui_question(const uint32_t *const *text, int n, int yes) {
     mmd_box(x, y, w, h, mml.panel, mml.edge);
     for (int i = 0; i < lines; i++) {
         float tw = SDL_min(mmd_text_width(line[i]), w - 8);
-        mmd_text(line[i], x + (w - tw) / 2, y + 10 + (float)i * 14, tw, n > 1 && !i ? mml.dim : MM_WHITE);
+        mmd_text(line[i], x + (w - tw) / 2, y + 10 + (float)i * 14, tw, n > 1 && (i == 0) != lead ? mml.dim : MM_WHITE);
     }
     for (int i = 0; yes >= 0 && i < 2; i++) {
         const uint32_t *t = mm_text(MMT_START, 15 + i);
@@ -379,19 +401,15 @@ static const Page main_page = {NULL, main_key, main_draw, NULL};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page,
-    [MM_BESTIARY] = &bestiary_page,
+    [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page,
 };
 
 /* To page p, or out (-1): back to the main menu from a page it opened, else to the game. */
 static void go(int p) {
+    if (page == MM_SETTINGS && p != page) sysmenu_close();
     if (p < 0) p = page != MM_MAIN && D->number == MM_MAIN ? MM_MAIN : -1;
     if (p < 0) {
         leaving = 1;
-        return;
-    }
-    if (!pages[p]) { /* not ours yet: the DS menu's */
-        if (mm_request((MmReq){MM_REQ_OLD_PAGE, p, 0, 0})) page = MM_MAIN, waiting = 1;
-        if (D->number != MM_MAIN) leaving = 1;
         return;
     }
     page = p;
@@ -407,8 +425,17 @@ void mm_pages_open(void) {
     if (D->number != MM_MAIN) go(D->number);
 }
 
+void mm_pages_settings(void) {
+    D = mm_data();
+    page = MM_SETTINGS, leaving = waiting = 0, hit_ms = flash_ms = shake_ms = 0;
+    mmd_cursor_jump();
+    settings_page.open();
+}
+
 void mm_pages_frame(uint32_t pressed) {
     D = mm_data();
+    pressed = as_assigned(pressed);
+    if (mm_settings_asks(pressed)) return;
     if (waiting) {
         int ok;
         if (!mm_result(&ok)) return;
@@ -417,6 +444,10 @@ void mm_pages_frame(uint32_t pressed) {
     }
     if (leaving) {
         if (mm_request((MmReq){MM_REQ_CLOSE, 0, 0, 0})) leaving = 0;
+        return;
+    }
+    if (mm_is_open() && sysmenu_is_open() != (page == MM_SETTINGS)) { /* F1, or closed by what was chosen there */
+        go(sysmenu_is_open() ? MM_SETTINGS : -1);
         return;
     }
     if (hit_ms) {
@@ -433,4 +464,5 @@ void mm_pages_draw(const MmData *d) {
     mmd_backdrop();
     mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
     pages[page]->draw();
+    mm_settings_question();
 }

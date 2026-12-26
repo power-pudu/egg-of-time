@@ -39,6 +39,7 @@ typedef struct Texts {
 } Texts;
 
 static SDL_Mutex *lock;
+static SDL_AtomicInt ready;
 static MmData fresh, shown;    /* fresh: written by the game thread, under the lock */
 static uint8_t fresh_names[8][16], names[8][16];
 static Texts *fresh_texts, *texts; /* the first until the host has taken it */
@@ -98,14 +99,34 @@ void mm_file_read(int i, int state, uint32_t at) {
     for (uint32_t b = 0; b < 128; b++) f->names[b / 16][b % 16] = (uint8_t)rt_r8(more + b);
 }
 
-const MmData *mm_snapshot(CPU *cpu) {
+static void prepare(void) {
     if (!lock) {
-        lock = SDL_CreateMutex();
         if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
         const GfxFile *f = gfx_find("msg/big/msgcmn.fnt");
         if (f) font_blob = gfx_open(f), gfx_read_font(&font_blob, &font);
+        lock = SDL_CreateMutex();
     }
     load_texts();
+}
+
+static void read_config(MmData *d) {
+    for (uint32_t i = 0; i < sizeof d->config; i++) d->config[i] = (uint8_t)rt_r8(STATE + 0x880 + i);
+    d->design = d->config[1] & 7, d->language = (int)rt_language();
+    d->seconds = (int)rt_r32(STATE + 0x117c), d->location = (int)rt_r16(STATE + 0x18);
+    if (!location_strings(d->location, &d->era, &d->area)) d->era = d->area = -1;
+}
+
+void mm_refresh(void) {
+    prepare();
+    SDL_LockMutex(lock);
+    if (!has_fresh) fresh = shown;
+    read_config(&fresh), has_fresh = 1;
+    SDL_UnlockMutex(lock);
+    SDL_SetAtomicInt(&ready, 1);
+}
+
+const MmData *mm_snapshot(CPU *cpu) {
+    prepare();
     static MmData d;
     d = (MmData){0};
     rt_call_game(cpu, PLAY_TIME, STATE, 0, 0);
@@ -130,18 +151,17 @@ const MmData *mm_snapshot(CPU *cpu) {
         uint32_t e = STATE + 0xb2c + 4u * (uint32_t)i;
         d.bag[i].item = (uint16_t)rt_r16(e), d.bag[i].count = rt_r8(e + 2);
     }
-    d.gold = (int)rt_r32(STATE + 0x1174), d.seconds = (int)rt_r32(STATE + 0x117c), d.location = (int)rt_r16(STATE + 0x18);
+    d.gold = (int)rt_r32(STATE + 0x1174);
     d.number = rt_r8(MENU_NUMBER), d.forced = !rt_r8(MENU_NUMBER + 1);
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
-    for (uint32_t i = 0; i < sizeof d.config; i++) d.config[i] = (uint8_t)rt_r8(STATE + 0x880 + i);
     for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
-    d.design = d.config[1] & 7, d.language = (int)rt_language();
-    if (!location_strings(d.location, &d.era, &d.area)) d.era = d.area = -1;
+    read_config(&d);
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);
     fresh = d, has_fresh = 1;
     for (uint32_t i = 0; i < 128; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
     SDL_UnlockMutex(lock);
+    SDL_SetAtomicInt(&ready, 1);
     return &d;
 }
 
@@ -161,6 +181,7 @@ const MmData *mm_data(void) {
     return &shown;
 }
 
+int mm_ready(void) { return SDL_GetAtomicInt(&ready); }
 const GfxFont *mm_font(void) { return &font; }
 
 /* The buffers mm_text and mm_words hand out in turn. */

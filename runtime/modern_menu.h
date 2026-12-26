@@ -26,14 +26,23 @@ typedef enum {
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
+/* The game's settings (mm_config); the values are as it stores them. */
+enum { MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY, MM_CFG_BARS, MM_CFG_GAUGES, MM_CFG_HELP, MM_CFG_MOVEMENT, MM_CFG_MENU_MEMORY,
+       MM_CFG_MOVIES, MM_CFG_DESIGN, MM_CFG_COUNT, MM_CFG_BUTTONS = MM_CFG_COUNT /* Accept, Cancel, Main Menu, Warp: 2 bits each, 0 to 3 A, B, X, Y */ };
+
 int mm_is_open(void); /* any thread: a modern page has the window, the DS screens are not drawn */
+int mm_modern(void);  /* any thread: Modern UI is on */
+int mm_covers(void);  /* host: System Settings is open, and drawn by the modern menus */
+int mm_shown(void);   /* host: a modern page has the whole window */
 /* Host thread. */
 uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_result(int *value);         /* 1 once, when the last request is done */
+int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
 enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED };
 void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren);   /* the page, over the whole window */
+void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);
 uint32_t rt_menu_door(void); /* where the game goes into its menus: the address a state saved in a modern one goes on at */

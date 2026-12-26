@@ -44,6 +44,7 @@ int ss_bottom_shift(int *rows);
  * Game Settings screen, the field paused, or the title screen's menu (New Game...). */
 enum { SS_MENU_NONE, SS_MENU_GAME_SETTINGS, SS_MENU_PAUSE, SS_MENU_TITLE };
 int ss_menu_place(void);
+int ss_in_play(void); /* the field or a map, not in a battle */
 /* SELECT opens the runtime's System Settings now (a settings scene, main screen alone). Game thread. */
 enum { SS_SELECT_NEW_GAME = 1, SS_SELECT_MENU }; /* New Game's Game Settings, the menu's Settings page */
 int ss_select_opens_menu(void); /* which page, or 0 */

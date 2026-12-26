@@ -68,6 +68,8 @@ void mmd_art_part(int art, int frame, float x, float y, float sx, float sy, floa
 enum { MM_BEASTS = 246 };
 void mmd_beast(int k, float x, float y);
 int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */
+uint32_t mmd_design(int design, uint32_t *edge); /* a Window Design's panel and edge */
+void mmd_badge(const uint32_t *px, int size, int grey, float x, float y); /* an achievement's: ABGR8888, size square */
 void mmd_tint(uint32_t color, float dim); /* the pictures' colour after this (0xffffff, 1: their own) */
 
 /* Text: codes (mm_data.h), 10 units tall. Past max_w (0: any) its spaces, then its letters, are narrowed. Returns the

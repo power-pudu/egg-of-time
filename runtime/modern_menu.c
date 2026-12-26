@@ -7,7 +7,9 @@
 #include "mm_draw.h"
 #include "mm_game.h"
 #include "mm_pages.h"
+#include "mm_ui.h"
 #include "rt.h"
+#include "system_menu.h"
 #include "video.h"
 
 #define DOOR GAME_ADDR(0x0202edf8u, 0x0202ee04u)
@@ -16,12 +18,13 @@
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; from 0xb: name entry, shops, ages */
 
 static SDL_AtomicInt is_open, sound_asked; /* sound_asked: 1 + a sound */
+static SDL_AtomicInt config_asked, state_asked; /* config_asked: 1 + (setting << 8 | value) */
 static SDL_Mutex *lock; /* the request and its result */
 static MmReq asked;
 static int answered, answer;
 static uint32_t held; /* keys down since before the menu opened or closed: not presses for whoever has them now */
 static uint32_t prev_keys;
-static int seen_open;
+static int seen_open; /* 1 the menu, 2 Settings alone */
 
 int mm_is_open(void) { return SDL_GetAtomicInt(&is_open); }
 uint32_t rt_menu_door(void) { return DOOR; }
@@ -33,7 +36,7 @@ void mm_reset(void) {
 
 /* ---- game thread ---- */
 
-static int modern_on(void) {
+int mm_modern(void) {
     static int forced = -1;
     if (forced < 0) forced = SDL_getenv("EGG_MODERN_UI") ? SDL_atoi(SDL_getenv("EGG_MODERN_UI")) + 1 : 0;
     return forced ? forced - 1 : display_setting_get(SET_MODERN_UI);
@@ -71,7 +74,7 @@ static void done(int value) {
 RT_API void rt_ct_menu_door(CPU *cpu);
 void rt_ct_menu_door(CPU *cpu) {
     int number = (int)rt_r8(MENU_NUMBER);
-    if (cpu->resume_pc || !modern_on() || number >= MM_SAVE_AFTER) { /* resume_pc: loaded from a state saved in the DS menu */
+    if (cpu->resume_pc || !mm_modern() || number >= MM_SAVE_AFTER) { /* resume_pc: loaded from a state saved in the DS menu */
         rt_call_wrapped(cpu, "main", DOOR);
         return;
     }
@@ -101,7 +104,8 @@ void rt_ct_menu_door(CPU *cpu) {
             rt_w8(MENU_NUMBER, (uint8_t)number);
             mm_snapshot(cpu);
             done(1);
-            SDL_SetAtomicInt(&is_open, 1);
+            if (mm_modern()) SDL_SetAtomicInt(&is_open, 1);
+            else open = 0; /* turned off there */
             break;
         default: {
             int ok = mm_act(cpu, &r);
@@ -119,7 +123,17 @@ void rt_ct_menu_door(CPU *cpu) {
     RT_RETURN(R[14]); /* loaded from a state, the caller has to be gone into again */
 }
 
+void mm_vblank(void) {
+    int c = SDL_SetAtomicInt(&config_asked, 0);
+    if (c) mm_config_write((c - 1) >> 8, (c - 1) & 0xff);
+    if (SDL_SetAtomicInt(&state_asked, 0) || c) mm_refresh();
+}
+
 /* ---- host thread ---- */
+
+int mm_covers(void) { return sysmenu_is_open() && (mm_is_open() || mm_modern()); }
+int mm_shown(void) { return mm_is_open() || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
+int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
 
 int mm_request(MmReq r) {
     if (!mm_is_open()) return 0;
@@ -144,11 +158,13 @@ void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
 
 uint32_t mm_input(uint32_t keys) {
     static uint32_t repeat_key, repeat_at;
-    int open = mm_is_open();
+    int open = mm_is_open() ? 1 : mm_covers() ? 2 : 0;
     if (open != seen_open) {
         seen_open = open, held = keys;
-        if (open) mm_pages_open();
+        if (open == 1) mm_pages_open();
+        if (open == 2) SDL_SetAtomicInt(&state_asked, 1), mm_pages_settings();
     }
+    if (open && mm_settings_grabs()) held = keys; /* nor when let go of */
     held &= keys;
     keys &= ~held;
     uint32_t pressed = keys & ~prev_keys, now = (uint32_t)SDL_GetTicks();
@@ -169,8 +185,9 @@ void mm_draw(SDL_Renderer *ren) {
     static int frames;
     uint64_t t = SDL_GetPerformanceCounter();
     const MmData *d = mm_data();
-    if (!mmd_begin(ren, d->design)) return;
-    mm_pages_draw(d);
+    if (!mm_ready() || !mmd_begin(ren, d->design)) return;
+    if (mm_shown()) mm_pages_draw(d);
+    else mm_settings_question(); /* Quick load's, over the game */
     mmd_end();
     total += SDL_GetPerformanceCounter() - t;
     if (++frames == 240) {

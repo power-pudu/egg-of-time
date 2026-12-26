@@ -2756,7 +2756,8 @@ int ss_bottom_shift(int *rows) {
     return ss_enabled() && current().kind == SCENE_AGES ? AGES_SHIFT : 0;
 }
 
-static SDL_AtomicInt menu_place, minimap_rows;
+static SDL_AtomicInt menu_place, minimap_rows, in_play;
+int ss_in_play(void) { return SDL_GetAtomicInt(&in_play); }
 
 int ss_menu_place(void) { return SDL_GetAtomicInt(&menu_place); }
 static SDL_AtomicInt pad_wanted, battle_ui_wanted, battle_results;
@@ -2842,6 +2843,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     SDL_SetAtomicInt(&minimap_rows, map_ok ? video_box_top() : 0);
     int play = sc.kind == SCENE_FIELD || sc.kind == SCENE_WARP || sc.kind == SCENE_OVERWORLD || sc.kind == SCENE_RACE ||
                sc.kind == SCENE_EPOCH_RIDE || sc.kind == SCENE_LAVOS_FALL;
+    SDL_SetAtomicInt(&in_play, play && !rt_overlay_resident(3));
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));

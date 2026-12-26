@@ -41,6 +41,9 @@ typedef struct SmRow {
     const uint32_t *badge; /* an achievement's (CHEEVOS_BADGE square), or NULL */
     int unlocked, grey;
 } SmRow;
+/* The modern Settings page's: opened and closed as with F1, at once. */
+void sysmenu_open(void);
+void sysmenu_close(void);
 int sysmenu_page(void);
 void sysmenu_go(int page);               /* to that page, as A on its row (SM_PAGE_SETTINGS: back from one) */
 int sysmenu_rows(int *rows, int max);    /* the page's rows in order: their ids, for the calls below */

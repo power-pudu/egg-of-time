@@ -1711,7 +1711,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     int moved = still_on && still_at ? still_at->over : 0;
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
-    int modern = mm_is_open(); /* a modern menu has the window: no screen is composed or uploaded */
+    int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
     if (!modern && (new_frame || reupload || (reupload_second && bottom_away))) {
         hd_frame = hd;
         if (bottom_away) submit_second(screens[1]);
@@ -1740,7 +1740,10 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
     if (!movie && modern) mm_draw(ren);
-    else if (!movie) draw_screens(&primary);
+    else if (!movie) {
+        draw_screens(&primary);
+        if (mm_covers()) mm_draw(ren); /* Quick load's question, over the game */
+    }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
     draw_code_hint();

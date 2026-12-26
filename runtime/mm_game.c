@@ -148,6 +148,43 @@ static int apply(CPU *cpu, const MmData *d, MmUse u, int place, int item, int ca
     return 1;
 }
 
+/* ---- the settings: as overlay 12's 0x02138450, which writes each at once ---- */
+
+void mm_config_write(int setting, int v) {
+    uint32_t c = rt_r32(GAME_ADDR(0x020708d0u, 0x020708f0u));
+    if (c >> 24 != 0x02) return; /* not made yet */
+    #define BITS(AT, SHIFT, N) rt_w8(c + (AT), (uint8_t)((rt_r8(c + (AT)) & ~(((1u << (N)) - 1) << (SHIFT))) | (uint32_t)v << (SHIFT)))
+    switch (setting) {
+    case MM_CFG_MODE: {
+        uint32_t used = rt_r32(GAME_ADDR(0x020708e4u, 0x02070904u));
+        BITS(2, 7, 1);
+        for (uint32_t i = 0; used >> 24 == 0x02 && i < 0x1e; i++) rt_w8(used + 0x273 + i, 0);
+        break;
+    }
+    case MM_CFG_BATTLE: BITS(0, 6, 1); break;
+    case MM_CFG_SPEED: BITS(0, 0, 3); break;
+    case MM_CFG_MESSAGES: BITS(1, 3, 3); break;
+    case MM_CFG_MEMORY:
+        BITS(2, 0, 2);
+        v = v == 0 ? 3 : v == 1 ? 2 : v == 2 ? 1 : 0;
+        BITS(1, 6, 2);
+        break;
+    case MM_CFG_BARS: BITS(2, 2, 1); break;
+    case MM_CFG_GAUGES: rt_w8(c + 3, (uint8_t)v); break;
+    case MM_CFG_HELP: BITS(0, 7, 1); break;
+    case MM_CFG_MOVEMENT: BITS(2, 5, 2); break;
+    case MM_CFG_MENU_MEMORY: BITS(0, 5, 1); break;
+    case MM_CFG_MOVIES: BITS(2, 3, 2), rt_w8(GAME_ADDR(0x02073218u, 0x02073238u), (uint8_t)v); break;
+    case MM_CFG_DESIGN: BITS(1, 0, 3); break;
+    case MM_CFG_BUTTONS: {
+        static const uint8_t at[] = {4, 6, 5, 8}, code[] = {0x80, 0x08, 0x40, 0x04};
+        for (int a = 0; a < 4; a++) rt_w8(c + at[a], code[v >> 2 * a & 3]);
+        break;
+    }
+    }
+    #undef BITS
+}
+
 int mm_act(CPU *cpu, const MmReq *r) {
     const MmData *d = mm_snapshot(cpu);
     MmUse u;

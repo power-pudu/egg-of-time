@@ -39,10 +39,12 @@ typedef struct MmData {
 
 /* Game thread. */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
+void mm_refresh(void);               /* only what Settings needs, at any moment: no routine of the game is called */
 void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into the next snapshots */
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
+int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */
 enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_FILES };

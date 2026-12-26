@@ -447,7 +447,7 @@ static Sprite *find(uint32_t key) {
     return NULL;
 }
 
-enum { KEY_ART = 0x40000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_BEAST, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
+enum { KEY_ART = 0x40000000, KEY_BADGE = 0x10000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_BEAST, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
 
 static Sprite *sprite(uint32_t key, int art, int frame) {
     Sprite *s = find(key);
@@ -556,13 +556,14 @@ static uint32_t mix(uint32_t a, float p, uint32_t b) {
     return r;
 }
 
-static void set_look(int design) {
-    /* the backdrop's middle and sides, a panel, a bar, a chosen panel, the edges: by Window Design */
-    static const uint32_t looks[8][6] = {
+/* the backdrop's middle and sides, a panel, a bar, a chosen panel, the edges: by Window Design */
+static const uint32_t looks[8][6] = {
         {0x383838, 0x0a0a0a, 0x272a2f, 0x454c55, 0x59626c, 0x7b848c}, {0x3f3b2e, 0x1b1212, 0x2e2a22, 0x544d3c, 0x6d6649, 0xa59c6b},
         {0x2b2b59, 0x080a23, 0x0f0a3e, 0x1d146d, 0x353ea0, 0x8c9cc6}, {0x383038, 0x0a020a, 0x312e2e, 0x514d4b, 0x696866, 0x9c948c},
         {0x26330b, 0x0a0a00, 0x13290d, 0x27461d, 0x356430, 0xcead7b}, {0x5f4417, 0x2b1205, 0x46320f, 0x694f1d, 0x87652a, 0xcead52},
         {0x2e2b44, 0x000212, 0x16151f, 0x2d2938, 0x4c436a, 0xb5b5b5}, {0x762e24, 0x360808, 0x4a120b, 0x7d2b22, 0xa8322e, 0xe39a58}};
+uint32_t mmd_design(int design, uint32_t *edge) { return *edge = looks[design][5], looks[design][2]; }
+static void set_look(int design) {
     const uint32_t *l = looks[design];
     mml = (MmLook){l[0], l[1], l[3], l[2], l[4], l[5], mix(l[5], 0.35f, 0xffffff), mix(l[5], 0.28f, l[1]), mix(l[5], 0.42f, l[1]), mix(l[5], 0.85f, l[1]),
                    0xb2 >> design & 1 ? 0x1f4fa8 : 0xa04c10}; /* held: blue where the design is warm */
@@ -677,6 +678,23 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
 void mmd_art_part(int a, int frame, float x, float y, float sx, float sy, float w, float h) {
     const Sprite *s = art(a, frame);
     if (s) draw(s, x, y, sx, sy, SDL_min(w, (float)s->w - sx), SDL_min(h, (float)s->h - sy), 1, 1, color_of(tint, tint_dim, alpha));
+}
+
+void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {
+    uint32_t key = (uint32_t)KEY_BADGE | (uint32_t)((uintptr_t)px >> 2 & 0x7ffffff) << 1 | (uint32_t)grey;
+    Sprite *s = find(key);
+    if (!s) {
+        Image m;
+        if (full || !image(&m, size, size)) return;
+        for (int i = 0; i < size * size; i++) {
+            uint32_t c = px[i], rgb = (c & 255) << 16 | (c & 0xff00) | (c >> 16 & 255);
+            if (grey) rgb = ((rgb >> 16) * 30 + (rgb >> 8 & 255) * 59 + (rgb & 255) * 11) * 6 / 1000 * 0x10101;
+            m.px[i] = pack(rgb, (float)(c >> 24) / 255);
+        }
+        s = place(key, &m);
+        free(m.px);
+    }
+    if (s) draw(s, x, y, 0, 0, s->w, s->h, 1, 1, color_of(MM_WHITE, 1, alpha));
 }
 
 void mmd_beast(int k, float x, float y) {

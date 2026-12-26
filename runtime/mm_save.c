@@ -110,10 +110,10 @@ static void save_draw(void) {
     ui_foot_usual(S(S_SELECT), 0);
     if (state == ASK) {
         const uint32_t *q[] = {S(S_FILE + at), S(f->state == MM_FILE_EMPTY ? S_NEW : f->state == MM_FILE_GOOD ? S_OVER : S_OVER_BAD)};
-        ui_question(q, 2, yes);
-    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, 0); /* its first line: nothing is lost here by leaving */
+        ui_question(q, 2, yes, 0);
+    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, 0, 0); /* its first line: nothing is lost here by leaving */
     else if (state == SAID) {
-        ui_question((const uint32_t *[]){S(said)}, 1, -1);
+        ui_question((const uint32_t *[]){S(said)}, 1, -1, 1);
         if (said == S_DONE && mmd.now - said_ms > 1200) {
             if (next) say(next, 0);
             else state = CHOOSE;

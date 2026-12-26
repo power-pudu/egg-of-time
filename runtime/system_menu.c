@@ -49,6 +49,7 @@
 #include "display.h"
 #include "gfx_dump.h"
 #include "local_achievements.h"
+#include "modern_menu.h"
 #include "resume.h"
 #include "rt.h"
 #include "sound_dump.h"
@@ -351,6 +352,28 @@ static void cheevos_input(uint32_t act) {
 
 static void apply(uint32_t act, uint32_t keys, int left, Uint64 now);
 
+static void start(void) { /* at the settings' first row */
+    cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = audio_page = quit_asked = reset_asked = load_asked = 0;
+    int rows[ROW_COUNT];
+    page_rows(rows), cursor = rows[0];
+}
+
+void sysmenu_open(void) {
+    if (place != SS_MENU_NONE) return;
+    place = PLACE_ANY, yes = 0;
+    start();
+    SDL_SetAtomicInt(&open_now, 1);
+}
+
+void sysmenu_close(void) {
+    if (place == SS_MENU_NONE) return;
+    if (typing) typing_end();
+    if (controls_capturing()) controls_capture_cancel();
+    confirm = CONFIRM_NONE, released_wait = quit_asked = reset_asked = load_asked = 0;
+    place = SS_MENU_NONE;
+    SDL_SetAtomicInt(&open_now, 0);
+}
+
 static uint32_t input(uint32_t keys) {
     uint32_t pressed = keys & ~prev_keys;
     Uint64 now = SDL_GetTicks();
@@ -358,13 +381,11 @@ static uint32_t input(uint32_t keys) {
     int f1 = f1_pressed, ask = load_ask_pending;
     f1_pressed = load_ask_pending = 0;
     if (place == SS_MENU_NONE) {
-        if ((f1 || ask) && (place = ss_menu_place()) == SS_MENU_NONE) place = PLACE_ANY;
+        if ((f1 || ask) && (mm_is_open() || (place = ss_menu_place()) == SS_MENU_NONE)) place = PLACE_ANY;
         if (f1 || ask || ((pressed & KEY_SELECT) && (place = ss_menu_place()) != SS_MENU_NONE)) {
-            cursor = top = confirm = controls_page = cheevos_page = cheats_page = steam_page = audio_page = quit_asked = reset_asked = 0;
+            start();
             load_asked = ask && !f1, yes = 0;
             blocked = keys;
-            int rows[ROW_COUNT];
-            page_rows(rows), cursor = rows[0];
             return 0;
         }
         blocked &= keys;
@@ -933,7 +954,7 @@ int sysmenu_section_of(int row) {
 }
 
 const char *sysmenu_section_title(int sec) {
-    static const char *const titles[SM_SEC_COUNT] = {"Game", "Screens", "Picture", "Sound", "Touch pad", "Steam version",
+    static const char *const titles[SM_SEC_COUNT] = {"General", "Screens", "Picture", "Sound", "Touch pad", "Steam version",
                                                      "Cheats", "Controls", "Achievements", "Tools"};
     return sec >= 0 && sec < SM_SEC_COUNT ? ui_text(titles[sec]) : "";
 }

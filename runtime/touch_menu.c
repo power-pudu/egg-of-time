@@ -21,11 +21,15 @@
 
 #include "battle_ui.h"
 #include "controls.h"
+#include "modern_menu.h"
 #include "rt.h"
 #include "second_display.h"
 #include "ui_font.h"
 #include "ui_panel.h"
 #include "ui_text.h"
+
+/* Open, and this design's (not the modern menus'). */
+static int here(void) { return sysmenu_is_open() && !mm_covers(); }
 
 enum {
     HEAD_H = 24,      /* the header bar */
@@ -361,7 +365,7 @@ static void forget(void) {
 }
 
 int tmenu_compose(uint32_t *layer, int w, int h) {
-    if (!sysmenu_is_open()) {
+    if (!here()) {
         if (T.was_open) forget();
         T.was_open = 0;
         return 0;
@@ -508,7 +512,7 @@ static int busy(void) {
 
 /* The phone's Back, as B: the rows back to the sections, the sections back to the game. */
 void tmenu_back(void) {
-    if (!sysmenu_is_open()) return;
+    if (!here()) return;
     if (busy()) {
         if (sysmenu_typing()) sysmenu_stop_typing();
         else if (T.choice >= 0) T.choice = -1;
@@ -521,7 +525,7 @@ uint32_t tmenu_keys(uint32_t keys) {
     static uint32_t prev;
     uint32_t pressed = keys & ~prev;
     prev = keys;
-    if (!sysmenu_is_open()) return T.held = 0, keys;
+    if (!here()) return T.held = 0, keys;
     T.held &= keys;
     if (busy()) return keys & ~T.held;
     if (T.on_sections) {
@@ -537,7 +541,7 @@ uint32_t tmenu_keys(uint32_t keys) {
 void tmenu_section_step(int dir) {
     const char *q[3];
     int yes;
-    if (!sysmenu_is_open() || T.choice >= 0 || sysmenu_typing() || sysmenu_question(q, 3, &yes)) return;
+    if (!here() || T.choice >= 0 || sysmenu_typing() || sysmenu_question(q, 3, &yes)) return;
     for (int i = 1, s; i < SM_SEC_COUNT; i++) /* round: past the last, the first */
         if (T.present >> (s = (T.sec + dir * i + SM_SEC_COUNT) % SM_SEC_COUNT) & 1) {
             open_section(s);
@@ -554,7 +558,7 @@ static void slide(const Hit *h, int x) {
 }
 
 void tmenu_finger(int down, int x, float y, uint64_t ms) {
-    if (!sysmenu_is_open()) { /* closed: the next opening starts afresh */
+    if (!here()) { /* closed: the next opening starts afresh */
         if (T.was_open) forget();
         T.was_open = 0;
         T.ignore = down, T.pressed = 0;
