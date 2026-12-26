@@ -63,7 +63,7 @@ void ui_list_drag(UiList *l, int fit, int rows) {
 
 /* ---- shared pieces ---- */
 
-const uint32_t *T(int s) { return mm_text(MMT_MENU, s); }
+const uint32_t *T(int s) { return mm_menu_text(s); }
 const uint32_t *title_text(int p) {
     static const uint8_t of[] = {30, 31, 32, 33, 34, 35, 36, 37, 37};
     return T(of[p]);

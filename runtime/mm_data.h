@@ -57,6 +57,7 @@ enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 #define MMT_END 0xffffffffu
 /* String s of a file in the game's language, the names the player gave put in: the last eight stay readable at once. */
 const uint32_t *mm_text(int file, int s);
+const uint32_t *mm_menu_text(int s); /* of MMT_MENU, in the port's words where a Steam copy lacks it */
 const uint32_t *mm_words(const char *utf8); /* the same for the port's own words, as they are */
 uint32_t mm_letter(uint32_t c);             /* a character's */
 const uint32_t *mm_char_name(int c);

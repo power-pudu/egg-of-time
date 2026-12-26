@@ -567,10 +567,13 @@ static uint8_t *rebuild(const Msg *m, const char *path, const char *lang, size_t
     if (map && bytes && lens && owned) {
         map_lines(m, &ref, ref_slot, map);
         static uint8_t buf[TOKENS * 3 + 8];
+        int same = 0; /* one text on most lines (Korean's Bestiary): not a translation */
+        for (int t = 1; t < l.count && *l.at[0]; t++) same += !strcmp(l.at[t], l.at[0]);
         for (int s = 0; s < m->strings; s++) {
             int n = -2;
             const char *why = "no line";
-            if (map[s] >= 0 && pick[map[s]] >= 0) n = encode_string(m, s, ref_slot, ref.at[map[s]], l.at[pick[map[s]]], buf, sizeof buf, &why);
+            if (map[s] >= 0 && pick[map[s]] >= 0 && ((same > l.count / 2 && !strcmp(l.at[pick[map[s]]], l.at[0])) || !strcmp(l.at[pick[map[s]]], "Dummy"))) why = "a placeholder";
+            else if (map[s] >= 0 && pick[map[s]] >= 0) n = encode_string(m, s, ref_slot, ref.at[map[s]], l.at[pick[map[s]]], buf, sizeof buf, &why);
             if (n < 0 && (*kept)++ < 8) rt_log("steam text: %s %d keeps its text (%s)", base, s, why);
             for (int k = 0; k < m->slots; k++) {
                 int i = s * m->slots + k;

@@ -26,7 +26,7 @@
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu)
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
 #define NAME_CODE GAME_ADDR(0x177u, 0x5e6u)           /* + k: name k in a text */
-#define CODE_BREAK 0x11u
+#define CODE_BREAK GAME_ADDR(0x11u, 0x0au)
 #define CODE_NONE 0x3eu /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
@@ -35,7 +35,7 @@ typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
     int language;
-    char served[16];
+    int steam; /* the player's Steam copy's */
 } Texts;
 
 static SDL_Mutex *lock;
@@ -57,7 +57,7 @@ static void load_texts(void) {
     SDL_strlcpy(loaded_served, st_served(), sizeof loaded_served);
     Texts *t = calloc(1, sizeof *t);
     if (!t) return;
-    t->language = language;
+    t->language = language, t->steam = *loaded_served != 0;
     for (int i = 0; i < MMT_FILES; i++) {
         char path[48];
         SDL_snprintf(path, sizeof path, "msg/big/%s.msg", FILES[i]);
@@ -282,6 +282,24 @@ const uint32_t *mm_file_name(int file, int c) {
     return t;
 }
 
+/* What a Steam copy has not (its menus are others): English there, or "Dummy". */
+const uint32_t *mm_menu_text(int s) {
+    static const struct { uint8_t s; const char *en; } lacks[] = {
+        {34, "Bestiary"}, {85, "Game Mode"}, {90, "Status Bars"}, {91, "Battle Gauges"}, {93, "Window Design"}, {94, "Movies"},
+        {95, "Shortcut Assignments"}, {103, "Accept"}, {104, "Cancel/Toggle Run"}, {105, "Main Menu"}, {106, "Warp"}, {116, "System"},
+        {144, "Change character equipment."}, {145, "View or use items."}, {146, "View or use known techs."}, {147, "Adjust game settings."},
+        {148, "Change party members."}, {152, "View enemy data."}, {153, "Toggle screen layout mode."}, {157, "Set cursor memory level."},
+        {158, "Toggle display of status bars."}, {159, "Set battle gauge display."}, {160, "Toggle display of help messages."},
+        {161, "Modify button assignments."}, {162, "Toggle default movement type."}, {163, "Modify layout of shortcut icons."},
+        {165, "Toggle movie playback."}, {166, "Set window type."},
+    };
+    static const char *const latin[] = {"LV", "HP", "MP", NULL, NULL, "TIME", "G"}; /* full-width in the Japanese game */
+    if (RT_JAPAN && s < 7 && latin[s]) return mm_words(latin[s]);
+    if (RT_JAPAN && (s == 55 || s == 56)) return mm_words(s == 55 ? "EXP" : "Next");
+    for (size_t i = 0; texts && texts->steam && i < SDL_arraysize(lacks) && lacks[i].s <= s; i++) if (lacks[i].s == s) return mm_words(ui_text(lacks[i].en));
+    return mm_text(MMT_MENU, s);
+}
+
 static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)MM_KIND(item)) + (item & 0xfff); }
 const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
 const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
@@ -310,7 +328,8 @@ const uint32_t *mm_letters(const uint32_t *t) {
 }
 
 const uint32_t *mm_after_colon(const uint32_t *t) {
-    uint32_t colon = letter_of(':'), wide = letter_of(0xff1a), space = letter_of(' ');
+    /* the Japanese game's is a slash, and a wide space after it */
+    uint32_t colon = letter_of(':'), wide = RT_JAPAN ? 0x79u : letter_of(0xff1a), space = letter_of(' ');
     for (const uint32_t *p = t; *p != MMT_END; p++) {
         if (*p != colon && *p != wide) continue;
         for (p++; *p == space; p++) {}

@@ -18,7 +18,7 @@ static float effects(int item, float x, float y, float max_w, uint32_t color, in
     }
     if (!words) return x - x0;
     const uint32_t *t = mm_item_effect(item);
-    uint32_t line[MMT_CAP + 1], plus = *mm_words("+"), percent = *mm_words("%"), space = *mm_words(" ");
+    uint32_t line[MMT_CAP + 1], plus = RT_JAPAN ? 0x15du : mm_letter('+'), percent = RT_JAPAN ? 0x356u : mm_letter('%'), space = *mm_words(" ");
     int n = 0;
     while (*t != MMT_END) {
         int start = n, stat = 0, part = 0;

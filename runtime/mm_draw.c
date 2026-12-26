@@ -267,7 +267,7 @@ static void beast_cell(Image *m, const char *path, const char *palette, int cell
 static void beast_sprite(Image *m, int monster, int cell, int x, int y, float a) { /* the battle's */
     char path[40], palette[40];
     SDL_snprintf(path, sizeof path, "Chara/Chara_%04d", monster + 0x107);
-    SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", (int)rt_r16(GAME_ADDR(0x02058d48u, 0x02058d68u) + 12 * (uint32_t)monster + 2));
+    SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", (int)rt_r16(GAME_ADDR(0x02058d48u, 0x02058d78u) + 12 * (uint32_t)monster + 2));
     beast_cell(m, path, palette, cell, x, y, a);
 }
 static void beast_drawn(Image *m, int monster, int x, int y, float a) { /* the Bestiary's own */

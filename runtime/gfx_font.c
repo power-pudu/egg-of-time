@@ -103,6 +103,7 @@ typedef struct Face { uint8_t *data; stbtt_fontinfo info; int ascent, descent; }
 #define FACES 6
 static Face faces[FACES];
 static int face_count;
+static SDL_SpinLock faces_lock; /* the modern menus read them on the host thread (gfxfont_menu_glyph) */
 static SDL_AtomicInt extras_on;
 static SDL_AtomicInt view_scale;
 
@@ -199,9 +200,11 @@ int gfxfont_fallback(const char *file) {
     size_t n;
     void *data = face_count < FACES ? SDL_LoadFile(file, &n) : NULL;
     if (!data) return 0;
+    SDL_LockSpinlock(&faces_lock);
     Face *fc = &faces[face_count];
     int at = stbtt_GetFontOffsetForIndex(data, 0), gap;
     if (at < 0 || !stbtt_InitFont(&fc->info, data, at)) {
+        SDL_UnlockSpinlock(&faces_lock);
         SDL_free(data);
         return 0;
     }
@@ -209,6 +212,7 @@ int gfxfont_fallback(const char *file) {
     stbtt_GetFontVMetrics(&fc->info, &fc->ascent, &fc->descent, &gap);
     if (fc->ascent <= fc->descent) fc->ascent = fc->descent + 1;
     face_count++;
+    SDL_UnlockSpinlock(&faces_lock);
     return 1;
 }
 
@@ -261,8 +265,10 @@ void gfxfont_extra_reset(void) {
         f->extra_count = 0;
         if (f->extra_of) memset(f->extra_of, 0, 0x10000 * sizeof *f->extra_of);
     }
+    SDL_LockSpinlock(&faces_lock);
     for (int k = 0; k < face_count; k++) SDL_free(faces[k].data);
     face_count = 0;
+    SDL_UnlockSpinlock(&faces_lock);
     ft_gen++;
     SDL_SetAtomicInt(&extras_on, 0);
 }
@@ -445,6 +451,13 @@ int gfxfont_menu_glyph(const GfxFont *rom, int g, uint32_t c, int scale, uint8_t
     if (f && g >= 0 && f->chars[g]) c = f->chars[g];
     int gi = f && f->ttf && c && mods ? stbtt_FindGlyphIndex(&f->info, (int)c) : 0;
     if (gi) return *adv = ttf_glyph(f, &f->info, f->ascent, f->descent, gi, scale, px), 1;
+    if (f && g < 0 && c >= GFXFONT_EXTRA) { /* a letter past the font's (gfxfont_extra); the accents have the port's own */
+        SDL_LockSpinlock(&faces_lock);
+        for (int k = 0; k < face_count && !gi; k++)
+            if ((gi = stbtt_FindGlyphIndex(&faces[k].info, (int)c)) != 0) *adv = ttf_glyph(f, &faces[k].info, faces[k].ascent, faces[k].descent, gi, scale, px);
+        SDL_UnlockSpinlock(&faces_lock);
+        if (gi) return 1;
+    }
     const uint8_t *rec = g >= 0 ? gfx_font_glyph(rom, g) : NULL;
     if (!rec) return 0;
     *adv = rec[0];
@@ -463,6 +476,7 @@ int gfxfont_menu_glyph(const GfxFont *rom, int g, uint32_t c, int scale, uint8_t
     return 1;
 }
 int gfxfont_menu_hd(void) {
+    if (gfxfont_extras()) return 1;
     if (!display_setting_get(SET_MODS)) return 0;
     for (int i = 0; i < font_count; i++) if (!fonts[i].small && (fonts[i].ttf || fonts[i].png)) return 1;
     return 0;
