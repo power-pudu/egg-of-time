@@ -620,6 +620,14 @@ static int room_location(void) {
  * and the frame-before readings below are for it alone. */
 int ws_elevator(void) { return room_location() == 0x7f; }
 
+/* Lavos's room as Crono is saved there, back in time (#131). The Ocean Palace's scenes and Magus's flashback are the
+ * same location, 0x1a7, but earlier in the story: its counter (the first byte of the SNES game's bank 7F, as in
+ * local_achievements.c) is 0xC9 and 0xD2 in them, 0xD4 from Death Peak to the rescue. */
+static int crono_rescue(void) {
+    uint32_t bank = rt_r32(GAME_ADDR(0x02072088u, 0x020720a8u));
+    return room_location() == 0x1a7 && ram_ptr(bank) && rt_r8(bank) >= 0xD4;
+}
+
 /* Lucca's house (location 0x004), where the Sun Stone's beam rises to the screen's top: above it, it goes on rising
  * as it did (video.c window_beyond), kept to this room as other effects' shapes carried on above are whole. */
 int ws_lucca_beam(void) { return room_location() == 0x004; }
@@ -724,7 +732,7 @@ int ws_room_span(int *x0, int *x1) {
 }
 
 int ws_view_span(int *x0, int *x1) {
-    if (room_location() == 0x1a7) return 0; /* reflected at the sides instead (see picture_bgs) */
+    if (crono_rescue()) return 0; /* reflected at the sides instead (see picture_bgs) */
     if (!ws_room_span(x0, x1)) return 0;
     if (steam_ready) { /* the room and its edges */
         int a, b, view = room_view(0);
@@ -2469,14 +2477,14 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * the margins black beside the red. Scaled to cover the view (reflected, a wide view showed suns beside the sun),
      * the sky goes on, though it is blended and has empty tiles
      * (an overlay, or a silhouette clipped to the screen, video.c) (#131). */
-    /* Lavos's room in the flashback (location 0x1a7): a room as wide as the screen, with nothing beside it in the DS or
+    /* Lavos's room as Crono is saved (location 0x1a7): a room as wide as the screen, with nothing beside it in the DS or
      * the Steam maps. Every layer is reflected at the sides there, the room unclipped, so the view has no black
      * borders (#131). */
-    if (room_location() == 0x1a7)
+    if (crono_rescue())
         for (int bg = 0; bg < 4; bg++)
             if ((io_get16(0x00) >> (8 + bg) & 1) && !(io_get16(0x10 + 4 * bg) & 0x1F8)) picture_bgs |= 1 << bg;
     if (room_location() != seen_room) seen_room = room_location(), seen_pictures = 0;
-    {
+    if (room_location() != 0x1a7 || crono_rescue()) {
         uint16_t bld = io_get16(0x50);
         seen_pictures |= picture_bgs & ~(((bld >> 6) & 3) == 1 ? bld & 0xF : 0);
     }
