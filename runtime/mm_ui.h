@@ -1,0 +1,70 @@
+/* What the modern menus' pages share (mm_pages.c). Host thread. */
+#pragma once
+
+#include "mm_data.h"
+#include "mm_draw.h"
+#include "mm_rules.h"
+#include "modern_menu.h"
+#include "rt.h"
+
+typedef struct Page {
+    void (*open)(void);
+    void (*key)(uint32_t pressed);
+    void (*draw)(void);
+    void (*done)(int ok); /* the last request's answer; the state is the new one */
+} Page;
+extern const Page equipment_page, inventory_page, techs_page, party_page;
+
+extern const MmData *D; /* the state drawn and acted on */
+enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
+/* menu.msg's strings */
+enum {
+    T_LV = 0, T_HP = 1, T_MP = 2, T_TIME = 5, T_G = 6, T_BACK = 10, T_MAIN_MENU = 30, T_EXP = 55, T_NEXT = 56, T_TABS = 61, T_SORT = 67, T_NONE = 69,
+    T_TECH_KINDS = 79, T_MP_COST = 82, T_TP_NEEDED = 83, T_ACCEPT = 103, T_EQUIPPED = 131, T_NO_PARTY = 149, T_NO_SAVE = 151, T_SELECT_MEMBERS = 168,
+};
+#define HP_COLOR 0x3fd0a8
+#define MP_COLOR 0x69a8ff
+#define MARK_COLOR 0x7dffe9
+
+static inline int has(uint32_t pressed, uint32_t key) { return (pressed & key) != 0; }
+static inline float page_x(void) { return mmd.std ? 20 : 25; }
+static inline float page_w(void) { return mmd.std ? 440 : 590; }
+static inline float page_gap(void) { return mmd.std ? 10 : 12; }
+
+void ui_leave(void);         /* back from the page */
+void ui_ask(MmReq r);        /* a request; the keys wait for its answer */
+void ui_shake(void);         /* refused: its sound, and what is chosen shakes */
+float ui_shaken(void);       /* what to add to its x */
+void ui_flash(void);         /* done: what is chosen flashes */
+int ui_flashing(void);
+
+const uint32_t *T(int s);    /* menu.msg's */
+const uint32_t *title_text(int page);
+float ui_top(const uint32_t *title); /* the bar above, with the title; the x after it. Not in the page (mmd_page(0)) */
+float ui_separator(float x);
+void ui_members(int c);      /* the bar above's right end: L, the members' faces, c's lit, R */
+int ui_next_member(int c, int by);
+float ui_foot(void);                                                        /* the bar below; the x its keys end at */
+float ui_foot_key(const char *key, const uint32_t *word, float x, int off); /* the next one's end */
+void ui_foot_line(const uint32_t *line, float right);
+void ui_foot_usual(const uint32_t *line, int no_accept); /* B Back, A Accept and the line */
+
+float ui_stat(int stat, int v, float x, float y, int right, uint32_t color); /* a number, or two stars; its width */
+/* A stat's icon, its value and, when it would change, what to. */
+void ui_stat_change(int stat, int now, int then, float x, float y);
+void ui_gauge(float x, float y, float w, int label, int v, int max, uint32_t color);
+void ui_gauge_change(float x, float y, float w, int label, int v, int then, int max, uint32_t color); /* the numbers over the bar */
+void ui_tall(int c, float x, float y, float w, float art_h, int from_foot); /* portrait and name; from_foot: its feet show */
+void ui_exp(int c, float x, float y, float w);
+void ui_reserve(int c, float x, float y, float w);
+void ui_item_icon(int item, int c, float cx, float cy); /* c: whose weapon, -1 its first bearer's */
+/* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
+void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
+
+/* A list with rows of ROW_H, `fit` of them seen. */
+typedef struct UiList { int cur, top, n; float at; uint32_t ms; } UiList;
+int ui_list_move(UiList *l, uint32_t pressed); /* up and down; 1 if it moved */
+float ui_list_height(int n, int fit);
+/* Its panel; rows from the return value to *last are to be drawn, at y + 1 + i * ROW_H - *off. Then ui_list_end. */
+int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, float *off);
+void ui_list_end(const UiList *l, float x, float y, float w, int fit);

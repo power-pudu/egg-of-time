@@ -162,6 +162,10 @@ set(RUNTIME_SOURCES
     runtime/modern_menu.c
     runtime/mm_data.c
     runtime/mm_draw.c
+    runtime/mm_game.c
+    runtime/mm_gear.c
+    runtime/mm_party.c
+    runtime/mm_rules.c
     runtime/mm_pages.c
     runtime/selftest.c
     runtime/shader.c

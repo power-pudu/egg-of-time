@@ -20,6 +20,7 @@
 #define PLACE GAME_ADDR(0x0202a834u, 0x0202a830u)
 #define CAN_SAVE GAME_ADDR(0x0203f3acu, 0x0203f3dcu)
 #define PLAY_TIME GAME_ADDR(0x0202c95cu, 0x0202c958u) /* brings the seconds up to now */
+#define FLAG GAME_ADDR(0x0202cb6cu, 0x0202cb68u)
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)     /* 16 bytes each: the names the player gave */
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu)
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
@@ -73,7 +74,7 @@ static void load_texts(void) {
     }
 }
 
-void mm_snapshot(CPU *cpu) {
+const MmData *mm_snapshot(CPU *cpu) {
     if (!lock) {
         lock = SDL_CreateMutex();
         if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
@@ -81,22 +82,25 @@ void mm_snapshot(CPU *cpu) {
         if (f) font_blob = gfx_open(f), gfx_read_font(&font_blob, &font);
     }
     load_texts();
-    MmData d = {0};
+    static MmData d;
+    d = (MmData){0};
     rt_call_game(cpu, PLAY_TIME, STATE, 0, 0);
     d.can_save = rt_call_game(cpu, CAN_SAVE, 0, 0, 0) != 0;
     for (int c = 0; c < MM_CHARACTERS; c++) {
         uint32_t r = STATE + 0x88c + 0x60u * (uint32_t)c;
         MmChar *m = &d.ch[c];
-        m->hp = (int)rt_r16(r + 0x8), m->hp_max = (int)rt_r16(r + 0xa), m->mp = (int)rt_r16(r + 0xc), m->mp_max = (int)rt_r16(r + 0xe);
+        m->hp_max = (int)rt_r16(r + 0x8), m->hp = (int)rt_r16(r + 0xa), m->mp_max = (int)rt_r16(r + 0xc), m->mp = (int)rt_r16(r + 0xe);
         m->level = rt_r8(r + 0x19), m->exp = (int)rt_r32(r + 0x1c), m->exp_next = (int)rt_r16(r + 0x3a), m->tp_next = (int)rt_r16(r + 0x3c);
         for (int k = 0; k < 4; k++) m->gear[k] = (uint16_t)rt_r16(r + 0x32 + 2u * (uint32_t)k);
         static const uint8_t at[MM_STATS] = {0x4b, 0x4c, 0x4a, 0x44, 0x47, 0x45, 0x46, 0x48, 0x49};
-        for (int s = 0; s < MM_STATS; s++) m->stat[s] = rt_r8(r + at[s]);
+        static const uint8_t base[MM_STATS] = {0, 0, 0x18, 0x12, 0x15, 0x13, 0x14, 0x16, 0x17};
+        for (int s = 0; s < MM_STATS; s++) m->stat[s] = rt_r8(r + at[s]), m->base[s] = base[s] ? rt_r8(r + base[s]) : 0;
     }
     for (int i = 0; i < 9; i++) {
         uint32_t c = rt_call_game(cpu, PLACE, STATE, (uint32_t)i, 0) & 0xff;
         d.place[i] = c < MM_CHARACTERS ? (int)c : -1;
         d.members += c < MM_CHARACTERS;
+        d.fixed[i] = i < 3 && c < MM_CHARACTERS && rt_call_game(cpu, FLAG, STATE, 0xeff - c, 0) != 0; /* as 0x02141ccc */
     }
     for (int i = 0; i < MM_BAG; i++) {
         uint32_t e = STATE + 0xb2c + 4u * (uint32_t)i;
@@ -112,6 +116,7 @@ void mm_snapshot(CPU *cpu) {
     fresh = d, has_fresh = 1;
     for (uint32_t i = 0; i < 128; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
     SDL_UnlockMutex(lock);
+    return &d;
 }
 
 /* ---- host thread ---- */
@@ -224,6 +229,29 @@ const uint32_t *mm_char_name(int c) {
 static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)MM_KIND(item)) + (item & 0xfff); }
 const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
 const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
+
+const uint32_t *mm_tech_name(int id) {
+    enum { CURE = 12 }; /* magic in every language: its first letter is the star */
+    uint32_t star = mm_text(MMT_TECH, CURE)[0];
+    const uint32_t *name = mm_text(MMT_TECH, id);
+    if (star == MMT_END || name[0] != star) return name;
+    uint32_t *t = buffer();
+    int n = 0;
+    t[n++] = *name++, t[n++] = letter_of(' ');
+    while (*name != MMT_END && n < MMT_CAP) t[n++] = *name++;
+    t[n] = MMT_END;
+    return t;
+}
+
+const uint32_t *mm_item_effect(int item) { return mm_text(MMT_ITEM_SUB, item_string(item)); }
+
+const uint32_t *mm_letters(const uint32_t *t) {
+    uint32_t *out = buffer(), space = letter_of(' ');
+    int n = 0;
+    for (; *t != MMT_END; t++) if (*t < MMT_CODE) out[n++] = *t == MMT_BREAK ? space : *t;
+    out[n] = MMT_END;
+    return out;
+}
 
 const uint32_t *mm_after_colon(const uint32_t *t) {
     uint32_t colon = letter_of(':'), wide = letter_of(0xff1a), space = letter_of(' ');

@@ -1,0 +1,8 @@
+/* What the modern menus change in the game: done on the game thread by its own routines where it has them (mm_game.c). */
+#pragma once
+
+#include "modern_menu.h"
+#include "recomp.h"
+
+int mm_act(CPU *cpu, const MmReq *r); /* 1 done, 0 refused */
+void mm_check(CPU *cpu);              /* EGG_MENU_CHECK: our rules against the game's, to the log */

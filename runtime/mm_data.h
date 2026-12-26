@@ -15,12 +15,13 @@ enum { MM_WEAPON, MM_ARMOR, MM_HELM, MM_ACCESSORY, MM_CONSUMABLE, MM_KEY_ITEM, M
 
 typedef struct MmChar {
     int level, hp, hp_max, mp, mp_max, exp, exp_next, tp_next;
-    int stat[MM_STATS];
+    int stat[MM_STATS], base[MM_STATS]; /* base: without what is worn */
     uint16_t gear[4]; /* by kind */
 } MmChar;
 typedef struct MmData {
     MmChar ch[MM_CHARACTERS];
     int place[9];     /* the character in each place (0 to 2 the party), -1 nobody */
+    uint8_t fixed[9]; /* the story keeps them there */
     int members;      /* how many there are */
     struct { uint16_t item; uint8_t count; } bag[MM_BAG];
     int gold, seconds, location, can_save, number, forced; /* number: the menu the game asked for; forced: a story's party change */
@@ -29,7 +30,7 @@ typedef struct MmData {
 } MmData;
 
 /* Game thread. */
-void mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
+const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
@@ -49,4 +50,7 @@ const uint32_t *mm_words(const char *utf8); /* the same for the port's own words
 const uint32_t *mm_char_name(int c);
 const uint32_t *mm_item_name(int item);
 const uint32_t *mm_item_line(int item);     /* the footer's */
+const uint32_t *mm_tech_name(int id);       /* a space after the star of the magic ones */
+const uint32_t *mm_item_effect(int item);   /* what a piece of gear does, a line each */
+const uint32_t *mm_letters(const uint32_t *t); /* without the control codes; line breaks as spaces */
 const uint32_t *mm_after_colon(const uint32_t *t); /* "Equipment: Change..." from "Change" */

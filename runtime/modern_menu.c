@@ -5,6 +5,7 @@
 #include "dispatch.h"
 #include "mm_data.h"
 #include "mm_draw.h"
+#include "mm_game.h"
 #include "mm_pages.h"
 #include "rt.h"
 #include "video.h"
@@ -78,6 +79,7 @@ void rt_ct_menu_door(CPU *cpu) {
     Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
     mm_reset();
     mm_snapshot(cpu);
+    if (SDL_getenv("EGG_MENU_CHECK")) mm_check(cpu);
     int lines = video_lines_drawn();
     rt_log("menu: page %d, overlays 12 and 18 resident %d %d", number, rt_overlay_resident(12), rt_overlay_resident(18));
     SDL_SetAtomicInt(&is_open, 1);
@@ -101,6 +103,11 @@ void rt_ct_menu_door(CPU *cpu) {
             done(1);
             SDL_SetAtomicInt(&is_open, 1);
             break;
+        default: {
+            int ok = mm_act(cpu, &r);
+            if (ok) mm_snapshot(cpu);
+            done(ok);
+        }
         }
         int sound = SDL_SetAtomicInt(&sound_asked, 0);
         if (sound) rt_call_game(cpu, SOUND_EFFECT, (uint32_t)sound - 1, 0, 0);

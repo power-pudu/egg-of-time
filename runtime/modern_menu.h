@@ -14,7 +14,13 @@ enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, 
 typedef enum {
     MM_REQ_NONE,
     MM_REQ_CLOSE,    /* back to the game */
-    MM_REQ_OLD_PAGE  /* a: the DS menu's page, until it is left */
+    MM_REQ_OLD_PAGE, /* a: the DS menu's page, until it is left */
+    /* mm_game.c's */
+    MM_REQ_EQUIP,    /* a: character, b: kind, c: item */
+    MM_REQ_ITEM,     /* a: item, b: place */
+    MM_REQ_SORT,     /* a: kind */
+    MM_REQ_TECH,     /* a: character, b: tech, c: place */
+    MM_REQ_SWAP      /* a, b: places */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
