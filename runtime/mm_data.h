@@ -44,10 +44,11 @@ void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into 
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
+int mm_texts_old(void); /* game thread: a Steam language was chosen since they were read */
 int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_FILES };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_FILES };
 enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */

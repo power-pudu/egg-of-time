@@ -5,6 +5,7 @@
  * and the triple ones' after), the gold at +0x1174, the seconds played at +0x117c, the settings at +0x880 (Window Design:
  * the second's low three bits). Who is in each place is asked of the game (0x0202a834). */
 #include "mm_data.h"
+#include "mm_draw.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -27,10 +28,10 @@
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
 #define NAME_CODE GAME_ADDR(0x177u, 0x5e6u)           /* + k: name k in a text */
 #define CODE_BREAK GAME_ADDR(0x11u, 0x0au)
-#define CODE_NONE 0x3eu /* the item names' icon */
+#define CODE_NONE GAME_ADDR(0x3eu, 0x63u) /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -49,6 +50,8 @@ static GfxBlob font_blob;
 static GfxFont font;
 
 /* ---- game thread ---- */
+
+int mm_texts_old(void) { return loaded_language >= 0 && strcmp(loaded_served, st_served()); }
 
 static void load_texts(void) {
     int language = (int)rt_language();
@@ -172,7 +175,7 @@ const MmData *mm_data(void) {
     SDL_LockMutex(lock);
     if (has_fresh) shown = fresh, memcpy(names, fresh_names, sizeof names), has_fresh = 0;
     Texts *old = fresh_texts ? texts : NULL;
-    if (fresh_texts) texts = fresh_texts, fresh_texts = NULL;
+    if (fresh_texts) mmd_drop(), texts = fresh_texts, fresh_texts = NULL; /* another language's letters come with them */
     SDL_UnlockMutex(lock);
     if (old) {
         for (int i = 0; i < MMT_FILES; i++) free(old->file[i]);
@@ -212,30 +215,26 @@ const uint32_t *mm_words(const char *s) {
 
 uint32_t mm_letter(uint32_t c) { return letter_of(c); }
 
-/* The name the player gave character k: Shift-JIS, its Latin letters full-width in the USA and European games. */
+/* The name the player gave character k: Shift-JIS. Its letters are in system.msg, a string for each kind, as the game's
+ * text drawer reads them (main 0x02039e78): the 0x8500 ones are the French letters. */
+#define NAME_SYMBOLS GAME_ADDR(0x02056354u, 0x02056384u) /* u16 each, 0xffff after the last */
 static int codes_of(const uint8_t *s, uint32_t *t, int cap) {
-    char utf8[64] = "", *u;
-    int n = 0, len = 0;
-    while (len < 16 && s[len]) len++;
-    char sj[17] = "";
-    memcpy(sj, s, (size_t)len);
-    int latin = 1;
-    for (int i = 0; i < len && n < cap;) { /* the usual case, without a converter */
+    static const struct { uint16_t first, count; } kinds[] = {{0x824f, 10}, {0x8260, 26}, {0x8281, 26}, {0x829f, 83}, {0x8340, 87}, {0, 0}, {0x8500, 49}};
+    int n = 0;
+    for (int i = 0; i < 16 && s[i] && n < cap;) {
         uint32_t c = s[i++];
-        if (c >= 0x80 && i < len) {
-            uint32_t w = c << 8 | s[i++];
-            c = w == 0x8140 ? ' ' : w >= 0x824f && w <= 0x8258 ? '0' + (w - 0x824f) : w >= 0x8260 && w <= 0x8279 ? 'A' + (w - 0x8260)
-                : w >= 0x8281 && w <= 0x829a ? 'a' + (w - 0x8281) : 0;
-        }
-        if (!c || c >= 0x80) { latin = 0; break; }
-        t[n++] = letter_of(c);
+        if (c < 0x80 || i == 16) { t[n++] = letter_of(c < 0x80 ? c : '?'); continue; }
+        c = c << 8 | s[i++];
+        if (c == 0x8140) { t[n++] = letter_of(' '); continue; }
+        uint32_t kind = 0, at;
+        while (kind < SDL_arraysize(kinds) && c - kinds[kind].first >= kinds[kind].count) kind++;
+        if (kind < SDL_arraysize(kinds)) at = c - kinds[kind].first;
+        else for (kind = 5, at = 0; rt_r16(NAME_SYMBOLS + 2 * at) != c; at++) if (rt_r16(NAME_SYMBOLS + 2 * at) == 0xffff) { at = 2; break; } /* "?", as there */
+        const uint32_t *row = mm_text(MMT_SYSTEM, (int)kind);
+        uint32_t k = 0;
+        while (k < at && row[k] != MMT_END) k++;
+        t[n++] = row[k] != MMT_END ? row[k] : letter_of('?');
     }
-    if (latin) return n;
-    n = 0;
-    u = SDL_iconv_string("UTF-8", "SHIFT_JIS", sj, (size_t)len + 1);
-    if (u) SDL_strlcpy(utf8, u, sizeof utf8), SDL_free(u);
-    const char *p = utf8;
-    for (uint32_t c; n < cap && (c = SDL_StepUTF8(&p, NULL)) != 0;) t[n++] = letter_of(c);
     return n;
 }
 

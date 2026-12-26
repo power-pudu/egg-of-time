@@ -74,6 +74,8 @@ enum { RESULT_SUCCESS = 0, RESULT_FAILURE = 1, RESULT_INVALID_PARAM = 2 };
 
 static uint8_t *backup;
 static uint32_t backup_size;
+static uint8_t before[0x10000]; /* the chip before the blocks being written, which the game compares after the last */
+static int writing, unwritten;  /* unwritten: the .sav has not all of the chip */
 static char disk_id[64] = "none"; /* the .sav as the game last read or wrote it (resume_files.c's id) */
 
 static void backup_open(uint32_t size) {
@@ -90,9 +92,9 @@ static void backup_open(uint32_t size) {
     }
 }
 
-static int backup_flush(void) {
+static void backup_flush(int most) {
     int ok = 0;
-    for (int tries = 0; !ok && tries < 5; tries++) { /* a sync or antivirus program may hold the file for a moment */
+    for (int tries = 0; !ok && tries < most; tries++) { /* a sync or antivirus program may hold the file for a moment */
         if (tries) SDL_Delay(40);
         FILE *f = fopen(rt_rom.save_path, "wb");
         ok = f && fwrite(backup, 1, backup_size, f) == backup_size;
@@ -100,8 +102,8 @@ static int backup_flush(void) {
     }
     if (!ok) rt_log("card: cannot write %s", rt_rom.save_path);
     else resume_id_of(backup, backup_size, disk_id, sizeof disk_id);
+    unwritten = !ok;
     resume_sav_written(); /* the resume state goes with the .sav as it is now */
-    return ok;
 }
 
 uint32_t card_backup_request(uint32_t req, uint32_t cmd) {
@@ -122,9 +124,19 @@ uint32_t card_backup_request(uint32_t req, uint32_t cmd) {
         return RESULT_SUCCESS;
     case REQ_WRITE:
     case REQ_PROGRAM:
+        if (!writing && backup_size <= sizeof before) memcpy(before, backup, backup_size);
+        writing = 1;
         for (uint32_t i = 0; i < len; i++) backup[off + i] = (uint8_t)rt_r8(src + i);
-        return backup_flush() ? RESULT_SUCCESS : RESULT_FAILURE; /* the game tells the player */
+        backup_flush(1);
+        return RESULT_SUCCESS;
     default: /* REQ_VERIFY */
+        if (unwritten) backup_flush(5);
+        if (unwritten && writing && backup_size <= sizeof before) { /* a file that is not on disk is not saved: the old one again, whole */
+            memcpy(backup, before, backup_size);
+            writing = 0;
+            return RESULT_FAILURE; /* the game tells the player */
+        }
+        writing = 0;
         for (uint32_t i = 0; i < len; i++) {
             if (backup[off + i] != rt_r8(src + i)) return RESULT_FAILURE;
         }
@@ -158,6 +170,7 @@ void card_state(RtStateIO *s) {
     RT_STATE(s, size);
     RT_STATE(s, image);
     if (rt_state_loading(s) && size) {
+        writing = 0;
         if (!backup) backup_open(size);
         if (size <= sizeof image && size == backup_size) memcpy(backup, image, size);
     }

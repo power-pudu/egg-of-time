@@ -6,6 +6,7 @@
  * premultiplied, so its scaling mixes no black into the edges. When it is full it is emptied, and the next frame puts
  * back what that frame draws. */
 #include "mm_draw.h"
+#include "display.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@ static int used, pen_x, pen_y, pen_h, full;
 static SDL_Texture *atlas;
 static SDL_Renderer *renderer;
 static float made_scale;
+static int made_font; /* the font settings the letters were made with */
 static int made_design = -1;
 
 static SDL_Vertex vertices[QUADS * 4];
@@ -591,9 +593,10 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
     mmd.scale = SDL_min(fw / pw, fh / 360);
     mmd.w = fw / mmd.scale, mmd.h = fh / mmd.scale, mmd.ox = (mmd.w - pw) / 2, mmd.oy = (mmd.h - 360) / 2;
     mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
-    if (made_design != mmd.design || made_scale != mmd.scale || full) {
+    int fonts = display_setting_get(SET_FONT_BIG) << 1 | (display_setting_get(SET_MODS) != 0);
+    if (made_design != mmd.design || made_scale != mmd.scale || made_font != fonts || full) {
         set_look(mmd.design);
-        made_design = mmd.design, made_scale = mmd.scale;
+        made_design = mmd.design, made_scale = mmd.scale, made_font = fonts;
         empty();
     }
     SDL_SetRenderViewport(ren, area);

@@ -42,7 +42,7 @@ enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON
 
 int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design); /* 0: nothing can be drawn */
 void mmd_end(void);
-void mmd_drop(void); /* the texture's contents are made again (mods or font settings changed) */
+void mmd_drop(void); /* the texture's contents are made again (other letters) */
 
 /* Drawn from here on: in the page (1) or from the window's corner (0); how opaque; only inside a box (w 0: all). */
 void mmd_page(int in_page);
