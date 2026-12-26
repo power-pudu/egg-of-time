@@ -90,12 +90,18 @@ static void backup_open(uint32_t size) {
     }
 }
 
-static void backup_flush(void) {
-    FILE *f = fopen(rt_rom.save_path, "wb");
-    if (!f || fwrite(backup, 1, backup_size, f) != backup_size) rt_log("card: cannot write %s", rt_rom.save_path);
+static int backup_flush(void) {
+    int ok = 0;
+    for (int tries = 0; !ok && tries < 5; tries++) { /* a sync or antivirus program may hold the file for a moment */
+        if (tries) SDL_Delay(40);
+        FILE *f = fopen(rt_rom.save_path, "wb");
+        ok = f && fwrite(backup, 1, backup_size, f) == backup_size;
+        if (f && fclose(f)) ok = 0;
+    }
+    if (!ok) rt_log("card: cannot write %s", rt_rom.save_path);
     else resume_id_of(backup, backup_size, disk_id, sizeof disk_id);
-    if (f) fclose(f);
     resume_sav_written(); /* the resume state goes with the .sav as it is now */
+    return ok;
 }
 
 uint32_t card_backup_request(uint32_t req, uint32_t cmd) {
@@ -117,8 +123,7 @@ uint32_t card_backup_request(uint32_t req, uint32_t cmd) {
     case REQ_WRITE:
     case REQ_PROGRAM:
         for (uint32_t i = 0; i < len; i++) backup[off + i] = (uint8_t)rt_r8(src + i);
-        backup_flush();
-        return RESULT_SUCCESS;
+        return backup_flush() ? RESULT_SUCCESS : RESULT_FAILURE; /* the game tells the player */
     default: /* REQ_VERIFY */
         for (uint32_t i = 0; i < len; i++) {
             if (backup[off + i] != rt_r8(src + i)) return RESULT_FAILURE;

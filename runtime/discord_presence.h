@@ -9,3 +9,4 @@ int game_party(int slot);
 /* A location's names: the numbers of its era's string in msg/big/menu.msg and its area's in msg/big/map.msg, -1 none; 0 if
  * not known. Game thread. */
 int location_strings(int location, int *era, int *area);
+int location_chapter(int story); /* ev_title.msg's string: the chapter at that count of the story */

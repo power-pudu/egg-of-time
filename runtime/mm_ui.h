@@ -13,7 +13,7 @@ typedef struct Page {
     void (*draw)(void);
     void (*done)(int ok); /* the last request's answer; the state is the new one */
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
@@ -60,6 +60,10 @@ void ui_reserve(int c, float x, float y, float w);
 void ui_item_icon(int item, int c, float cx, float cy); /* c: whose weapon, -1 its first bearer's */
 /* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
+
+/* A box over everything, dimmed: n texts, a line of one below the other (-1: only the first line of the one), and Yes and
+ * No, yes chosen or not (-1: without them). */
+void ui_question(const uint32_t *const *text, int n, int yes);
 
 /* A list with rows of ROW_H, `fit` of them seen. */
 typedef struct UiList { int cur, top, n; float at; uint32_t ms; } UiList;

@@ -18,6 +18,12 @@ typedef struct MmChar {
     int stat[MM_STATS], base[MM_STATS]; /* base: without what is worn */
     uint16_t gear[4]; /* by kind */
 } MmChar;
+enum { MM_FILE_UNREAD, MM_FILE_GOOD, MM_FILE_EMPTY, MM_FILE_NO_CARD, MM_FILE_BAD };
+typedef struct MmCardFile { /* of the game card */
+    int state, chapter, era, area, seconds, gold, place[9];
+    MmChar ch[MM_CHARACTERS]; /* level, HP and MP only */
+    uint8_t names[8][16];
+} MmCardFile;
 typedef struct MmData {
     MmChar ch[MM_CHARACTERS];
     int place[9];     /* the character in each place (0 to 2 the party), -1 nobody */
@@ -27,16 +33,19 @@ typedef struct MmData {
     int gold, seconds, location, can_save, number, forced; /* number: the menu the game asked for; forced: a story's party change */
     int design, language, era, area; /* era: a string of the menu's texts, area: of the map's; -1 none */
     uint8_t techs[40], config[16];
+    MmCardFile file[3]; /* as mm_game.c last read them */
+    int last_file;
 } MmData;
 
 /* Game thread. */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
+void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into the next snapshots */
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_FILES };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_FILES };
 enum { MMT_CAP = 192 };
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */
@@ -48,6 +57,7 @@ enum { MMT_CAP = 192 };
 const uint32_t *mm_text(int file, int s);
 const uint32_t *mm_words(const char *utf8); /* the same for the port's own words, as they are */
 const uint32_t *mm_char_name(int c);
+const uint32_t *mm_file_name(int file, int c); /* as the file calls them */
 const uint32_t *mm_item_name(int item);
 const uint32_t *mm_item_line(int item);     /* the footer's */
 const uint32_t *mm_tech_name(int id);       /* a space after the star of the magic ones */

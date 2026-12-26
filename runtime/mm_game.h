@@ -4,5 +4,5 @@
 #include "modern_menu.h"
 #include "recomp.h"
 
-int mm_act(CPU *cpu, const MmReq *r); /* 1 done, 0 refused */
+int mm_act(CPU *cpu, const MmReq *r); /* 1 done, 0 refused; a save: mm_save.c's save_done */
 void mm_check(CPU *cpu);              /* EGG_MENU_CHECK: our rules against the game's, to the log */

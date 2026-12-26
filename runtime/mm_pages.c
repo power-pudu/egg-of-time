@@ -209,6 +209,37 @@ void ui_target(int c, float x, float y, float w, int small, int on, const MmUse 
     ui_gauge_change(ix, y + 30 + 2 * space, iw, T_MP, m->mp, mp, m->mp_max, MP_COLOR);
 }
 
+void ui_question(const uint32_t *const *text, int n, int yes) {
+    const uint32_t *line[8];
+    int lines = 0;
+    float w = 168;
+    for (int i = 0; i < SDL_abs(n); i++) {
+        for (const uint32_t *t = text[i]; lines < 8;) {
+            line[lines++] = t, w = SDL_max(w, mmd_text_width(t));
+            while (*t != MMT_END && *t != MMT_BREAK) t++;
+            if (n < 0 || *t++ == MMT_END) break;
+        }
+    }
+    mmd_page(0);
+    float a = mmd_alpha(0.6f);
+    mmd_fill(0, 0, mmd.w, mmd.h, 0), mmd_alpha(a);
+    w = SDL_min(w + 32, mmd.w);
+    float h = 20 + (float)lines * 14 - 4 + (yes >= 0 ? 28 : 0), x = (mmd.w - w) / 2, y = (mmd.h - h) / 2;
+    mmd_box(x, y, w, h, mml.panel, mml.edge);
+    for (int i = 0; i < lines; i++) {
+        float tw = SDL_min(mmd_text_width(line[i]), w - 8);
+        mmd_text(line[i], x + (w - tw) / 2, y + 10 + (float)i * 14, tw, n > 1 && !i ? mml.dim : MM_WHITE);
+    }
+    for (int i = 0; yes >= 0 && i < 2; i++) {
+        const uint32_t *t = mm_text(MMT_START, 15 + i);
+        float bx = x + w / 2 + (i ? 4 : -54), by = y + h - 28, tw = mmd_text_width(t);
+        int on = yes != i;
+        mmd_box(bx, by, 50, 18, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
+        if (on) mmd_text_flat(t, bx + (50 - tw) / 2, by + 5, 0x111111);
+        else mmd_text(t, bx + (50 - tw) / 2, by + 5, 0, MM_WHITE);
+    }
+}
+
 int ui_list_move(UiList *l, uint32_t k) {
     if (l->n < 1 || !has(k, KEY_UP | KEY_DOWN)) return 0;
     l->cur = (l->cur + (has(k, KEY_DOWN) ? 1 : l->n - 1)) % l->n;
@@ -347,6 +378,7 @@ static void main_draw(void) {
 static const Page main_page = {NULL, main_key, main_draw, NULL};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
+    [MM_SAVE] = &save_page,
 };
 
 /* To page p, or out (-1): back to the main menu from a page it opened, else to the game. */

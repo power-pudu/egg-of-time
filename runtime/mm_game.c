@@ -23,6 +23,7 @@
 #define SET_PLACE GAME_ADDR(0x0202a700u, 0x0202a6fcu)
 #define FLAG GAME_ADDR(0x0202cb6cu, 0x0202cb68u)
 #define SOUND GAME_ADDR(0x020445f0u, 0x02044620u)
+#define WAIT_VBLANK 0x02008fa4u
 #define FRAMES 0x027ffc3cu
 
 static uint32_t call4(CPU *cpu, uint32_t f, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
@@ -44,6 +45,77 @@ static int equip(CPU *cpu, int c, int kind, int item) {
     call4(cpu, TAKE_ITEM, STATE, (uint32_t)item, 1, 0);
     if (old & 0xfff) call4(cpu, ADD_ITEM, STATE, old, 1, 0);
     return 1;
+}
+
+/* ---- the game card's files ---- */
+
+#define ALLOC 0x02023cf4u
+#define FREE 0x02023d9cu
+#define CARD_NEW GAME_ADDR(0x020455ccu, 0x020455fcu)
+#define CARD_END GAME_ADDR(0x02045608u, 0x02045638u)
+#define CARD_READ GAME_ADDR(0x02045354u, 0x02045384u)  /* part i to a buffer: 0 good, 2 empty, 3 no card, 4 damaged */
+#define CARD_WRITE GAME_ADDR(0x020451acu, 0x020451dcu) /* starts it: 0 */
+#define CARD_STEP GAME_ADDR(0x020451f4u, 0x02045224u)  /* 1 written and compared, 3 or 5 failed */
+#define COUNT_SAVE GAME_ADDR(0x0202c8d8u, 0x0202c8d4u)
+#define PLAY_TIME GAME_ADDR(0x0202c95cu, 0x0202c958u)
+#define FILL_FILE GAME_ADDR(0x0202cca0u, 0x0202cc9cu)
+#define FILL_COMMON GAME_ADDR(0x0202d76cu, 0x0202d768u)
+#define FILL_ENDED GAME_ADDR(0x0202da74u, 0x0202da80u)
+#define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
+enum { FILE_SIZE = 0x2800, COMMON_SIZE = 0x7d8, CARD_SIZE = 0x18, COMMON = 4 };
+
+static uint32_t alloc(CPU *cpu, uint32_t n) { return rt_call_game(cpu, ALLOC, n, 0, 0); }
+static void give_back(CPU *cpu, uint32_t p) { if (p) rt_call_game(cpu, FREE, p, 0, 0); }
+static uint32_t card_open(CPU *cpu) {
+    uint32_t card = alloc(cpu, CARD_SIZE);
+    if (card) rt_call_game(cpu, CARD_NEW, card, 0, 0);
+    return card;
+}
+static void card_close(CPU *cpu, uint32_t card) {
+    if (card) rt_call_game(cpu, CARD_END, card, 0, 0), give_back(cpu, card);
+}
+
+static int read_files(CPU *cpu) {
+    uint32_t card = card_open(cpu), to = alloc(cpu, FILE_SIZE);
+    for (int i = 0; i < 3; i++) {
+        uint32_t got = card && to ? rt_call_game(cpu, CARD_READ, card, (uint32_t)i + 1, to) & 0xff : 3;
+        mm_file_read(i, got == 0 ? MM_FILE_GOOD : got == 2 ? MM_FILE_EMPTY : got == 4 ? MM_FILE_BAD : MM_FILE_NO_CARD, to);
+    }
+    give_back(cpu, to), card_close(cpu, card);
+    return 1;
+}
+
+/* Part i of the card from a buffer: 0, or start.msg's string that tells the failure (as 0x02147a30). */
+static int write_part(CPU *cpu, uint32_t card, int i, uint32_t from) {
+    if (rt_call_game(cpu, CARD_WRITE, card, (uint32_t)i, from)) return 43;
+    for (;;) {
+        uint32_t r = rt_call_game(cpu, CARD_STEP, card, 1, 0);
+        if (r == 1) return 0;
+        if (r == 3 || r == 5) return r == 3 ? 44 : 45;
+        rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
+    }
+}
+
+/* Overlay 12's 0x02147544 to 0x02147fac without its screens: the file, then the part all files share. What it reads
+ * back after is for loading one. No state is saved meanwhile: only between the menu's waits (state.c). */
+static int save(CPU *cpu, int file) {
+    int first = !rt_r8(STATE + 0x4058); /* filling a file sets it */
+    uint32_t card = card_open(cpu), a = alloc(cpu, FILE_SIZE), b = alloc(cpu, COMMON_SIZE);
+    int failed = 43;
+    if (card && a && b) {
+        rt_w8(LAST_FILE, (uint8_t)file);
+        rt_call_game(cpu, PLAY_TIME, STATE, 0, 0);
+        rt_call_game(cpu, COUNT_SAVE, STATE, 0, 0);
+        rt_call_game(cpu, FILL_FILE, STATE, a, 0);
+        rt_call_game(cpu, FILL_COMMON, STATE, b, 0);
+        if (rt_r8(STATE + 0x2511) & 2) rt_call_game(cpu, FILL_ENDED, STATE, a, 0);
+        rt_w8(STATE + 0x4059, (uint8_t)file), rt_w16(STATE + 0x4074, (uint16_t)file);
+        failed = write_part(cpu, card, file + 1, a);
+        if (!failed) failed = write_part(cpu, card, COMMON, b);
+    }
+    give_back(cpu, b), give_back(cpu, a), card_close(cpu, card);
+    read_files(cpu);
+    return failed ? -failed : 1 + first;
 }
 
 static uint32_t random_byte(CPU *cpu, uint32_t i) { return rt_call_game(cpu, RANDOM, i & 0xff, 0, 0) & 0xff; }
@@ -87,6 +159,8 @@ int mm_act(CPU *cpu, const MmReq *r) {
         if (r->a == 0x400d) ambrosia(cpu, &u);
         return apply(cpu, d, u, r->b, r->a, -1, 0);
     case MM_REQ_TECH: return mmr_tech_use(d, r->a, r->b, &u) && apply(cpu, d, u, r->c, 0, r->a, mmr_tech(d, r->b).cost[0]);
+    case MM_REQ_FILES: return read_files(cpu);
+    case MM_REQ_SAVE: return r->a >= 0 && r->a < 3 && (d->can_save || d->number == MM_SAVE) ? save(cpu, r->a) : -43;
     case MM_REQ_SWAP:
         if (d->place[r->a] < 0 || d->place[r->b] < 0 || d->fixed[r->a] || d->fixed[r->b]) return 0;
         rt_call_game(cpu, SET_PLACE, STATE, (uint32_t)r->a, (uint32_t)d->place[r->b]);

@@ -71,7 +71,7 @@ static void done(int value) {
 RT_API void rt_ct_menu_door(CPU *cpu);
 void rt_ct_menu_door(CPU *cpu) {
     int number = (int)rt_r8(MENU_NUMBER);
-    if (cpu->resume_pc || !modern_on() || number >= MM_PAGES) { /* resume_pc: loaded from a state saved in the DS menu */
+    if (cpu->resume_pc || !modern_on() || number >= MM_SAVE_AFTER) { /* resume_pc: loaded from a state saved in the DS menu */
         rt_call_wrapped(cpu, "main", DOOR);
         return;
     }

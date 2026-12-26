@@ -1,0 +1,123 @@
+/* The modern menus' Save (mm_ui.h): the game card's three files, the chosen one's members at the right. */
+#include "mm_ui.h"
+
+/* start.msg's strings */
+enum { S_FILE = 9, S_CORRUPTED = 12, S_EMPTY = 14, S_SELECT = 17, S_NEW = 18, S_OVER = 19, S_SAVING = 20, S_DONE = 22, S_UNREADABLE = 39, S_OVER_BAD = 41, S_FIRST = 51 };
+static const uint32_t *S(int s) { return mm_text(MMT_START, s); }
+
+enum { CHOOSE, ASK, SAVING, SAID };
+static int at, state, yes, said, next; /* said: what the box tells, next: and after it */
+static uint32_t said_ms;
+
+static void save_open(void) {
+    at = SDL_clamp(D->last_file, 0, 2), state = CHOOSE;
+    ui_ask((MmReq){MM_REQ_FILES, 0, 0, 0});
+}
+static void say(int s, int then) { state = SAID, said = s, next = then, said_ms = mmd.now; }
+static void save_key(uint32_t k) {
+    const MmCardFile *f = &D->file[at];
+    if (state == SAID) {
+        if (!has(k, KEY_A | KEY_B)) return;
+        if (next) say(next, 0);
+        else state = CHOOSE;
+    } else if (state == ASK) {
+        if (has(k, KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) yes = !yes;
+        else if (has(k, KEY_A) && yes) {
+            state = SAVING;
+            ui_ask((MmReq){MM_REQ_SAVE, at, 0, 0});
+            return;
+        } else if (has(k, KEY_A | KEY_B)) state = CHOOSE;
+        else return;
+    } else if (has(k, KEY_UP | KEY_DOWN)) at = (at + (has(k, KEY_DOWN) ? 1 : 2)) % 3;
+    else if (has(k, KEY_A)) {
+        if (f->state == MM_FILE_NO_CARD) {
+            say(S_UNREADABLE, 0), mm_sound(MM_SOUND_REFUSED);
+            return;
+        }
+        state = ASK, yes = f->state == MM_FILE_EMPTY;
+    } else if (has(k, KEY_B | KEY_X)) {
+        ui_leave();
+        return;
+    } else return;
+    mm_sound(MM_SOUND_CURSOR);
+}
+/* The save's answer: 1, 2 for the first of all, or less 0 the string that tells what failed. */
+static void save_done(int ok) {
+    if (state != SAVING) return;
+    if (ok > 0) ui_flash(), say(S_DONE, ok == 2 ? S_FIRST : 0);
+    else say(-ok, 0), mm_sound(MM_SOUND_REFUSED);
+}
+
+static void member(const MmCardFile *f, int file, int c, float x, float y, float w) {
+    const MmChar *m = &f->ch[c];
+    int std = mmd.std;
+    float g = std ? 65 : 84, gap = std ? 6 : 10, r = x + w - (std ? 5 : 8);
+    mmd_art_scaled(MM_FACE + c, 0, x + 2, y + 1, 2.0f / 3);
+    mmd_text(mm_file_name(file, c), x + 34 + gap, y + 4, w - 2 * g - 3 * gap - 44, MM_WHITE);
+    float n = mmd_text(T(T_LV), x + 34 + gap, y + 16, 0, mml.dim) + 4;
+    mmd_number(m->level, x + 34 + gap + n, y + 16, MM_WHITE);
+    ui_gauge_change(r - 2 * g - gap, y + 7, g, T_HP, m->hp, m->hp, m->hp_max, HP_COLOR);
+    ui_gauge_change(r - g, y + 7, g, T_MP, m->mp, m->mp, m->mp_max, MP_COLOR);
+}
+
+static void save_draw(void) {
+    int std = mmd.std;
+    ui_top(title_text(MM_SAVE));
+    mmd_page(1);
+    float x = page_x(), y = TOP, w = std ? 170 : 240, nw = std ? 22 : 31, pad = std ? 5 : 8, hand = 0;
+    for (int i = 0; i < 3; i++) {
+        const MmCardFile *f = &D->file[i];
+        float fx = x, fy = y + 86 * (float)i, in = fx + nw + 1 + pad, iw = w - nw - 2 - 2 * pad;
+        if (i == at) mmd_lit(fx, fy, w, 82), hand = fy + 35;
+        else mmd_panel(fx, fy, w, 82);
+        if (i == at && ui_flashing()) mmd_fill(fx + 1, fy + 1, w - 2, 80, MM_WHITE);
+        char n[2] = {(char)('1' + i), 0};
+        const uint32_t *no = mm_words(n);
+        mmd_text_big(no, fx + (nw - 2 * mmd_text_width(no)) / 2, fy + 31, MM_WHITE);
+        mmd_fill(fx + nw, fy + 1, 1, 80, mml.edge);
+        if (f->state != MM_FILE_GOOD) {
+            if (f->state) mmd_text(S(f->state == MM_FILE_EMPTY ? S_EMPTY : S_CORRUPTED), in, fy + 36, iw, mml.dim);
+            continue;
+        }
+        mmd_text(mm_text(MMT_CHAPTER, f->chapter), in, fy + 9, iw, MM_WHITE);
+        float e = f->era >= 0 ? mmd_text_right(T(f->era), in + iw, fy + 23, iw / 2, mml.dim) : 0;
+        if (f->area >= 0) mmd_text(mm_text(MMT_MAP, f->area), in, fy + 23, iw - e - 6, mml.dim);
+        float px = in;
+        for (int k = 0; k < 9; k++) {
+            if (k == 3) px += 5;
+            if (f->place[k] >= 0) mmd_art(MM_SMALL + f->place[k], 0, px, fy + 38), px += 18;
+        }
+        char t[16];
+        SDL_snprintf(t, sizeof t, "%d:%02d", f->seconds / 3600, f->seconds / 60 % 60);
+        mmd_text(mm_words(t), in, fy + 61, 0, MM_WHITE);
+        float g = mmd_text_right(T(T_G), in + iw, fy + 61, 0, MM_WHITE) + 4;
+        mmd_number_right(f->gold, in + iw - g, fy + 61, MM_WHITE);
+    }
+    const MmCardFile *f = &D->file[at];
+    float dx = x + w + page_gap(), dw = x + page_w() - dx, ry = y + 20;
+    mmd_panel(dx, y, dw, FULL_H);
+    if (f->state == MM_FILE_GOOD) {
+        mmd_text(title_text(MM_PARTY), dx + 7, y + 5, 0, mml.dim), mmd_fill(dx + 1, y + 18, dw - 2, 1, mml.edge);
+        for (int k = 0; k < 9; k++) {
+            if (k == 3) ry += 6, mmd_fill(dx + 1, ry - 3, dw - 2, 1, mml.edge);
+            if (f->place[k] >= 0) member(f, at, f->place[k], dx + 1, ry, dw - 2), ry += 31;
+        }
+    } else if (f->state) {
+        const uint32_t *t = S(f->state == MM_FILE_EMPTY ? S_EMPTY : S_CORRUPTED);
+        mmd_text(t, dx + (dw - mmd_text_width(t)) / 2, y + 122, dw, mml.dim);
+    }
+    if (state == CHOOSE) mmd_cursor(x - 13, hand);
+    ui_foot_usual(S(S_SELECT), 0);
+    if (state == ASK) {
+        const uint32_t *q[] = {S(S_FILE + at), S(f->state == MM_FILE_EMPTY ? S_NEW : f->state == MM_FILE_GOOD ? S_OVER : S_OVER_BAD)};
+        ui_question(q, 2, yes);
+    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, 0); /* its first line: nothing is lost here by leaving */
+    else if (state == SAID) {
+        ui_question((const uint32_t *[]){S(said)}, 1, -1);
+        if (said == S_DONE && mmd.now - said_ms > 1200) {
+            if (next) say(next, 0);
+            else state = CHOOSE;
+        }
+    }
+}
+const Page save_page = {save_open, save_key, save_draw, save_done};

@@ -20,7 +20,9 @@ typedef enum {
     MM_REQ_ITEM,     /* a: item, b: place */
     MM_REQ_SORT,     /* a: kind */
     MM_REQ_TECH,     /* a: character, b: tech, c: place */
-    MM_REQ_SWAP      /* a, b: places */
+    MM_REQ_SWAP,     /* a, b: places */
+    MM_REQ_FILES,    /* read the card's files */
+    MM_REQ_SAVE      /* a: file */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 

@@ -62,6 +62,8 @@ int game_party(int slot) {
 #define LINE 128
 
 static const uint8_t TABLE_START[] = {0xff, 0x5d, 0x2a, 0x00, 0x2a, 0x00, 0x2a, 0x01, 0x2a, 0x01}; /* locations 0-4 */
+static const uint8_t CHAPTERS_START[] = {0, 12, 16, 39, 45, 51, 60}; /* the count of the story each chapter starts at */
+enum { CHAPTERS = 26 };
 static const uint16_t fr_codes[] = {25, 59, 64, 74, 79, 95, 103};
 static const char *const fr_chars[] = {"é", "è", "ê", "â", "ô", "Â", "°"};
 static const uint16_t ja_codes[] = {21, 24, 30, 32, 36, 40, 42, 45, 46, 51, 53, 54, 58, 59, 63, 64, 66, 71, 77, 79, 80, 82, 83, 85, 87, 89, 90, 91, 94, 101, 105, 108, 109, 111, 113, 114, 117, 118, 123, 125, 126, 129, 130, 131, 132, 133, 134, 135, 136, 140, 143, 146, 147, 148, 151, 152, 153, 158, 159, 160, 162, 163, 168, 169, 170, 175, 177, 179, 182, 183, 188, 192, 201, 204, 206, 207, 212, 213, 215, 216, 219, 222, 224, 225, 227, 229, 230, 231, 232, 234, 237, 238, 239, 241, 248, 251, 252, 253, 262, 265, 266, 267, 268, 272, 274, 278, 279, 284, 288, 292, 300, 302, 304, 307, 309, 313, 316, 322, 324, 325, 329, 332, 333, 335, 343, 345, 348, 351, 353, 355, 360, 362, 376, 377, 378, 379, 380, 381, 382, 387, 393, 394, 400, 404, 405, 407, 408, 411, 415, 416, 418, 422, 427, 435, 438, 442, 447, 448, 457, 466, 469, 470, 478, 496, 510, 522, 525, 545, 549, 571, 579, 596, 627, 633, 634, 646, 656, 658, 684, 690, 705, 740, 745, 772, 790, 898, 903, 950, 1014, 1028, 1156, 1157};
@@ -77,6 +79,7 @@ static struct {
     Text menu, map;
     const uint8_t *font; /* its ASCII table at +12 */
     uint32_t font_count;
+    uint8_t chapters[CHAPTERS];
 } names;
 
 static SDL_Mutex *lock;
@@ -117,6 +120,8 @@ static int read_table(void) {
     int ok = 0;
     for (uint32_t o = 0; code && !ok && o + sizeof names.table <= size; o += 2)
         if (!memcmp(code + o, TABLE_START, sizeof TABLE_START)) memcpy(names.table, code + o, sizeof names.table), ok = 1;
+    for (uint32_t o = 0; code && o + sizeof names.chapters <= size; o++)
+        if (!memcmp(code + o, CHAPTERS_START, sizeof CHAPTERS_START)) { memcpy(names.chapters, code + o, sizeof names.chapters); break; }
     SDL_free(ov);
     return ok;
 }
@@ -131,6 +136,13 @@ static void load_names(void) {
     if (!open_text(&names.menu, "msg/big/menu.msg") || !open_text(&names.map, "msg/big/map.msg") || !read_table()) return;
     names.japan = names.map.slots < 4;
     names.ok = 1;
+}
+
+int location_chapter(int story) {
+    if (!names.tried) load_names();
+    int i = CHAPTERS - 1;
+    while (i > 0 && names.chapters[i] > story) i--; /* as 0x0214b0c8 */
+    return i;
 }
 
 int location_strings(int location, int *era, int *area) {

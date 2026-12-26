@@ -21,6 +21,7 @@
 #define CAN_SAVE GAME_ADDR(0x0203f3acu, 0x0203f3dcu)
 #define PLAY_TIME GAME_ADDR(0x0202c95cu, 0x0202c958u) /* brings the seconds up to now */
 #define FLAG GAME_ADDR(0x0202cb6cu, 0x0202cb68u)
+#define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)     /* 16 bytes each: the names the player gave */
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu)
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
@@ -29,7 +30,7 @@
 #define CODE_NONE 0x3eu /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -74,6 +75,29 @@ static void load_texts(void) {
     }
 }
 
+static MmCardFile files[3];
+
+/* A file is a copy of the state in pieces (0x0202cca0): the story's count at +0x228, the location at +0x428, the
+ * characters' records at +0x45c, the names, places, gold and time at +0xc98. */
+void mm_file_read(int i, int state, uint32_t at) {
+    MmCardFile *f = &files[i];
+    *f = (MmCardFile){.state = state};
+    if (state != MM_FILE_GOOD) return;
+    uint32_t more = at + 0xc98;
+    f->chapter = location_chapter((int)rt_r8(at + 0x228));
+    if (!location_strings((int)rt_r16(at + 0x428), &f->era, &f->area)) f->era = f->area = -1;
+    f->gold = (int)rt_r32(more + 0xac), f->seconds = (int)rt_r32(more + 0xb4);
+    for (uint32_t p = 0; p < 9; p++) {
+        int c = (int)rt_r8(more + 0xa0 + p);
+        f->place[p] = c < MM_CHARACTERS ? c : -1;
+    }
+    for (uint32_t c = 0; c < MM_CHARACTERS; c++) {
+        uint32_t r = at + 0x45c + 0x60 * c;
+        f->ch[c] = (MmChar){.level = rt_r8(r + 0x19), .hp_max = (int)rt_r16(r + 0x8), .hp = (int)rt_r16(r + 0xa), .mp_max = (int)rt_r16(r + 0xc), .mp = (int)rt_r16(r + 0xe)};
+    }
+    for (uint32_t b = 0; b < 128; b++) f->names[b / 16][b % 16] = (uint8_t)rt_r8(more + b);
+}
+
 const MmData *mm_snapshot(CPU *cpu) {
     if (!lock) {
         lock = SDL_CreateMutex();
@@ -112,6 +136,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     for (uint32_t i = 0; i < sizeof d.config; i++) d.config[i] = (uint8_t)rt_r8(STATE + 0x880 + i);
     d.design = d.config[1] & 7, d.language = (int)rt_language();
     if (!location_strings(d.location, &d.era, &d.area)) d.era = d.area = -1;
+    memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);
     fresh = d, has_fresh = 1;
     for (uint32_t i = 0; i < 128; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
@@ -164,9 +189,8 @@ const uint32_t *mm_words(const char *s) {
 }
 
 /* The name the player gave character k: Shift-JIS, its Latin letters full-width in the USA and European games. */
-static int name_codes(int k, uint32_t *t, int cap) {
+static int codes_of(const uint8_t *s, uint32_t *t, int cap) {
     char utf8[64] = "", *u;
-    const uint8_t *s = names[k];
     int n = 0, len = 0;
     while (len < 16 && s[len]) len++;
     char sj[17] = "";
@@ -190,6 +214,8 @@ static int name_codes(int k, uint32_t *t, int cap) {
     for (uint32_t c; n < cap && (c = SDL_StepUTF8(&p, NULL)) != 0;) t[n++] = letter_of(c);
     return n;
 }
+
+static int name_codes(int k, uint32_t *t, int cap) { return codes_of(names[k], t, cap); }
 
 const uint32_t *mm_text(int file, int s) {
     static const uint32_t none[] = {MMT_END};
@@ -223,6 +249,12 @@ const uint32_t *mm_text(int file, int s) {
 const uint32_t *mm_char_name(int c) {
     uint32_t *t = buffer();
     t[name_codes(c, t, MMT_CAP)] = MMT_END;
+    return t;
+}
+
+const uint32_t *mm_file_name(int file, int c) {
+    uint32_t *t = buffer();
+    t[codes_of(shown.file[file].names[c], t, MMT_CAP)] = MMT_END;
     return t;
 }
 
