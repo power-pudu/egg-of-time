@@ -3584,9 +3584,11 @@ static int side_col(int x) { return (x >= 0 && x < SIDE_COLS) || (x >= SCREEN_W 
 
 /* A column of the edges with nothing on any layer, over a black backdrop: it shows the void's colour as beyond the
  * room. The Steam release leaves the top and bottom rows beside the Blackbird's cell (location 0x173) empty, black
- * bars in the dark green the room's own map has around it. */
-static int edge_gap(const Engine *e, const uint8_t *edge, int x, int top, uint16_t color) {
-    return edge && edge[x] && top == 5 && !(color & 0x7FFF) && !e->repeat_bgs;
+ * bars in the dark green the room's own map has around it. So do the rows above and below the screen while the
+ * elevator's BGs are held off them (held_bgs, that room alone): black bands in its dark green as it rode (#154). */
+static int edge_gap(const Engine *e, const uint8_t *edge, int x, int y, int top, uint16_t color) {
+    if (top != 5 || (color & 0x7FFF)) return 0;
+    return (edge && edge[x] && !e->repeat_bgs) || (e->margin && e->held_bgs && (y < 0 || y >= SCREEN_H));
 }
 
 /* A line's pass, for mixing its columns in strips (mix_strip): what the pixel loop reads that is the line's, and
@@ -3825,7 +3827,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
          * gap in its map, showed a red square at the top of the picture. */
         if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
             for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
-        int gap = edge_gap(e, edge, x, layer[0], col[0]);
+        int gap = edge_gap(e, edge, x, y, layer[0], col[0]);
         uint16_t c = col[0];
         if (e->track_top && !pass && x - m == wx) {
             int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
@@ -4765,7 +4767,7 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
              * gap in its map, showed a red square at the top of the picture. */
             if ((x - m != wx || y < 0 || y >= SCREEN_H) && ctl == (winout & 0x3F) && backdrop != e->open_backdrop)
                 for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
-            int gap = edge_gap(e, m ? steam_edge : NULL, x, layer[0], col[0]);
+            int gap = edge_gap(e, m ? steam_edge : NULL, x, y, layer[0], col[0]);
             uint16_t c = col[0];
             if (e->track_top && !pass && x - m == wx) {
                 int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
