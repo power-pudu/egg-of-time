@@ -1310,6 +1310,35 @@ original bytes, and caches the result per region until the region is written.
 - **Saves:** cartridge backup (`[SDK+NINTENDO:BACKUP]`) is emulated via the SPI backup protocol
   and stored as a file next to the executable.
 
+### Modern menus
+
+With Modern UI on (`modernui`, the default) the field menu, the Bestiary, the save page and System Settings are the
+runtime's own. Shops, name entry, the age selector and the title's file list stay the game's.
+
+- **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
+  and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
+  says which menu; from 0xb on (name entry, shops, ages), or with Modern UI off, the original runs. Else neither
+  overlay is loaded and the game thread only waits for VBlank, so the DS menu costs nothing and no DS line is drawn.
+- **Two threads.** The game thread copies what the pages need into an `MmData` (`mm_data.c`), once at the start and after
+  each change. The host thread takes the keys and draws from that copy. What a page wants done goes back as one request
+  at a time (`mm_request`, `mm_result`), so a press repeated before the first was done counts once. `mm_game.c` does it
+  with the game's own routines of the main program; the few that are only in overlay 12 (healing, item effects, the
+  save's order) are written again there.
+- **States.** A state saved in a menu is one saved as the game goes into it (`poll_pc` is the door): loading it opens the
+  menu again, everything done so far kept.
+- **Rules.** `mm_rules.c` has the lists, the sorting and who can wear or use what, read from the game's tables.
+- **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
+  ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
+  out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
+- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`,
+  `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
+  what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
+- **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam
+  copy lacks is in `ui_text.c`.
+- **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
+- `EGG_MODERN_UI` 0 or 1 overrides the setting, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
+  `tools/mm_addresses.py` compares the USA and Japanese addresses.
+
 ## Build
 - CMake ≥ 3.25 + Ninja, clang or gcc (llvm-mingw on Windows), SDL3, FFmpeg, libcurl, Python 3 + capstone. SDL3 comes from an
   installed package (Windows SDK zip, Homebrew, distro); if none is found CMake builds SDL 3.4.18 from its pinned

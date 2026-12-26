@@ -297,7 +297,7 @@ static int SDLCALL game_thread(void *arg) {
 #define AUTO_MENU (1u << 22)
 #define AUTO_HOST (AUTO_TOUCH | AUTO_SAVE | AUTO_LOAD | AUTO_LAYOUT | AUTO_SWAP | AUTO_FILTER | AUTO_ESC | AUTO_REBOOT | AUTO_FF | AUTO_MENU)
 typedef struct AutoKey { Uint64 at, until; uint32_t key; } AutoKey;
-static AutoKey autokeys[64];
+static AutoKey autokeys[1024];
 static int autokey_count;
 
 static void parse_autokeys(const char *spec) {

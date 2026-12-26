@@ -213,7 +213,7 @@ static Setting settings[SET_COUNT] = {
     /* The game shown in Discord with the area, era and party (discord_presence.c). */
     [SET_DISCORD] = {"discord", "Discord status", 2, 1, onoff_names, onoff_labels},
     /* The game's menus and System Settings in the runtime's own design (modern_menu.c); Off: the game's, the steel one. */
-    [SET_MODERN_UI] = {"modernui", "Modern UI", 2, 0, onoff_names, onoff_labels},
+    [SET_MODERN_UI] = {"modernui", "Modern UI", 2, 1, onoff_names, onoff_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
