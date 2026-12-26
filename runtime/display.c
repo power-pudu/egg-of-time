@@ -996,7 +996,7 @@ static void compose_rows(const HdJob *j) {
             uint32_t add = rgb555(r->added), below = 0xFF000000u | rgb555(r->below), share = j->px[y * w + x] >> 24;
             if (j->lut) below = hd_mix(below, 16, 0, j->lut);
             if (j->over) below = 0;
-            const uint16_t *pal = j->palette + ((r->pal >> 4) & 1) * 0x200 + ((r->pal >> 5) & 1) * 0x100 +
+            const uint16_t *pal = r->pal & VIDEO_HD_OWN ? j->palette + 1024 + (r->pal & 15) * 16 : j->palette + ((r->pal >> 4) & 1) * 0x200 + ((r->pal >> 5) & 1) * 0x100 +
                                   (t->bpp8 ? 0 : (r->pal & 15) * 16);
             const uint8_t *col = at[es];
             for (int sy = 0; sy < k; sy++) {

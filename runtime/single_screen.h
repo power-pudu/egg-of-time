@@ -71,7 +71,7 @@ int ss_minimap_rows(void);
  * runtime draws over it aside), SS_FROM_NONE when it is put together from both. It also draws on the bottom screen:
  * SELECT's label in Game Settings and the field menu's Settings page. origin (SCREEN_W x SCREEN_H, or NULL): where each
  * pixel of a main screen put together from both was taken from: an index into top, SCREEN_W * SCREEN_H plus one into
- * bottom, or -1 (HD sources follow it); under (the same size): for a letter's pixel moved alone, the colour it was put
+ * bottom, SS_LETTER, or -1 (HD sources follow it); under (the same size): for a letter's pixel moved alone, the colour it was put
  * over (0: none), shown by its HD art's clear texels. */
 enum { SS_FROM_NONE, SS_FROM_TOP, SS_FROM_BOTTOM, SS_FROM_WIDE };
 /* Taps on the main screen the runtime answers itself, before a tap is traced back to the bottom screen (video.c):
@@ -88,6 +88,14 @@ typedef struct SsTaps { int n; SsTap tap[8]; } SsTaps;
 /* While the main screen is put together: another file draws n pixels at d in it (within a row), no longer taken from where
  * those there were. */
 void ss_painted(const uint32_t *d, int n);
+/* Then, for a letter's pixel among them: its HD art (gfxmod tile and texel, as VideoHd's tile), the colour under it and
+ * its letter's colours, by pixel value (1-3). */
+enum { SS_LETTER = -2 };
+void ss_letter(const uint32_t *d, uint32_t art, uint32_t under, const uint32_t *colours);
+/* The source of main pixel i (its origin SS_LETTER), unless something was drawn over it since (now: its colour). */
+struct VideoHd;
+void ss_letter_source(int i, uint32_t now, struct VideoHd *hd);
+const uint16_t *ss_letter_palette(void); /* 16 rows of 16 colours (BGR555) */
 int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *wide, int wide_w, int wide_h,
                const uint32_t *bottom_shifted, const uint8_t *shifted_sprite, int *from, int32_t *origin, uint32_t *under,
                SsTaps *taps);

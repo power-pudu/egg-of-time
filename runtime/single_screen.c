@@ -539,6 +539,31 @@ void ss_painted(const uint32_t *d, int n) {
     painted(x, y, x + n, y + 1);
 }
 
+/* The letters the lists draw (ss_letter), by main pixel, and their colours. */
+static struct { uint32_t art, now; uint8_t row; } letters[SCREEN_W * SCREEN_H];
+static uint16_t letter_palette[16][16];
+static int letter_rows;
+
+static uint16_t bgr555(uint32_t c) { return (uint16_t)((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10); }
+
+void ss_letter(const uint32_t *d, uint32_t art, uint32_t under, const uint32_t *colours) {
+    if (!art || !o_map || d < o_main || d >= o_main + SCREEN_W * SCREEN_H) return;
+    uint16_t c[4] = {0, bgr555(colours[1]), bgr555(colours[2]), bgr555(colours[3])};
+    int row = 0;
+    while (row < letter_rows && memcmp(letter_palette[row], c, sizeof c)) row++;
+    if (row == (int)SDL_arraysize(letter_palette)) return; /* no room: the letter as it is */
+    if (row == letter_rows) memcpy(letter_palette[letter_rows++], c, sizeof c);
+    size_t i = (size_t)(d - o_main);
+    letters[i].art = art, letters[i].now = *d, letters[i].row = (uint8_t)row;
+    o_map[i] = SS_LETTER, o_under[i] = under;
+}
+
+void ss_letter_source(int i, uint32_t now, VideoHd *hd) {
+    if (letters[i].now == now) *hd = (VideoHd){letters[i].art, (uint8_t)(VIDEO_HD_OWN | letters[i].row), 16, 0, bgr555(o_under[i])};
+}
+
+const uint16_t *ss_letter_palette(void) { return letter_palette[0]; }
+
 /* *d = *s, d's origin s's. */
 static void put(uint32_t *d, const uint32_t *s) {
     origins_ready();
@@ -1596,7 +1621,7 @@ static void compose_item_book(Scene sc, uint32_t *main, const uint32_t *top, con
     int rows[H], boxes = item_info_rows(top, 0, HALF, 1, rows, H);
     int n = boxes + item_info_rows(top, HALF, SCREEN_W, 0, rows + boxes, H - boxes);
     for (int y = 0; y < n; y++)
-        memcpy(&main[(TOP + y) * SCREEN_W], &top[rows[y] * SCREEN_W + (y < boxes ? 0 : HALF)], (size_t)iw * 4);
+        cp(&main[(TOP + y) * SCREEN_W], &top[rows[y] * SCREEN_W + (y < boxes ? 0 : HALF)], (size_t)iw * 4);
     cp(main + TEXT_TO * SCREEN_W, top + ITEM_INFO_Y1 * SCREEN_W, SCREEN_W * TITLE_BAR_H * 4);
     xl_draw(main);
     add_tap(lx, Y0, lx + lw, Y1, SS_TAP_LIST, 0, ITEM_FIRST_Y - Y0);
@@ -2790,6 +2815,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
                SsTaps *taps) {
     o_main = main, o_map = NULL, o_pending = origin, o_under = under, o_top = top, o_bottom = bottom, o_taps = taps;
     if (taps) taps->n = 0;
+    letter_rows = 0;
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
     extras_ready = 0;

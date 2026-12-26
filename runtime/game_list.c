@@ -151,6 +151,11 @@ static int letter_px(const Source *o, const Letter *l, int x, int y) {
     return l->drawn ? l->drawn[y * GFXFONT_DRAWN_W + x] : gfx_font_px(&o->font, l->rom, x, y);
 }
 
+/* The HD art of pixel (x, y) of a letter whose art is tiles (gfxfont_art; 0: none), as ss_letter takes it. */
+static uint32_t art_at(uint32_t tiles, int x, int y) {
+    return tiles ? (tiles + (uint32_t)((y >> 3) * 2 + (x >> 3))) << 8 | (uint32_t)(x & 7) << 5 | (uint32_t)(y & 7) << 2 : 0;
+}
+
 static int width_of(const Source *o, const int *g, int n) {
     int w = 0;
     for (int k = 0; k < n; k++) {
@@ -160,16 +165,20 @@ static int width_of(const Source *o, const int *g, int n) {
     return w;
 }
 
-/* Glyphs g drawn as pixel values (0-3) into a band-sized mask (width w) from (x, y), inside the button's edge. */
-static void glyphs_mask(const Source *o, const int *g, int n, int x, int y0, int w, uint8_t *mask) {
+/* Glyphs g drawn as pixel values (0-3) into a band-sized mask (width w) from (x, y), inside the button's edge; their HD art into art
+ * (as large; NULL: not asked). */
+static void glyphs_mask(const Source *o, const int *g, int n, int x, int y0, int w, uint8_t *mask, uint32_t *art) {
     for (int k = 0; k < n; k++) {
         Letter l;
         if (!letter(o, g[k], &l)) continue;
+        uint32_t tiles = art ? gfxfont_art(o->small, g[k]) : 0;
         for (int y = 0; y < o->font.height; y++)
             for (int gx = 0; gx < l.w; gx++) {
                 int v = letter_px(o, &l, gx, y), px = x + gx, py = y0 + y;
-                if (v && px >= GL_EDGE && px < w - GL_EDGE && py >= GL_GAP + GL_EDGE && py < GL_GAP + GL_BUTTON_H - GL_EDGE)
+                if (v && px >= GL_EDGE && px < w - GL_EDGE && py >= GL_GAP + GL_EDGE && py < GL_GAP + GL_BUTTON_H - GL_EDGE) {
                     mask[py * w + px] = (uint8_t)v;
+                    if (art) art[py * w + px] = art_at(tiles, gx, y);
+                }
             }
         x += l.adv;
     }
@@ -190,12 +199,12 @@ static int count_glyphs(const Source **o, int wide, int v, int *g) {
 }
 
 /* Item i's name (at the place found, or the one given) and count into a band-sized mask. */
-static void item_mask(const GameList *l, const Source *o, int i, int delta, int dx, int dy, int rx, int cdy, int wide, uint8_t *mask) {
+static void item_mask(const GameList *l, const Source *o, int i, int delta, int dx, int dy, int rx, int cdy, int wide, uint8_t *mask, uint32_t *art) {
     int g[GLYPHS], n = name_glyphs(o, item_string(l->ids[i]) + delta, g);
     memset(mask, 0, (size_t)(l->bw * GL_PITCH));
-    glyphs_mask(o, g, n, dx, dy, l->bw, mask);
+    glyphs_mask(o, g, n, dx, dy, l->bw, mask, art);
     if (rx >= 0 && l->counts[i] >= 0 && (n = count_glyphs(&o, wide, l->counts[i], g)) > 0)
-        glyphs_mask(o, g, n, rx - width_of(o, g, n), cdy, l->bw, mask);
+        glyphs_mask(o, g, n, rx - width_of(o, g, n), cdy, l->bw, mask, art);
 }
 
 /* ---- matching the game's buttons ---- */
@@ -252,7 +261,7 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
             for (int dy = GL_GAP; dy <= GL_GAP + GL_BUTTON_H - src[si].font.height; dy++)
                 for (int dx = GL_EDGE; dx <= 40; dx++) {
                     uint32_t want[4] = {0};
-                    for (int k = 0; k < rows; k++) item_mask(l, &src[si], top + k, delta, dx, dy, -1, 0, 0, masks[k]);
+                    for (int k = 0; k < rows; k++) item_mask(l, &src[si], top + k, delta, dx, dy, -1, 0, 0, masks[k], NULL);
                     int same = agreement(l, bottom, masks, rows, want, &total);
                     if (total >= 40 && same * 100 >= total * 97 && same > best)
                         best = same, bsrc = si, bdx = dx, bdy = dy, bdelta = delta;
@@ -260,7 +269,7 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
     if (!best) return 0;
     const Source *o = &src[bsrc];
     uint32_t colour[4] = {0};
-    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, -1, 0, 0, masks[k]);
+    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, -1, 0, 0, masks[k], NULL);
     agreement(l, bottom, masks, rows, colour, &total);
     /* the counts, right-aligned: where all the masks keep the names' colours with the most pixels */
     int brx = -1, bcdy = bdy, cbest = 0, any = 0, wide = 0;
@@ -274,7 +283,7 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
             for (int rx = l->bw / 2; rx <= l->bw - GL_EDGE; rx++) {
                 uint32_t want[4];
                 memcpy(want, colour, sizeof want);
-                for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, rx, cdy, w, masks[k]);
+                for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, rx, cdy, w, masks[k], NULL);
                 int same = agreement(l, bottom, masks, rows, want, &total);
                 if (same * 100 >= total * 97 && same > cbest) cbest = same, brx = rx, bcdy = cdy;
             }
@@ -282,7 +291,7 @@ static int match(GameList *l, const uint32_t *bottom, int top, int lit) {
     if (any && brx < 0) return 0;
     l->src = bsrc, l->dx = bdx, l->dy = bdy, l->delta = bdelta, l->count_rx = brx, l->count_dy = bcdy, l->count_wide = wide;
     memcpy(l->colour, colour, sizeof colour);
-    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, brx, bcdy, wide, masks[k]);
+    for (int k = 0; k < rows; k++) item_mask(l, o, top + k, bdelta, bdx, bdy, brx, bcdy, wide, masks[k], NULL);
     for (int y = 0; y < GL_PITCH; y++) /* the steel: a button's showing no letter there (the edge: an unlit one's) */
         for (int x = 0; x < l->bw; x++) {
             int got = 0;
@@ -312,25 +321,25 @@ void gl_keep_rim(GameList *l, const uint32_t *bottom, int lit) {
 void gl_draw(const GameList *l, uint32_t *main, int off, int cur) {
     if (!l->matched) return;
     static uint8_t mask[GL_MAX_W * GL_PITCH];
+    static uint32_t art[GL_MAX_W * GL_PITCH], mask_letters;
     static const GameList *mask_list;
     static int mask_item = -1, mask_id = -1, mask_n = -2;
     for (int y = l->my0; y < l->my1; y++) {
         int c = y - l->my0 + off, i = c / GL_PITCH, r = c % GL_PITCH;
         if (i >= l->count) continue;
-        if (mask_list != l || i != mask_item || l->ids[i] != mask_id || l->counts[i] != mask_n) {
-            item_mask(l, &src[l->src], i, l->delta, l->dx, l->dy, l->count_rx, l->count_dy, l->count_wide, mask);
-            mask_list = l, mask_item = i, mask_id = l->ids[i], mask_n = l->counts[i];
+        if (mask_list != l || mask_letters != l->letters || i != mask_item || l->ids[i] != mask_id || l->counts[i] != mask_n) {
+            item_mask(l, &src[l->src], i, l->delta, l->dx, l->dy, l->count_rx, l->count_dy, l->count_wide, mask, art);
+            mask_list = l, mask_letters = l->letters, mask_item = i, mask_id = l->ids[i], mask_n = l->counts[i];
         }
         uint32_t *d = &main[y * 256 + l->mx];
         const uint32_t *steel = &l->steel[r * l->bw], *rim = &l->lit_rim[r * l->bw];
         int chosen = i == cur && l->has_lit_rim && r >= GL_GAP && r < GL_GAP + GL_BUTTON_H; /* the gaps: backdrop */
-        int letters = 0, same = 1; /* the game's own letters there: their HD art stays */
+        ss_painted(d, l->bw);
         for (int x = 0; x < l->bw; x++) {
             int v = mask[r * l->bw + x];
-            if (v) letters = 1, same &= d[x] == l->colour[v];
             d[x] = v ? l->colour[v] : chosen && in_edge(l, x, r) ? rim[x] : steel[x];
+            if (v) ss_letter(&d[x], art[r * l->bw + x], steel[x], l->colour);
         }
-        if (!letters || !same) ss_painted(d, l->bw);
     }
 }
 
@@ -387,15 +396,18 @@ int gl_text_height(const char *msg, int fs) {
     return o ? o->font.height : 0;
 }
 
-void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h) {
+void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, uint32_t *art, int w, int h) {
     const Source *o = text_source(msg, fs);
     for (int k = 0; o && k < n; k++) {
         Letter l;
         if (!letter(o, g[k], &l)) continue;
+        uint32_t tiles = art ? gfxfont_art(o->small, g[k]) : 0;
         for (int gy = 0; gy < o->font.height; gy++)
             for (int gx = 0; gx < l.w; gx++) {
                 int v = letter_px(o, &l, gx, gy), px = x + gx, py = y + gy;
-                if (v && px >= 0 && px < w && py >= 0 && py < h) mask[py * w + px] = (uint8_t)v;
+                if (!v || px < 0 || px >= w || py < 0 || py >= h) continue;
+                mask[py * w + px] = (uint8_t)v;
+                if (art) art[py * w + px] = art_at(tiles, gx, gy);
             }
         x += l.adv;
     }
@@ -408,7 +420,7 @@ int gl_item_text(const char *msg, uint16_t id, const uint32_t *bottom, int x, in
         int n = slot_glyphs(o, s, slot, g, (int)SDL_arraysize(g)), seen = 0, same = 0;
         if (!n) continue;
         memset(mask, 0, (size_t)(w * h));
-        gl_text_put(msg, 0, g, n, x, 0, mask, w, h);
+        gl_text_put(msg, 0, g, n, x, 0, mask, NULL, w, h);
         for (int i = 0; i < w * h; i++) {
             if (!mask[i] || i % w >= x1) continue;
             seen++, same += bottom[(y + i / w) * 256 + i % w] == (mask[i] == 3 ? 0xFF000000u : 0xFFFFFFFFu);

@@ -88,7 +88,11 @@ typedef struct Font {
     uint16_t *extra_of;            /* by character (BMP): its extra letter + 1, 0 none */
 } Font;
 
+/* A letter's HD art as tiles (gfxfont_art); its pixels never freed, as ft's. */
+typedef struct Art { GfxHdTile tile[4]; uint8_t *px; uint32_t gen; } Art;
+
 static Font fonts[FONTS];
+static Art *arts[FONTS]; /* by font, by glyph */
 static int font_count, any_ttf[2];
 
 /* TrueType fonts for letters past the fonts' own, tried in order after a font mod's own .ttf. */
@@ -519,6 +523,11 @@ uint32_t gfxfont_find(const uint8_t *t) {
 }
 
 const GfxHdTile *gfxfont_tile(uint32_t n) {
+    if (n >= GFXFONT_LETTERS) {
+        n -= GFXFONT_LETTERS;
+        uint32_t f = n >> 16, g = (n & 0xFFFF) >> 2;
+        return f < FONTS && arts[f] && g < (uint32_t)fonts[f].count && arts[f][g].px ? &arts[f][g].tile[n & 3] : NULL;
+    }
     n -= GFXFONT_TILES;
     return n >= 1 && n <= FT_SLOTS && ft[n - 1].px ? &ft[n - 1].hd : NULL;
 }
@@ -636,6 +645,32 @@ const uint8_t *gfxfont_drawn(int small, int g, int *adv) {
         return gl->native[0];
     }
     return NULL;
+}
+
+uint32_t gfxfont_art(int small, int g) {
+    int adv, i = 0;
+    if (!gfxfont_drawn(small, g, &adv)) return 0;
+    while (fonts[i].small != small || g >= fonts[i].count) i++; /* gfxfont_drawn's */
+    Font *f = &fonts[i];
+    const Glyph *gl = glyph(f, g);
+    if (!gl->hd) return 0;
+    if (!arts[i] && !(arts[i] = calloc((size_t)f->count, sizeof *arts[i]))) return 0;
+    Art *a = &arts[i][g];
+    int most = SDL_max(TTF_SCALE_MAX, f->png_scale), s = gl->scale, n = 8 * s, room = 64 * most * most;
+    if (!a->px && !(a->px = malloc((size_t)room * 4))) return 0;
+    if (a->gen != f->gen) {
+        a->gen = f->gen;
+        for (int k = 0; k < 4; k++) {
+            uint8_t *px = a->px + k * room;
+            for (int y = 0; y < n; y++) {
+                int from = (k >> 1) * n + y;
+                if (from < f->height * s) memcpy(px + y * n, gl->hd + from * GLYPH_W * s + (k & 1) * n, (size_t)n);
+                else memset(px + y * n, 0, (size_t)n);
+            }
+            a->tile[k] = (GfxHdTile){s, 1, 0, px};
+        }
+    }
+    return GFXFONT_LETTERS + ((uint32_t)i << 16 | (uint32_t)g << 2);
 }
 
 void rt_font_draw_glyph(CPU *cpu) {

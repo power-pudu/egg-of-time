@@ -48,6 +48,8 @@ int gfxfont_game_text(CPU *cpu, uint32_t slot, uint32_t buf, int wt, int right, 
  * advance; NULL: as in the ROM (no font mod, or Mods off). */
 #define GFXFONT_DRAWN_W 16
 const uint8_t *gfxfont_drawn(int small, int g, int *adv);
+/* The same letter's HD art as tiles (gfxmod_tile) two across, two down, numbered from the one returned; 0: none. */
+uint32_t gfxfont_art(int small, int g);
 /* Changes when the letters do (Mods, the font's size, the screens' scale); 0 without a font mod. Once a frame, before
  * gfxfont_drawn, which gives the letters as of the last call. */
 uint32_t gfxfont_stamp(void);
@@ -55,5 +57,6 @@ uint32_t gfxfont_stamp(void);
 /* HD tiles of letters, numbered from GFXFONT_TILES (gfxmod_find, gfxmod_tile). Game thread, but for gfxfont_tile's
  * pixels, which stay readable. */
 #define GFXFONT_TILES 0x400000u
+#define GFXFONT_LETTERS 0x500000u /* gfxfont_art's: + font << 16 | glyph << 2 | tile */
 uint32_t gfxfont_find(const uint8_t *tile);
 const GfxHdTile *gfxfont_tile(uint32_t n);

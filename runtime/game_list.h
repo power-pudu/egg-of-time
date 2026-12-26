@@ -52,7 +52,7 @@ int gl_text_number(const char *msg, int fs, const char *digits, int *g);
 int gl_text_width(const char *msg, int fs, const int *g, int n);
 int gl_text_height(const char *msg, int fs);
 /* Glyphs as pixel values (1-2 the letter, 3 its shadow) into a w x h mask from (x, y), clipped. */
-void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, int w, int h);
+void gl_text_put(const char *msg, int fs, const int *g, int n, int x, int y, uint8_t *mask, uint32_t *art, int w, int h);
 
 /* Item id's text in msg (item_mes.msg: its description), found drawn at (x, y) on the bottom screen left of column x1,
  * letters white and shadows black: whole, as pixel values into the w x h mask from the same x, row 0. Its end column; 0

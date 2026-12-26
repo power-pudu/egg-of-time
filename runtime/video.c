@@ -309,7 +309,7 @@ static SsTaps present_taps; /* the taps the runtime answers itself (ss_compose) 
 static int32_t present_origin[SCREEN_W * SCREEN_H]; /* a main screen put together from both: its pixels' origins (ss_compose) */
 static VideoHd present_hd_main[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], present_hd_party[VIDEO_LINE_MAX * VIDEO_ROWS_MAX],
     present_hd_still[VIDEO_LINE_MAX * VIDEO_ROWS_MAX], present_hd_ui[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
-static uint16_t present_palette[RT_PALETTE_SIZE / 2];
+static uint16_t present_palette[VIDEO_HD_PALETTE];
 static int present_hd_on;
 
 /* EGG_RENDER_CHECK=1: every line drawn twice and compared (draw_engine_line); EGG_RENDER_PROFILE=1: the time spent in
@@ -5455,6 +5455,7 @@ void video_end_frame(void) {
             enum { N = SCREEN_W * SCREEN_H };
             for (int i = 0; i < N; i++) {
                 int32_t o = present_origin[i];
+                if (o == SS_LETTER) ss_letter_source(i, present_main[i], &present_hd_main[i]);
                 if (o < 0) continue;
                 const uint32_t *px = o < N ? present[0] : present[1];
                 const VideoHd *src = o < N ? present_hd[0] : present_hd[1];
@@ -5464,7 +5465,8 @@ void video_end_frame(void) {
                 if (u) present_hd_main[i].below = (uint16_t)((u >> 3 & 31) | (u >> 11 & 31) << 5 | (u >> 19 & 31) << 10);
             }
         }
-        memcpy(present_palette, rt_palette, sizeof present_palette);
+        memcpy(present_palette, rt_palette, sizeof rt_palette);
+        memcpy(present_palette + 1024, ss_letter_palette(), 256 * sizeof *present_palette);
         hd_stamp++;
     }
     present_bottom_top_on = eb->track_top;

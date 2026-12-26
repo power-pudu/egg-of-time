@@ -154,14 +154,19 @@ static int bit(uint32_t bits, int i, int n) { return i >= 0 && i < n && (rt_r8(b
  * game's), in system.msg (the pages' files are in the big font's folder alone). */
 static const char *number_msg(const Page *p, int fs) { return fs ? "system.msg" : p->msg; }
 
-/* msg's glyphs g into the band-sized mask from (x, y), within columns x0..x0 + w - 1 of the band, their values + add. */
-static void put_in(const char *msg, int fs, const int *g, int n, int x, int y, int x0, int w, int add, uint8_t *mask) {
+/* msg's glyphs g into the band-sized mask from (x, y), within columns x0..x0 + w - 1 of the band, their values + add;
+ * their HD art into art (as large; NULL: not asked). */
+static void put_in(const char *msg, int fs, const int *g, int n, int x, int y, int x0, int w, int add, uint8_t *mask, uint32_t *art) {
     static uint8_t t[XL_W * GL_PITCH];
+    static uint32_t a[XL_W * GL_PITCH];
     memset(t, 0, (size_t)w * GL_PITCH);
-    gl_text_put(msg, fs, g, n, x, y, t, w, GL_PITCH);
+    gl_text_put(msg, fs, g, n, x, y, t, art ? a : NULL, w, GL_PITCH);
     for (int r = 0; r < GL_PITCH; r++)
         for (int c = 0; c < w; c++)
-            if (t[r * w + c]) mask[r * XL_W + x0 + c] = (uint8_t)(t[r * w + c] + add);
+            if (t[r * w + c]) {
+                mask[r * XL_W + x0 + c] = (uint8_t)(t[r * w + c] + add);
+                if (art) art[r * XL_W + x0 + c] = a[r * w + c];
+            }
 }
 
 /* The key of the picture in cell k of row i (the Dojo's k-th user, the Item Encyclopedia's icon), -1 if none. */
@@ -195,17 +200,17 @@ static int title_glyphs(const Page *p, int i, int tfs, int *g) {
  * centred on half-column nx of its cell from row ny ("116", its ones narrow, a column right of "001"), the title
  * centred on half-column tcx2 of its button from row ty (an odd tcx2: an odd width's spare column to the left; the
  * pages round apart), or the Item Encyclopedia's from its column tcx2. */
-static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int ty, int tcx2, uint8_t *mask) {
+static void row_mask(const Page *p, int i, int fs, int tfs, int nx, int ny, int ty, int tcx2, uint8_t *mask, uint32_t *art) {
     int g[48], n;
     char num[8];
     memset(mask, 0, XL_W * GL_PITCH);
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
     if (p->kind != XL_ATLAS && (n = gl_text_number(number_msg(p, fs), fs, num, g)) > 0)
-        put_in(number_msg(p, fs), fs, g, n, (nx - gl_text_width(number_msg(p, fs), fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask);
+        put_in(number_msg(p, fs), fs, g, n, (nx - gl_text_width(number_msg(p, fs), fs, g, n)) >> 1, ny, 0, NUM_W, 0, mask, art);
     n = title_glyphs(p, i, tfs, g);
     if (!p->open[i] && p->kind == XL_DOJO) tcx2 = TITLE_W; /* without faces, its "???" on the whole button */
     int tx = LEFT_ALIGNED(p->kind) ? tcx2 : (tcx2 - gl_text_width(p->msg, tfs, g, n)) >> 1;
-    if (n > 0) put_in(p->msg, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask);
+    if (n > 0) put_in(p->msg, tfs, g, n, tx, ty, NUM_W, XL_W - NUM_W, 3, mask, art);
     for (int k = 0; k < FACE_CELLS && cell_key(p, i, k) >= 0; k++) /* a cell by picture */
         for (int y = FACE_Y; y < FACE_Y + FACE; y++)
             memset(&mask[y * XL_W + cell_x(p, k)], IN_FACE, (size_t)cell_w(p));
@@ -257,7 +262,7 @@ static int match(const uint32_t *bottom) {
         for (int ny = GL_GAP; ny + h <= GL_GAP + GL_BUTTON_H; ny++)
             for (int nx = 16; nx < 2 * NUM_W - 8; nx++) {
                 uint32_t want[STATES][TONES] = {{0}};
-                for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], fs, fs, nx, ny, -100, 0, masks[k]);
+                for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], fs, fs, nx, ny, -100, 0, masks[k], NULL);
                 int total, same = agreement(bottom, masks, rows, n, want, state, 0, NUM_W, &total);
                 if (total < 30 || same * 100 < total * 97 || same <= best) continue;
                 best = same, X.fs = fs, X.nx = nx, X.ny = ny;
@@ -273,7 +278,7 @@ static int match(const uint32_t *bottom) {
             for (int tcx = LEFT_ALIGNED(X.p.kind) ? 0 : X.p.kind == XL_ATLAS ? TITLE_W - 64 : TITLE_W - 16;
                  tcx <= (LEFT_ALIGNED(X.p.kind) ? 64 : TITLE_W + 80); tcx++) {
                 uint32_t want[STATES][TONES] = {{0}};
-                for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, tfs, -100, 0, ty, tcx, masks[k]);
+                for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, tfs, -100, 0, ty, tcx, masks[k], NULL);
                 int total, same = agreement(bottom, masks, rows, n, want, state, NUM_W, XL_W, &total);
                 if (total < 30 || same * 100 < total * 97 || same <= tbest) continue;
                 tbest = same, X.tfs = tfs, X.ty = ty, X.tcx2 = tcx;
@@ -293,7 +298,7 @@ static void keep_states(const uint32_t *bottom) {
         uint32_t want[STATES][TONES] = {{0}};
         int state[MAX_SHOWN] = {0}, total;
         static uint8_t masks[MAX_SHOWN][XL_W * GL_PITCH];
-        for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, masks[k]);
+        for (int k = 0; k < n; k++) row_mask(&X.p, X.p.top + rows[k], X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, masks[k], NULL);
         int same = agreement(bottom, masks, rows, n, want, state, 0, XL_W, &total);
         if (!total || same * 100 < total * 95) continue; /* not as matched (the game drawing it anew) */
         memcpy(X.colour[s], want[0], sizeof X.colour[s]);
@@ -337,7 +342,7 @@ static void keep_faces(const uint32_t *bottom) {
         if (st == DIMMED || st == LIT || !X.have[st]) continue; /* pictures as plain on these (the frame not on them) */
         uint32_t want[STATES][TONES] = {{0}};
         memcpy(want[st], X.colour[st], sizeof want[st]);
-        row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask[0]);
+        row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask[0], NULL);
         if (agreement(bottom, mask, &k, 1, want, &st, 0, XL_W, &total) * 100 < total * 95) continue;
         for (int j = 0, c; j < FACE_CELLS && (c = cell_key(&X.p, i, j)) >= 0; j++) {
             for (int y = 0, w = cell_w(&X.p); y < FACE; y++)
@@ -476,7 +481,7 @@ int xl_width(void) { return XL_W - X.cut - first_col(); }
 
 /* The Bestiary's card of row i as a mask BEAST_CARD_W wide: the number as the game's, the name from the mark's place
  * (on two lines, broken at the space that best balances them, when it would reach the badge or the card's end). */
-static void beast_mask(int i, uint8_t *mask) {
+static void beast_mask(int i, uint8_t *mask, uint32_t *art) {
     enum { W = BEAST_CARD_W };
     const Page *p = &X.p;
     int g[48], n, sp[1];
@@ -485,11 +490,12 @@ static void beast_mask(int i, uint8_t *mask) {
     SDL_snprintf(num, sizeof num, "%03d", i + 1);
     const char *nm = number_msg(p, X.fs);
     if ((n = gl_text_number(nm, X.fs, num, g)) > 0)
-        gl_text_put(nm, X.fs, g, n, (X.nx - gl_text_width(nm, X.fs, g, n)) >> 1, X.ny, mask, W, GL_PITCH);
+        gl_text_put(nm, X.fs, g, n, (X.nx - gl_text_width(nm, X.fs, g, n)) >> 1, X.ny, mask, art, W, GL_PITCH);
     n = title_glyphs(p, i, X.tfs, g);
     if (n <= 0) return;
     int x0 = BEAST_ICON_X + 4, x1 = W - BEAST_END - 2 - (p->icon[i] >= 0 ? BEAST_ICON_W + BEAST_BADGE_R : 0);
     static uint8_t t[W * GL_PITCH];
+    static uint32_t a[W * GL_PITCH];
     int lines = 1, cut = n, space = gl_text_number(p->msg, X.tfs, " ", sp) == 1 ? sp[0] : -1;
     if (gl_text_width(p->msg, X.tfs, g, n) > x1 - x0) {
         int best = 1 << 30;
@@ -504,17 +510,20 @@ static void beast_mask(int i, uint8_t *mask) {
         const int *lg = l ? g + cut + 1 : g;
         int ln = lines == 1 ? n : l ? n - cut - 1 : cut, y = X.ty + (lines == 1 ? 0 : (2 * l - 1) * BEAST_LINE / 2);
         memset(t, 0, sizeof t);
-        gl_text_put(p->msg, X.tfs, lg, ln, x0, y, t, x1, GL_PITCH);
+        gl_text_put(p->msg, X.tfs, lg, ln, x0, y, t, a, x1, GL_PITCH);
         for (int r = 0; r < GL_PITCH; r++)
             for (int c = 0; c < x1; c++)
-                if (t[r * x1 + c]) mask[r * W + c] = (uint8_t)(t[r * x1 + c] + 3);
+                if (t[r * x1 + c]) mask[r * W + c] = (uint8_t)(t[r * x1 + c] + 3), art[r * W + c] = a[r * x1 + c];
     }
 }
+
+/* The colours of the letters value v (of a mask) is of, in state s: the number's or the title's. */
+static const uint32_t *letter_colours(int s, int v) { return &X.colour[s][v > 3 ? 3 : 0]; }
 
 /* Row r of the Bestiary's card of row i (in state s) at d: the steel of the game's button, its middle drawn across
  * the card's, the letters, and the badge (the game's mark, as kept) at its right end. */
 static int saturated(uint32_t p);
-static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask) {
+static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask, const uint32_t *art) {
     enum { W = BEAST_CARD_W, MID0 = BEAST_ICON_X + BEAST_ICON_W, MID1 = XL_W - BEAST_END };
     const uint32_t *st = &X.steel[s][r * XL_W];
     for (int x = 0; x < W; x++) {
@@ -524,6 +533,7 @@ static void beast_row(uint32_t *d, int i, int s, int r, const uint8_t *mask) {
         if (!v && (r < GL_GAP || r >= GL_GAP + GL_BUTTON_H) && !saturated(st[sx]))
             continue; /* between buttons: the screen's backdrop seen (the chosen one's frame drawn) */
         d[x] = v ? X.colour[s][v] : st[sx];
+        if (v) ss_letter(&d[x], art[r * W + x], st[sx], letter_colours(s, v));
     }
     int ch = X.p.icon[i], fy = r - FACE_Y;
     if (ch >= 0 && X.have_face[ch] && fy >= 0 && fy < FACE)
@@ -547,17 +557,18 @@ static int kept_state(int s) {
 void xl_draw(uint32_t *main) {
     if (!X.on) return;
     static uint8_t mask[XL_W * GL_PITCH];
+    static uint32_t art[XL_W * GL_PITCH];
     int off = gl_offset(&X.l), mi = -1;
     for (int y = X.l.my0; y < X.l.my1; y++) {
         int c = y - X.l.my0 + off, i = c / GL_PITCH, r = c % GL_PITCH;
         if (i >= X.p.count) continue;
         int beast = X.p.kind == XL_BESTIARY;
-        if (i != mi) (beast ? beast_mask(i, mask) : row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask)), mi = i;
+        if (i != mi) (beast ? beast_mask(i, mask, art) : row_mask(&X.p, i, X.fs, X.tfs, X.nx, X.ny, X.ty, X.tcx2, mask, art)), mi = i;
         int s = state_of(&X.p, i);
         s = kept_state(s);
         uint32_t *d = &main[y * 256 + X.l.mx];
         if (beast) {
-            beast_row(d, i, s, r, mask);
+            beast_row(d, i, s, r, mask, art);
             continue;
         }
         const uint32_t *st = &X.steel[s][r * XL_W];
@@ -574,6 +585,7 @@ void xl_draw(uint32_t *main) {
             if (m[sx] == IN_FACE && (k = cell_at(&X.p, sx)) >= 0 && (ch = cell_key(&X.p, i, k)) >= 0 && X.have_face[ch])
                 px = X.face[ch][(r - FACE_Y) * cell_w(&X.p) + sx - cell_x(&X.p, k)];
             d[x - c0] = px;
+            if (m[mx] && m[mx] != IN_FACE) ss_letter(&d[x - c0], art[r * XL_W + mx], st[sx], letter_colours(s, m[mx]));
         }
     }
 }

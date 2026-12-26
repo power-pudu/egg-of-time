@@ -20,10 +20,14 @@
  * than its rows / 8, so 248 is the most that does not show a tile row at both its edges. */
 #define VIDEO_ROWS_MAX 248
 
+/* The HD sources' palettes: palette RAM's 1024 colours, then 16 rows of 16 for letters the runtime draws (ss_letter). */
+#define VIDEO_HD_OWN 0x40
+#define VIDEO_HD_PALETTE (1024 + 256)
+
 /* HD graphics mods: where a pixel's colour came from (video.c), to draw it again from HD art (display.c). */
 typedef struct VideoHd {
     uint32_t tile;     /* gfxmod tile << 8 | texel x << 5 | texel y << 2 | hflip << 1 | vflip; 0: none (the colour stays) */
-    uint8_t pal;       /* palette row | engine B << 4 | sprite palette << 5 */
+    uint8_t pal;       /* palette row | engine B << 4 | sprite palette << 5; or VIDEO_HD_OWN | a row of the lists' letters */
     uint8_t weight;    /* the texel's share of the colour, 0-16 */
     uint16_t added;    /* BGR555 added to it (blending, brightness) */
     uint16_t below;    /* BGR555 under it: shown where the HD art is transparent */
