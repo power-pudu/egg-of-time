@@ -21,7 +21,9 @@
  * draw left (the buffer was cleared or written otherwise). After each draw the touched tiles' HD art is composed
  * from them, the HD glyphs (a TrueType font's at the screens' scale, an HD .png's, or the ROM's upscaled) drawn
  * over the tile's pixels by the same rules, and kept in a table of its own keyed on the tile's bytes, which
- * gfxmod_find looks in after the HD images' table: the tile is found again wherever the buffer is copied to. The
+ * gfxmod_find looks in after the HD images' table: the tile is found again wherever the buffer is copied to. Letters
+ * alike at the DS's size (an l and an i of thin strokes) would give one tile two arts: the later one has a letter's
+ * pixel changed in the buffer, hidden under its HD art, so its bytes are its own (compose). The
  * table holds FT_SLOTS tiles; when it is full, those the screens have not shown for a second are dropped (else the
  * older half). Their pixels are never freed, so a frame being drawn from them (display.c) reads stale art at worst. */
 #include <math.h>
@@ -92,6 +94,7 @@ typedef struct Font {
 typedef struct Art { GfxHdTile tile[4]; uint8_t *px; uint32_t gen; } Art;
 
 static Font fonts[FONTS];
+static uint32_t ft_gen; /* changes with any font's glyphs: older HD tiles are drawn over (ft_put) */
 static Art *arts[FONTS]; /* by font, by glyph */
 static int font_count, any_ttf[2];
 
@@ -260,6 +263,7 @@ void gfxfont_extra_reset(void) {
     }
     for (int k = 0; k < face_count; k++) SDL_free(faces[k].data);
     face_count = 0;
+    ft_gen++;
     SDL_SetAtomicInt(&extras_on, 0);
 }
 
@@ -433,7 +437,7 @@ static Glyph *glyph(Font *f, int g) {
 
 #define FT_SLOTS 4096
 #define FT_INDEX (FT_SLOTS * 2)
-typedef struct FtTile { GfxHdTile hd; uint8_t bytes[32], *px; uint64_t hash, used; int live; } FtTile;
+typedef struct FtTile { GfxHdTile hd; uint8_t bytes[32], *px; uint64_t hash, used; uint32_t gen; int live; } FtTile;
 static FtTile ft[FT_SLOTS];
 static uint32_t ft_index[FT_INDEX]; /* slot + 1, 0 empty */
 static uint32_t ft_free[FT_SLOTS], ft_free_count;
@@ -487,21 +491,24 @@ static void ft_evict(void) {
     }
 }
 
-/* The HD tile for native tile bytes t: its pixels (8 * scale square) to fill in. */
-static uint8_t *ft_add(const uint8_t *t, int scale) {
+/* Keeps the HD art px (8 * scale square) for native tile bytes t; 0 if they have another art and it is not to be
+ * replaced. */
+static int ft_put(const uint8_t *t, const uint8_t *px, int scale, int replace) {
     if (!ft_ready) {
         for (uint32_t i = 0; i < FT_SLOTS; i++) ft_free[i] = FT_SLOTS - 1 - i;
         ft_free_count = FT_SLOTS;
         ft_ready = 1;
     }
+    size_t size = (size_t)(64 * scale * scale);
     uint64_t h = tile_hash(t);
     uint32_t n = ft_lookup(t, h);
+    if (n && ft[n - 1].gen == ft_gen && !replace && (ft[n - 1].hd.scale != scale || memcmp(ft[n - 1].px, px, size))) return 0;
     if (!n) {
         if (!ft_free_count) ft_evict();
         uint32_t i = ft_free[--ft_free_count];
         if (!ft[i].px && !(ft[i].px = malloc(8 * SCALE_MAX * 8 * SCALE_MAX))) {
             ft_free_count++;
-            return NULL;
+            return 1;
         }
         memcpy(ft[i].bytes, t, 32);
         ft[i].hash = h, ft[i].live = 1;
@@ -509,9 +516,10 @@ static uint8_t *ft_add(const uint8_t *t, int scale) {
         n = i + 1;
     }
     FtTile *e = &ft[n - 1];
-    e->used = rt_frame_count;
+    memcpy(e->px, px, size);
+    e->used = rt_frame_count, e->gen = ft_gen;
     e->hd = (GfxHdTile){scale, 1, 0, e->px};
-    return e->px;
+    return 1;
 }
 
 uint32_t gfxfont_find(const uint8_t *t) {
@@ -537,7 +545,8 @@ const GfxHdTile *gfxfont_tile(uint32_t n) {
 #define DRAWS 8
 #define RECS 16384
 typedef struct Draw { uint16_t glyph; uint8_t font, color; int8_t dx, dy; } Draw; /* the glyph's place in the tile */
-typedef struct Rec { uint32_t addr; uint8_t base[32], now[32]; int n; Draw d[DRAWS]; } Rec;
+/* base: the tile before the draws; drawn: as they left it; now: as it is, drawn or with a pixel changed (compose) */
+typedef struct Rec { uint32_t addr; uint8_t base[32], drawn[32], now[32]; int n; Draw d[DRAWS]; } Rec;
 static Rec *recs;
 static int rec_count;
 
@@ -570,10 +579,18 @@ static void read_tile(uint32_t addr, uint8_t *t) {
     }
 }
 
-/* The tile's HD art at `scale`, from its pixels before the draws and the draws. */
-static void compose(const Rec *r, int scale) {
-    uint8_t *px = ft_add(r->now, scale);
-    if (!px) return;
+static void write_tile(uint32_t addr, const uint8_t *t) {
+    for (int i = 0; i < 8; i++) {
+        uint32_t w;
+        memcpy(&w, t + 4 * i, 4);
+        rt_w32(addr + 4u * i, w);
+    }
+}
+
+/* The tile's HD art at `scale`, from its pixels before the draws and the draws; the tile itself with a drawn pixel
+ * changed (the last one, or the first before it that will do) if another art has its bytes. */
+static void compose(Rec *r, int scale) {
+    static uint8_t px[8 * SCALE_MAX * 8 * SCALE_MAX];
     int n = 8 * scale;
     for (int v = 0; v < n; v++) {
         for (int u = 0; u < n; u++) px[v * n + u] = r->base[(v / scale) * 4 + u / scale / 2] >> (u / scale % 2 * 4) & 15;
@@ -597,6 +614,19 @@ static void compose(const Rec *r, int scale) {
             }
         }
     }
+    memcpy(r->now, r->drawn, 32);
+    if (ft_put(r->now, px, scale, 0)) return;
+    for (int i = 63; i >= 0; i--) {
+        int s = i % 2 * 4, v = r->drawn[i / 2] >> s & 15;
+        if (!v || v == (r->base[i / 2] >> s & 15)) continue; /* clear pixels show no HD art: those stay */
+        r->now[i / 2] = (uint8_t)(r->drawn[i / 2] ^ (v == 1 ? 3 : 1) << s);
+        if (ft_put(r->now, px, scale, 0)) {
+            write_tile(r->addr, r->now);
+            return;
+        }
+        r->now[i / 2] = r->drawn[i / 2];
+    }
+    ft_put(r->now, px, scale, 1);
 }
 
 /* ---- the game's calls ---- */
@@ -607,6 +637,7 @@ static void refresh(Font *f) {
     if (f->key == key) return;
     f->key = key;
     f->gen++;
+    ft_gen++;
     recs_clear(); /* the tiles' records refer to glyphs as they were */
 }
 
@@ -699,7 +730,8 @@ void rt_font_draw_glyph(CPU *cpu) {
             if (!r) continue;
             uint8_t cur[32];
             read_tile(r->addr, cur);
-            if (r->n < 0 || memcmp(cur, r->now, 32)) memcpy(r->base, cur, 32), memcpy(r->now, cur, 32), r->n = 0;
+            if (r->n < 0 || memcmp(cur, r->now, 32)) memcpy(r->base, cur, 32), memcpy(r->drawn, cur, 32), memcpy(r->now, cur, 32), r->n = 0;
+            else if (memcmp(r->now, r->drawn, 32)) write_tile(r->addr, r->drawn);
             at_x[tiles] = tx, at_y[tiles] = ty;
             touched[tiles++] = r;
         }
@@ -732,8 +764,11 @@ void rt_font_draw_glyph(CPU *cpu) {
         Rec *r = touched[i];
         uint8_t cur[32];
         read_tile(r->addr, cur);
-        if (!memcmp(cur, r->now, 32)) continue; /* nothing drawn there */
-        memcpy(r->now, cur, 32);
+        if (!memcmp(cur, r->drawn, 32)) { /* nothing drawn there */
+            if (memcmp(r->now, cur, 32)) write_tile(r->addr, r->now);
+            continue;
+        }
+        memcpy(r->drawn, cur, 32), memcpy(r->now, cur, 32);
         if (r->n == DRAWS) {
             r->n = -1; /* too many to keep: no HD art for this tile */
             continue;
