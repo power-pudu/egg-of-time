@@ -1329,7 +1329,7 @@ the save page and System Settings are the runtime's own. Shops, name entry and t
   drawn, so it moves at the window's rate; one late frame counts 50 ms at most.
   While it forms, that time is the music's: `snd_music_ms()` says how far into it the player hears (the output still
   queued taken off), and the page follows it, so the pendulum passes the middle on each tick (1.231 s apart) and the C
-  comes out on the bell of the ninth. With no music within a second it goes by its own clock. The swing and the zoom
+  comes out on the bell of the ninth. With no music within five seconds it goes by its own clock. The swing and the zoom
   (1.94 to 1) are the SNES version's.
   With a Steam copy linked, the logo is its `titlelogo.png` (twice the DS's size), read at run time, scaled once to the
   window's pixels and laid out as in that version; the pendulum stays the DS's. The DS's copyright lines are a picture:

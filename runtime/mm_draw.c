@@ -338,22 +338,23 @@ static int credit_image(Image *m) {
     return trim(m);
 }
 
-/* The game's copyright lines are a picture: the port's goes under them, in letters like theirs. */
+/* The game's copyright lines are a picture: the port's goes under the middle of the last, in letters like theirs. */
 static int copyright_image(Image *m) {
-    enum { W = 69, H = 7, GAP = 1 };
+    enum { W = 59, H = 6, GAP = 2 };
     static const char line[] =
-        "..###................................................................"
-        ".#...#....###.###.###.###......###....................###.......#...."
-        "#..##.#.....#.#.#...#.#........#.#.###.#.#.#.###.##...#.#.#.#.###.#.#"
-        "#.#...#....##.#.#..##.###......###.#.#.#.#.#.##..#....###.#.#.#.#.#.#"
-        "#..##.#...#...#.#.#...#.#......#...#.#.#####.#...#....#...#.#.#.#.#.#"
-        ".#...#....###.###.###.###..#...#...###..#.#..###.#....#...###.###.###"
-        "..###.....................#..........................................";
+        "###.###.###.###......###....................###.......#...."
+        "..#.#.#...#.#........#.#.###.#.#.#.###.##...#.#.#.#.###.#.#"
+        ".##.#.#..##.###......###.#.#.#.#.#.##..#....###.#.#.#.#.#.#"
+        "#...#.#.#...#.#......#...#.#.#####.#...#....#...#.#.#.#.#.#"
+        "###.###.###.###..#...#...###..#.#..###.#....#...###.###.###"
+        "................#..........................................";
     Image a;
     if (!screen_image(&a, RT_JAPAN ? "kenri" : "kenri_us")) return 0;
-    int ok = image(m, SDL_max(a.w, W), a.h + GAP + H);
+    int ok = image(m, SDL_max(a.w, W), a.h + GAP + H), x0 = a.w, x1 = 0;
+    for (int i = (a.h - H) * a.w; i < a.w * a.h; i++) if (a.px[i]) x0 = SDL_min(x0, i % a.w), x1 = SDL_max(x1, i % a.w + 1);
+    x0 = SDL_clamp((x0 + x1 - W) / 2, 0, m->w - W);
     for (int i = 0; ok && i < a.w * a.h; i++) m->px[i / a.w * m->w + i % a.w] = a.px[i];
-    for (int i = 0; ok && i < W * H; i++) if (line[i] == '#') m->px[(a.h + GAP + i / W) * m->w + i % W] = 0xffffffffu;
+    for (int i = 0; ok && i < W * H; i++) if (line[i] == '#') m->px[(a.h + GAP + i / W) * m->w + x0 + i % W] = 0xffffffffu;
     free(a.px);
     return ok;
 }

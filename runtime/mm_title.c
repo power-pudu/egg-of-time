@@ -81,7 +81,7 @@ static void title_open(void) {
 /* shown_ms while the title forms: how far the player hears the music, whose clock ticks as the pendulum passes the
  * middle. The first tick is the music's first sound, so the pendulum comes in just behind it and catches up. */
 static void keep_time(void) {
-    enum { COMES_IN = -200, WAIT_MS = 1000 };
+    enum { COMES_IN = -200, WAIT_MS = 5000 };
     int heard = snd_music_ms();
     if (!asked_ms) asked_ms = mmd.now | 1;
     if (in_time < 0 && (heard || mmd.now - asked_ms > WAIT_MS)) in_time = heard > 0, begin(), shown_ms = COMES_IN;
