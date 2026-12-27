@@ -31,6 +31,7 @@ extern ShaderGl sgl; /* loaded by shader_init */
 typedef struct GlslChain GlslChain;
 /* NULL on failure, with the reason in err. */
 GlslChain *glsl_chain_load(const char *path, char *err, size_t n);
+GlslChain *glsl_chain_load_smooth(char *err, size_t n);
 void glsl_chain_free(GlslChain *c);
 /* Runs the chain on texture `in` (w x h, image top at t = 0) into texture `out` (out_w x out_h, the same way up). */
 void glsl_chain_run(GlslChain *c, GLuint in, int w, int h, GLuint out, int out_w, int out_h, uint64_t frame);

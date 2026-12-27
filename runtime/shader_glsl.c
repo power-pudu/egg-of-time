@@ -228,16 +228,10 @@ static GLuint compile(GLenum type, const char *head, const char *defines, const 
     return sh;
 }
 
-static int load_program(GlslChain *c, Pass *p, const char *path, char *err, size_t n) {
-    size_t size;
-    char *text = SDL_LoadFile(path, &size);
-    if (!text) {
-        snprintf(err, n, "cannot read %s", path);
-        return 0;
-    }
+static int load_program_source(GlslChain *c, Pass *p, const char *text, size_t size, const char *path, char *err, size_t n) {
     collect_params(c, text);
     /* The defines go after #version, which must come first. */
-    char *head = "", *tail = text, *v = strstr(text, "#version");
+    char *head = "", *tail = (char *)text, *v = strstr(text, "#version");
     if (v) {
         char *eol = strchr(v, '\n');
         size_t len = eol ? (size_t)(eol + 1 - text) : size;
@@ -245,14 +239,13 @@ static int load_program(GlslChain *c, Pass *p, const char *path, char *err, size
         memcpy(head, text, len);
         head[len] = 0;
         if (!eol) strcat(head, "\n");
-        tail = text + len;
+        tail = (char *)text + len;
     }
     GLuint vs = compile(GL_VERTEX_SHADER, head, "#define VERTEX\n#define PARAMETER_UNIFORM\n", tail, path, err, n);
     GLuint fs = vs ? compile(GL_FRAGMENT_SHADER, head, "#define FRAGMENT\n#define PARAMETER_UNIFORM\n", tail, path,
                              err, n)
                    : 0;
     if (v) SDL_free(head);
-    SDL_free(text);
     if (!fs) {
         if (vs) sgl.DeleteShader(vs);
         return 0;
@@ -293,6 +286,18 @@ static int load_program(GlslChain *c, Pass *p, const char *path, char *err, size
         if (sgl.GetUniformLocation(p->prog, name) >= 0) c->history = SDL_max(c->history, k + 1);
     }
     return 1;
+}
+
+static int load_program(GlslChain *c, Pass *p, const char *path, char *err, size_t n) {
+    size_t size;
+    char *text = SDL_LoadFile(path, &size);
+    if (!text) {
+        snprintf(err, n, "cannot read %s", path);
+        return 0;
+    }
+    int ok = load_program_source(c, p, text, size, path, err, n);
+    SDL_free(text);
+    return ok;
 }
 
 /* ---- textures ---- */
@@ -353,6 +358,17 @@ static int ends_with(const char *s, const char *end) {
     return a >= b && !SDL_strcasecmp(s + a - b, end);
 }
 
+static void chain_init_gl(GlslChain *c) {
+    static const float quad[32] = {0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, /* VertexCoord */
+                                   0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0}; /* TexCoord */
+    sgl.GenVertexArrays(1, &c->vao);
+    sgl.GenBuffers(1, &c->vbo);
+    sgl.BindBuffer(GL_ARRAY_BUFFER, c->vbo);
+    sgl.BufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+    sgl.GenFramebuffers(1, &c->out_fbo);
+    sgl.GenFramebuffers(1, &c->read_fbo);
+}
+
 static int build(GlslChain *c, const Preset *p, char *err, size_t n) {
     const Kv *kv = kv_get(p, "shaders");
     c->npass = kv ? SDL_atoi(kv->value) : 0;
@@ -411,14 +427,7 @@ static int build(GlslChain *c, const Preset *p, char *err, size_t n) {
             c->nlut++;
         }
     }
-    static const float quad[32] = {0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, /* VertexCoord */
-                                   0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0}; /* TexCoord */
-    sgl.GenVertexArrays(1, &c->vao);
-    sgl.GenBuffers(1, &c->vbo);
-    sgl.BindBuffer(GL_ARRAY_BUFFER, c->vbo);
-    sgl.BufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
-    sgl.GenFramebuffers(1, &c->out_fbo);
-    sgl.GenFramebuffers(1, &c->read_fbo);
+    chain_init_gl(c);
     return 1;
 }
 
@@ -441,6 +450,64 @@ GlslChain *glsl_chain_load(const char *path, char *err, size_t n) {
         glsl_chain_free(c);
         return NULL;
     }
+    return c;
+}
+
+GlslChain *glsl_chain_load_smooth(char *err, size_t n) {
+    static const char scale2x_glsl[] =
+        "#version 120\n"
+        "#if defined(VERTEX)\n"
+        "attribute vec4 VertexCoord;\n"
+        "attribute vec4 TexCoord;\n"
+        "uniform mat4 MVPMatrix;\n"
+        "varying vec2 vTexCoord;\n"
+        "void main() {\n"
+        "    gl_Position = MVPMatrix * VertexCoord;\n"
+        "    vTexCoord = TexCoord.xy;\n"
+        "}\n"
+        "#elif defined(FRAGMENT)\n"
+        "uniform sampler2D Texture;\n"
+        "uniform vec2 TextureSize;\n"
+        "varying vec2 vTexCoord;\n"
+        "void main() {\n"
+        "    vec2 pos = vTexCoord * TextureSize;\n"
+        "    vec2 fp = fract(pos);\n"
+        "    vec2 center = (floor(pos) + 0.5) / TextureSize;\n"
+        "    vec2 dx = vec2(1.0 / TextureSize.x, 0.0);\n"
+        "    vec2 dy = vec2(0.0, 1.0 / TextureSize.y);\n"
+        "    vec4 P = texture2D(Texture, center);\n"
+        "    vec4 A = texture2D(Texture, center - dy);\n"
+        "    vec4 D = texture2D(Texture, center + dy);\n"
+        "    vec4 C = texture2D(Texture, center - dx);\n"
+        "    vec4 B = texture2D(Texture, center + dx);\n"
+        "    bool edge = any(notEqual(A, D)) && any(notEqual(C, B));\n"
+        "    vec4 out_px = P;\n"
+        "    if (edge) {\n"
+        "        if (fp.y < 0.5) {\n"
+        "            if (fp.x < 0.5) { if (all(equal(C, A))) out_px = A; }\n"
+        "            else            { if (all(equal(A, B))) out_px = B; }\n"
+        "        } else {\n"
+        "            if (fp.x < 0.5) { if (all(equal(C, D))) out_px = C; }\n"
+        "            else            { if (all(equal(D, B))) out_px = D; }\n"
+        "        }\n"
+        "    }\n"
+        "    gl_FragColor = out_px;\n"
+        "}\n"
+        "#endif\n";
+    GlslChain *c = SDL_calloc(1, sizeof *c);
+    c->npass = 2;
+    for (int i = 0; i < 2; i++) {
+        Pass *ps = &c->pass[i];
+        if (!load_program_source(c, ps, scale2x_glsl, sizeof scale2x_glsl - 1, "smooth-scale2x", err, n)) {
+            glsl_chain_free(c);
+            return NULL;
+        }
+        ps->in = (Sampling){.linear = 0, .wrap = WRAP_EDGE};
+        ps->format = GL_RGBA8;
+        ps->type_x = ps->type_y = SCALE_SOURCE;
+        ps->scale_x = ps->scale_y = 2.0f;
+    }
+    chain_init_gl(c);
     return c;
 }
 
