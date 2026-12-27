@@ -36,6 +36,9 @@ enum {
     MM_HAND = 0x310, MM_BOSS = 0x311,
     MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330,
     MM_ENTRY = 0x340 /* + the main menu's entry (its page number) */,
+    MM_LOGO = 0x350 /* + a part of the title's: C, H, R, O, N, O, TRIGGER, the hands, the (R) */,
+    MM_PENDULUM = 0x360, MM_COPYRIGHT, MM_LICENSED, MM_SQUARE_ENIX, MM_CREDIT,
+    MM_START = 0x370 /* + the title's entry, as the game numbers them: New Game, Load Game, New Game +, Extras, Arena */,
 };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
@@ -63,6 +66,13 @@ void mmd_key(float x, float y, float w, const char *label, int round); /* a whit
 float mmd_art(int art, int frame, float x, float y);
 float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times its size */
 float mmd_art_at(int art, int frame, float cx, float cy);
+float mmd_art_width(int art);
+/* Its point (px, py) at (x, y), turned about it by `turn` (radians), k times its size. */
+void mmd_art_turned(int art, float x, float y, float px, float py, float k, float turn);
+/* Only what is left (or right) of a line through (px, py), which is straight down turned by `turn`. */
+void mmd_art_beside(int art, float x, float y, float k, float px, float py, float turn, int left);
+/* Each of its columns moved down by rise * sin(its place + turn). */
+void mmd_art_wave(int art, float x, float y, float k, float rise, float turn);
 /* The part of it from (sx, sy), w x h. */
 void mmd_body(int c, float x, float y, float w, float h, int from_foot); /* a portrait cut about the face; from_foot: the whole figure */
 /* The Bestiary's picture of its entry k, 120 x 167: the last one asked for is kept. */

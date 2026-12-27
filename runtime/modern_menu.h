@@ -9,11 +9,12 @@
 #include <SDL3/SDL.h>
 
 /* The DS menu's page numbers (the byte at 0x0207321c). */
-enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_SAVE_AFTER, MM_PAGES };
+enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_LOAD /* the title's files */, MM_DOORS,
+       /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
-    MM_REQ_CLOSE,    /* back to the game */
+    MM_REQ_CLOSE,    /* back to the game; the title: a the front end's next state, b the entry; New Game: a begin, b bit 0 Wait, bit 1 no movies */
     MM_REQ_OLD_PAGE, /* a: the DS menu's page, until it is left */
     /* mm_game.c's */
     MM_REQ_EQUIP,    /* a: character, b: kind, c: item */
@@ -22,7 +23,8 @@ typedef enum {
     MM_REQ_TECH,     /* a: character, b: tech, c: place */
     MM_REQ_SWAP,     /* a, b: places */
     MM_REQ_FILES,    /* read the card's files */
-    MM_REQ_SAVE      /* a: file */
+    MM_REQ_SAVE,     /* a: file */
+    MM_REQ_LOAD      /* a: file */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
@@ -47,4 +49,5 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the w
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);
-uint32_t rt_menu_door(void); /* where the game goes into its menus: the address a state saved in a modern one goes on at */
+uint32_t rt_menu_door(void); /* where the game went into the menu that is open: the address a state saved in it goes on at */
+void mm_black(void);         /* the game goes from one scene to the next: black until that one draws */

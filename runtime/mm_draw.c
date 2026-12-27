@@ -292,6 +292,51 @@ static int body_image(Image *m, int c) {
     return ok;
 }
 
+/* A screen of the title's files, without what is clear around it. */
+static int screen_image(Image *m, const char *name) {
+    char path[3][48];
+    static const char *const kind[] = {"ncg", "nsc", "ncl"};
+    for (int i = 0; i < 3; i++) SDL_snprintf(path[i], sizeof path[i], "title/bg/%s_%s.bin", name, kind[i]);
+    const GfxFile *gf = gfx_find(path[0]), *sf = gfx_find(path[1]), *pf = gfx_find(path[2]);
+    if (!gf || !sf || !pf) return 0;
+    GfxBlob g = gfx_open(gf), s = gfx_open(sf);
+    GfxTiles t;
+    GfxPalette pal;
+    GfxLayout l = {0};
+    uint8_t *px = NULL;
+    int ok = gfx_read_tiles(&g, &t) && gfx_read_palette(pf, &pal) && gfx_screen_layout(&s, t.bpp8, &l) && (px = calloc((size_t)l.w, (size_t)l.h)) != NULL && image(m, l.w, l.h);
+    if (ok) {
+        gfx_draw(&l, &t, px);
+        for (int i = 0; i < l.w * l.h; i++) if (px[i]) m->px[i] = pack(rgb_of(pal.c[px[i]]), 1);
+    }
+    free(px), free(l.tiles);
+    gfx_close(&g), gfx_close(&s);
+    return ok && trim(m);
+}
+/* "Licensed by Nintendo" without its black ground. */
+static int licensed_image(Image *m) {
+    if (!screen_image(m, "licensed")) return 0;
+    for (int i = 0; i < m->w * m->h; i++) if ((m->px[i] & 255) + (m->px[i] >> 8 & 255) + (m->px[i] >> 16 & 255) < 90) m->px[i] = 0;
+    return trim(m);
+}
+/* The port's line among the logos, in the letters of "Licensed by Nintendo": the font's without their shadow. It has no u
+ * with an accent: ours is over its u. */
+static int credit_image(Image *m) {
+    const GfxFont *f = mm_font();
+    if (!image(m, 200, f->height + 2)) return 0;
+    int x = 0;
+    for (const char *s = "Recomped by Power Pud\xC3\xBA"; *s;) {
+        uint32_t c = SDL_StepUTF8(&s, NULL), g = mm_letter(c == 0xFA ? 'u' : c);
+        const uint8_t *glyph = g < MMT_CHAR ? gfx_font_glyph(f, (int)g) : NULL;
+        if (!glyph || x + 16 > m->w) continue;
+        int top = f->height;
+        for (int i = 0; i < 16 * f->height; i++) if (gfx_font_px(f, glyph, i % 16, i / 16) == 1) m->px[(i / 16 + 2) * m->w + x + i % 16] = 0xffffffffu, top = SDL_min(top, i / 16);
+        if (c == 0xFA) m->px[(top - 1) * m->w + x + 2] = m->px[top * m->w + x + 1] = 0xffffffffu;
+        x += glyph[0];
+    }
+    return trim(m);
+}
+
 /* The Bestiary's pictures (overlay 18's 0x02199bb8). An entry's record, ten numbers: 2 the monster, 3 the cell of its
  * sprite, 4 what is drawn with it (3: the entries of the same number at 5 are its other parts), 7 and 8 where its origin
  * goes on the screen, 9 its place among the parts. The bosses' table is before the others', which the list has first. */
@@ -412,6 +457,14 @@ static const char *const entry_art[] = {
     ".....WWWW.....|....WWWWWo....|....WWWWWo....|.oo.WWWWWo.oo.|oooo.WWWo.oooo|oooo......oooo|.oo.WWWWWW.oo.|...WWWWWWWo...|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWoo.oo|oo.WWWWWWoo.oo|...oooooooo...",
     "WWgWWWWWWgWo..|WWgWWWgWWgWWo.|WWgWWWgWWgWWWo|WWgWWWgWWgWWWo|WWggggggggWWWo|WWWWWWWWWWWWWo|WWWWWWWWWWWWWo|WWggggggggggWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|oooooooooooooo",
 };
+/* The title's, by MM_START; Load Game's is the Save entry's. */
+static const char *const start_art[] = {
+    ".....WWWo.....|....WWWWWo....|...WWWWWWWo...|..WWWWWWWWWo..|..WWWWWWWWWo..|.WWWWWWWWWWWo.|.WWWWWWWWWWWo.|.WWWWWWWWWWWo.|.WWWWWWWWWWWo.|.WWWWWWWWWWoo.|..WWWWWWWWWo..|..oWWWWWWWoo..|...oWWWWWoo...|....ooooo.....",
+    NULL,
+    ".....WWdd.....|....WWWddo....|...WWWddWWo...|..WWWddWWWWo..|..WWdddWWWWo..|.WWdWWddWWWWo.|.WWWWWWdddWWo.|.WWWWWddWWdWo.|.WWWWddWWWWWo.|.WWWWWWWWWWoo.|..WWWWWWWWWo..|..oWWWWWWWoo..|...oWWWWWoo...|....ooooo.....",
+    "WWWWWWWWWWWWWo|WgWgWgWgWgWgWo|WWWWWWWWWWWWWo|WgggggggggggWo|WgggWWggggggWo|WgggWWWWggggWo|WgggWWWWWWggWo|WgggWWWWggggWo|WgggWWggggggWo|WgggggggggggWo|WWWWWWWWWWWWWo|WgWgWgWgWgWgWo|WWWWWWWWWWWWWo|oooooooooooooo",
+    "WWo........WWo|WWWo......WWWo|.WWWo....WWWo.|..WWWo..WWWo..|...WWWoWWWo...|....WWWWWo....|.....WWWo.....|....WWWWWo....|.oo.WWoWWWooo.|.oWWWo.oWWWoo.|..WWo...oWWo..|.WWWWo..WWWWo.|WWooWo..WooWWo|Wo...........o",
+};
 static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and a black line so wide around it */
     if (!s || !image(m, n + 2 * line, n + 2 * line)) return 0;
     for (int pass = 0; pass < 2; pass++)
@@ -474,6 +527,13 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9, 1);
     if (art == MM_ENTRY + MM_SETTINGS) return *unit = 0.5f, small_image(m, cog_art, 28, 2);
     if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14, 1);
+    if (art >= MM_LOGO && art < MM_LOGO + 9) return cell_image(m, "title/obj/TitleLogo", "title/obj/TitleLogo.NCLR", c, 0);
+    if (art == MM_PENDULUM) return screen_image(m, "TitleClock");
+    if (art == MM_COPYRIGHT) return screen_image(m, RT_JAPAN ? "kenri" : "kenri_us");
+    if (art == MM_LICENSED) return licensed_image(m);
+    if (art == MM_SQUARE_ENIX) return screen_image(m, "square_enix_tm");
+    if (art == MM_CREDIT) return credit_image(m);
+    if (art >= MM_START && art < MM_START + 5) return small_image(m, c == 1 ? entry_art[MM_SAVE] : start_art[c], 14, 1);
     return 0;
 }
 
@@ -771,10 +831,70 @@ float mmd_art_scaled(int a, int frame, float x, float y, float k) {
     return (float)s->w * s->unit * k;
 }
 float mmd_art(int a, int frame, float x, float y) { return mmd_art_scaled(a, frame, x, y, 1); }
+float mmd_art_width(int a) {
+    const Sprite *s = art(a, 0);
+    return s ? (float)s->w * s->unit : 0;
+}
 float mmd_art_at(int a, int frame, float cx, float cy) {
     const Sprite *s = art(a, frame);
     return s ? mmd_art(a, frame, floorf(cx - (float)s->w * s->unit / 2), floorf(cy - (float)s->h * s->unit / 2)) : 0;
 }
+/* A corner of a turned or cut picture: the window's pixels, the picture's. */
+typedef struct Corner { float x, y, u, v; } Corner;
+static void corners(const Sprite *s, const Corner *c, const int *of) {
+    if (quads == QUADS) return;
+    SDL_Vertex *v = &vertices[quads++ * 4];
+    SDL_FColor color = color_of(tint, tint_dim, alpha);
+    for (int i = 0; i < 4; i++) {
+        const Corner *p = &c[of[i]];
+        v[i] = (SDL_Vertex){{p->x, p->y}, color, {((float)s->x + p->u * (float)s->fine) / ATLAS, ((float)s->y + p->v * (float)s->fine) / ATLAS}};
+    }
+}
+void mmd_art_turned(int a, float x, float y, float px, float py, float k, float turn) {
+    const Sprite *s = art(a, 0);
+    if (!s || !s->w) return;
+    float c = cosf(turn), n = sinf(turn);
+    Corner q[4];
+    for (int i = 0; i < 4; i++) {
+        float u = i == 1 || i == 2 ? s->w : 0, v = i > 1 ? s->h : 0, dx = (u - px) * k, dy = (v - py) * k;
+        q[i] = (Corner){(base_x + x + dx * c - dy * n) * mmd.scale, (base_y + y + dx * n + dy * c) * mmd.scale, u, v};
+    }
+    corners(s, q, (const int[]){0, 1, 2, 3});
+}
+void mmd_art_beside(int a, float x, float y, float k, float px, float py, float turn, int left) {
+    const Sprite *s = art(a, 0);
+    if (!s || !s->w) return;
+    float c = cosf(turn), n = sinf(turn), was = 0;
+    Corner in[4], q[6];
+    int count = 0;
+    for (int i = 0; i < 4; i++) {
+        float u = i == 1 || i == 2 ? s->w : 0, v = i > 1 ? s->h : 0;
+        in[i] = (Corner){x + u * k, y + v * k, u, v};
+    }
+    for (int i = 0; i <= 4; i++) { /* its outline followed: the corners on the side kept, and where it crosses the line */
+        Corner p = in[i & 3], o = in[(i + 3) & 3];
+        float d = ((p.x - px) * c + (p.y - py) * n) * (left ? -1.0f : 1.0f);
+        if (i && (d < 0) != (was < 0)) {
+            float t = was / (was - d);
+            q[count++] = (Corner){o.x + (p.x - o.x) * t, o.y + (p.y - o.y) * t, o.u + (p.u - o.u) * t, o.v + (p.v - o.v) * t};
+        }
+        if (i < 4 && d >= 0) q[count++] = p;
+        was = d;
+    }
+    for (int i = 0; i < count; i++) q[i].x = (base_x + q[i].x) * mmd.scale, q[i].y = (base_y + q[i].y) * mmd.scale;
+    if (count > 2) corners(s, q, (const int[]){0, 1, 2, SDL_min(3, count - 1)});
+    if (count > 4) corners(s, q, (const int[]){0, 3, 4, 4});
+}
+void mmd_art_wave(int a, float x, float y, float k, float rise, float turn) {
+    const Sprite *s = art(a, 0);
+    if (!s || !s->w) return;
+    SDL_FColor c = color_of(tint, tint_dim, alpha);
+    for (int i = 0; i < s->w; i++) {
+        float y0 = (base_y + y + rise * sinf((float)i * 2 * PI / 101.5f + turn)) * mmd.scale;
+        quad(px_x(x + (float)i * k), y0, px_x(x + (float)(i + 1) * k), y0 + (float)s->h * k * mmd.scale, (float)(s->x + i * s->fine), s->y, (float)(s->x + (i + 1) * s->fine), (float)(s->y + s->h * s->fine), c, c);
+    }
+}
+
 /* About the face, each at a size that keeps the characters' own: Frog, drawn big, is the small one. In whole pixels of
  * the window where that is near enough. Or the whole figure, its feet at the bottom. */
 void mmd_body(int c, float x, float y, float w, float h, int from_foot) {

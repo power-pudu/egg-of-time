@@ -1,13 +1,15 @@
-/* The modern menus' Save (mm_ui.h): the game card's three files, the chosen one's members at the right. */
+/* The modern menus' Save, and the title's Load Game, New Game +, Arena and Extras, which all load a file (mm_ui.h): the
+ * game card's three files, the chosen one's members at the right. */
 #include "mm_ui.h"
 
 /* start.msg's strings */
-enum { S_FILE = 9, S_CORRUPTED = 12, S_EMPTY = 14, S_SELECT = 17, S_NEW = 18, S_OVER = 19, S_SAVING = 20, S_DONE = 22, S_UNREADABLE = 39, S_OVER_BAD = 41, S_FIRST = 51 };
+enum { S_FILE = 9, S_CORRUPTED = 12, S_EMPTY = 14, S_SELECT = 17, S_NEW = 18, S_OVER = 19, S_SAVING = 20, S_DONE = 22, S_LOAD_SELECT = 24, S_LOAD = 25, S_LOADING = 26, S_UNREADABLE = 39, S_OVER_BAD = 41, S_FIRST = 51 };
 static const uint32_t *S(int s) { return mm_text(MMT_START, s); }
 
 enum { CHOOSE, ASK, SAVING, SAID };
 static int at, state, yes, said, next; /* said: what the box tells, next: and after it */
 static uint32_t said_ms;
+static int loading(void) { return D->number == MM_LOAD; }
 
 static void save_open(void) {
     at = SDL_clamp(D->last_file, 0, 2), state = CHOOSE;
@@ -24,7 +26,7 @@ static void save_key(uint32_t k) {
         if (has(k, KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) yes = !yes;
         else if (has(k, KEY_A) && yes) {
             state = SAVING, mm_sound(MM_SOUND_CURSOR);
-            ui_ask((MmReq){MM_REQ_SAVE, at, 0, 0});
+            ui_ask((MmReq){loading() ? MM_REQ_LOAD : MM_REQ_SAVE, at, 0, 0});
             return;
         } else if (has(k, KEY_A | KEY_B)) state = CHOOSE;
         else return;
@@ -34,7 +36,11 @@ static void save_key(uint32_t k) {
             say(S_UNREADABLE, 0), mm_sound(MM_SOUND_REFUSED);
             return;
         }
-        state = ASK, yes = f->state == MM_FILE_EMPTY;
+        if (loading() && f->state != MM_FILE_GOOD) {
+            mm_sound(MM_SOUND_REFUSED);
+            return;
+        }
+        state = ASK, yes = loading() || f->state == MM_FILE_EMPTY;
     } else if (has(k, KEY_B | KEY_X)) {
         ui_leave();
         return;
@@ -50,7 +56,8 @@ static uint32_t save_touch(int id, float across) {
 /* The save's answer: 1, 2 for the first of all, or less 0 the string that tells what failed. */
 static void save_done(int ok) {
     if (state != SAVING) return;
-    if (ok > 0) ui_flash(), mm_sound(MM_SOUND_SAVED), say(S_DONE, ok == 2 ? S_FIRST : 0);
+    if (loading() && ok > 0) ui_close(1, 0);
+    else if (ok > 0) ui_flash(), mm_sound(MM_SOUND_SAVED), say(S_DONE, ok == 2 ? S_FIRST : 0);
     else say(-ok, 0), mm_sound(MM_SOUND_REFUSED);
 }
 
@@ -68,7 +75,7 @@ static void member(const MmCardFile *f, int file, int c, float x, float y, float
 
 static void save_draw(void) {
     int std = mmd.std;
-    ui_top(title_text(MM_SAVE));
+    ui_top(loading() ? ui_entry_name(D->mode) : title_text(MM_SAVE));
     mmd_page(1);
     float x = page_x(), y = TOP, w = std ? 170 : 240, nw = std ? 22 : 31, pad = std ? 5 : 8, hand = 0;
     for (int i = 0; i < 3; i++) {
@@ -114,11 +121,11 @@ static void save_draw(void) {
         mmd_text(t, dx + (dw - mmd_text_width(t)) / 2, y + 122, dw, mml.dim);
     }
     if (state == CHOOSE) mmd_cursor(x - 13, hand);
-    ui_foot_usual(S(S_SELECT), 0);
+    ui_foot_usual(S(loading() ? S_LOAD_SELECT : S_SELECT), loading() && f->state != MM_FILE_GOOD);
     if (state == ASK) {
-        const uint32_t *q[] = {S(S_FILE + at), S(f->state == MM_FILE_EMPTY ? S_NEW : f->state == MM_FILE_GOOD ? S_OVER : S_OVER_BAD)};
+        const uint32_t *q[] = {S(S_FILE + at), S(loading() ? S_LOAD : f->state == MM_FILE_EMPTY ? S_NEW : f->state == MM_FILE_GOOD ? S_OVER : S_OVER_BAD)};
         ui_question(q, 2, yes, 0);
-    } else if (state == SAVING) ui_question((const uint32_t *[]){S(S_SAVING)}, -1, -1, 0); /* its first line: nothing is lost here by leaving */
+    } else if (state == SAVING) ui_question((const uint32_t *[]){S(loading() ? S_LOADING : S_SAVING)}, -1, -1, 0); /* its first line: nothing is lost here by leaving */
     else if (state == SAID) {
         ui_question((const uint32_t *[]){S(said)}, 1, -1, 1);
         if (said == S_DONE && mmd.now - said_ms > 1200) {

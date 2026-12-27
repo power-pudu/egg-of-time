@@ -15,9 +15,8 @@ enum { HIT_MS = 140, FLASH_MS = 160, SHAKE_MS = 240 };
 const MmData *D;
 static int page, cur, leaving, waiting;
 static uint32_t hit_ms, flash_ms, shake_ms; /* hit: an entry was chosen; it flashes, then opens */
+static int leave_a, leave_b; /* what ui_close tells the game */
 static int next_page, came_from; /* came_from: the page to come back to from one of the game's own */
-
-static void go(int p);
 
 /* ---- touch ---- */
 
@@ -73,7 +72,7 @@ const uint32_t *ui_line(int p) {
     return mm_after_colon(T(of[p]));
 }
 
-void ui_leave(void) { mm_sound(MM_SOUND_CURSOR), go(-1); }
+void ui_leave(void) { mm_sound(MM_SOUND_CURSOR), ui_go(-1); }
 void ui_ask(MmReq r) { waiting = mm_request(r); }
 void ui_old_page(int p) {
     ui_ask((MmReq){MM_REQ_OLD_PAGE, p, 0, 0});
@@ -462,20 +461,22 @@ static void main_draw(void) {
 static const Page main_page = {NULL, main_key, main_draw, NULL, main_touch, NULL};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
-    [MM_SAVE] = &save_page,
+    [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
     [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page,
 };
 
-/* To page p, or out (-1): back to the main menu from a page it opened, else to the game. */
-static void go(int p) {
+void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
+/* To page p, or out (-1): back to the main menu or the title from a page it opened, else to the game. */
+void ui_go(int p) {
     if (page == MM_SETTINGS && p != page) sysmenu_close();
-    if (p < 0) p = page != MM_MAIN && D->number == MM_MAIN ? MM_MAIN : -1;
-    if (p < 0) {
-        leaving = 1;
+    int home = D->number == MM_MAIN || D->number == MM_TITLE, back = p < 0 && home && page != D->number;
+    if (p < 0 && !back) {
+        ui_close(0, 0);
         return;
     }
-    page = p, hits = 0;
+    page = back ? D->number : p, hits = 0;
     mmd_cursor_jump();
+    if (back) return; /* as it was left */
     if (pages[p]->open) pages[p]->open();
 }
 
@@ -487,8 +488,8 @@ void mm_pages_open(void) {
     page = MM_MAIN, leaving = waiting = 0, hit_ms = flash_ms = shake_ms = 0;
     mm_result(NULL);
     mmd_cursor_jump();
-    if (came_from) go(came_from), came_from = 0;
-    else if (D->number != MM_MAIN) go(D->number);
+    if (came_from) ui_go(came_from), came_from = 0;
+    else if (D->number != MM_MAIN) ui_go(D->number);
 }
 
 void mm_pages_settings(void) {
@@ -519,17 +520,17 @@ void mm_pages_frame(uint32_t pressed) {
         if (pages[page]->done) pages[page]->done(ok);
     }
     if (leaving) {
-        if (mm_request((MmReq){MM_REQ_CLOSE, 0, 0, 0})) leaving = 0;
+        if (mm_request((MmReq){MM_REQ_CLOSE, leave_a, leave_b, 0})) leaving = 0;
         return;
     }
     if (mm_is_open() && sysmenu_is_open() != (page == MM_SETTINGS)) { /* F1, or closed by what was chosen there */
-        go(sysmenu_is_open() ? MM_SETTINGS : -1);
+        ui_go(sysmenu_is_open() ? MM_SETTINGS : -1);
         return;
     }
     if (hit_ms) {
         if ((uint32_t)SDL_GetTicks() - hit_ms < HIT_MS) return;
         hit_ms = 0;
-        go(next_page);
+        ui_go(next_page);
         return;
     }
     if (tap >= 0 && pages[page]->touch) pressed |= pages[page]->touch(tap, tapped_at);
@@ -538,8 +539,11 @@ void mm_pages_frame(uint32_t pressed) {
 
 void mm_pages_draw(const MmData *d) {
     D = d, hits = 0;
-    mmd_backdrop();
-    mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
+    if (page == MM_LOGOS || page == MM_TITLE) mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    else {
+        mmd_backdrop();
+        mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
+    }
     pages[page]->draw();
     mm_settings_question();
 }

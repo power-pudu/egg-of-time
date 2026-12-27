@@ -16,7 +16,7 @@ typedef struct Page {
     uint32_t (*touch)(int id, float at); /* a tap on what it gave to ui_touch: its cursor goes there; the keys that then act */
     void (*drag)(int rows);              /* its list under a finger, down by so many rows */
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
@@ -35,6 +35,8 @@ static inline float page_w(void) { return mmd.std ? 440 : 590; }
 static inline float page_gap(void) { return mmd.std ? 10 : 12; }
 
 void ui_leave(void);         /* back from the page */
+void ui_go(int page);        /* to another one; -1 out of this one */
+void ui_close(int a, int b); /* out of them all: what the game does next (MM_REQ_CLOSE) */
 void ui_ask(MmReq r);        /* a request; the keys wait for its answer */
 void ui_old_page(int page);  /* the game's own page, then back to this one */
 void ui_shake(void);         /* refused: its sound, and what is chosen shakes */
@@ -44,6 +46,7 @@ int ui_flashing(void);
 
 const uint32_t *T(int s);    /* menu.msg's */
 const uint32_t *title_text(int page);
+const uint32_t *ui_entry_name(int entry); /* the title's, by the game's numbers */
 const uint32_t *ui_line(int page); /* what the main menu says of it */
 float ui_top(const uint32_t *title); /* the bar above, with the title; the x after it. Not in the page (mmd_page(0)) */
 float ui_separator(float x);

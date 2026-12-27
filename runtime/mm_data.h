@@ -35,9 +35,11 @@ typedef struct MmData {
     uint8_t techs[40], config[16], seen[38]; /* seen: a bit a monster, those met */
     MmCardFile file[3]; /* as mm_game.c last read them */
     int last_file;
+    int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu */
 } MmData;
 
 /* Game thread. */
+extern struct MmFront { int number, mode, level, again; } mm_front; /* the menu open: into the snapshots */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
 void mm_refresh(void);               /* only what Settings needs, at any moment: no routine of the game is called */
 void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into the next snapshots */

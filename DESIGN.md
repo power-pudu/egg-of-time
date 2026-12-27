@@ -1312,13 +1312,21 @@ original bytes, and caches the result per region until the region is written.
 
 ### Modern menus
 
-With UI Style at Modern (`uistyle`, the default) the field menu, the Bestiary, the save page and System Settings are the
-runtime's own. Shops, name entry, the age selector and the title's file list stay the game's.
+With UI Style at Modern (`uistyle`, the default) the boot logos, the title with its pages, the field menu, the Bestiary,
+the save page and System Settings are the runtime's own. Shops, name entry and the age selector stay the game's.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
   says which menu; from 0xb on (name entry, shops, ages), or with UI Style at DS, the original runs. Else neither
   overlay is loaded and the game thread only waits for VBlank, so the DS menu costs nothing and no DS line is drawn.
+- **The front end.** Main `0x0202514c` runs the front end's scenes; `rt_ct_scene_run` wraps it. For overlay 7's logos,
+  title and New Game settings, told by the scene's table, the page runs instead: the DS scene is made and destroyed but
+  never set up, `0x0207088c` (what the VBlank handler calls) is 0 meanwhile, and the page's answer goes where the scene
+  leaves its own: the next state at `+0x19c4`, the entry chosen at `+0x19c5`. The file list is a menu behind the door,
+  number 8. From one of these pages to the next the last picture stays up (`holding`) until
+  `0x0207088c` has a scene again, so no DS screen shows between.
+- **The title** (`mm_title.c`) is a function of the time since it began, in thirtieths of a second as the classic one was
+  drawn, so it moves at the window's rate; one late frame counts 50 ms at most.
 - **Two threads.** The game thread copies what the pages need into an `MmData` (`mm_data.c`), once at the start and after
   each change. The host thread takes the keys and draws from that copy. What a page wants done goes back as one request
   at a time (`mm_request`, `mm_result`), so a press repeated before the first was done counts once. `mm_game.c` does it
@@ -1327,7 +1335,7 @@ runtime's own. Shops, name entry, the age selector and the title's file list sta
 - **Sounds** are the game's effects through its own function: 0 for every move, choice and way back, 1 refused, 4 saved,
   6 and 7 healing. The menu's loop calls main `0x02043770` once a frame, as each of the game's loops does: without it
   nothing asked for is played.
-- **States.** A state saved in a menu is one saved as the game goes into it (`poll_pc` is the door): loading it opens the
+- **States.** A state saved in a menu is one saved as the game goes into it (`poll_pc` is the door, or the scene's run): loading it opens the
   menu again, everything done so far kept.
 - **Rules.** `mm_rules.c` has the lists, the sorting and who can wear or use what, read from the game's tables.
 - **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
@@ -1338,8 +1346,8 @@ runtime's own. Shops, name entry, the age selector and the title's file list sta
   light blue (`no_shine`); a member below an eighth of the HP, where the battles call it weak, kneels.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
-- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`,
-  `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
+- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
+  Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam
   copy lacks is in `ui_text.c`.

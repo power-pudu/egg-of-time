@@ -4,6 +4,7 @@
 #include "dispatch.h"
 #include "display.h"
 #include "gfx_font.h"
+#include "modern_menu.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_text.h"
@@ -64,7 +65,7 @@ void rt_ct_intro(CPU *cpu) {
     int first = intro_first;
     intro_first = 0;
     if (first && display_setting_get(SET_SKIP_MOVIE)) R[0] = 3;
-    else rt_call_wrapped(cpu, "main", GAME_ADDR(0x0204c668u, 0x0204c698u));
+    else mm_black(), rt_call_wrapped(cpu, "main", GAME_ADDR(0x0204c668u, 0x0204c698u));
 }
 
 /* The game's cursor sound (sound effect 0, as its menus play it when the cursor moves) for the runtime's menus

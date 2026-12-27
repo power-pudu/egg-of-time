@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 
 #include "discord_presence.h"
+#include "modern_menu.h"
 #include "rt.h"
 #include "steam_text.h"
 #include "ui_text.h"
@@ -24,7 +25,7 @@
 #define FLAG GAME_ADDR(0x0202cb6cu, 0x0202cb68u)
 #define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)     /* 16 bytes each: the names the player gave */
-#define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu)
+#define FORCED GAME_ADDR(0x0207321du, 0x0207323du)
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
 #define NAME_CODE GAME_ADDR(0x177u, 0x5e6u)           /* + k: name k in a text */
 #define CODE_BREAK GAME_ADDR(0x11u, 0x0au)
@@ -80,6 +81,7 @@ static void load_texts(void) {
 }
 
 static MmCardFile files[3];
+struct MmFront mm_front;
 
 /* A file is a copy of the state in pieces (0x0202cca0): the story's count at +0x228, the location at +0x428, the
  * characters' records at +0x45c, the names, places, gold and time at +0xc98. */
@@ -133,7 +135,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     static MmData d;
     d = (MmData){0};
     rt_call_game(cpu, PLAY_TIME, STATE, 0, 0);
-    d.can_save = rt_call_game(cpu, CAN_SAVE, 0, 0, 0) != 0;
+    d.can_save = mm_front.number < MM_LOAD && rt_call_game(cpu, CAN_SAVE, 0, 0, 0) != 0;
     for (int c = 0; c < MM_CHARACTERS; c++) {
         uint32_t r = STATE + 0x88c + 0x60u * (uint32_t)c;
         MmChar *m = &d.ch[c];
@@ -155,7 +157,7 @@ const MmData *mm_snapshot(CPU *cpu) {
         d.bag[i].item = (uint16_t)rt_r16(e), d.bag[i].count = rt_r8(e + 2);
     }
     d.gold = (int)rt_r32(STATE + 0x1174);
-    d.number = rt_r8(MENU_NUMBER), d.forced = !rt_r8(MENU_NUMBER + 1);
+    d.number = mm_front.number, d.mode = mm_front.mode, d.level = mm_front.level, d.again = mm_front.again, d.forced = !rt_r8(FORCED);
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
     for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
     read_config(&d);

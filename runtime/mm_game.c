@@ -61,6 +61,8 @@ static int equip(CPU *cpu, int c, int kind, int item) {
 #define FILL_FILE GAME_ADDR(0x0202cca0u, 0x0202cc9cu)
 #define FILL_COMMON GAME_ADDR(0x0202d76cu, 0x0202d768u)
 #define FILL_ENDED GAME_ADDR(0x0202da74u, 0x0202da80u)
+#define LOAD_FILE GAME_ADDR(0x0202d7a0u, 0x0202d79cu)
+#define LOAD_PLACE GAME_ADDR(0x0202db28u, 0x0202db34u)
 #define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
 enum { FILE_SIZE = 0x2800, COMMON_SIZE = 0x7d8, CARD_SIZE = 0x18, COMMON = 4 };
 
@@ -116,6 +118,23 @@ static int save(CPU *cpu, int file) {
     give_back(cpu, b), give_back(cpu, a), card_close(cpu, card);
     read_files(cpu);
     return failed ? -failed : 1 + first;
+}
+
+/* Overlay 12's 0x0214814c without its screen. 1, or less start.msg's string that tells the failure. */
+static int load(CPU *cpu, int file) {
+    uint32_t card = card_open(cpu), a = alloc(cpu, FILE_SIZE);
+    int good = card && a && (rt_call_game(cpu, CARD_READ, card, (uint32_t)file + 1, a) & 0xff) == 0;
+    if (good) {
+        if (rt_r8(a + 0xd7e) & 0x20) rt_w8(a + 0xd70, 0);
+        rt_call_game(cpu, LOAD_FILE, STATE, a, 0);
+        rt_call_game(cpu, LOAD_PLACE, STATE, a, 0);
+        rt_w8(LAST_FILE, (uint8_t)file), rt_w8(STATE + 0x4059, (uint8_t)file);
+        rt_w8(LAST_FILE - 0x1f + 0x12, 1); /* the front end looks here for whether a file was loaded */
+        rt_w8(rt_r32(rt_r32(GAME_ADDR(0x020708d4u, 0x020708f4u))) + 0x61, 1);
+        rt_w32(GAME_ADDR(0x02070948u, 0x02070968u), rt_r32(STATE + 0x118c));
+    }
+    give_back(cpu, a), card_close(cpu, card);
+    return good ? 1 : -28;
 }
 
 static uint32_t random_byte(CPU *cpu, uint32_t i) { return rt_call_game(cpu, RANDOM, i & 0xff, 0, 0) & 0xff; }
@@ -198,6 +217,7 @@ int mm_act(CPU *cpu, const MmReq *r) {
     case MM_REQ_TECH: return mmr_tech_use(d, r->a, r->b, &u) && apply(cpu, d, u, r->c, 0, r->a, mmr_tech(d, r->b).cost[0]);
     case MM_REQ_FILES: return read_files(cpu);
     case MM_REQ_SAVE: return r->a >= 0 && r->a < 3 && (d->can_save || d->number == MM_SAVE) ? save(cpu, r->a) : -43;
+    case MM_REQ_LOAD: return d->number == MM_LOAD && r->a >= 0 && r->a < 3 ? load(cpu, r->a) : -28;
     case MM_REQ_SWAP:
         if (d->place[r->a] < 0 || d->place[r->b] < 0 || d->fixed[r->a] || d->fixed[r->b]) return 0;
         rt_call_game(cpu, SET_PLACE, STATE, (uint32_t)r->a, (uint32_t)d->place[r->b]);

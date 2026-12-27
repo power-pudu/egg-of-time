@@ -8,29 +8,38 @@
 #include "mm_game.h"
 #include "mm_pages.h"
 #include "mm_ui.h"
+#include "movie.h"
 #include "rt.h"
+#include "single_screen.h"
 #include "system_menu.h"
 #include "video.h"
 
 #define DOOR GAME_ADDR(0x0202edf8u, 0x0202ee04u)
+#define SCENE_RUN 0x0202514cu /* r0: the scene + 8, whose first word is its table: the front end's scenes run in it */
+#define SCENE_NOW GAME_ADDR(0x0207088cu, 0x020708acu) /* the scene the VBlank handler calls */
+#define SCENE_RESULT (0x19c4 - 8) /* from there, the front end's scenes: its next state, and the title's entry */
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
 #define SOUND_FRAME GAME_ADDR(0x02043770u, 0x020437a0u) /* what the game's loops call each frame: it sends the sounds asked for */
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; from 0xb: name entry, shops, ages */
 
-static SDL_AtomicInt is_open, sound_asked; /* sound_asked: 1 + a sound */
+static SDL_AtomicInt is_open, sound_asked; /* is_open: how many were opened, 0 while none is; sound_asked: 1 + a sound */
+static int opened;
+static SDL_AtomicInt holding; /* between two scenes, neither the DS's: HOLD_* */
+enum { HOLD_NO, HOLD_PAGE /* the last page's picture */, HOLD_BLACK };
+static uint32_t door; /* where the open one was gone into */
 static SDL_AtomicInt config_asked, state_asked; /* config_asked: 1 + (setting << 8 | value) */
 static SDL_Mutex *lock; /* the request and its result */
 static MmReq asked;
 static int answered, answer;
 static uint32_t held; /* keys down since before the menu opened or closed: not presses for whoever has them now */
 static uint32_t prev_keys;
-static int seen_open; /* 1 the menu, 2 Settings alone */
+static int seen_open; /* 2 Settings alone, from 3 on a menu */
 
 int mm_is_open(void) { return SDL_GetAtomicInt(&is_open); }
-uint32_t rt_menu_door(void) { return DOOR; }
+uint32_t rt_menu_door(void) { return door; }
 void mm_reset(void) {
-    SDL_SetAtomicInt(&is_open, 0);
+    SDL_SetAtomicInt(&is_open, 0), SDL_SetAtomicInt(&holding, HOLD_NO);
     asked = (MmReq){0};
     answered = 0;
 }
@@ -72,30 +81,35 @@ static void done(int value) {
     SDL_UnlockMutex(lock);
 }
 
-RT_API void rt_ct_menu_door(CPU *cpu);
-void rt_ct_menu_door(CPU *cpu) {
-    int number = (int)rt_r8(MENU_NUMBER);
-    if (cpu->resume_pc || !mm_modern() || number >= MM_SAVE_AFTER) { /* resume_pc: loaded from a state saved in the DS menu */
-        rt_call_wrapped(cpu, "main", DOOR);
-        return;
-    }
+static void show(void) {
+    SDL_SetAtomicInt(&is_open, ++opened), SDL_SetAtomicInt(&holding, HOLD_NO);
+}
+
+/* The menu mm_front tells of, until it is left: what it was left with. result: a scene of the front end's (its result's
+ * address); it ends too when UI Style is set to DS. */
+static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
     if (!lock) lock = SDL_CreateMutex();
-    Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
+    int number = mm_front.number, lines = video_lines_drawn();
+    MmReq r = {0};
     mm_reset(), mm_pages_new();
+    door = at;
     mm_snapshot(cpu);
-    if (SDL_getenv("EGG_MENU_CHECK")) mm_check(cpu);
-    int lines = video_lines_drawn();
+    if (SDL_getenv("EGG_MENU_CHECK") && number < MM_LOAD) mm_check(cpu);
     rt_log("menu: page %d, overlays 12 and 18 resident %d %d", number, rt_overlay_resident(12), rt_overlay_resident(18));
-    SDL_SetAtomicInt(&is_open, 1);
+    show();
     for (int open = 1; open;) {
         /* A state saved here is one saved as the game goes into its menu, which loading it does again. */
-        put_back(cpu, &entry);
+        put_back(cpu, entry);
         if (rt_state_request) {
-            cpu->poll_pc = DOOR;
+            if (number == MM_TITLE) { /* then with the title formed */
+                rt_w8(result, 4);
+                if (!mm_front.again) rt_w8(result + 1, mm_front.level != 0); /* Load Game, or New Game without files */
+            }
+            cpu->poll_pc = at;
             rt_state_poll(cpu);
             cpu->poll_pc = 0;
         }
-        MmReq r = take_request();
+        r = take_request();
         int sound = SDL_SetAtomicInt(&sound_asked, 0);
         if (sound) rt_call_game(cpu, SOUND_EFFECT, (uint32_t)sound - 1, 0, 0);
         rt_call_game(cpu, SOUND_FRAME, 0, 0, 0); /* before the request: a save takes a while */
@@ -104,28 +118,102 @@ void rt_ct_menu_door(CPU *cpu) {
         case MM_REQ_CLOSE: open = 0, done(1); break;
         case MM_REQ_OLD_PAGE:
             SDL_SetAtomicInt(&is_open, 0);
-            old_menu(cpu, &entry, r.a);
+            old_menu(cpu, entry, r.a);
             rt_w8(MENU_NUMBER, (uint8_t)number);
             mm_snapshot(cpu);
             done(1);
-            if (mm_modern()) SDL_SetAtomicInt(&is_open, 1);
+            if (mm_modern()) show();
             else open = 0; /* turned off there */
             break;
         default: {
             int ok = mm_act(cpu, &r);
-            if (ok) mm_snapshot(cpu);
+            if (ok && r.kind != MM_REQ_LOAD) mm_snapshot(cpu); /* a file loaded: its colours are not the title's */
             done(ok);
         }
         }
+        if (open && result && !mm_modern() && !sysmenu_is_open()) open = 0;
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
+    if (number >= MM_LOAD) SDL_SetAtomicInt(&holding, HOLD_PAGE);
     SDL_SetAtomicInt(&is_open, 0);
-    put_back(cpu, &entry);
+    put_back(cpu, entry);
+    return r;
+}
+
+RT_API void rt_ct_menu_door(CPU *cpu);
+void rt_ct_menu_door(CPU *cpu) {
+    int number = (int)rt_r8(MENU_NUMBER);
+    if (cpu->resume_pc || !mm_modern() || number >= MM_DOORS) { /* resume_pc: loaded from a state saved in the DS menu */
+        rt_call_wrapped(cpu, "main", DOOR);
+        return;
+    }
+    Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
+    mm_front = (struct MmFront){.number = number};
+    if (number == MM_LOAD) mm_front.mode = (int)rt_r8(R[13] + 0x31); /* the front end keeps the title's entry there */
+    wait(cpu, &entry, DOOR, 0);
     RT_RETURN(R[14]); /* loaded from a state, the caller has to be gone into again */
 }
 
+/* ---- the front end's scenes: the logos, the title and New Game's settings ---- */
+
+#define TITLE_LANGUAGE GAME_ADDR(0x02127768u, 0x02127640u) /* overlay 7's: the console's language to the game */
+#define MUSIC_NEW GAME_ADDR(0x02044494u, 0x020444c4u)
+#define MUSIC_PLAY GAME_ADDR(0x020445acu, 0x020445dcu)
+#define MUSIC_STOP GAME_ADDR(0x020445dcu, 0x0204460cu)
+#define FRONT GAME_ADDR(0x02073088u, 0x020730a8u)
+#define SAVED GAME_ADDR(0x02076088u, 0x020760a8u)
+#define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
+
+/* Which of ours is for the scene; its table names it. */
+static int front_page(uint32_t table) {
+    if (!rt_overlay_resident(7)) return 0;
+    return table == GAME_ADDR(0x0212ad68u, 0x0212abe8u) ? MM_LOGOS : table == GAME_ADDR(0x0212aed4u, 0x0212ad54u) ? MM_TITLE : table == GAME_ADDR(0x0212b300u, 0x0212b180u) ? MM_NEW : 0;
+}
+
+RT_API void rt_ct_scene_run(CPU *cpu);
+void rt_ct_scene_run(CPU *cpu) {
+    int page = cpu->resume_pc || !mm_modern() ? 0 : front_page(rt_r32(R[0]));
+    if (!page) {
+        rt_call_wrapped(cpu, "main", SCENE_RUN);
+        return;
+    }
+    Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
+    uint32_t result = R[0] + SCENE_RESULT;
+    rt_w32(SCENE_NOW, 0); /* the DS scene is made, but never set up: nothing of it may run */
+    if (page == MM_TITLE) { /* as its setup does (overlay 7's 0x02124b80) */
+        rt_call_game(cpu, TITLE_LANGUAGE, 0, 0, 0);
+        if (rt_r8(FRONT + 0x191) == 1) rt_w8(SAVED + 0x58, 2);
+        rt_w8(LAST_FILE, rt_r8(SAVED + 0x74));
+        rt_call_game(cpu, MUSIC_NEW, 0, 0, 0);
+        rt_call_game(cpu, MUSIC_PLAY, 0x30, 0, 0);
+    }
+    mm_front = (struct MmFront){page, rt_r8(result + 1), rt_r8(SAVED + 0x58), rt_r8(result) == 4};
+    MmReq r = wait(cpu, &entry, SCENE_RUN, result);
+    if (page == MM_TITLE) rt_call_game(cpu, MUSIC_STOP, 0, 0, 0);
+    put_back(cpu, &entry);
+    if (r.kind != MM_REQ_CLOSE) { /* UI Style was set to DS: the game's own scene, the title with its menu */
+        SDL_SetAtomicInt(&holding, HOLD_NO);
+        rt_ret_push(cpu, entry.lr);
+        rt_call_wrapped(cpu, "main", SCENE_RUN);
+        rt_ret_pop(cpu);
+        return;
+    }
+    if (page == MM_LOGOS) rt_w8(result, 2);
+    if (page == MM_TITLE) rt_w8(result, (uint8_t)r.a), rt_w8(result + 1, (uint8_t)r.b);
+    if (page == MM_NEW) {
+        rt_w8(result, r.a ? 7 : 4);
+        mm_config_write(MM_CFG_MODE, ss_classic_only());
+        mm_config_write(MM_CFG_BATTLE, r.b & 1);
+        mm_config_write(MM_CFG_MOVIES, r.b >> 1 & 1);
+    }
+    RT_RETURN(R[14]);
+}
+
+void mm_black(void) { if (mm_modern()) SDL_SetAtomicInt(&holding, HOLD_BLACK); }
+
 void mm_vblank(void) {
+    if (SDL_GetAtomicInt(&holding) && rt_r32(SCENE_NOW)) SDL_SetAtomicInt(&holding, HOLD_NO); /* the DS has a scene again */
     int c = SDL_SetAtomicInt(&config_asked, 0);
     if (c) mm_config_write((c - 1) >> 8, (c - 1) & 0xff);
     if (SDL_SetAtomicInt(&state_asked, 0) || c || mm_texts_old()) mm_refresh();
@@ -134,7 +222,8 @@ void mm_vblank(void) {
 /* ---- host thread ---- */
 
 int mm_covers(void) { return sysmenu_is_open() && (mm_is_open() || mm_modern()); }
-int mm_shown(void) { return mm_is_open() || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
+static int held_black(void) { return !mm_is_open() && SDL_GetAtomicInt(&holding) == HOLD_BLACK; }
+int mm_shown(void) { return mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
 int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
 
 int mm_request(MmReq r) {
@@ -158,7 +247,7 @@ int mm_result(int *value) {
 
 void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
 
-static int has_input(void) { return mm_is_open() ? 1 : mm_covers() ? 2 : 0; }
+static int has_input(void) { return mm_is_open() ? 2 + mm_is_open() : mm_covers() ? 2 : 0; }
 void mm_finger(int down, float x, float y) { mm_pages_finger(down, x, y, has_input() != seen_open || !seen_open); }
 int mm_back(void) { return has_input() ? mm_pages_back(), 1 : 0; }
 uint32_t mm_input(uint32_t keys) {
@@ -166,7 +255,7 @@ uint32_t mm_input(uint32_t keys) {
     int open = has_input();
     if (open != seen_open) {
         seen_open = open, held = keys;
-        if (open == 1) mm_pages_open();
+        if (open > 2) mm_pages_open();
         if (open == 2) SDL_SetAtomicInt(&state_asked, 1), mm_pages_settings();
     }
     if (open && mm_settings_grabs()) held = keys; /* nor when let go of */
@@ -191,7 +280,8 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     uint64_t t = SDL_GetPerformanceCounter();
     const MmData *d = mm_data();
     if (!mm_ready() || !mmd_begin(ren, area, d->design)) return;
-    if (mm_shown()) mm_pages_draw(d);
+    if (held_black() && mm_shown() && !mm_covers()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    else if (mm_shown()) mm_pages_draw(d);
     else mm_settings_question(); /* Quick load's, over the game */
     mmd_end();
     total += SDL_GetPerformanceCounter() - t;
