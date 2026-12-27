@@ -118,7 +118,7 @@ static const char *const onoff_labels[] = {"Off", "On"};
 static const char *const ui_style_names[] = {"modern", "ds"};
 static const char *const ui_style_labels[] = {"Modern", "DS"};
 static const char *const ui_element_names[] = {"icons", "kanji"};
-static const char *const ui_element_labels[] = {"Icons", "Japanese kanji"};
+static const char *const ui_element_labels[] = {"Icons", "Kanjis"};
 #ifdef __ANDROID__
 static const char *const second_names[] = {"auto", "bottom", "game", "top"};
 static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)", "Top screen"};
@@ -803,7 +803,7 @@ static void apply_second_mode(void) {
 /* ---- filters ---- */
 
 /* Scale2x (EPX): each pixel becomes 2x2, taking a neighbour's colour along edges between two equal neighbours. */
-static void scale2x(const uint32_t *src, int w, int h, uint32_t *dst) {
+void display_scale2x(const uint32_t *src, int w, int h, uint32_t *dst) {
     for (int y = 0; y < h; y++) {
         const uint32_t *up = src + (y > 0 ? y - 1 : y) * w, *row = src + y * w, *down = src + (y < h - 1 ? y + 1 : y) * w;
         uint32_t *d0 = dst + (2 * y) * (2 * w), *d1 = d0 + 2 * w;
@@ -823,14 +823,21 @@ static int screen_width(int tex) { return tex == 6 ? bui_w : tex >= 2 ? main_w :
 static int ui_tall(void) { return !SETTING(SET_ZOOM_UI); } /* the UI layer as tall as the picture (video_set_ui_edges) */
 static int screen_height(int tex) { return tex == 6 ? bui_h : tex >= 2 && (tex < 5 || ui_tall()) ? main_h : SCREEN_H; }
 
-/* px with the Color setting applied (px itself for Original). */
-static const uint32_t *color_corrected(const uint32_t *px, int w, int h) {
+int display_smooth(void) { return !SETTING(SET_SHADER) && SETTING(SET_FILTER) == FILTER_SMOOTH; }
+
+const uint8_t *display_color_curve(void) {
     int v = SETTING(SET_COLOR);
-    if (!v) return px;
+    if (!v) return NULL;
     if (gamma_lut_for != v) {
         for (int i = 0; i < 256; i++) gamma_lut[i] = (uint8_t)SDL_lroundf(255 * SDL_powf(i / 255.0f, color_exponents[v]));
         gamma_lut_for = v;
     }
+    return gamma_lut;
+}
+
+/* px with the Color setting applied (px itself for Original). */
+static const uint32_t *color_corrected(const uint32_t *px, int w, int h) {
+    if (!display_color_curve()) return px;
     for (int i = 0; i < w * h; i++) {
         uint32_t c = px[i];
         corrected[i] = (c & 0xFF000000u) | (uint32_t)gamma_lut[(c >> 16) & 0xFF] << 16 |
@@ -1153,7 +1160,7 @@ static uint32_t clouds_px[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static const uint32_t *clouds_corrected(const uint32_t *px, const uint32_t *under, int w, int h) {
     static uint8_t same[256];
     const uint8_t *lut = same;
-    if (SETTING(SET_COLOR)) color_corrected(under, 1, 1), lut = gamma_lut; /* the curve, made for the setting */
+    if (display_color_curve()) lut = display_color_curve();
     else for (int i = 0; i < 256; i++) same[i] = (uint8_t)i;
     for (int i = 0; i < w * h; i++) {
         uint32_t c = px[i], u = under[i], a = c >> 24, out = c & 0xFF000000u;
@@ -1188,8 +1195,8 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
     }
     SDL_UpdateTexture(v->native[tex], &(SDL_Rect){0, 0, w, h}, px, w * 4);
     if (SETTING(SET_FILTER) == FILTER_SMOOTH) {
-        scale2x(px, w, h, scale2x_tmp);
-        scale2x(scale2x_tmp, w * 2, h * 2, scaled);
+        display_scale2x(px, w, h, scale2x_tmp);
+        display_scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         SDL_UpdateTexture(v->smooth[tex], &(SDL_Rect){0, 0, w * SMOOTH_SCALE, h * SMOOTH_SCALE}, scaled,
                           w * SMOOTH_SCALE * 4);
     }
@@ -1371,6 +1378,38 @@ static void draw_screens(View *v) {
     SDL_FRect m;
     if (tm_on && v == &primary && menu_rect(v, &m)) /* System Settings by touch: over everything, the window wide */
         draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, m);
+}
+
+/* The modern menus, through what the Graphics filter does to the screens: LCD draws them at a whole number of pixels to a
+ * unit, with its grid, and scales that to the window; a shader gets them two pixels to a unit: at one, those that take
+ * more than 200 rows for interlaced (crt-geom) leave out every other row of the letters. Smooth
+ * is in their pictures (mm_draw.c), and the others are their own drawing, straight to the window. */
+static float modern_k = 1; /* the pixels they are drawn in, to one of the window */
+static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area) {
+    int shader = view_shader(&primary), lcd = !shader && SETTING(SET_FILTER) == FILTER_LCD;
+    float unit = SDL_min((float)area->w / ((float)area->w / (float)area->h < 1.49f ? 480 : 640), (float)area->h / 360); /* mmd_begin's */
+    modern_k = 1;
+    if ((shader || lcd) && unit > 0) {
+        int n = shader ? 2 : SDL_clamp((int)SDL_ceilf(unit - 0.01f), 1, RES_MAX);
+        SDL_Rect all = {0, 0, (int)SDL_lroundf((float)area->w / unit * (float)n), (int)SDL_lroundf((float)area->h / unit * (float)n)};
+        SDL_Texture *in = sized_target(ren, &primary.internal, all.w, all.h), *grid = lcd ? lcd_grid(&primary, n) : NULL;
+        if (in) {
+            SDL_FRect at = {(float)area->x, (float)area->y, (float)area->w, (float)area->h};
+            modern_k = (float)all.w / (float)area->w;
+            SDL_SetRenderTarget(ren, in);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            mm_draw(ren, &all);
+            if (grid) SDL_RenderTextureTiled(ren, grid, NULL, 1, NULL);
+            SDL_SetRenderTarget(ren, NULL);
+            if (shader && sized_target(ren, &shader_out[0], area->w, area->h) && shader_run(0, SETTING(SET_SHADER) - 1, in, shader_out[0], shader_frames++))
+                in = shader_out[0];
+            else SDL_SetTextureScaleMode(in, SDL_SCALEMODE_LINEAR);
+            SDL_RenderTexture(ren, in, NULL, &at);
+            return;
+        }
+    }
+    mm_draw(ren, area);
 }
 
 /* ---- interface ---- */
@@ -1665,8 +1704,8 @@ static void submit_second(const uint32_t *bottom) {
     int filter = SETTING(SET_FILTER), w = SCREEN_W, h = SCREEN_H;
     const uint32_t *px = color_corrected(bottom, w, h), *base = px;
     if (filter == FILTER_SMOOTH) { /* as the main window's smooth texture */
-        scale2x(px, w, h, scale2x_tmp);
-        scale2x(scale2x_tmp, w * 2, h * 2, scaled);
+        display_scale2x(px, w, h, scale2x_tmp);
+        display_scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         base = scaled, w *= SMOOTH_SCALE, h *= SMOOTH_SCALE;
     }
     const VideoHd *src = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras() || button_art_on()) && gfxmod_hd_scale() ? hd_frame->bottom : NULL;
@@ -1748,10 +1787,10 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie && modern) mm_draw(ren, &area);
+    if (!movie && modern) draw_modern(ren, &area);
     else if (!movie) {
         draw_screens(&primary);
-        if (mm_covers()) mm_draw(ren, &area); /* Quick load's question, over the game */
+        if (mm_covers()) modern_k = 1, mm_draw(ren, &area); /* Quick load's question, over the game */
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
@@ -2051,7 +2090,7 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
 void display_modern_point(float wx, float wy, float *x, float *y) {
     SDL_Rect a = output_area(primary.ren);
     SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
-    *x -= (float)a.x, *y -= (float)a.y;
+    *x = (*x - (float)a.x) * modern_k, *y = (*y - (float)a.y) * modern_k;
 }
 
 int display_menu_point(float wx, float wy, int *lx, float *ly) {

@@ -28,12 +28,13 @@
 MmStage mmd;
 MmLook mml;
 
-typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; } Sprite;
+typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; uint8_t fine; /* the texture's pixels to one */ } Sprite;
 static Sprite slots[SLOTS];
 static int used, pen_x, pen_y, pen_h, full;
 static SDL_Texture *atlas;
 static SDL_Renderer *renderer;
 static float made_scale;
+static int made_filter; /* the Color setting and Smooth the pictures were made with */
 static int made_font; /* the font settings the letters were made with */
 static int made_design = -1;
 
@@ -215,8 +216,18 @@ static int walk_image(Image *m, int c, int frame) {
     return ok;
 }
 
-/* What was drawn for a light paper, on our dark panels: its dark tones lighter, and a black line around it, or the
- * lightning's points are lost. */
+/* The lightning without the yellow at its points' sides, a shine for the light paper: on a dark panel it is brighter than
+ * the points and hides their shape. The glow in the middle, inside the drawing, stays. */
+static int no_rim(Image *m) {
+    uint32_t yellow = m->px[SDL_min(2, m->h - 1) * m->w + 1];
+    for (int i = 0; yellow && i < m->w * m->h; i++) {
+        int x = i % m->w, y = i / m->w;
+        if (m->px[i] == yellow && (!x || !y || x == m->w - 1 || y == m->h - 1 || !m->px[i - 1] || !m->px[i + 1] || !m->px[i - m->w] || !m->px[i + m->w])) m->px[i] = 0;
+    }
+    return 1;
+}
+
+/* The kanji, drawn for a light paper, on our dark panels: their dark tones lighter, and a black line around them. */
 static int stand_out(Image *m) {
     for (int i = 0; i < m->w * m->h; i++) {
         uint32_t p = m->px[i];
@@ -381,7 +392,7 @@ static const char *const entry_art[] = {
     "....WWoWWo....|.....WWWo.....|.....gggg.....|.....WWWo.....|....WWWWoo....|...WWWWWWoo...|..WWWWWWWWoo..|.WWWWWWWWWWoo.|.WWWWWWWWWWoo.|WWWWWWWWWWWWoo|WWWWWWWWWWWWoo|WWWWWWWWWWWooo|.WWWWWWWWWooo.|..oooooooooo..",
     "......WWWWWWW.|.....WWWWWWWo.|....WWWWWWWo..|....WWWWWWo...|...WWWWWWo....|..WWWWWWWWWWW.|..WWWWWWWWWWo.|.ooooWWWWWWo..|.....WWWWWo...|....WWWWWo....|....WWWWo.....|...WWWo.......|...WWo........|..Wo..........",
     "..............|.WWWW....WWWW.|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WgggWWooWgggWW|WWWWWWooWWWWWW|WWWWWWooWWWWWW|oWWWWWooWWWWWo|ooooWWooWWoooo|....oooooo....|..............",
-    ".....WWWo.....|.WW..WWWo..WW.|.WWWWWWWWWWWo.|..WWWWWWWWWo..|..WWWo..WWWo..|WWWWo....WWWWW|WWWW......WWWo|WWWW......WWWo|oWWWW....oWWoo|..WWWW..oWWo..|..WWWWWWWWWo..|.WWWWWWWWWWWo.|.Wo..WWWo..oo.|.....oooo.....",
+    ".....WWWo.....|..o..WWWo..o..|.oWo.WWWo.WWo.|..oWWWWWWWWo..|...WWWooWWo...|WWWWWo..oWWWWo|WWWWo....WWWWo|WWWWo....WWWWo|oooWWo..WWWooo|...WWWWWWWo...|..WWoWWWWoWo..|.oWo.WWWo.oWo.|..o..WWWo..o..|.....oooo.....",
     ".....WWWW.....|....WWWWWo....|....WWWWWo....|.oo.WWWWWo.oo.|oooo.WWWo.oooo|oooo......oooo|.oo.WWWWWW.oo.|...WWWWWWWo...|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWoo.oo|oo.WWWWWWoo.oo|...oooooooo...",
     "WWgWWWWWWgWo..|WWgWWWgWWgWWo.|WWgWWWgWWgWWWo|WWgWWWgWWgWWWo|WWggggggggWWWo|WWWWWWWWWWWWWo|WWWWWWWWWWWWWo|WWggggggggggWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|oooooooooooooo",
 };
@@ -439,7 +450,7 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
-    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && stand_out(m);
+    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (frame ? stand_out(m) : c != 3 || no_rim(m));
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
@@ -456,26 +467,44 @@ static void empty(void) {
     used = 0, pen_x = pen_y = pen_h = 0, full = 0;
 }
 
-static Sprite *place(uint32_t key, const Image *m) {
+/* The picture put in its place in the texture, with the Color setting and, where it has finer pixels, Smooth. */
+static void fill_place(const Sprite *s, const Image *m) {
+    int f = s->fine, w = m->w * f, h = m->h * f;
+    const uint8_t *curve = display_color_curve();
+    /* with the clear line around it: the texture may hold an older picture there */
+    uint32_t *px = calloc((size_t)(w + 2) * (size_t)(h + 2), 4), *a = malloc((size_t)w * (size_t)h * 4), *b = malloc((size_t)w * (size_t)h * 4);
+    if (px && a && b) {
+        for (int i = 0; i < m->w * m->h; i++) {
+            uint32_t c = m->px[i], o = c >> 24, out = c & 0xff000000u;
+            for (int k = 0; curve && o && k < 24; k += 8) out |= (curve[SDL_min((c >> k & 255) * 255 / o, 255u)] * o + 127) / 255 << k;
+            a[i] = curve && o ? out : c;
+        }
+        for (int k = 1; k < f; k *= 2) {
+            display_scale2x(a, m->w * k, m->h * k, b);
+            uint32_t *was = a;
+            a = b, b = was;
+        }
+        for (int y = 0; y < h; y++) memcpy(px + (y + 1) * (w + 2) + 1, a + y * w, (size_t)w * 4);
+        SDL_Rect r = {s->x - 1, s->y - 1, w + 2, h + 2};
+        SDL_UpdateTexture(atlas, &r, px, (w + 2) * 4);
+    }
+    free(px), free(a), free(b);
+}
+
+/* fine: with Smooth its pixels are rounded, as the screens' are (the game's pictures and letters at their own size). */
+static Sprite *place(uint32_t key, const Image *m, int fine) {
     uint32_t i = key * 2654435761u >> 20;
     while (slots[i].key) i = (i + 1) & (SLOTS - 1);
-    int w = m ? m->w : 0, h = m ? m->h : 0;
+    int f = !fine || !m || !display_smooth() ? 1 : m->w * m->h > 8192 ? 2 : 4, w = m ? m->w * f : 0, h = m ? m->h * f : 0;
     if (pen_x + w + 2 > ATLAS) pen_x = 0, pen_y += pen_h, pen_h = 0;
     if (pen_y + h + 2 > ATLAS || w + 2 > ATLAS || used > SLOTS * 3 / 4) {
         full = 1;
         return NULL;
     }
-    slots[i] = (Sprite){key, (int16_t)(pen_x + 1), (int16_t)(pen_y + 1), (int16_t)w, (int16_t)h, 1, 0}; /* m NULL: known to be nothing */
+    slots[i] = (Sprite){key, (int16_t)(pen_x + 1), (int16_t)(pen_y + 1), (int16_t)(w / f), (int16_t)(h / f), 1, 0, (uint8_t)f}; /* m NULL: known to be nothing */
     used++;
     if (!w) return &slots[i];
-    /* with the clear line around it: the texture may hold an older picture there */
-    uint32_t *px = calloc((size_t)(w + 2) * (size_t)(h + 2), 4);
-    if (px) {
-        for (int y = 0; y < h; y++) memcpy(px + (y + 1) * (w + 2) + 1, m->px + y * w, (size_t)w * 4);
-        SDL_Rect r = {pen_x, pen_y, w + 2, h + 2};
-        SDL_UpdateTexture(atlas, &r, px, (w + 2) * 4);
-        free(px);
-    }
+    fill_place(&slots[i], m);
     pen_x += w + 2, pen_h = SDL_max(pen_h, h + 2);
     return &slots[i];
 }
@@ -498,7 +527,7 @@ static Sprite *sprite(uint32_t key, int art, int frame) {
     } else if (key == KEY_STRIPES) ok = stripes_image(&m);
     else if (key & KEY_ART) ok = art_image(&m, art, frame, &unit);
     else ok = clock_image(&m, art), unit = 1 / made_scale;
-    s = place(key, ok ? &m : NULL);
+    s = place(key, ok ? &m : NULL, (key & KEY_ART) != 0);
     if (s) s->unit = unit;
     free(m.px);
     return s;
@@ -539,7 +568,7 @@ static Sprite *letter(uint32_t c, int flat, int big) {
             int v = px[i / used_w * w + i % used_w];
             m.px[i] = v == 3 ? flat ? 0 : 0xff000000u : v ? 0xffffffffu : 0;
         }
-    s = place(key, m.px ? &m : NULL);
+    s = place(key, m.px ? &m : NULL, k == 1);
     if (s) s->unit = 1.0f / (float)k, s->adv = (int16_t)adv;
     free(m.px), free(px);
     return s;
@@ -549,7 +578,10 @@ static Sprite *letter(uint32_t c, int flat, int big) {
 
 static SDL_FColor color_of(uint32_t rgb, float dim, float a) {
     float k = a / 255;
-    return (SDL_FColor){(float)(rgb >> 16 & 255) * k * dim, (float)(rgb >> 8 & 255) * k * dim, (float)(rgb & 255) * k * dim, a};
+    const uint8_t *curve = display_color_curve();
+    float v[3];
+    for (int i = 0; i < 3; i++) v[i] = (float)(rgb >> (16 - 8 * i) & 255) * dim, v[i] = k * (curve ? (float)curve[(int)SDL_clamp(v[i], 0.0f, 255.0f)] : v[i]);
+    return (SDL_FColor){v[0], v[1], v[2], a};
 }
 
 /* Window pixels x0 to x1, y0 to y1; the texture's u0 to u1, v0 to v1 (pixels). Cut to the clip. */
@@ -583,7 +615,8 @@ void mmd_fill(float x, float y, float w, float h, uint32_t color) {
 static void draw(const Sprite *s, float x, float y, float sx, float sy, float sw, float sh, float kx, float ky, SDL_FColor c) {
     if (!s || !s->w) return;
     float x0 = px_x(x), y0 = px_y(y), w = sw * s->unit * kx * mmd.scale, h = sh * s->unit * ky * mmd.scale;
-    quad(x0, y0, x0 + w, y0 + h, (float)s->x + sx, (float)s->y + sy, (float)s->x + sx + sw, (float)s->y + sy + sh, c, c);
+    float f = s->fine;
+    quad(x0, y0, x0 + w, y0 + h, (float)s->x + sx * f, (float)s->y + sy * f, (float)s->x + (sx + sw) * f, (float)s->y + (sy + sh) * f, c, c);
 }
 
 /* ---- the frame ---- */
@@ -617,22 +650,23 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
         atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
         if (!atlas) return 0;
         SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-        SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_PIXELART);
         for (int i = 0; i < QUADS; i++) {
             static const int corner[] = {0, 1, 2, 0, 2, 3};
             for (int k = 0; k < 6; k++) indices[i * 6 + k] = i * 4 + corner[k];
         }
     }
     float fw = (float)w, fh = (float)h, pw;
-    mmd.std = fw / fh < 1.5f;
+    mmd.std = fw / fh < 1.49f; /* 3:2 is wide, a pixel less too (display.c draw_modern) */
     pw = mmd.std ? 480 : 640;
     mmd.scale = SDL_min(fw / pw, fh / 360);
     mmd.w = fw / mmd.scale, mmd.h = fh / mmd.scale, mmd.ox = (mmd.w - pw) / 2, mmd.oy = (mmd.h - 360) / 2;
     mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
     int fonts = display_setting_get(SET_FONT_BIG) << 1 | (display_setting_get(SET_MODS) != 0);
-    if (made_design != mmd.design || made_scale != mmd.scale || made_font != fonts || full) {
+    int filter = display_setting_get(SET_COLOR) << 1 | display_smooth();
+    if (made_filter != filter || made_design != mmd.design || made_scale != mmd.scale || made_font != fonts || full) {
         set_look(mmd.design);
-        made_design = mmd.design, made_scale = mmd.scale, made_font = fonts;
+        made_design = mmd.design, made_scale = mmd.scale, made_font = fonts, made_filter = filter;
+        SDL_SetTextureScaleMode(atlas, display_smooth() ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
         empty();
     }
     SDL_SetRenderViewport(ren, area);
@@ -728,7 +762,7 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
  * the window where that is near enough. Or the whole figure, its feet at the bottom. */
 void mmd_body(int c, float x, float y, float w, float h, int from_foot) {
     static const struct { float size; uint8_t x, y /* the illustration's point near the square's middle */, foot; } of[] = {
-        {1.6f, 122, 48, 191}, {1.6f, 126, 54, 184}, {1.6f, 124, 40, 189}, {1.5f, 126, 52, 190}, {0.8f, 130, 52, 173}, {1.6f, 122, 44, 188}, {1.6f, 108, 48, 190}};
+        {1.3f, 122, 50, 191}, {1.3f, 126, 56, 184}, {1.3f, 122, 46, 189}, {1.25f, 126, 56, 190}, {0.68f, 131, 56, 173}, {1.3f, 122, 50, 188}, {1.3f, 112, 54, 190}};
     const Sprite *s = art(MM_BODY + c, 0);
     if (!s || !s->w) return;
     float k = from_foot ? SDL_min(of[c].size, 1) : of[c].size, whole = roundf(k * mmd.scale) / mmd.scale;
@@ -750,7 +784,7 @@ void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {
             if (grey) rgb = ((rgb >> 16) * 30 + (rgb >> 8 & 255) * 59 + (rgb & 255) * 11) * 6 / 1000 * 0x10101;
             m.px[i] = pack(rgb, (float)(c >> 24) / 255);
         }
-        s = place(key, &m);
+        s = place(key, &m, 0);
         free(m.px);
     }
     if (s) draw(s, x, y, 0, 0, s->w, s->h, 1, 1, color_of(MM_WHITE, 1, alpha));
@@ -762,11 +796,8 @@ void mmd_beast(int k, float x, float y) {
     if (!s || kept != k) {
         Image m;
         if (full || !beast_image(&m, k)) return;
-        if (!s) s = place(KEY_BEAST, &m);
-        else {
-            SDL_Rect r = {s->x, s->y, BEAST_W, BEAST_H};
-            SDL_UpdateTexture(atlas, &r, m.px, BEAST_W * 4);
-        }
+        if (!s) s = place(KEY_BEAST, &m, 1);
+        else fill_place(s, &m);
         free(m.px);
         kept = k;
     }
