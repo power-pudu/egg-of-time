@@ -15,6 +15,7 @@
 #define DOOR GAME_ADDR(0x0202edf8u, 0x0202ee04u)
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
+#define SOUND_FRAME GAME_ADDR(0x02043770u, 0x020437a0u) /* what the game's loops call each frame: it sends the sounds asked for */
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; from 0xb: name entry, shops, ages */
 
 static SDL_AtomicInt is_open, sound_asked; /* sound_asked: 1 + a sound */
@@ -95,6 +96,9 @@ void rt_ct_menu_door(CPU *cpu) {
             cpu->poll_pc = 0;
         }
         MmReq r = take_request();
+        int sound = SDL_SetAtomicInt(&sound_asked, 0);
+        if (sound) rt_call_game(cpu, SOUND_EFFECT, (uint32_t)sound - 1, 0, 0);
+        rt_call_game(cpu, SOUND_FRAME, 0, 0, 0); /* before the request: a save takes a while */
         switch (r.kind) {
         case MM_REQ_NONE: break;
         case MM_REQ_CLOSE: open = 0, done(1); break;
@@ -113,8 +117,6 @@ void rt_ct_menu_door(CPU *cpu) {
             done(ok);
         }
         }
-        int sound = SDL_SetAtomicInt(&sound_asked, 0);
-        if (sound) rt_call_game(cpu, SOUND_EFFECT, (uint32_t)sound - 1, 0, 0);
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);

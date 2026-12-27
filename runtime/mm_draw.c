@@ -177,13 +177,32 @@ static int trim(Image *m) {
     return 1;
 }
 
-/* A walking character's picture, its feet in the middle of a 32 x 36 one's bottom. */
+/* Without its paper, what the first pixel is and all of it that is reached from there: the same colour inside the drawing
+ * stays. */
+static int no_paper(Image *m) {
+    uint32_t paper = m->px[0];
+    m->px[0] = 0;
+    for (int more = 1; more;) {
+        more = 0;
+        for (int i = 0; i < m->w * m->h; i++) {
+            if (m->px[i] != paper) continue;
+            for (int k = 0; k < 9 && m->px[i]; k++) {
+                int x = i % m->w + k % 3 - 1, y = i / m->w + k / 3 - 1;
+                if (x >= 0 && x < m->w && y >= 0 && y < m->h && !m->px[y * m->w + x]) m->px[i] = 0, more = 1;
+            }
+        }
+    }
+    return 1;
+}
+
+/* A walking character's picture, or on its knees, its feet in the middle of a 32 x 36 one's bottom. */
 static int walk_image(Image *m, int c, int frame) {
-    static const uint8_t first[] = {4, 10, 10, 4, 10, 11, 4}; /* of the six that walk to the front */
+    static const uint8_t first[] = {4, 10, 10, 4, 10, 11, 4} /* of the six that walk to the front */, weak[] = {73, 73, 94, 68, 73, 80, 72};
+    int two = c == 0 || c == 3; /* Crono's and Robo's knees have two */
     char path[32], palette[40];
     SDL_snprintf(path, sizeof path, "Chara/Chara_%04d", c), SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", c);
     Image a;
-    if (!cell_image(&a, path, palette, first[c] + frame, 0)) return 0;
+    if (!cell_image(&a, path, palette, frame < MM_WEAK ? first[c] + frame : weak[c] + (two ? frame - MM_WEAK : 0), 0)) return 0;
     int x0 = a.w, x1 = 0, y1 = 0; /* what of it is drawn */
     for (int i = 0; i < a.w * a.h; i++) if (a.px[i]) x0 = SDL_min(x0, i % a.w), x1 = SDL_max(x1, i % a.w + 1), y1 = i / a.w + 1;
     int ok = image(m, 32, 36);
@@ -198,9 +217,10 @@ static int walk_image(Image *m, int c, int frame) {
 
 /* A character's portrait: the Theater's illustration, cut out of its white paper by our outline: the paper's share is
  * taken out of the pixels it shows through. */
+enum { BODY_W = 128, BODY_H = 172 };
 static int body_image(Image *m, int c) {
     static const uint8_t *const outlines[] = {outline_0, outline_1, outline_2, outline_3, outline_4, outline_5, outline_6};
-    static const uint8_t middle[] = {137, 135, 136, 140, 127, 126, 128}, top[] = {0, 6, 1, 20, 16, 4, 1};
+    static const uint8_t middle[] = {120, 126, 130, 121, 127, 122, 93} /* the face's */, top[] = {0, 6, 1, 20, 16, 4, 1};
     char name[64];
     SDL_snprintf(name, sizeof name, "menu/Extra/illust/%03d_ncg.bin", c);
     const GfxFile *gf = gfx_find(name), *sf = gfx_find("menu/Extra/illust/bg_pct_illust_nsc.bin");
@@ -213,15 +233,15 @@ static int body_image(Image *m, int c) {
     GfxLayout l = {0};
     uint8_t *px = NULL;
     int ok = gfx_read_tiles(&g, &t) && gfx_read_palette(pf, &pal) && gfx_screen_layout(&s, t.bpp8, &l) && (px = calloc((size_t)l.w, (size_t)l.h)) != NULL
-             && image(m, 120, 172);
+             && image(m, BODY_W, BODY_H);
     if (ok) {
         gfx_draw(&l, &t, px);
         const uint8_t *o = outlines[c];
         int left = 0, a = 0;
-        for (int i = 0; i < 120 * 172; i++) {
+        for (int i = 0; i < BODY_W * BODY_H; i++) {
             if (!left) left = (*o >> 4) + 1, a = *o++ & 15;
             left--;
-            int x = middle[c] - 60 + i % 120, y = top[c] + i / 120;
+            int x = middle[c] - BODY_W / 2 + i % BODY_W, y = top[c] + i / BODY_W;
             if (!a || x >= l.w || y >= l.h) continue;
             SDL_Color p = pal.c[px[y * l.w + x]];
             int v[3] = {p.r, p.g, p.b};
@@ -322,7 +342,7 @@ static int beast_image(Image *m, int k) {
 
 /* ---- our pictures ---- */
 
-/* W white, o grey, d dark; each gets a black line around. By MmStat, then the star. */
+/* W white, o grey, g darker, d dark; each gets a black line around. By MmStat, then the star. */
 static const char *const small_art[] = {
     NULL, NULL,
     "WWWWWWWWW|WWWWdWWWW|WWWdddWWW|WdddddddW|WWWdddWWW|WWWWdWWWW|.WWWWWWW.|..WWWWW..|....W....",
@@ -334,31 +354,27 @@ static const char *const small_art[] = {
     "....oo.WW|....oo.WW|..oooWWW.|.oooWWWW.|o.oW.WW.W|..oo.WW..|.oooWWWW.|.o..W..W.|oo.WW..WW",
     ".........|....W....|....W....|.WWWWWWW.|..WWWWW..|..WWWWW..|..WW.WW..|.........|.........",
 };
-static int small_image(Image *m, const char *s) {
-    if (!s || !image(m, 11, 11)) return 0;
+/* The menu's entries by their page, 14 x 14, in the manner of the game's own icons: lit from above left. */
+static const char *const entry_art[] = {
+    NULL,
+    "...........WWW|..........WWoW|.........WWoWo|........WWoWo.|.......WWoWo..|......WWoWo...|.WW..WWoWo....|.oWW.WoWo.....|..oWWoWo......|...oWWo.......|..WWoWWo......|.WWo.oWWo.....|WWo...oWo.....|Wo.....o......",
+    "....WWoWWo....|.....WWWo.....|.....gggg.....|.....WWWo.....|....WWWWoo....|...WWWWWWoo...|..WWWWWWWWoo..|.WWWWWWWWWWoo.|.WWWWWWWWWWoo.|WWWWWWWWWWWWoo|WWWWWWWWWWWWoo|WWWWWWWWWWWooo|.WWWWWWWWWooo.|..oooooooooo..",
+    "......WWWWWWW.|.....WWWWWWWo.|....WWWWWWWo..|....WWWWWWo...|...WWWWWWo....|..WWWWWWWWWWW.|..WWWWWWWWWWo.|.ooooWWWWWWo..|.....WWWWWo...|....WWWWWo....|....WWWWo.....|...WWWo.......|...WWo........|..Wo..........",
+    "..............|.WWWW....WWWW.|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WgggWWooWgggWW|WWWWWWooWWWWWW|WWWWWWooWWWWWW|oWWWWWooWWWWWo|ooooWWooWWoooo|....oooooo....|..............",
+    ".....WWWo.....|.WW..WWWo..WW.|.WWWWWWWWWWWo.|..WWWWWWWWWo..|..WWWo..WWWo..|WWWWo....WWWWW|WWWW......WWWo|WWWW......WWWo|oWWWW....oWWoo|..WWWW..oWWo..|..WWWWWWWWWo..|.WWWWWWWWWWWo.|.Wo..WWWo..oo.|.....oooo.....",
+    ".....WWWW.....|....WWWWWo....|....WWWWWo....|.oo.WWWWWo.oo.|oooo.WWWo.oooo|oooo......oooo|.oo.WWWWWW.oo.|...WWWWWWWo...|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWoo.oo|oo.WWWWWWoo.oo|...oooooooo...",
+    "WWgWWWWWWgWo..|WWgWWWgWWgWWo.|WWgWWWgWWgWWWo|WWgWWWgWWgWWWo|WWggggggggWWWo|WWWWWWWWWWWWWo|WWWWWWWWWWWWWo|WWggggggggggWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|oooooooooooooo",
+};
+static int small_image(Image *m, const char *s, int n) { /* n x n */
+    if (!s || !image(m, n + 2, n + 2)) return 0;
     for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < 81; i++) {
-            char c = s[i / 9 * 10 + i % 9];
+        for (int i = 0; i < n * n; i++) {
+            char c = s[i / n * (n + 1) + i % n];
             if (c == '.') continue;
-            uint32_t *p = &m->px[(i / 9 + 1) * 11 + i % 9 + 1];
-            if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : 0x181c22, 1);
-            else for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) p[y * 11 + x] = 0xff000000u;
+            uint32_t *p = &m->px[(i / n + 1) * (n + 2) + i % n + 1];
+            if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : c == 'g' ? 0x5c646c : 0x181c22, 1);
+            else for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) p[y * (n + 2) + x] = 0xff000000u;
         }
-    return 1;
-}
-
-/* A menu entry's icon, 15 units, with its shadow a unit right and down. */
-static int entry_image(Image *m, int page) {
-    static const int16_t *const icons[] = {NULL, icon_equipment, icon_inventory, icon_techs, icon_bestiary, icon_settings, icon_party, icon_save};
-    int size = (int)ceilf(16 * made_scale);
-    float k = made_scale * 15 / 2400;
-    if (page < 1 || page > 7 || !image(m, size, size)) return 0;
-    for (int shadow = 1; shadow >= 0; shadow--) {
-        float o = shadow ? made_scale : 0;
-        uint32_t c = shadow ? 0 : 0xffffff;
-        if (page == 6) shape(m, icon_party_sides, o, o, k, c, 0.6f, 0, 0);
-        shape(m, icons[page], o, o, k, c, 1, 0, 0);
-    }
     return 1;
 }
 
@@ -403,13 +419,13 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
-    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", 4 + c, 0);
+    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", 4 + c, 0) && no_paper(m);
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
-    if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c]);
-    if (art == MM_STAR) return small_image(m, small_art[MM_STATS]);
-    if (art >= MM_ENTRY && art < MM_ENTRY + 8) return *unit = 1 / made_scale, entry_image(m, c);
+    if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c], 9);
+    if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9);
+    if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14);
     return 0;
 }
 
@@ -688,6 +704,13 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
 void mmd_art_part(int a, int frame, float x, float y, float sx, float sy, float w, float h) {
     const Sprite *s = art(a, frame);
     if (s) draw(s, x, y, sx, sy, SDL_min(w, (float)s->w - sx), SDL_min(h, (float)s->h - sy), 1, 1, color_of(tint, tint_dim, alpha));
+}
+
+/* The face is the picture's middle column; its row is by the character. */
+void mmd_body(int c, float x, float y, float w, float h, int from_foot) {
+    static const uint8_t face[] = {45, 50, 38, 24, 28, 36, 48};
+    float top = from_foot ? BODY_H - h : (float)face[c] - floorf(h / 2), side = floorf((BODY_W - w) / 2);
+    mmd_art_part(MM_BODY + c, 0, x + SDL_max(-side, 0), y + SDL_max(-top, 0), SDL_max(side, 0), SDL_max(top, 0), w, h - SDL_max(-top, 0));
 }
 
 void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {

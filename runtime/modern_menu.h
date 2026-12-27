@@ -41,7 +41,7 @@ uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
-enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED };
+enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4 };
 void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the whole window */
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */

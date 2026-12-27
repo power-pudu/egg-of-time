@@ -31,7 +31,7 @@ extern MmLook mml;
 
 /* Pictures. MM_FACE to MM_WALK: + the character (Crono, Marle, Lucca, Robo, Frog, Ayla, Magus). */
 enum {
-    MM_FACE = 0x100, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six */,
+    MM_FACE = 0x100, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six, or MM_WEAK and the next: on its knees */, MM_WEAK = 6,
     MM_ICON = 0x200 /* + a cell of the game's menu icons */, MM_ELEMENT = 0x300 /* + fire, water, dark, light */,
     MM_HAND = 0x310, MM_BOSS = 0x311,
     MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330,
@@ -64,6 +64,7 @@ float mmd_art(int art, int frame, float x, float y);
 float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times its size */
 float mmd_art_at(int art, int frame, float cx, float cy);
 /* The part of it from (sx, sy), w x h. */
+void mmd_body(int c, float x, float y, float w, float h, int from_foot); /* a portrait cut to a square, the face in its middle; from_foot: with its feet at the bottom */
 void mmd_art_part(int art, int frame, float x, float y, float sx, float sy, float w, float h);
 /* The Bestiary's picture of its entry k, 120 x 167: the last one asked for is kept. */
 enum { MM_BEASTS = 246 };

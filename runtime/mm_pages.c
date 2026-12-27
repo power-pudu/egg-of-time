@@ -73,7 +73,7 @@ const uint32_t *ui_line(int p) {
     return mm_after_colon(T(of[p]));
 }
 
-void ui_leave(void) { go(-1); }
+void ui_leave(void) { mm_sound(MM_SOUND_CURSOR), go(-1); }
 void ui_ask(MmReq r) { waiting = mm_request(r); }
 void ui_old_page(int p) {
     ui_ask((MmReq){MM_REQ_OLD_PAGE, p, 0, 0});
@@ -213,17 +213,17 @@ static int element_of(int c) {
 }
 
 void ui_tall(int c, float x, float y, float w, float art_h, int from_foot) {
-    enum { BODY_W = 120, BODY_H = 172 };
-    float cut = from_foot ? SDL_max(BODY_H - art_h, 0) : 0, side = SDL_max((BODY_W - w) / 2, 0);
+    const MmChar *m = &D->ch[c];
+    int weak = m->hp < m->hp_max / 8; /* as the battles have it */
     mmd_fill(x, y, w, art_h, mml.mid);
-    mmd_art_part(MM_BODY + c, 0, x + SDL_max((w - BODY_W) / 2, 0), from_foot ? y + SDL_max(art_h - BODY_H, 0) : y, side, cut, BODY_W - 2 * side, art_h);
-    mmd_art(MM_WALK + c, (int)(mmd.now / 160 % 6), x + w - 32, y + art_h - 38);
+    mmd_body(c, x, y, w, art_h, from_foot);
+    mmd_art(MM_WALK + c, weak ? MM_WEAK + (int)(mmd.now / 480 % 2) : (int)(mmd.now / 160 % 6), x + w - 32, y + art_h - 38);
     y += art_h;
     mmd_fill(x, y, w, 19, mml.bar), mmd_fill(x, y, w, 1, mml.edge);
     int e = element_of(c);
     float n = mmd_text(mm_char_name(c), x + 6, y + 5, w - 68, MM_WHITE);
     n += mmd_text(T(T_LV), x + 12 + n, y + 5, 0, MM_WHITE);
-    mmd_number(D->ch[c].level, x + 16 + n, y + 5, MM_WHITE);
+    mmd_number(m->level, x + 16 + n, y + 5, MM_WHITE);
     if (e >= 0) mmd_art(MM_ELEMENT + e, 0, x + w - 19, y + 2);
 }
 void ui_exp(int c, float x, float y, float w) {
@@ -265,7 +265,7 @@ void ui_target(int c, float x, float y, float w, int small, int on, const MmUse 
     else {
         float pw = mmd.std ? 50 : 72;
         mmd_fill(x + 1, y + 1, pw, h - 2, mml.mid);
-        mmd_art_part(MM_BODY + c, 0, x + 1, y + 1, (120 - pw) / 2, 0, pw, h - 2);
+        mmd_body(c, x + 1, y + 1, pw, h - 2, 0);
         mmd_fill(x + 1 + pw, y + 1, 1, h - 2, mml.edge);
         ix = x + 2 + pw + (mmd.std ? 4 : 6);
     }

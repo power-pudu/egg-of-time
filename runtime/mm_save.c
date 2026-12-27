@@ -23,7 +23,7 @@ static void save_key(uint32_t k) {
     } else if (state == ASK) {
         if (has(k, KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) yes = !yes;
         else if (has(k, KEY_A) && yes) {
-            state = SAVING;
+            state = SAVING, mm_sound(MM_SOUND_CURSOR);
             ui_ask((MmReq){MM_REQ_SAVE, at, 0, 0});
             return;
         } else if (has(k, KEY_A | KEY_B)) state = CHOOSE;
@@ -50,7 +50,7 @@ static uint32_t save_touch(int id, float across) {
 /* The save's answer: 1, 2 for the first of all, or less 0 the string that tells what failed. */
 static void save_done(int ok) {
     if (state != SAVING) return;
-    if (ok > 0) ui_flash(), say(S_DONE, ok == 2 ? S_FIRST : 0);
+    if (ok > 0) ui_flash(), mm_sound(MM_SOUND_SAVED), say(S_DONE, ok == 2 ? S_FIRST : 0);
     else say(-ok, 0), mm_sound(MM_SOUND_REFUSED);
 }
 
