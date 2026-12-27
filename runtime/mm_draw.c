@@ -20,6 +20,7 @@
 
 #include "mm_art.inc"
 #include "rt.h"
+#include "steam_edges.h"
 
 #define ATLAS 2048
 #define QUADS 4096
@@ -337,6 +338,59 @@ static int credit_image(Image *m) {
     return trim(m);
 }
 
+/* The game's copyright lines are a picture: the port's goes under them, in letters like theirs. */
+static int copyright_image(Image *m) {
+    enum { W = 69, H = 7, GAP = 1 };
+    static const char line[] =
+        "..###................................................................"
+        ".#...#....###.###.###.###......###....................###.......#...."
+        "#..##.#.....#.#.#...#.#........#.#.###.#.#.#.###.##...#.#.#.#.###.#.#"
+        "#.#...#....##.#.#..##.###......###.#.#.#.#.#.##..#....###.#.#.#.#.#.#"
+        "#..##.#...#...#.#.#...#.#......#...#.#.#####.#...#....#...#.#.#.#.#.#"
+        ".#...#....###.###.###.###..#...#...###..#.#..###.#....#...###.###.###"
+        "..###.....................#..........................................";
+    Image a;
+    if (!screen_image(&a, RT_JAPAN ? "kenri" : "kenri_us")) return 0;
+    int ok = image(m, SDL_max(a.w, W), a.h + GAP + H);
+    for (int i = 0; ok && i < a.w * a.h; i++) m->px[i / a.w * m->w + i % a.w] = a.px[i];
+    for (int i = 0; ok && i < W * H; i++) if (line[i] == '#') m->px[(a.h + GAP + i / W) * m->w + i % W] = 0xffffffffu;
+    free(a.px);
+    return ok;
+}
+
+/* The Steam version's title logo, drawn again at twice the size, its parts in one picture: smoothly, at the window's own
+ * pixels where the title shows it (1.6 units to a DS pixel). Placed in the DS's cells so that
+ * the parts stand to each other as in that version. */
+#define STEAM_LOGO "titlelogo.png"
+static int steam_logo_image(Image *m, int part, float *unit) {
+    static const struct { SDL_Rect from; int x, y; /* in the cell, in halves of a DS pixel */ } parts[] = {
+        {{0, 0, 110, 177}, 0, 6}, {{115, 0, 33, 43}, 8, 2}, {{151, 0, 35, 43}, 6, 2}, {{187, 0, 42, 42}, 6, 2}, {{234, 0, 33, 43}, 5, 2}, {{270, 0, 44, 43}, 3, 2},
+        {{0, 180, 407, 60}, 5, 0}, {{110, 53, 75, 75}, 8, 4}, {{320, 2, 18, 18}, 11, 1}};
+    static SDL_Surface *all;
+    if (!all) {
+        size_t size = 0;
+        uint8_t *file = se_read(STEAM_LOGO, &size);
+        SDL_Surface *png = file ? SDL_LoadPNG_IO(SDL_IOFromConstMem(file, size), true) : NULL;
+        if (png && png->w == 416 && png->h == 240 && (all = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32)) != NULL) {
+            SDL_PremultiplySurfaceAlpha(all, false);
+            SDL_SetSurfaceBlendMode(all, SDL_BLENDMODE_NONE);
+        }
+        SDL_DestroySurface(png);
+        free(file);
+    }
+    if (!all) return 0;
+    const SDL_Rect *r = &parts[part].from;
+    float k = SDL_min(1.6f * made_scale, 8.0f) / 2; /* the largest still fits the texture */
+    SDL_Rect to = {(int)lroundf((float)parts[part].x * k), (int)lroundf((float)parts[part].y * k), (int)lroundf((float)r->w * k), (int)lroundf((float)r->h * k)};
+    if (!image(m, to.x + to.w, to.y + to.h)) return 0;
+    SDL_Surface *s = SDL_CreateSurfaceFrom(m->w, m->h, SDL_PIXELFORMAT_RGBA32, m->px, m->w * 4);
+    int ok = s && SDL_BlitSurfaceScaled(all, r, s, &to, SDL_SCALEMODE_LINEAR);
+    SDL_DestroySurface(s);
+    if (!ok) free(m->px), m->px = NULL;
+    *unit = 0.5f / k;
+    return ok;
+}
+
 /* The Bestiary's pictures (overlay 18's 0x02199bb8). An entry's record, ten numbers: 2 the monster, 3 the cell of its
  * sprite, 4 what is drawn with it (3: the entries of the same number at 5 are its other parts), 7 and 8 where its origin
  * goes on the screen, 9 its place among the parts. The bosses' table is before the others', which the list has first. */
@@ -527,9 +581,10 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9, 1);
     if (art == MM_ENTRY + MM_SETTINGS) return *unit = 0.5f, small_image(m, cog_art, 28, 2);
     if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14, 1);
+    if (art >= MM_LOGO && art < MM_LOGO + 9 && steam_logo_image(m, c, unit)) return 1;
     if (art >= MM_LOGO && art < MM_LOGO + 9) return cell_image(m, "title/obj/TitleLogo", "title/obj/TitleLogo.NCLR", c, 0);
     if (art == MM_PENDULUM) return screen_image(m, "TitleClock");
-    if (art == MM_COPYRIGHT) return screen_image(m, RT_JAPAN ? "kenri" : "kenri_us");
+    if (art == MM_COPYRIGHT) return copyright_image(m);
     if (art == MM_LICENSED) return licensed_image(m);
     if (art == MM_SQUARE_ENIX) return screen_image(m, "square_enix_tm");
     if (art == MM_CREDIT) return credit_image(m);
@@ -604,7 +659,8 @@ static Sprite *sprite(uint32_t key, int art, int frame) {
     } else if (key == KEY_STRIPES) ok = stripes_image(&m);
     else if (key & KEY_ART) ok = art_image(&m, art, frame, &unit);
     else ok = clock_image(&m, art), unit = 1 / made_scale;
-    s = place(key, ok ? &m : NULL, (key & KEY_ART) != 0);
+    int drawn = art >= MM_LOGO && art < MM_LOGO + 9 && unit != 1; /* Steam's: at the window's pixels already */
+    s = place(key, ok ? &m : NULL, (key & KEY_ART) && !drawn);
     if (s) s->unit = unit;
     free(m.px);
     return s;
@@ -739,7 +795,7 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
     mmd.w = fw / mmd.scale, mmd.h = fh / mmd.scale, mmd.ox = (mmd.w - pw) / 2, mmd.oy = (mmd.h - 360) / 2;
     mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
     int fonts = display_setting_get(SET_FONT_BIG) << 1 | (display_setting_get(SET_MODS) != 0);
-    int filter = display_setting_get(SET_COLOR) << 1 | display_smooth();
+    int filter = display_setting_get(SET_COLOR) << 2 | se_has(STEAM_LOGO) << 1 | display_smooth(); /* a Steam copy may be connected meanwhile */
     if (made_filter != filter || made_design != mmd.design || made_scale != mmd.scale || made_font != fonts || full) {
         set_look(mmd.design);
         made_design = mmd.design, made_scale = mmd.scale, made_font = fonts, made_filter = filter;
@@ -889,8 +945,9 @@ void mmd_art_wave(int a, float x, float y, float k, float rise, float turn) {
     const Sprite *s = art(a, 0);
     if (!s || !s->w) return;
     SDL_FColor c = color_of(tint, tint_dim, alpha);
+    k *= s->unit;
     for (int i = 0; i < s->w; i++) {
-        float y0 = (base_y + y + rise * sinf((float)i * 2 * PI / 101.5f + turn)) * mmd.scale;
+        float y0 = (base_y + y + rise * sinf((float)i * s->unit * 2 * PI / 101.5f + turn)) * mmd.scale;
         quad(px_x(x + (float)i * k), y0, px_x(x + (float)(i + 1) * k), y0 + (float)s->h * k * mmd.scale, (float)(s->x + i * s->fine), s->y, (float)(s->x + (i + 1) * s->fine), (float)(s->y + s->h * s->fine), c, c);
     }
 }

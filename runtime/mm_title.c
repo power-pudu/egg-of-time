@@ -181,10 +181,10 @@ static void title_draw(void) {
 #else
         const uint32_t *t = mm_words(ui_text("Press any button"));
 #endif
-        mmd_art(MM_COPYRIGHT, 0, roundf((W - cw) / 2) - (std ? 30 : 0), 322);
-        if (fmodf(shown_ms, 1400) < 700) mmd_text(t, (W - mmd_text_width(t)) / 2, 294, 0, MM_WHITE);
+        mmd_art(MM_COPYRIGHT, 0, roundf((W - cw) / 2) - (std ? 30 : 0), 316);
+        if (fmodf(shown_ms, 1400) < 700) mmd_text(t, (W - mmd_text_width(t)) / 2, 290, 0, MM_WHITE);
     } else if (phase == MENU) {
-        if (!std) mmd_art(MM_COPYRIGHT, 0, 186, 302);
+        if (!std) mmd_art(MM_COPYRIGHT, 0, 186, 298);
         title_menu();
     }
     if (gone) return;

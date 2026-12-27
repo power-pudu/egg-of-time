@@ -1331,6 +1331,9 @@ the save page and System Settings are the runtime's own. Shops, name entry and t
   queued taken off), and the page follows it, so the pendulum passes the middle on each tick (1.231 s apart) and the C
   comes out on the bell of the ninth. With no music within a second it goes by its own clock. The swing and the zoom
   (1.94 to 1) are the SNES version's.
+  With a Steam copy linked, the logo is its `titlelogo.png` (twice the DS's size), read at run time, scaled once to the
+  window's pixels and laid out as in that version; the pendulum stays the DS's. The DS's copyright lines are a picture:
+  `copyright_image` puts the port's line under them.
 - **Two threads.** The game thread copies what the pages need into an `MmData` (`mm_data.c`), once at the start and after
   each change. The host thread takes the keys and draws from that copy. What a page wants done goes back as one request
   at a time (`mm_request`, `mm_result`), so a press repeated before the first was done counts once. `mm_game.c` does it
