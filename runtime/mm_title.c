@@ -116,7 +116,7 @@ static uint32_t title_touch(int id, float across) {
 
 /* The classic title: the pendulum comes from close by, as on the SNES, and swings a little less each time as it draws
  * back, until it hangs still; the C comes from behind it, H, R, O, N and O from behind the C; TRIGGER from the right, a
- * wave running through it that dies down; then the hands. From the C on, in the Steam version's times. */
+ * wave running through it that dies down; then the hands, under it. From the C on, in the Steam version's times. */
 static void logo(float f, float x, float y, float right) {
     const float S = 1.6f;
     static const uint8_t at[6][2] = {{7, 15}, {57, 38}, {76, 38}, {90, 38}, {112, 38}, {129, 38}};
@@ -126,12 +126,12 @@ static void logo(float f, float x, float y, float right) {
     float left = 1 - SDL_min((f - FIRST_TICK) / 252, 1), k = 1 / (1 - 0.485f * left); /* of its swinging; how near it is */
     float turn = 49 * SDL_PI_F / 180 * left * sinf(SDL_PI_F * (f - FIRST_TICK) / TICK);
     mmd_art_turned(MM_PENDULUM, x + 222.5f * S, y + (132 - 258) * S - 490 * (k - 1), 29.5f, 55, S * k, turn);
+    if (f >= 541) mmd_art_scaled(MM_LOGO + 7, 0, x + 13 * S, y + 56 * S, S);
     if (f >= 413) {
         float to_x = x + 38 * S, tx = to_x + (right - to_x) * (1 - part(f, 413, 540.6f)), rise = 4 * S * (1 - part(f, 543, 619));
         if (rise > 0) mmd_art_wave(MM_LOGO + 6, tx, y + 63 * S, S, rise, (12 * (f - 549) - 21) * SDL_PI_F / 180);
         else mmd_art_scaled(MM_LOGO + 6, 0, tx, y + 63 * S, S);
     }
-    if (f >= 541) mmd_art_scaled(MM_LOGO + 7, 0, x + 13 * S, y + 56 * S, S);
     if (f >= FORMED_AT) mmd_art_scaled(MM_LOGO + 8, 0, x + 234 * S, y + 80 * S, S);
 }
 
