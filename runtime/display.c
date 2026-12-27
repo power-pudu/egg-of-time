@@ -1065,7 +1065,8 @@ static void compose_hd(const HdJob *job) {
 static int letters_k; /* the HD scale the main window's letters are drawn at (gfxfont_view_scale) */
 
 static const VideoHd *hd_source(const View *v, int tex) {
-    if (!hd_frame || !hd_frame->on || view_shader(v) || (!SETTING(SET_MODS) && !gfxfont_extras() && !button_art_on()) || !gfxmod_hd_scale() ||
+    (void)v;
+    if (!hd_frame || !hd_frame->on || (!SETTING(SET_MODS) && !gfxfont_extras() && !button_art_on()) || !gfxmod_hd_scale() ||
         tex == 6) /* the battle UI: pixels only */
         return NULL;
     return tex == 0 ? hd_frame->top : tex == 1 ? hd_frame->bottom : tex == 2 ? hd_frame->main
@@ -1170,7 +1171,7 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
         px = clear;
     }
     SDL_UpdateTexture(v->native[tex], &(SDL_Rect){0, 0, w, h}, px, w * 4);
-    if (SETTING(SET_FILTER) == FILTER_SMOOTH) {
+    if (SETTING(SET_FILTER) == FILTER_SMOOTH && !view_shader(v)) {
         scale2x(px, w, h, scale2x_tmp);
         scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         SDL_UpdateTexture(v->smooth[tex], &(SDL_Rect){0, 0, w * SMOOTH_SCALE, h * SMOOTH_SCALE}, scaled,
@@ -1229,9 +1230,10 @@ static SDL_Texture *sized_target(SDL_Renderer *ren, SDL_Texture **t, int w, int 
 
 /* The shown screens through the shader, each from its place in the internal target (native size) to its place
  * in the window. 0 if the shader cannot run: nothing is drawn. */
-static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, int cw, int ch, const SDL_FRect *dest) {
+static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, int cw, int ch, int n,
+                       const SDL_FRect *dest) {
     SDL_Renderer *ren = primary.ren;
-    float kx = dest->w / cw, ky = dest->h / ch;
+    float kx = dest->w / (cw * n), ky = dest->h / (ch * n);
     SDL_FRect at[2];
     for (int i = 0; i < nshown; i++) {
         const SDL_FRect *r = &shown[i];
@@ -1295,7 +1297,8 @@ static void draw_screens(View *v) {
     content_size(v, &cw, &ch);
     SDL_FRect dest = dest_rect(v);
     int shader = view_shader(v);
-    int n = shader ? 1 : internal_scale(v, &dest);
+    int has_hd = hd_frame && hd_frame->on && (SETTING(SET_MODS) || gfxfont_extras() || button_art_on()) && gfxmod_hd_scale() > 1;
+    int n = (shader && !has_hd && !SETTING(SET_RESOLUTION)) ? 1 : internal_scale(v, &dest);
     SDL_Texture *internal = sized_target(ren, &v->internal, cw * n, ch * n);
     if (!internal) return;
     SDL_SetRenderTarget(ren, internal);
@@ -1344,7 +1347,7 @@ static void draw_screens(View *v) {
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
-    if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, &dest)) {
+    if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, n, &dest)) {
         SDL_SetTextureScaleMode(internal, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         SDL_RenderTexture(ren, internal, NULL, &dest);
     }
@@ -1859,7 +1862,7 @@ int display_setting_shown(int id) {
     case SET_SHADER: return settings[SET_SHADER].count > 1;
     case SET_FONT_BIG: return SETTING(SET_MODS) && gfxfont_has_ttf(0);
     case SET_FONT_SMALL: return SETTING(SET_MODS) && gfxfont_has_ttf(1);
-    case SET_RESOLUTION:
+    case SET_RESOLUTION: return 1;
     case SET_FILTER: return !SETTING(SET_SHADER); /* a shader replaces them */
     case SET_PAD_SIZE:
     case SET_PAD_OPACITY:
