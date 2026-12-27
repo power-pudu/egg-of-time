@@ -71,6 +71,8 @@ static void dump_capture(const float *buf, uint32_t frames) {
 #define snd_command_list dump_snd_command_list
 #define snd_update dump_snd_update
 #define snd_state dump_snd_state
+#define spu_queued dump_spu_queued
+#define snd_music_ms dump_snd_music_ms
 static inline void dump_music_prepare(int pno, uint32_t data, uint32_t bank) { (void)pno, (void)data, (void)bank; }
 static inline void dump_music_pno(int pno) { (void)pno; }
 static inline void dump_music_reset(void) {}
@@ -93,6 +95,7 @@ static inline const int16_t *dump_mod_data(int mod, uint32_t *len, int32_t *loop
 #define music_reset dump_music_reset
 #define music_replaced dump_music_query
 #define music_is_bgm dump_music_query
+#define music_waits dump_music_query
 #define music_player dump_music_player
 #define music_mix dump_music_mix
 #define sound_mod_sample dump_mod_sample
@@ -113,6 +116,8 @@ void dump_snd_reset(void);
 void dump_snd_command_list(uint32_t list);
 void dump_snd_update(uint64_t now);
 void dump_snd_state(RtStateIO *s);
+double dump_spu_queued(void);
+int dump_snd_music_ms(void);
 extern SpuChannel dump_spu_ch[SPU_CHANNELS];
 extern float dump_spu_master;
 extern SpuMod dump_spu_mod[SPU_CHANNELS];

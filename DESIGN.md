@@ -1327,6 +1327,10 @@ the save page and System Settings are the runtime's own. Shops, name entry and t
   `0x0207088c` has a scene again, so no DS screen shows between.
 - **The title** (`mm_title.c`) is a function of the time since it began, in thirtieths of a second as the classic one was
   drawn, so it moves at the window's rate; one late frame counts 50 ms at most.
+  While it forms, that time is the music's: `snd_music_ms()` says how far into it the player hears (the output still
+  queued taken off), and the page follows it, so the pendulum passes the middle on each tick (1.231 s apart) and the C
+  comes out on the bell of the ninth. With no music within a second it goes by its own clock. The swing and the zoom
+  (1.94 to 1) are the SNES version's.
 - **Two threads.** The game thread copies what the pages need into an `MmData` (`mm_data.c`), once at the start and after
   each change. The host thread takes the keys and draws from that copy. What a page wants done goes back as one request
   at a time (`mm_request`, `mm_result`), so a press repeated before the first was done counts once. `mm_game.c` does it

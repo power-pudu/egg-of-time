@@ -39,6 +39,7 @@ extern SpuMod spu_mod[SPU_CHANNELS];
 
 void spu_open_output(void);    /* host thread, once at startup */
 void spu_reset(void);
+double spu_queued(void);       /* seconds of output not played yet */
 void spu_start(int ch);        /* key on: restart playback with the channel's current settings */
 /* Game thread: mix this much output (host time) and queue it. Fast forward: channels play `speed` times faster
  * (higher), except those in `normal`; the music mods play music_speed times faster. Channels in `music` and the music
@@ -49,6 +50,7 @@ void spu_render(double seconds, int speed, uint16_t normal, uint16_t music, floa
 void snd_reset(void);
 void snd_command_list(uint32_t list); /* ARM9 -> ARM7 SOUND message: linked list of SNDCommand */
 void snd_update(uint64_t now);        /* driver frames, alarms and audio output up to now */
+int snd_music_ms(void);               /* any thread: how far into its music the player hears, 0 before it starts */
 
 /* Music and sound effect mods (music.c): replacement files for the game's music and effect sequences. Game
  * thread. */
@@ -56,6 +58,7 @@ void music_prepare(int pno, uint32_t seq_data, uint32_t bank); /* a player loade
 void music_stop(int pno);                       /* the player stopped */
 void music_end(int pno);                        /* its sequence ended by itself (an effect's file plays on) */
 void music_reset(void);                         /* the driver reset or a state loaded: effects playing on stop */
+int music_waits(int pno);                       /* its replacement is not ready yet: silent */
 int music_replaced(int pno);                    /* the player's sequence is replaced: mute it */
 int music_is_bgm(int pno);                      /* the player's sequence is one of the archive's BGM_* */
 void music_player(int pno, int running, int db); /* every driver frame: playing (not paused), volume in 0.1 dB */

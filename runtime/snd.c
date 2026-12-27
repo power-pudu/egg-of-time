@@ -624,9 +624,19 @@ static void track_update_channels(int ti, const Player *p) {
 
 /* ---- players ---- */
 
+/* Player 0 plays the music. Kept out of Player, whose layout save states have. */
+static double music_time; /* seconds of it mixed */
+static SDL_AtomicInt music_heard;
+int snd_music_ms(void) { return SDL_GetAtomicInt(&music_heard); }
+static void music_clock(double seconds) {
+    if (players[0].started && !players[0].paused && !music_waits(0)) music_time += seconds;
+    SDL_SetAtomicInt(&music_heard, music_time > 0 ? SDL_max((int)((music_time - spu_queued()) * 1000), 0) : 0);
+}
+
 static void player_stop(int pno) {
     Player *p = &players[pno];
     if (!p->active) return;
+    if (pno == 0) music_time = 0, SDL_SetAtomicInt(&music_heard, 0);
     for (int i = 0; i < 16; i++) {
         if (p->tracks[i] >= 0) close_track(p, i);
     }
@@ -870,6 +880,7 @@ static void snd_frame(void) {
         ex_main(0xFFFF);
         update_shared_work();
         spu_render(seconds, speed, 0, music_ch, music_gain, effects_gain, speed);
+        music_clock(frame);
         return;
     }
     uint64_t now = SDL_GetTicksNS();
@@ -885,6 +896,7 @@ static void snd_frame(void) {
     }
     update_shared_work();
     spu_render(seconds, speed, bgm_channels(), music_ch, music_gain, effects_gain, 1);
+    music_clock(seconds);
 }
 
 /* ---- commands ---- */

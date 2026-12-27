@@ -4,6 +4,7 @@
 
 #include <math.h>
 
+#include "sound.h"
 #include "system_menu.h"
 #include "ui_text.h"
 
@@ -57,8 +58,11 @@ enum { FORMING, FORMED, MENU };
 enum { TO_MOVIE = 2, TO_SETTINGS = 5, TO_FILES = 6 }; /* the front end's states */
 enum { IDLE_MS = 30000, ENTER_MS = 140 };
 #define FORMED_AT 620.0f /* in thirtieths of a second, as all of the title's times */
+#define FIRST_TICK 24.0f /* the music's: from there its bell rings, 9.85 s in, as the C comes out */
+#define TICK 36.93f      /* between two of the clock's ticks in it, the DS's and the Steam version's alike */
 static int phase, entry[6], entries, cur;
-static uint32_t enter_ms, idle_from;
+static uint32_t enter_ms, idle_from, asked_ms;
+static int in_time; /* the title forms by the music: -1 waits for it, 0 it did not come */
 
 static void title_open(void) {
     static const uint8_t order[] = {NEW_GAME, LOAD_GAME, NEW_GAME_PLUS, EXTRAS, ARENA, SETTINGS_ENTRY};
@@ -70,8 +74,22 @@ static void title_open(void) {
         entry[entries++] = e;
     }
     phase = D->again ? MENU : FORMING;
-    begin(), gone = 0, enter_ms = 0, idle_from = (uint32_t)SDL_GetTicks();
+    begin(), gone = 0, enter_ms = 0, in_time = -1, asked_ms = 0, idle_from = (uint32_t)SDL_GetTicks();
     if (D->again) shown_ms = 1e6f; /* back from a page: nothing slides in */
+}
+
+/* shown_ms while the title forms: how far the player hears the music, whose clock ticks as the pendulum passes the
+ * middle. The first tick is the music's first sound, so the pendulum comes in just behind it and catches up. */
+static void keep_time(void) {
+    enum { COMES_IN = -200, WAIT_MS = 1000 };
+    int heard = snd_music_ms();
+    if (!asked_ms) asked_ms = mmd.now | 1;
+    if (in_time < 0 && (heard || mmd.now - asked_ms > WAIT_MS)) in_time = heard > 0, begin(), shown_ms = COMES_IN;
+    float was = shown_ms;
+    tick();
+    if (in_time <= 0) return;
+    float off = (float)heard - shown_ms;
+    shown_ms = fabsf(off) > 300 ? (float)heard : shown_ms + off * (shown_ms - was) / 100;
 }
 
 static void to(int p) { phase = p, begin(), mmd_cursor_jump(); }
@@ -96,17 +114,18 @@ static uint32_t title_touch(int id, float across) {
     return KEY_A;
 }
 
-/* The classic title, as the Steam version's: the pendulum swings a little less each time and hangs still; the C comes
- * from behind it, H, R, O, N and O from behind the C; TRIGGER from the right, a wave running through it that dies down;
- * then the hands. */
+/* The classic title: the pendulum comes from close by, as on the SNES, and swings a little less each time as it draws
+ * back, until it hangs still; the C comes from behind it, H, R, O, N and O from behind the C; TRIGGER from the right, a
+ * wave running through it that dies down; then the hands. From the C on, in the Steam version's times. */
 static void logo(float f, float x, float y, float right) {
     const float S = 1.6f;
     static const uint8_t at[6][2] = {{7, 15}, {57, 38}, {76, 38}, {90, 38}, {112, 38}, {129, 38}};
     float c = part(f, 319.5f, 347.5f), h = part(f, 377, 409);
     for (int i = 1; i < 6 && f >= 377; i++) mmd_art_scaled(MM_LOGO + i, 0, x + (43 + ((float)at[i][0] - 43) * h) * S, y + (float)at[i][1] * S, S);
     if (f >= 319.5f) mmd_art_scaled(MM_LOGO, 0, x + ((float)at[0][0] + 157 * (1 - c)) * S, y + ((float)at[0][1] + 68 * (1 - powf(c, 1.5f))) * S, S);
-    float near = SDL_min(f / 205, 1), turn = -SDL_max(34.4f - (f - 42) * 0.1274f, 0) * SDL_PI_F / 180 * cosf(SDL_PI_F * (f - 42) / 44.6f);
-    mmd_art_turned(MM_PENDULUM, x + 222.5f * S, y + (132 - 258) * S + (1 - near) * 164, 29.5f, 55, S * (0.76f + 0.24f * near), -turn);
+    float left = 1 - SDL_min((f - FIRST_TICK) / 252, 1), k = 1 / (1 - 0.485f * left); /* of its swinging; how near it is */
+    float turn = 49 * SDL_PI_F / 180 * left * sinf(SDL_PI_F * (f - FIRST_TICK) / TICK);
+    mmd_art_turned(MM_PENDULUM, x + 222.5f * S, y + (132 - 258) * S - 490 * (k - 1), 29.5f, 55, S * k, turn);
     if (f >= 413) {
         float to_x = x + 38 * S, tx = to_x + (right - to_x) * (1 - part(f, 413, 540.6f)), rise = 4 * S * (1 - part(f, 543, 619));
         if (rise > 0) mmd_art_wave(MM_LOGO + 6, tx, y + 63 * S, S, rise, (12 * (f - 549) - 21) * SDL_PI_F / 180);
@@ -149,11 +168,12 @@ static void title_draw(void) {
     float W = width(), x0 = (W - 236 * 1.6f) / 2, x1 = std ? x0 : 186;
     if (phase != MENU) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     if (mmd.now - frame_ms > 1000) idle_from = mmd.now; /* it was not shown */
-    if (!gone) tick();
-    float f = phase == FORMING ? shown_ms * 0.03f : FORMED_AT;
+    if (!gone && phase == FORMING) keep_time();
+    else if (!gone) tick();
+    float f = phase == FORMING ? FIRST_TICK + shown_ms * 0.03f : FORMED_AT;
     if (phase == FORMING && f >= FORMED_AT) to(FORMED);
     mmd_page(1);
-    logo(f, x0 + (phase == MENU ? (x1 - x0) * ease(shown_ms / 220) : 0) - 7 * 1.6f, 13, mmd.w - mmd.ox);
+    if (phase != FORMING || in_time >= 0) logo(f, x0 + (phase == MENU ? (x1 - x0) * ease(shown_ms / 220) : 0) - 7 * 1.6f, 13, mmd.w - mmd.ox);
     float cw = mmd_art_width(MM_COPYRIGHT);
     if (phase == FORMED) {
 #ifdef __ANDROID__

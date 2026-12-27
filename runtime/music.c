@@ -451,6 +451,8 @@ void music_prepare(int pno, uint32_t seq_data, uint32_t bank) {
     if (!sources[pno] && is_bgm[pno]) rt_log("music: %s (no replacement)", found[0]->name);
 }
 
+int music_waits(int pno) { return sources[pno] && sources[pno]->pending; }
+
 void music_stop(int pno) {
     if (pno < 0 || pno >= PLAYERS) return;
     close_source(sources[pno]);

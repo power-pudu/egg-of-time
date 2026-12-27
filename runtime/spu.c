@@ -212,6 +212,8 @@ static void mix_psg(SpuChannel *c, int ch, float *out, uint32_t frames, float gl
     c->pos = phase + sub;
 }
 
+double spu_queued(void) { return stream ? SDL_GetAudioStreamQueued(stream) / (SPU_RATE * 2.0 * sizeof(float)) : 0; }
+
 static void output(const float *buf, uint32_t frames) {
 #ifdef SPU_CAPTURE /* the audio dump's own copy of the mixer (sound_dump.c) */
     SPU_CAPTURE(buf, frames);
