@@ -115,6 +115,10 @@ static const char *const onoff_names[] = {"off", "on"};
 static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": the parchment (as when it was on / off) */
 static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
+static const char *const ui_style_names[] = {"modern", "ds"};
+static const char *const ui_style_labels[] = {"Modern", "DS"};
+static const char *const ui_element_names[] = {"icons", "kanji"};
+static const char *const ui_element_labels[] = {"Icons", "Japanese kanji"};
 #ifdef __ANDROID__
 static const char *const second_names[] = {"auto", "bottom", "game", "top"};
 static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)", "Top screen"};
@@ -212,8 +216,12 @@ static Setting settings[SET_COUNT] = {
     [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
     /* The game shown in Discord with the area, era and party (discord_presence.c). */
     [SET_DISCORD] = {"discord", "Discord status", 2, 1, onoff_names, onoff_labels},
-    /* The game's menus and System Settings in the runtime's own design (modern_menu.c); Off: the game's, the steel one. */
-    [SET_MODERN_UI] = {"modernui", "Modern UI", 2, 1, onoff_names, onoff_labels},
+    /* The game's menus and System Settings in the runtime's own design (modern_menu.c); DS: the game's, the steel one. A
+     * SNES style is to come: listed here once it exists. */
+    [SET_UI_STYLE] = {"uistyle", "UI Style", 2, UI_MODERN, ui_style_names, ui_style_labels},
+    /* The modern menus' clock turning, and their elements as the game's pictures or its Japanese signs (mm_draw.c). */
+    [SET_UI_CLOCK] = {"uiclock", "Clock animation", 2, 1, onoff_names, onoff_labels},
+    [SET_UI_ELEMENTS] = {"uielements", "Element symbols", 2, 0, ui_element_names, ui_element_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
@@ -1872,6 +1880,8 @@ int display_setting_shown(int id) {
 #endif
     case SET_STEAM_TEXT: return se_available();
     case SET_STEAM_LANG: return se_available() && SETTING(SET_STEAM_TEXT);
+    case SET_UI_CLOCK:
+    case SET_UI_ELEMENTS: return SETTING(SET_UI_STYLE) == UI_MODERN;
     case SET_MINIMAP: return minimap_allowed(&primary);
     case SET_MINIMAP_SIZE:
     case SET_MINIMAP_BG: return SETTING(SET_MINIMAP) && minimap_allowed(&primary);

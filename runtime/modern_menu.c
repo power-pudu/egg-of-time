@@ -40,7 +40,7 @@ void mm_reset(void) {
 int mm_modern(void) {
     static int forced = -1;
     if (forced < 0) forced = SDL_getenv("EGG_MODERN_UI") ? SDL_atoi(SDL_getenv("EGG_MODERN_UI")) + 1 : 0;
-    return forced ? forced - 1 : display_setting_get(SET_MODERN_UI);
+    return forced ? forced - 1 : display_setting_get(SET_UI_STYLE) == UI_MODERN;
 }
 
 /* The registers a function may change: put back, the game is as it was when it called the menu. */

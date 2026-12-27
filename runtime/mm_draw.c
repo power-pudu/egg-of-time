@@ -215,12 +215,32 @@ static int walk_image(Image *m, int c, int frame) {
     return ok;
 }
 
+/* What was drawn for a light paper, on our dark panels: its dark tones lighter, and a black line around it, or the
+ * lightning's points are lost. */
+static int stand_out(Image *m) {
+    for (int i = 0; i < m->w * m->h; i++) {
+        uint32_t p = m->px[i];
+        int r = p & 255, g = p >> 8 & 255, b = p >> 16 & 255, most = SDL_max(SDL_max(r, g), b);
+        if (!(p >> 24) || !most) continue;
+        float k = (110 + (float)most * 145 / 255) / (float)most;
+        m->px[i] = pack((uint32_t)((float)r * k) << 16 | (uint32_t)((float)g * k) << 8 | (uint32_t)((float)b * k), 1);
+    }
+    for (int i = 0; i < m->w * m->h; i++) {
+        if (m->px[i]) continue;
+        for (int k = 0; k < 4; k++) {
+            int x = i % m->w + (k == 0) - (k == 1), y = i / m->w + (k == 2) - (k == 3);
+            uint32_t p = x >= 0 && x < m->w && y >= 0 && y < m->h ? m->px[y * m->w + x] : 0;
+            if (p && p != pack(0, 1)) m->px[i] = pack(0, 1);
+        }
+    }
+    return 1;
+}
+
 /* A character's portrait: the Theater's illustration, cut out of its white paper by our outline: the paper's share is
  * taken out of the pixels it shows through. */
-enum { BODY_W = 128, BODY_H = 172 };
+enum { BODY_X = 62, BODY_Y = 1, BODY_W = 132, BODY_H = 191 }; /* where the illustrations have anything */
 static int body_image(Image *m, int c) {
     static const uint8_t *const outlines[] = {outline_0, outline_1, outline_2, outline_3, outline_4, outline_5, outline_6};
-    static const uint8_t middle[] = {120, 126, 130, 121, 127, 122, 93} /* the face's */, top[] = {0, 6, 1, 20, 16, 4, 1};
     char name[64];
     SDL_snprintf(name, sizeof name, "menu/Extra/illust/%03d_ncg.bin", c);
     const GfxFile *gf = gfx_find(name), *sf = gfx_find("menu/Extra/illust/bg_pct_illust_nsc.bin");
@@ -241,7 +261,7 @@ static int body_image(Image *m, int c) {
         for (int i = 0; i < BODY_W * BODY_H; i++) {
             if (!left) left = (*o >> 4) + 1, a = *o++ & 15;
             left--;
-            int x = middle[c] - BODY_W / 2 + i % BODY_W, y = top[c] + i / BODY_W;
+            int x = BODY_X + i % BODY_W, y = BODY_Y + i / BODY_W;
             if (!a || x >= l.w || y >= l.h) continue;
             SDL_Color p = pal.c[px[y * l.w + x]];
             int v[3] = {p.r, p.g, p.b};
@@ -419,7 +439,7 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
-    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", 4 + c, 0) && no_paper(m);
+    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && stand_out(m);
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
@@ -689,7 +709,10 @@ void mmd_key(float x, float y, float w, const char *label, int round) {
 
 void mmd_tint(uint32_t color, float dim) { tint = color, tint_dim = dim; }
 
-static Sprite *art(int a, int frame) { return sprite((uint32_t)(KEY_ART | a << 4 | frame), a, frame); }
+static Sprite *art(int a, int frame) {
+    if (a >= MM_ELEMENT && a < MM_ELEMENT + 4) frame = display_setting_get(SET_UI_ELEMENTS);
+    return sprite((uint32_t)(KEY_ART | a << 4 | frame), a, frame);
+}
 float mmd_art_scaled(int a, int frame, float x, float y, float k) {
     const Sprite *s = art(a, frame);
     if (!s) return 0;
@@ -701,16 +724,19 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
     const Sprite *s = art(a, frame);
     return s ? mmd_art(a, frame, floorf(cx - (float)s->w * s->unit / 2), floorf(cy - (float)s->h * s->unit / 2)) : 0;
 }
-void mmd_art_part(int a, int frame, float x, float y, float sx, float sy, float w, float h) {
-    const Sprite *s = art(a, frame);
-    if (s) draw(s, x, y, sx, sy, SDL_min(w, (float)s->w - sx), SDL_min(h, (float)s->h - sy), 1, 1, color_of(tint, tint_dim, alpha));
-}
-
-/* The face is the picture's middle column; its row is by the character. */
+/* About the face, each at a size that keeps the characters' own: Frog, drawn big, is the small one. In whole pixels of
+ * the window where that is near enough. Or the whole figure, its feet at the bottom. */
 void mmd_body(int c, float x, float y, float w, float h, int from_foot) {
-    static const uint8_t face[] = {45, 50, 38, 24, 28, 36, 48};
-    float top = from_foot ? BODY_H - h : (float)face[c] - floorf(h / 2), side = floorf((BODY_W - w) / 2);
-    mmd_art_part(MM_BODY + c, 0, x + SDL_max(-side, 0), y + SDL_max(-top, 0), SDL_max(side, 0), SDL_max(top, 0), w, h - SDL_max(-top, 0));
+    static const struct { float size; uint8_t x, y /* the illustration's point near the square's middle */, foot; } of[] = {
+        {1.6f, 122, 48, 191}, {1.6f, 126, 54, 184}, {1.6f, 124, 40, 189}, {1.5f, 126, 52, 190}, {0.8f, 130, 52, 173}, {1.6f, 122, 44, 188}, {1.6f, 108, 48, 190}};
+    const Sprite *s = art(MM_BODY + c, 0);
+    if (!s || !s->w) return;
+    float k = from_foot ? SDL_min(of[c].size, 1) : of[c].size, whole = roundf(k * mmd.scale) / mmd.scale;
+    if (!from_foot && fabsf(whole - k) < k * 0.12f) k = whole;
+    float left = (from_foot ? BODY_X + BODY_W / 2 : of[c].x) - w / 2 / k - BODY_X, top = (from_foot ? of[c].foot - h / k : of[c].y - h * 0.45f / k) - BODY_Y;
+    left = roundf(left * k * mmd.scale) / (k * mmd.scale), top = roundf(top * k * mmd.scale) / (k * mmd.scale);
+    float sx = SDL_max(left, 0), sy = SDL_max(top, 0);
+    draw(s, x + (sx - left) * k, y + (sy - top) * k, sx, sy, SDL_min(left + w / k, BODY_W) - sx, SDL_min(top + h / k, BODY_H) - sy, k, k, color_of(tint, tint_dim, alpha));
 }
 
 void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {
@@ -829,6 +855,7 @@ static void clock_part(int part, float x, float y, float turn) {
 }
 
 void mmd_clock(uint32_t seconds, int running) {
+    running &= display_setting_get(SET_UI_CLOCK);
     static uint32_t last, turned; /* ms the wheels have turned */
     static uint32_t ticks, tick_ms;
     if (running) turned += SDL_min(mmd.now - last, 100u);

@@ -1,4 +1,4 @@
-/* The modern menus (Modern UI on): the game's field menu drawn by the runtime, with none of the DS menu loaded or
+/* The modern menus (UI Style: Modern): the game's field menu drawn by the runtime, with none of the DS menu loaded or
  * drawn. The game goes into its menus through one function (main 0x0202edf8), which loads their code (overlays 12
  * and 18) and runs their scene; it is wrapped here, and instead waits in it for each VBlank, doing what the menu asks
  * with the game's own routines. The host thread takes the keys and draws. */
@@ -31,7 +31,7 @@ enum { MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY,
        MM_CFG_MOVIES, MM_CFG_DESIGN, MM_CFG_COUNT, MM_CFG_BUTTONS = MM_CFG_COUNT /* Accept, Cancel, Main Menu, Warp: 2 bits each, 0 to 3 A, B, X, Y */ };
 
 int mm_is_open(void); /* any thread: a modern page has the window, the DS screens are not drawn */
-int mm_modern(void);  /* any thread: Modern UI is on */
+int mm_modern(void);  /* any thread: UI Style is Modern */
 int mm_covers(void);  /* host: System Settings is open, and drawn by the modern menus */
 int mm_shown(void);   /* host: a modern page has the whole window */
 /* Host thread. */

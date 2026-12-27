@@ -64,8 +64,7 @@ float mmd_art(int art, int frame, float x, float y);
 float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times its size */
 float mmd_art_at(int art, int frame, float cx, float cy);
 /* The part of it from (sx, sy), w x h. */
-void mmd_body(int c, float x, float y, float w, float h, int from_foot); /* a portrait cut to a square, the face in its middle; from_foot: with its feet at the bottom */
-void mmd_art_part(int art, int frame, float x, float y, float sx, float sy, float w, float h);
+void mmd_body(int c, float x, float y, float w, float h, int from_foot); /* a portrait cut about the face; from_foot: the whole figure */
 /* The Bestiary's picture of its entry k, 120 x 167: the last one asked for is kept. */
 enum { MM_BEASTS = 246 };
 void mmd_beast(int k, float x, float y);

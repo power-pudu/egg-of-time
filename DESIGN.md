@@ -1312,12 +1312,12 @@ original bytes, and caches the result per region until the region is written.
 
 ### Modern menus
 
-With Modern UI on (`modernui`, the default) the field menu, the Bestiary, the save page and System Settings are the
+With UI Style at Modern (`uistyle`, the default) the field menu, the Bestiary, the save page and System Settings are the
 runtime's own. Shops, name entry, the age selector and the title's file list stay the game's.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
-  says which menu; from 0xb on (name entry, shops, ages), or with Modern UI off, the original runs. Else neither
+  says which menu; from 0xb on (name entry, shops, ages), or with UI Style at DS, the original runs. Else neither
   overlay is loaded and the game thread only waits for VBlank, so the DS menu costs nothing and no DS line is drawn.
 - **Two threads.** The game thread copies what the pages need into an `MmData` (`mm_data.c`), once at the start and after
   each change. The host thread takes the keys and draws from that copy. What a page wants done goes back as one request
@@ -1333,14 +1333,15 @@ runtime's own. Shops, name entry, the age selector and the title's file list sta
 - **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
   ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
   out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
-  A portrait is cut about its face (`mmd_body`); a member below an eighth of the HP, where the battles call it weak, kneels.
+  A portrait is cut about its face, at a size by the character (`mmd_body`); the elements' pictures, drawn for a light
+  paper, get lighter tones and a black line (`stand_out`); a member below an eighth of the HP, where the battles call it weak, kneels.
 - **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`,
   `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam
   copy lacks is in `ui_text.c`.
 - **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
-- `EGG_MODERN_UI` 0 or 1 overrides the setting, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
+- `EGG_MODERN_UI` 0 (DS) or 1 (Modern) overrides UI Style, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
   `tools/mm_addresses.py` compares the USA and Japanese addresses.
 
 ## Build

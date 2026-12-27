@@ -4,14 +4,13 @@
 
 - Shapes: the clock's hands, SVG paths flattened to polygons.
 - Outlines: how much of each pixel of the game's seven character illustrations (menu/Extra/illust) is the character and
-  not the white paper around, 0 to 15, run-length coded: rows of the 128 x 172 cut out of each. KEYS_FOLDER has them as
+  not the white paper around, 0 to 15, run-length coded: rows of the 132 x 191 pixels from CUT of each. KEYS_FOLDER has them as
   key0.png to key6.png, 256 x 192 pictures whose transparency is the outline (nothing else of them is used)."""
 import math
 import re
 import sys
 
-# the cut out of each illustration: the face's column, which is its middle, and its first row, 128 x 172 (as body_image)
-CUT = [(120, 0), (126, 6), (130, 1), (121, 20), (127, 16), (122, 4), (93, 1)]
+CUT = (62, 1)  # where the illustrations have anything (as body_image)
 
 
 def flatten(d, steps=6):
@@ -90,10 +89,10 @@ def emit(name, contours, scale):
     return f"static const int16_t {name}[] = {{{','.join(v)},0}};\n"
 
 
-def outline(path, cut):
+def outline(path):
     from PIL import Image
     a = Image.open(path).convert("RGBA").getchannel("A").load()
-    v = [(a[x, y] * 15 + 127) // 255 for y in range(cut[1], cut[1] + 172) for x in range(cut[0] - 64, cut[0] + 64)]
+    v = [(a[x, y] * 15 + 127) // 255 for y in range(CUT[1], CUT[1] + 191) for x in range(CUT[0], CUT[0] + 132)]
     out, i = [], 0
     while i < len(v):  # a byte a run: how many - 1 above, the value below
         n = 1
@@ -111,8 +110,8 @@ def main():
             for i, s in enumerate(shapes):
                 o.append(emit(f"hand_{name}_{part}{i}", s, 100))
     total = 0
-    for i, cut in enumerate(CUT):
-        r = outline(f"{sys.argv[1]}/key{i}.png", cut)
+    for i in range(7):
+        r = outline(f"{sys.argv[1]}/key{i}.png")
         total += len(r)
         lines = [",".join(map(str, r[k:k + 40])) for k in range(0, len(r), 40)]
         o.append(f"static const uint8_t outline_{i}[] = {{\n" + ",\n".join(lines) + "};\n")
