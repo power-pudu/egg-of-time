@@ -586,6 +586,7 @@ static void content_size(const View *v, int *w, int *h) {
 
 /* The view runs the chosen shader (the main window only: the second window uses the graphics filter). */
 static int view_shader(const View *v) { return v == &primary && SETTING(SET_SHADER) != 0; }
+static int gpu_smooth(void) { return SETTING(SET_FILTER) == FILTER_SMOOTH && !SETTING(SET_SHADER) && shader_gl_ready(); }
 
 /* Camera smoothing (framerates above 60): between game frames, the field picture is shown slid back toward
  * where the camera was, by the fraction of the frame still to come (main.c), so scrolling moves on every
@@ -1170,7 +1171,7 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
         px = clear;
     }
     SDL_UpdateTexture(v->native[tex], &(SDL_Rect){0, 0, w, h}, px, w * 4);
-    if (SETTING(SET_FILTER) == FILTER_SMOOTH) {
+    if (SETTING(SET_FILTER) == FILTER_SMOOTH && !(v == &primary && gpu_smooth())) {
         scale2x(px, w, h, scale2x_tmp);
         scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         SDL_UpdateTexture(v->smooth[tex], &(SDL_Rect){0, 0, w * SMOOTH_SCALE, h * SMOOTH_SCALE}, scaled,
@@ -1229,7 +1230,8 @@ static SDL_Texture *sized_target(SDL_Renderer *ren, SDL_Texture **t, int w, int 
 
 /* The shown screens through the shader, each from its place in the internal target (native size) to its place
  * in the window. 0 if the shader cannot run: nothing is drawn. */
-static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, int cw, int ch, const SDL_FRect *dest) {
+static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, int cw, int ch, const SDL_FRect *dest,
+                       int smooth_gpu) {
     SDL_Renderer *ren = primary.ren;
     float kx = dest->w / cw, ky = dest->h / ch;
     SDL_FRect at[2];
@@ -1245,7 +1247,9 @@ static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, i
         SDL_SetRenderTarget(ren, shader_in[s]);
         SDL_RenderTexture(ren, primary.internal, r, NULL);
         SDL_SetRenderTarget(ren, NULL);
-        if (!shader_run(s, SETTING(SET_SHADER) - 1, shader_in[s], shader_out[s], shader_frames)) return 0;
+        int ok = smooth_gpu ? shader_run_smooth(s, shader_in[s], shader_out[s], shader_frames)
+                            : shader_run(s, SETTING(SET_SHADER) - 1, shader_in[s], shader_out[s], shader_frames);
+        if (!ok) return 0;
     }
     for (int i = 0; i < nshown; i++) SDL_RenderTexture(ren, shader_out[screens[i]], NULL, &at[i]);
     shader_frames++;
@@ -1254,7 +1258,8 @@ static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, i
 
 /* Draws part s (native pixels) of screen `tex` at d: the screen, then its HD art over it. */
 static void draw_tex(const View *v, int tex, SDL_FRect s, SDL_FRect d) {
-    int k = !view_shader(v) && SETTING(SET_FILTER) == FILTER_SMOOTH ? SMOOTH_SCALE : 1, hk = v->hd_k[tex];
+    int k = !view_shader(v) && SETTING(SET_FILTER) == FILTER_SMOOTH && !(v == &primary && gpu_smooth()) ? SMOOTH_SCALE : 1;
+    int hk = v->hd_k[tex];
     SDL_RenderTexture(v->ren, k > 1 ? v->smooth[tex] : v->native[tex], &(SDL_FRect){s.x * k, s.y * k, s.w * k, s.h * k}, &d);
     if (hk) SDL_RenderTexture(v->ren, v->hd_tex[tex], &(SDL_FRect){s.x * hk, s.y * hk, s.w * hk, s.h * hk}, &d);
 }
@@ -1295,7 +1300,8 @@ static void draw_screens(View *v) {
     content_size(v, &cw, &ch);
     SDL_FRect dest = dest_rect(v);
     int shader = view_shader(v);
-    int n = shader ? 1 : internal_scale(v, &dest);
+    int smooth_gpu = !shader && v == &primary && gpu_smooth();
+    int n = (shader || smooth_gpu) ? 1 : internal_scale(v, &dest);
     SDL_Texture *internal = sized_target(ren, &v->internal, cw * n, ch * n);
     if (!internal) return;
     SDL_SetRenderTarget(ren, internal);
@@ -1341,10 +1347,10 @@ static void draw_screens(View *v) {
         draw_battle_ui(v, x, y, n, cw, ch);
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
-    SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
+    SDL_Texture *grid = !shader && !smooth_gpu && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
-    if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, &dest)) {
+    if ((!shader && !smooth_gpu) || !draw_shaded(shown, screens, nshown, cw, ch, &dest, smooth_gpu)) {
         SDL_SetTextureScaleMode(internal, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         SDL_RenderTexture(ren, internal, NULL, &dest);
     }
@@ -1564,8 +1570,12 @@ int display_init(void) {
     force_windowed = SDL_getenv("EGG_WINDOWED") != NULL;
     int cw, ch;
     content_size(&primary, &cw, &ch);
-    SDL_Window *win = primary.win = SDL_CreateWindow("Egg of Time", cw * WINDOW_SCALE, ch * WINDOW_SCALE,
-                           SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | (shader_count() ? SDL_WINDOW_OPENGL : 0));
+#ifdef __ANDROID__
+    Uint64 win_flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | (shader_count() ? SDL_WINDOW_OPENGL : 0);
+#else
+    Uint64 win_flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL;
+#endif
+    SDL_Window *win = primary.win = SDL_CreateWindow("Egg of Time", cw * WINDOW_SCALE, ch * WINDOW_SCALE, win_flags);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         return 0;
@@ -1578,8 +1588,12 @@ int display_init(void) {
         SDL_DestroySurface(icon);
     }
 #endif
-    /* Shaders run on the OpenGL renderer; without them (or OpenGL 3.3), SDL's default renderer. */
+    /* Shaders and GPU Smooth run on the OpenGL renderer; without OpenGL 3.3, SDL's default renderer. */
+#ifdef __ANDROID__
     SDL_Renderer *ren = shader_count() ? SDL_CreateRenderer(win, "opengl") : NULL;
+#else
+    SDL_Renderer *ren = SDL_CreateRenderer(win, "opengl");
+#endif
     if (ren && !shader_init(ren)) {
         SDL_DestroyRenderer(ren);
         ren = NULL;

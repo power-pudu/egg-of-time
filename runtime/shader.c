@@ -36,7 +36,8 @@ static int count;
 
 typedef struct Slot { int shader; GlslChain *glsl; libra_gl_filter_chain_t libra; } Slot;
 static Slot slots[2] = {{.shader = -1}, {.shader = -1}};
-static int failed = -1, last_asked = -1; /* failed: the shader that did not load, not tried again while chosen */
+static GlslChain *smooth_chains[2];
+static int failed = -1, smooth_failed, last_asked = -1; /* failed: the shader that did not load, not tried again while chosen */
 static SDL_Renderer *renderer;
 static int gl_ready;
 
@@ -171,7 +172,6 @@ static const void *gl_proc(const char *name) {
 
 int shader_init(SDL_Renderer *ren) {
     renderer = ren;
-    if (!count) return 0;
     const char *name = SDL_GetRendererName(ren);
     int ok = name && !strcmp(name, "opengl");
 #define X(f) ok = ok && (sgl.f = (__typeof__(sgl.f))SDL_GL_GetProcAddress("gl" #f)) != NULL;
@@ -180,7 +180,7 @@ int shader_init(SDL_Renderer *ren) {
     int major = 0, minor = 0;
     if (ok) sscanf((const char *)sgl.GetString(GL_VERSION), "%d.%d", &major, &minor);
     if (!ok || major * 10 + minor < 33) {
-        rt_log("shaders: unavailable, they need OpenGL 3.3 (renderer: %s, OpenGL %d.%d)", name ? name : "none", major, minor);
+        if (count) rt_log("shaders: unavailable, they need OpenGL 3.3 (renderer: %s, OpenGL %d.%d)", name ? name : "none", major, minor);
         count = 0;
         return 0;
     }
@@ -191,9 +191,11 @@ int shader_init(SDL_Renderer *ren) {
         rt_log("shaders: librashader not found, so the Slang shaders are not listed");
         drop_slang();
     }
-    gl_ready = count > 0;
-    return gl_ready;
+    gl_ready = 1;
+    return 1;
 }
+
+int shader_gl_ready(void) { return gl_ready; }
 
 /* The GL state SDL's renderer expects that it does not set again itself (SDL_FlushRenderer resets the rest). */
 static void restore_gl(void) {
@@ -287,4 +289,26 @@ int shader_run(int slot, int i, SDL_Texture *in, SDL_Texture *out, uint64_t fram
     restore_gl();
     SDL_FlushRenderer(renderer);
     return failed != i;
+}
+
+int shader_run_smooth(int slot, SDL_Texture *in, SDL_Texture *out, uint64_t frame) {
+    if (!gl_ready || smooth_failed) return 0;
+    int w, h, out_w, out_h;
+    GLuint tin = gl_texture(in, &w, &h), tout = gl_texture(out, &out_w, &out_h);
+    if (!tin || !tout) return 0;
+    SDL_FlushRenderer(renderer);
+    if (!smooth_chains[slot]) {
+        char err[1536] = "";
+        smooth_chains[slot] = glsl_chain_load_smooth(err, sizeof err);
+        if (!smooth_chains[slot]) {
+            rt_log("shaders: smooth Scale2x did not load: %s", err);
+            smooth_failed = 1;
+            restore_gl();
+            return 0;
+        }
+    }
+    glsl_chain_run(smooth_chains[slot], tin, w, h, tout, out_w, out_h, frame);
+    restore_gl();
+    SDL_FlushRenderer(renderer);
+    return 1;
 }
