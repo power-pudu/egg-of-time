@@ -14,6 +14,7 @@
 
 #include "gfx_font.h"
 #include "gfx_rom.h"
+#include "modern_menu.h"
 #include "ui_font.h"
 #include "ui_text.h"
 
@@ -227,6 +228,12 @@ static int no_rim(Image *m) {
     return 1;
 }
 
+/* The darkness without its light blue and cream, which are for the light paper too. */
+static int no_shine(Image *m) {
+    for (int i = 0; i < m->w * m->h; i++) if (m->px[i] == pack(0x52e7e7, 1) || m->px[i] == pack(0xefefc6, 1)) m->px[i] = 0;
+    return 1;
+}
+
 /* The kanji, drawn for a light paper, on our dark panels: their dark tones lighter, and a black line around them. */
 static int stand_out(Image *m) {
     for (int i = 0; i < m->w * m->h; i++) {
@@ -385,6 +392,15 @@ static const char *const small_art[] = {
     "....oo.WW|....oo.WW|..oooWWW.|.oooWWWW.|o.oW.WW.W|..oo.WW..|.oooWWWW.|.o..W..W.|oo.WW..WW",
     ".........|....W....|....W....|.WWWWWWW.|..WWWWW..|..WWWWW..|..WW.WW..|.........|.........",
 };
+/* The Settings entry's cog, 28 x 28: finer than the other entries, or its teeth are lost. */
+static const char cog_art[] =
+    "............WWoo............|...........WWWWoo...........|...........WWWWoo...........|.....oo....WWWWoo....oo.....|"
+    "....WWWWWWWWWWWWWWWWWWoo....|...oWWWWWWWWWWWWWWWWWWWoo...|...oWWWWWWWWWWWWWWWWWWWoo...|....WWWWWWWWWooWWWWWWWoo....|"
+    "....WWWWWWWooooooWWWWWoo....|....WWWWWWooo..oooWWWWoo....|....WWWWWoo......oWWWWoo....|.WWWWWWWoo........oWWWWWWoo.|"
+    "WWWWWWWWoo........oWWWWWWWoo|WWWWWWWoo..........WWWWWWWoo|oWWWWWWoo..........WWWWWWWoo|ooooWWWWoo........WWWWWWoooo|"
+    ".oooWWWWoo........WWWWWoooo.|....WWWWWoo......WWWWWoo....|....WWWWWWWoo..WWWWWWWoo....|....WWWWWWWWWWWWWWWWWWoo....|"
+    "....WWWWWWWWWWWWWWWWWWoo....|...oWWWWWWWWWWWWWWWWWWWoo...|...ooWWooooWWWWWWooooWWoo...|....oooooooWWWWWoooooooo....|"
+    ".....oo....WWWWoo....oo.....|...........oWWWoo...........|...........oooooo...........|............oooo............";
 /* The menu's entries by their page, 14 x 14, in the manner of the game's own icons: lit from above left. */
 static const char *const entry_art[] = {
     NULL,
@@ -392,19 +408,19 @@ static const char *const entry_art[] = {
     "....WWoWWo....|.....WWWo.....|.....gggg.....|.....WWWo.....|....WWWWoo....|...WWWWWWoo...|..WWWWWWWWoo..|.WWWWWWWWWWoo.|.WWWWWWWWWWoo.|WWWWWWWWWWWWoo|WWWWWWWWWWWWoo|WWWWWWWWWWWooo|.WWWWWWWWWooo.|..oooooooooo..",
     "......WWWWWWW.|.....WWWWWWWo.|....WWWWWWWo..|....WWWWWWo...|...WWWWWWo....|..WWWWWWWWWWW.|..WWWWWWWWWWo.|.ooooWWWWWWo..|.....WWWWWo...|....WWWWWo....|....WWWWo.....|...WWWo.......|...WWo........|..Wo..........",
     "..............|.WWWW....WWWW.|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WggggWooWggggW|WWWWWWooWWWWWW|WgggWWooWgggWW|WWWWWWooWWWWWW|WWWWWWooWWWWWW|oWWWWWooWWWWWo|ooooWWooWWoooo|....oooooo....|..............",
-    ".....WWWo.....|..o..WWWo..o..|.oWo.WWWo.WWo.|..oWWWWWWWWo..|...WWWooWWo...|WWWWWo..oWWWWo|WWWWo....WWWWo|WWWWo....WWWWo|oooWWo..WWWooo|...WWWWWWWo...|..WWoWWWWoWo..|.oWo.WWWo.oWo.|..o..WWWo..o..|.....oooo.....",
+    NULL, /* cog_art */
     ".....WWWW.....|....WWWWWo....|....WWWWWo....|.oo.WWWWWo.oo.|oooo.WWWo.oooo|oooo......oooo|.oo.WWWWWW.oo.|...WWWWWWWo...|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWWo.oo|oo.WWWWWWoo.oo|oo.WWWWWWoo.oo|...oooooooo...",
     "WWgWWWWWWgWo..|WWgWWWgWWgWWo.|WWgWWWgWWgWWWo|WWgWWWgWWgWWWo|WWggggggggWWWo|WWWWWWWWWWWWWo|WWWWWWWWWWWWWo|WWggggggggggWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|WWgWooooooWgWo|WWgWWWWWWWWgWo|oooooooooooooo",
 };
-static int small_image(Image *m, const char *s, int n) { /* n x n */
-    if (!s || !image(m, n + 2, n + 2)) return 0;
+static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and a black line so wide around it */
+    if (!s || !image(m, n + 2 * line, n + 2 * line)) return 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < n * n; i++) {
             char c = s[i / n * (n + 1) + i % n];
             if (c == '.') continue;
-            uint32_t *p = &m->px[(i / n + 1) * (n + 2) + i % n + 1];
+            uint32_t *p = &m->px[(i / n + line) * m->w + i % n + line];
             if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : c == 'g' ? 0x5c646c : 0x181c22, 1);
-            else for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) p[y * (n + 2) + x] = 0xff000000u;
+            else for (int y = -line; y <= line; y++) for (int x = -line; x <= line; x++) p[y * m->w + x] = 0xff000000u;
         }
     return 1;
 }
@@ -450,13 +466,14 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
-    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (frame ? stand_out(m) : c != 3 || no_rim(m));
+    if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (c != 2 || no_shine(m)) && (frame ? stand_out(m) : c != 3 || no_rim(m));
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
-    if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c], 9);
-    if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9);
-    if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14);
+    if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c], 9, 1);
+    if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9, 1);
+    if (art == MM_ENTRY + MM_SETTINGS) return *unit = 0.5f, small_image(m, cog_art, 28, 2);
+    if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14, 1);
     return 0;
 }
 
@@ -762,7 +779,7 @@ float mmd_art_at(int a, int frame, float cx, float cy) {
  * the window where that is near enough. Or the whole figure, its feet at the bottom. */
 void mmd_body(int c, float x, float y, float w, float h, int from_foot) {
     static const struct { float size; uint8_t x, y /* the illustration's point near the square's middle */, foot; } of[] = {
-        {1.3f, 122, 50, 191}, {1.3f, 126, 56, 184}, {1.3f, 122, 46, 189}, {1.25f, 126, 56, 190}, {0.68f, 131, 56, 173}, {1.3f, 122, 50, 188}, {1.3f, 112, 54, 190}};
+        {1.3f, 122, 50, 191}, {1.3f, 126, 66, 184}, {1.3f, 122, 46, 189}, {1.25f, 126, 56, 190}, {0.85f, 131, 56, 173}, {1.3f, 122, 50, 188}, {1.3f, 112, 54, 190}};
     const Sprite *s = art(MM_BODY + c, 0);
     if (!s || !s->w) return;
     float k = from_foot ? SDL_min(of[c].size, 1) : of[c].size, whole = roundf(k * mmd.scale) / mmd.scale;

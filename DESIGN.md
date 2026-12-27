@@ -1334,7 +1334,8 @@ runtime's own. Shops, name entry, the age selector and the title's file list sta
   ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
   out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
   A portrait is cut about its face, at a size by the character (`mmd_body`); the kanji, drawn for a light paper, get lighter
-  tones and a black line (`stand_out`), and the lightning loses its yellow rim (`no_rim`); a member below an eighth of the HP, where the battles call it weak, kneels.
+  tones and a black line (`stand_out`), the lightning loses its yellow rim (`no_rim`), the darkness its
+  light blue (`no_shine`); a member below an eighth of the HP, where the battles call it weak, kneels.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
 - **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`,
