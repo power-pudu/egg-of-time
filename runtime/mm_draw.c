@@ -479,9 +479,10 @@ static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and
  * drives behind the dial, the hands.
  * Its units: 100 to the dial's outer ring, CLOCK_K of the page's to one. */
 #define CLOCK_K 0.48f
-enum { CLOCK_DIAL, CLOCK_WHEEL, CLOCK_COG, CLOCK_COG2, CLOCK_HOUR, CLOCK_MINUTE, CLOCK_GREAT, CLOCK_PINION };
-enum { WHEEL_TEETH = 32, COG_TEETH = 20, COG2_TEETH = 12, GREAT_TEETH = 96, PINION_TEETH = 24 };
-/* The shop's: a great wheel at the left, and the pinion on it. One quarter of the wheel is made, and drawn four times. */
+enum { CLOCK_DIAL, CLOCK_WHEEL, CLOCK_COG, CLOCK_COG2, CLOCK_HOUR, CLOCK_MINUTE, CLOCK_RING, CLOCK_SUN, CLOCK_PLANET };
+enum { WHEEL_TEETH = 32, COG_TEETH = 20, COG2_TEETH = 12, RING_TEETH = 96, OUTER_TEETH = 120, SUN_TEETH = 48, PLANET_TEETH = 24 };
+/* The shop's, half of it out of the page: a wide ring with teeth on both sides, four cogs that roll in it, and the wheel
+ * they roll on. One quarter of the ring and of the wheel is made, and drawn four times. */
 #define TRAIN_K 0.9f
 enum { SEAM = 2 }; /* pixels of the quarter's neighbours, for no line between them */
 #define DIAL_X -22 /* the middle of the dial's picture: only what the page shows of it is made */
@@ -534,31 +535,47 @@ static float hand(float x, float y, float l, float base, float tip) {
     return SDL_min(SDL_min(shaft, head), l - 8.7f);
 }
 
-/* The great wheel's: the rim, a ring inside it, eight spokes with a knot each, the hub. */
-static float great(float l, float g) {
-    const float r = COG_R(GREAT_TEETH), step = PI / 4;
+/* The ring's; *deep: how far a point is outside what its slots show. */
+static float ring(float l, float g, float *deep) {
+    const float r = COG_R(RING_TEETH), pitch = 2 * PI / RING_TEETH, step = PI / 12;
+    float a = g - pitch * roundf(g / pitch), inner = SDL_max(fabsf(l * sinf(a)) - 1.9f, r - 2.6f - l);
+    float d = SDL_max(cog(l, g, OUTER_TEETH, 0), SDL_min(inner, r + 2.8f - l));
+    a = g - step * roundf(g / step);
+    float b = SDL_max(fabsf(a) - step * 0.27f, 0) * l; /* from the slot's round end */
+    float slot = hypotf(b, l - 142.5f) - 4.6f;
+    a = g - step * (floorf(g / step) + 0.5f);
+    slot = SDL_min(slot, hypotf(l * cosf(a) - 142.5f, l * sinf(a)) - 3.4f);
+    *deep = SDL_max(fabsf(l - 142.5f) - 6, 0);
+    return SDL_max(d, -slot);
+}
+/* The wheel's: the rim, a ring inside it, eight spokes with a knot each, the hub. */
+static float sun(float l, float g) {
+    const float step = PI / 4;
     float a = g - step * roundf(g / step), along = l * cosf(a), off = fabsf(l * sinf(a));
-    float d = SDL_min(cog(l, g, GREAT_TEETH, r - 13), SDL_min(fabsf(l - r + 24) - 1.3f, fabsf(l - 24) - 4));
-    d = SDL_min(d, bar(along, off, 24, 0, 66, 0, 2.6f));
-    d = SDL_min(d, bar(along, off, 80, 0, r - 11, 0, 2.6f));
-    return SDL_min(d, fabsf(hypotf(along - 73, off) - 6.5f) - 2);
+    float d = SDL_min(cog(l, g, SUN_TEETH, 53), SDL_min(fabsf(l - 47.5f) - 0.9f, fabsf(l - 13) - 3));
+    d = SDL_min(d, SDL_min(bar(along, off, 14, 0, 28, 0, 1.6f), bar(along, off, 37, 0, 54, 0, 1.6f)));
+    return SDL_min(d, fabsf(hypotf(along - 32.5f, off) - 4) - 1.3f);
 }
 
-static int great_image(Image *m) {
-    float k = TRAIN_K * made_scale;
-    int size = (int)ceilf((COG_R(GREAT_TEETH) + 4) * k) + SEAM;
+static int quarter_image(Image *m, int part) {
+    const float k = TRAIN_K * made_scale, reach = part == CLOCK_RING ? COG_R(OUTER_TEETH) + 4 : 100, from = part == CLOCK_RING ? COG_R(RING_TEETH) - 4 : 0;
+    int size = (int)ceilf(reach * k) + SEAM;
     if (!image(m, size, size)) return 0;
     for (int i = 0; i < size * size; i++) {
-        float x = ((float)(i % size - SEAM) + 0.5f) / k, y = ((float)(i / size - SEAM) + 0.5f) / k;
-        over(&m->px[i], mml.cog3, SDL_clamp(0.5f - great(hypotf(x, y), atan2f(y, x)) * k, 0.0f, 1.0f));
+        float x = ((float)(i % size - SEAM) + 0.5f) / k, y = ((float)(i / size - SEAM) + 0.5f) / k, l = hypotf(x, y), g = atan2f(y, x), back, d;
+        if (l < from || l > reach) continue;
+        if (part == CLOCK_RING) d = ring(l, g, &back);
+        else d = sun(l, g), back = fabsf(fabsf(l - COG_R(SUN_TEETH + PLANET_TEETH)) - 3) - 0.9f; /* what holds the cogs: two lines */
+        over(&m->px[i], mml.cog2, SDL_clamp(0.5f - back * k, 0.0f, 1.0f));
+        over(&m->px[i], mml.cog3, SDL_clamp(0.5f - d * k, 0.0f, 1.0f));
     }
     return 1;
 }
 
 static int clock_image(Image *m, int part) {
-    if (part == CLOCK_GREAT) return great_image(m);
-    static const uint8_t half[][2] = {{106, 88}, {47, 47}, {31, 31}, {20, 20}, {11, 72}, {11, 101}, {0, 0}, {36, 36}};
-    float k = (part == CLOCK_PINION ? TRAIN_K : CLOCK_K) * made_scale;
+    if (part == CLOCK_RING || part == CLOCK_SUN) return quarter_image(m, part);
+    static const uint8_t half[][2] = {{106, 88}, {47, 47}, {31, 31}, {20, 20}, {11, 72}, {11, 101}, {0, 0}, {0, 0}, {36, 36}};
+    float k = (part == CLOCK_PLANET ? TRAIN_K : CLOCK_K) * made_scale;
     if (!image(m, (int)ceilf((float)half[part][0] * 2 * k), (int)ceilf((float)half[part][1] * 2 * k))) return 0;
     uint32_t fill = part == CLOCK_HOUR || part == CLOCK_MINUTE ? mml.hand : part >= CLOCK_COG ? mml.cog2 : mml.cog3;
     float ox = part ? 0 : DIAL_X, oy = part ? 0 : DIAL_Y;
@@ -569,7 +586,7 @@ static int clock_image(Image *m, int part) {
         else if (part == CLOCK_WHEEL) d = cog(l, g, WHEEL_TEETH, 34);
         else if (part == CLOCK_COG) d = SDL_min(cog(l, g, COG_TEETH, 17.5f), SDL_max(SDL_min(SDL_min(fabsf(x), fabsf(y)) - 2.4f, l - 6.5f), l - 18));
         else if (part == CLOCK_COG2) d = cog(l, g, COG2_TEETH, 5);
-        else if (part == CLOCK_PINION) d = SDL_min(cog(l, g, PINION_TEETH, 21), SDL_max(SDL_min(SDL_min(fabsf(x), fabsf(y)) - 2.4f, l - 7.5f), l - 22));
+        else if (part == CLOCK_PLANET) d = SDL_min(cog(l, g, PLANET_TEETH, 21), SDL_max(SDL_min(SDL_min(fabsf(x), fabsf(y)) - 2.4f, fabsf(l - 7) - 2.6f), SDL_max(l - 22, 5 - l)));
         else d = part == CLOCK_HOUR ? hand(x, y, l, 34, 70) : hand(x, y, l, 49, 100);
         over(&m->px[i], fill, SDL_clamp(0.5f - d * k, 0.0f, 1.0f));
     }
@@ -1091,7 +1108,7 @@ static void turned_part(int part, float x, float y, float turn) {
     float cx = x * mmd.scale, cy = y * mmd.scale, a = turn * PI / 180, c = cosf(a), n = sinf(a);
     float hw = (float)s->w / 2, hh = (float)s->h / 2, mx = 0, my = 0; /* mx, my: the picture's middle from what it turns about */
     float u = (float)s->x + hw, w = (float)s->y + hh;
-    if (part == CLOCK_GREAT) hw -= SEAM / 2.0f, hh = hw, mx = my = hw, u += SEAM / 2.0f, w += SEAM / 2.0f;
+    if (part == CLOCK_RING || part == CLOCK_SUN) hw -= SEAM / 2.0f, hh = hw, mx = my = hw, u += SEAM / 2.0f, w += SEAM / 2.0f;
     SDL_Vertex *v = &vertices[quads++ * 4];
     for (int i = 0; i < 4; i++) {
         float dx = i == 1 || i == 2 ? hw : -hw, dy = i > 1 ? hh : -hh;
@@ -1120,7 +1137,13 @@ void mmd_clock(uint32_t seconds, int running, int train) {
     clock_part(CLOCK_HOUR, 0, 0, minutes / 2);
     clock_part(CLOCK_MINUTE, 0, 0, minutes * 6);
     if (!train) return;
-    const float x = 16, y = mmd.h - 40, at = -11, r = (COG_R(GREAT_TEETH) + COG_R(PINION_TEETH)) * TRAIN_K, slow = turn * 0.4f;
-    turned_part(CLOCK_PINION, x + r * cosf(at * PI / 180), y + r * sinf(at * PI / 180), at + 180 + 180.0f / PINION_TEETH - (slow - at) * GREAT_TEETH / PINION_TEETH);
-    for (int i = 0; i < 4; i++) turned_part(CLOCK_GREAT, x, y, slow + 90 * (float)i);
+    /* the ring one way, the cogs' places the other: the cogs and the wheel follow from the teeth */
+    const float x = 0, y = (mmd.h + 3) / 2 /* between the bars */, out = turn * 0.4f, held = turn * -0.2f, r = COG_R(SUN_TEETH + PLANET_TEETH) * TRAIN_K;
+    const float in = held - (out - held) * RING_TEETH / SUN_TEETH, spin = held + (out - held) * RING_TEETH / PLANET_TEETH + 180.0f / PLANET_TEETH;
+    for (int i = 0; i < 4; i++) turned_part(CLOCK_SUN, x, y, in + 90 * (float)i);
+    for (int i = 0; i < 4; i++) {
+        float at = (held + 90 * (float)i) * PI / 180;
+        turned_part(CLOCK_PLANET, x + r * cosf(at), y + r * sinf(at), spin);
+    }
+    for (int i = 0; i < 4; i++) turned_part(CLOCK_RING, x, y, out + 90 * (float)i);
 }
