@@ -115,6 +115,8 @@ static const char *const onoff_names[] = {"off", "on"};
 static const char *const minimap_bg_names[] = {"off", "on", "shadow"}; /* "on": the parchment (as when it was on / off) */
 static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
+static const char *const title_demo_names[] = {"both", "movie", "snes"};
+static const char *const title_demo_labels[] = {"Both", "Movie", "SNES"};
 static const char *const ui_style_names[] = {"modern", "ds"};
 static const char *const ui_style_labels[] = {"Modern", "DS"};
 static const char *const ui_element_names[] = {"icons", "kanji"};
@@ -212,6 +214,8 @@ static Setting settings[SET_COUNT] = {
     /* At power-on, the "Licensed by Nintendo" and Square Enix logos left out, and the intro movie (patches.c). */
     [SET_SKIP_LOGOS] = {"skiplogos", "Skip intro logos", 2, 0, onoff_names, onoff_labels},
     [SET_SKIP_MOVIE] = {"skipintro", "Skip intro movie", 2, 0, onoff_names, onoff_labels},
+    /* What the title plays left alone: the intro movie, the SNES version's demo (attract.c), or one and then the other. */
+    [SET_TITLE_DEMO] = {"titledemo", "Title demo", 3, TITLE_DEMO_BOTH, title_demo_names, title_demo_labels},
     /* The resume point (resume.c): Off writes none and asks nothing at the start; one already written stays. */
     [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
     /* The game shown in Discord with the area, era and party (discord_presence.c). */

@@ -46,7 +46,7 @@ void rt_ct_title_idle(CPU *cpu) {
  * (main 0x0204c668, which returns the next state: 3, the title), 3 the title. Power-on enters at 0. Each scene's
  * result, its first byte the next state, is read by ov007 0x02121704 (r0 the scene's result bytes) after it ends.
  * Skip intro logos turns the save check's next state 1 into 2; Skip intro movie leaves out the first intro of each
- * entry, returning 3 at once (the title idling into the intro still plays it). */
+ * entry, returning 3 at once. The title idling into the intro plays what Title demo says: it, the attract mode, or each in turn. */
 static int movie_last; /* the movie was what the title played last: next time the attract mode */
 static int intro_first; /* the front end's first intro is still to come */
 static int check_result; /* the front end entered at the save check, whose result is the next one read */
@@ -65,11 +65,11 @@ void rt_ct_scene_result(CPU *cpu) {
 }
 
 void rt_ct_intro(CPU *cpu) {
-    int first = intro_first, menu;
+    int first = intro_first, menu, demo = display_setting_get(SET_TITLE_DEMO);
     intro_first = 0;
     if (attract_back(&menu)) R[0] = 3, mm_title_menu(menu);
     else if (first && display_setting_get(SET_SKIP_MOVIE) && !attract_asked()) R[0] = 3;
-    else if (!first && movie_last) attract_ask(), movie_last = 0;
+    else if (!first && (demo == TITLE_DEMO_SNES || (demo == TITLE_DEMO_BOTH && movie_last))) attract_ask(), movie_last = 0;
     if (attract_asked()) mm_black(), R[0] = 7; /* out of the front end */
     else if (R[0] != 3) movie_last = 1, mm_black(), rt_call_wrapped(cpu, "main", GAME_ADDR(0x0204c668u, 0x0204c698u));
 }

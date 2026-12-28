@@ -836,7 +836,23 @@ original bytes, and caches the result per region until the region is written.
     (main 0x0204c668, JP 0x0204c698, returning the next state, 3), 3 the title; power-on enters at 0. A scene's
     result (first byte: the next state) is read by ov007 0x02121704. Skip intro logos turns the save check's 1
     into 2; Skip intro movie returns 3 from the front end's first intro without playing it. The title idling
-    into the intro still plays it.
+    into the intro plays what Title demo says.
+  - Title demo (Both, Movie, SNES; `attract.c`): the SNES version's attract mode, whose rooms, scripts and special
+    events are still in the DS game's files, though the DS game never goes there. Y on the title's menu plays it too.
+    - Way in: the front end ends with state 7 and choice 0, as for a New Game, then `rt_ct_scene_next` writes the
+      hub's location (0x1B1), its step (`$7F0062`), the demo's flag (`$7F0057` bit 2) and the party's 800 HP and 80
+      MP. The hub's script plays each scene and comes back; `attract_step` gives it its step again. Way out: the end
+      of its last step, or any button, powers the game on again up to the title. Saves, states, the resume state,
+      achievements and Discord do nothing meanwhile.
+    - Special events (main 0x0202eda4, the number at `*0x0207b520 + 0x384`): 0x61, a staff credit card, is not in the
+      DS program: its lines are read from `PS_BIN/SpecialEvent.bin` (the SNES bank whole, address = offset + 0x2A00)
+      and drawn by the runtime. 0x60, the bike race, and 0x63, the Black Omen, are the game's own scenes. They
+      stopped at two routines of the SNES's jagged black wipe (0x424D, 0x67D4), missing from the DS's table: they
+      are left out, wipe and all. The race's laps, points and distance are hidden.
+    - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
+      that. It is chosen as the battle's own window would (`rt_ct_command_open`).
+    - What the wide view needs there is done while the demo runs only: no fill before a room is loaded, Zeal without
+      its window 0, the Black Omen as the story's.
 - **Fast forward**: holding Left Shift or the gamepad's right trigger (autokey `FF`) runs emulated time at 2x the
   host clock (`rt_set_speed`; the game thread rebases `sched_now` when it sees the change). Everything on emulated
   time speeds up; the window keeps presenting at its own rate. The sound driver's frames halve in host time and
