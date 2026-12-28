@@ -1,6 +1,7 @@
 /* The modern menus' game side: the way in, the wait, and what the pages ask of the game (modern_menu.h). */
 #include "modern_menu.h"
 
+#include "attract.h"
 #include "display.h"
 #include "dispatch.h"
 #include "mm_data.h"
@@ -228,7 +229,7 @@ void mm_vblank(void) {
 
 int mm_covers(void) { return sysmenu_is_open() && (mm_is_open() || mm_modern()); }
 static int held_black(void) { return !mm_is_open() && SDL_GetAtomicInt(&holding) == HOLD_BLACK; }
-int mm_shown(void) { return mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
+int mm_shown(void) { return attract_shown() || mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
 int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
 
 int mm_request(MmReq r) {
@@ -285,7 +286,8 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     uint64_t t = SDL_GetPerformanceCounter();
     const MmData *d = mm_data();
     if (!mm_ready() || !mmd_begin(ren, area, d->design)) return;
-    if (held_black() && mm_shown() && !mm_covers()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    if (attract_shown()) attract_draw();
+    else if (held_black() && mm_shown() && !mm_covers()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else if (mm_shown()) mm_pages_draw(d);
     else mm_settings_question(); /* Quick load's, over the game */
     mmd_end();

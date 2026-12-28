@@ -41,6 +41,7 @@ ov007 02121704 rt_ct_scene_result wrap
 # the attract mode's start, and the events its scripts ask for that the DS game lacks (runtime/attract.c).
 main 0202fc30 rt_ct_scene_next wrap jp=0202fc3c
 main 0202eda4 rt_ct_special_event wrap jp=0202edb0
+ov002 02105370 rt_ct_map_if_byte wrap jp=02105390
 
 # The way into the game's menus (it loads overlays 12 and 18 and runs their scene): the modern menus instead
 # (runtime/modern_menu.c).

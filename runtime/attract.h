@@ -2,13 +2,24 @@
  * the DS game never goes there. */
 #pragma once
 
+#include <stddef.h>
+#include <stdint.h>
+
 void attract_ask(void);     /* any thread: the front end leaves for the demo in place of its next movie */
 int attract_asked(void);    /* game thread, for the front end: taken once */
 int attract_running(void);  /* any thread: from its start until the title is back */
 void attract_leave(void);   /* any thread: ends it, back to the title */
 int attract_back(int *menu); /* game thread, for the front end: it comes back from the demo; menu: a button ended it */
 void attract_frame(void);   /* game thread, each VBlank */
+int attract_shown(void);    /* host thread: it draws the window itself (a credit card) */
+void attract_draw(void);    /* host thread, between mmd_begin and mmd_end */
 
 /* attract_data.c */
 int attract_step(int left, int step); /* the step the hub plays as it comes up: left, the one it named as it was left
                                        * (0 the first time), step what its flag byte holds now; -1: the demo is over */
+
+/* A line of a staff credit card, in the SNES's 256 x 224 picture. */
+typedef struct AttractLine { int x, y, small; char text[33]; } AttractLine;
+enum { ATTRACT_LINES = 8 };
+/* Card 0 to 4 from PS_BIN/SpecialEvent.bin: how many lines, 0 if the file does not hold it. */
+int attract_card(const uint8_t *file, size_t size, int card, AttractLine out[ATTRACT_LINES]);
