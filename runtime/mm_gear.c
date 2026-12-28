@@ -250,14 +250,14 @@ static void bag_done(int ok) {
     }
 }
 
-static void bag_tabs(void) {
+void ui_tabs(int touch, int n, int on) {
     static const uint8_t icon[] = {MM_ICON_BAG, MM_ICON_WEAPON, MM_ICON_HELM, MM_ICON_ARMOR, MM_ICON_RING, MM_ICON_KEY};
     float x = mmd.w - mmd.ox - (mmd.std ? 16 : 20) - 16;
     ui_lr(x, 0);
-    for (int i = TABS - 1; i >= 0; i--) {
+    for (int i = n - 1; i >= 0; i--) {
         x -= 23;
-        ui_touch(TAB + i, x, 0, 23, TOP_H);
-        if (i == tab) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
+        ui_touch(touch + i, x, 0, 23, TOP_H);
+        if (i == on) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
         else mmd_tint(MM_WHITE, 0.45f);
         mmd_art_at(MM_ICON + icon[i], 0, x + 11, 13);
         mmd_tint(MM_WHITE, 1);
@@ -265,16 +265,20 @@ static void bag_tabs(void) {
     ui_lr(x - 20, 1);
 }
 
-/* Who can wear the piece, and what it would do to its first stat. */
-static void bearers(int item, float x, float y, float w) {
-    int kind = MM_KIND(item), bonus[MM_STATS], s = kind == MM_WEAPON ? MM_ATTACK : kind < MM_ACCESSORY ? MM_DEFENSE : -1, two = has_effect(item);
-    float pad = mmd.std ? 4 : 7, h = 38 + 26 * (float)D->members + 2, ty = y + (two ? 8 : 15);
-    if (s < 0 && mmr_bonus(item, bonus)) while (!bonus[++s]) {}
-    mmd_panel(x, y, w, h);
+void ui_piece(int item, float x, float y, float w) {
+    int two = MM_KIND(item) <= MM_ACCESSORY && has_effect(item);
+    float pad = mmd.std ? 4 : 7, ty = y + (two ? 8 : 15), nx = x + pad + (MM_KIND(item) <= MM_ACCESSORY ? 21 : 3);
     ui_item_icon(item, -1, x + pad + 8, ty + 5);
     float pw = mmr_power(item) >= 0 ? power(item, x + w - pad, ty) + 4 : 0;
-    mmd_text(mm_item_name(item), x + pad + 21, ty, w - 2 * pad - 21 - pw, MM_WHITE);
+    mmd_text(mm_item_name(item), nx, ty, x + w - pad - pw - nx, MM_WHITE);
     if (two) effects(item, x + pad, ty + 13, w - 2 * pad, mml.dim, 1);
+}
+void ui_bearers(int item, float x, float y, float w) {
+    int kind = MM_KIND(item), bonus[MM_STATS], s = kind == MM_WEAPON ? MM_ATTACK : kind < MM_ACCESSORY ? MM_DEFENSE : -1;
+    float pad = mmd.std ? 4 : 7;
+    if (s < 0 && mmr_bonus(item, bonus)) while (!bonus[++s]) {}
+    mmd_panel(x, y, w, 38 + 26 * (float)D->members + 2);
+    ui_piece(item, x, y, w);
     y += 39;
     for (int i = 0; i < 9; i++) {
         int c = D->place[i], then[MM_STATS];
@@ -298,7 +302,7 @@ static void bag_draw(void) {
     int std = mmd.std;
     float t = ui_separator(ui_top(title_text(MM_INVENTORY)));
     if (!std) mmd_text(T(T_TABS + tab), t, 8, 0, MM_WHITE);
-    bag_tabs();
+    ui_tabs(TAB, TABS, tab);
     mmd_page(1);
     MmUse u = {0};
     int item = owned ? own[at].item : 0, usable = item && mmr_item_use(D, item, &u), kind = tab_kind[tab];
@@ -335,7 +339,7 @@ static void bag_draw(void) {
             ui_touch(PLACE + i, px, ty, pw, 84);
             ui_target(c, px, ty, pw, 0, on, on && usable ? &u : NULL, 0);
         }
-    } else if (item && kind <= MM_ACCESSORY) bearers(item, px, y, pw);
+    } else if (item && kind <= MM_ACCESSORY) ui_bearers(item, px, y, pw);
     if (owned) mmd_cursor(hand_x - 13, hand_y);
     float r = ui_foot_key("B", T(T_BACK), ui_foot(), 0);
     r = ui_foot_key("A", T(T_ACCEPT), r, !usable);

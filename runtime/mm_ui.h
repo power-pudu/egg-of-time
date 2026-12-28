@@ -16,14 +16,14 @@ typedef struct Page {
     uint32_t (*touch)(int id, float at); /* a tap on what it gave to ui_touch: its cursor goes there; the keys that then act */
     void (*drag)(int rows);              /* its list under a finger, down by so many rows */
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
 /* menu.msg's strings */
 enum {
-    T_LV = 0, T_HP = 1, T_MP = 2, T_TIME = 5, T_G = 6, T_BACK = 10, T_MAIN_MENU = 30, T_EXP = 55, T_NEXT = 56, T_TABS = 61, T_SORT = 67, T_NONE = 69,
-    T_TECH_KINDS = 79, T_MP_COST = 82, T_TP_NEEDED = 83, T_ACCEPT = 103, T_EQUIPPED = 131, T_NO_PARTY = 149, T_NO_SAVE = 151, T_SELECT_MEMBERS = 168,
+    T_LV = 0, T_HP = 1, T_MP = 2, T_TIME = 5, T_G = 6, T_BACK = 10, T_MAIN_MENU = 30, T_EXP = 55, T_NEXT = 56, T_TABS = 61, T_SORT = 67, T_STOCK = 68, T_NONE = 69,
+    T_IN_USE = 75, T_TECH_KINDS = 79, T_MP_COST = 82, T_TP_NEEDED = 83, T_ACCEPT = 103, T_BUY = 118 /* Sell, Equip */, T_FUNDS = 121, T_PRICE = 122, T_NOTHING = 123 /* + the tab; + 4 to sell */, T_EQUIPPED = 131, T_NO_PARTY = 149, T_NO_SAVE = 151, T_SELECT_MEMBERS = 168,
 };
 #define HP_COLOR 0x3fd0a8
 #define MP_COLOR 0x69a8ff
@@ -68,6 +68,9 @@ void ui_tall(int c, float x, float y, float w, float art_h, int from_foot); /* p
 void ui_exp(int c, float x, float y, float w);
 void ui_reserve(int c, float x, float y, float w);
 void ui_item_icon(int item, int c, float cx, float cy); /* c: whose weapon, -1 its first bearer's */
+void ui_piece(int item, float x, float y, float w); /* its name, power and effects, 38 tall */
+void ui_bearers(int item, float x, float y, float w); /* that, and who can wear it: what it would do to its first stat */
+void ui_tabs(int touch, int n, int on); /* the bar above's right end: L, the first n kinds of the Inventory, R; touch: + which */
 /* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
 

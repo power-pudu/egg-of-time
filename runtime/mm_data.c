@@ -27,6 +27,9 @@
 #define NAMES GAME_ADDR(0x02073150u, 0x02073170u)     /* 16 bytes each: the names the player gave */
 #define FORCED GAME_ADDR(0x0207321du, 0x0207323du)
 #define ITEM_BASE GAME_ADDR(0x0205fb2cu, 0x0205fb4cu) /* u16 by kind: its first item's string */
+#define SHOP (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x20)
+#define SHOP_RATE (rt_r32(rt_r32(GAME_ADDR(0x020708d4u, 0x020708f4u))) + 0x1cd) /* u16, 0 the usual prices */
+#define SHOP_TABLE GAME_ADDR(0x35f84u, 0x35fe4u) /* in overlay 12: 20 items a shop, u16 each */
 #define NAME_CODE GAME_ADDR(0x177u, 0x5e6u)           /* + k: name k in a text */
 #define CODE_BREAK GAME_ADDR(0x11u, 0x0au)
 #define CODE_NONE GAME_ADDR(0x3eu, 0x63u) /* the item names' icon */
@@ -130,6 +133,22 @@ void mm_refresh(void) {
     SDL_SetAtomicInt(&ready, 1);
 }
 
+/* The shop the game goes into. Its table is read from the ROM's file: the game loads overlay 12 only for its own menus. */
+static void read_shop(MmData *d) {
+    enum { SHOPS = 28 };
+    static uint8_t table[SHOPS * MM_STOCK * 2];
+    static int have;
+    if (!have) {
+        uint32_t size = 0;
+        uint8_t *code = gfx_overlay(12, &size);
+        if (code && size >= SHOP_TABLE + sizeof table) memcpy(table, code + SHOP_TABLE, sizeof table), have = 1;
+        SDL_free(code);
+    }
+    uint32_t shop = rt_r8(SHOP), rate = rt_r8(SHOP_RATE) | (uint32_t)rt_r8(SHOP_RATE + 1) << 8;
+    for (uint32_t i = 0; shop < SHOPS && i < MM_STOCK; i++) d->stock[i] = (uint16_t)gfx_le16(table + 2 * (shop * MM_STOCK + i));
+    d->rate = rate ? (int)rate : 256;
+}
+
 const MmData *mm_snapshot(CPU *cpu) {
     prepare();
     static MmData d;
@@ -160,6 +179,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     d.number = mm_front.number, d.mode = mm_front.mode, d.level = mm_front.level, d.again = mm_front.again, d.forced = !rt_r8(FORCED);
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
     for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
+    if (d.number == MM_SHOP) read_shop(&d);
     read_config(&d);
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);

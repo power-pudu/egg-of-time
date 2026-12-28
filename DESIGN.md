@@ -1378,11 +1378,11 @@ original bytes, and caches the result per region until the region is written.
 ### Modern menus
 
 With UI Style at Modern (`uistyle`, the default) the boot logos, the title with its pages, the field menu, the Bestiary,
-the save page and System Settings are the runtime's own. Shops, name entry and the age selector stay the game's.
+the save page, the shops and System Settings are the runtime's own. Name entry and the age selector stay the game's.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
-  says which menu; from 0xb on (name entry, shops, ages), or with UI Style at DS, the original runs. Else neither
+  says which menu; for name entry (0xb) and the ages (0xd), or with UI Style at DS, the original runs. Else neither
   overlay is loaded and the game thread only waits for VBlank, so the DS menu costs nothing and no DS line is drawn.
 - **The front end.** Main `0x0202514c` runs the front end's scenes; `rt_ct_scene_run` wraps it. For overlay 7's logos,
   title and New Game settings, told by the scene's table, the page runs instead: the DS scene is made and destroyed but
@@ -1410,6 +1410,10 @@ the save page and System Settings are the runtime's own. Shops, name entry and t
 - **States.** A state saved in a menu is one saved as the game goes into it (`poll_pc` is the door, or the scene's run): loading it opens the
   menu again, everything done so far kept.
 - **Rules.** `mm_rules.c` has the lists, the sorting and who can wear or use what, read from the game's tables.
+- **Shops** (menu 0xc). The shop's number is the byte at `[0x020708dc] + 0x20`; what it sells is overlay 12's table at
+  `0x02157664` (28 shops of 20 items), read from the ROM's file. A price is the item's, times the 256ths at
+  `[[0x020708d4]] + 0x1cd` (0: as it is); selling gives half of the item's. At most 99 of an item, those worn counted.
+  Equip opens the Equipment page, which goes back to the shop.
 - **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
   ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
   out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
@@ -1420,7 +1424,7 @@ the save page and System Settings are the runtime's own. Shops, name entry and t
   size): the wheel in its middle drives the two cogs behind the dial, all with teeth of one size. The wheels turn, the hands step a minute a second.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
-- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
+- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
   Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam

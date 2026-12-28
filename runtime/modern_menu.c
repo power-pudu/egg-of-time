@@ -22,7 +22,7 @@
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
 #define SOUND_FRAME GAME_ADDR(0x02043770u, 0x020437a0u) /* what the game's loops call each frame: it sends the sounds asked for */
-#define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; from 0xb: name entry, shops, ages */
+#define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; 0xb: name entry, MM_SHOP, 0xd: ages */
 
 static SDL_AtomicInt is_open, sound_asked; /* is_open: how many were opened, 0 while none is; sound_asked: 1 + a sound */
 static int opened;
@@ -136,7 +136,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
-    if (number >= MM_LOAD) SDL_SetAtomicInt(&holding, HOLD_PAGE);
+    if (number >= MM_LOAD && number != MM_SHOP) SDL_SetAtomicInt(&holding, HOLD_PAGE);
     SDL_SetAtomicInt(&is_open, 0);
     put_back(cpu, entry);
     return r;
@@ -145,7 +145,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
 RT_API void rt_ct_menu_door(CPU *cpu);
 void rt_ct_menu_door(CPU *cpu) {
     int number = (int)rt_r8(MENU_NUMBER);
-    if (cpu->resume_pc || !mm_modern() || number >= MM_DOORS) { /* resume_pc: loaded from a state saved in the DS menu */
+    if (cpu->resume_pc || !mm_modern() || (number >= MM_DOORS && number != MM_SHOP)) { /* resume_pc: loaded from a state saved in the DS menu */
         rt_call_wrapped(cpu, "main", DOOR);
         return;
     }

@@ -107,7 +107,7 @@ static int keys_with(int action, int key) {
 
 /* ---- the rows ---- */
 
-static int game_there(void) { return mm_is_open() ? D->number < MM_LOAD : ss_in_play(); }
+static int game_there(void) { return mm_is_open() ? D->number < MM_LOAD || D->number == MM_SHOP : ss_in_play(); }
 static int listed(int c) { return c == CAT_GAME ? game_there() : present >> c & 1; }
 
 static void gather(void) {

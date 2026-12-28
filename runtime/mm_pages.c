@@ -469,14 +469,14 @@ static const Page main_page = {NULL, main_key, main_draw, NULL, main_touch, NULL
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
-    [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page,
+    [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page, [MM_SHOP] = &shop_page,
 };
 
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
-/* To page p, or out (-1): back to the main menu or the title from a page it opened, else to the game. */
+/* To page p, or out (-1): back to the main menu, the title or the shop from a page it opened, else to the game. */
 void ui_go(int p) {
     if (page == MM_SETTINGS && p != page) sysmenu_close();
-    int home = D->number == MM_MAIN || D->number == MM_TITLE, back = p < 0 && home && page != D->number;
+    int home = D->number == MM_MAIN || D->number == MM_TITLE || D->number == MM_SHOP, back = p < 0 && home && page != D->number;
     if (p < 0 && !back) {
         ui_close(0, 0);
         return;

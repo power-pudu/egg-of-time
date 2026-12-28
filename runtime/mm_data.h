@@ -8,7 +8,7 @@
 #include "recomp.h"
 
 enum MmStat { MM_ATTACK, MM_DEFENSE, MM_MDEFENSE, MM_STRENGTH, MM_MAGIC, MM_STAMINA, MM_SPEED, MM_ACCURACY, MM_EVASION, MM_STATS };
-enum { MM_CHARACTERS = 7, MM_BAG = 347, MM_NOBODY = 0x80 };
+enum { MM_CHARACTERS = 7, MM_BAG = 347, MM_NOBODY = 0x80, MM_STOCK = 20, MM_MOST_GOLD = 9999999 };
 /* An item's id: its kind in the high nibble. A member's gear: by kind. */
 enum { MM_WEAPON, MM_ARMOR, MM_HELM, MM_ACCESSORY, MM_CONSUMABLE, MM_KEY_ITEM, MM_KINDS };
 #define MM_KIND(item) ((item) >> 12)
@@ -35,6 +35,8 @@ typedef struct MmData {
     uint8_t techs[40], config[16], seen[38]; /* seen: a bit a monster, those met */
     MmCardFile file[3]; /* as mm_game.c last read them */
     int last_file;
+    uint16_t stock[MM_STOCK]; /* what the shop sells, a 0 after the last */
+    int rate;                 /* its prices, in 256ths */
     int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu */
 } MmData;
 

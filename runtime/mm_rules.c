@@ -44,6 +44,28 @@ int mmr_bonus(int item, int stat[MM_STATS]) {
     return n;
 }
 
+/* After overlay 12's 0x0212c1e0 (prices), 0x0212c27c (how many) and 0x0212c49c (what is not sold). */
+static uint32_t trade_of(int item) { return MM_KIND(item) == MM_CONSUMABLE ? 0x02060110 + 6 * (uint32_t)(item & 0xfff) : wear_of(item); }
+int mmr_sellable(int item) { return MM_KIND(item) != MM_ACCESSORY && MM_KIND(item) <= MM_CONSUMABLE && !(t8(trade_of(item)) & 4); }
+int mmr_cost(const MmData *d, int item, int sell) {
+    int price = t8(trade_of(item) + 2) | t8(trade_of(item) + 3) << 8;
+    if (sell) return price / 2;
+    int64_t v = (int64_t)price * d->rate;
+    return v >> 24 ? 65000 : (int)((v + 255) / 256);
+}
+int mmr_worn(const MmData *d, int item) {
+    int n = 0;
+    for (int i = 0; i < 9 && MM_KIND(item) <= MM_ACCESSORY; i++) n += d->place[i] >= 0 && d->ch[d->place[i]].gear[MM_KIND(item)] == item;
+    return n;
+}
+int mmr_most(const MmData *d, int item, int sell) {
+    int count = 0, cost = mmr_cost(d, item, sell);
+    for (int i = 0; i < MM_BAG; i++) if (d->bag[i].item == item) count = d->bag[i].count;
+    int n = sell ? count : 99 - count - mmr_worn(d, item);
+    if (cost) n = SDL_min(n, (sell ? MM_MOST_GOLD - d->gold : d->gold) / cost);
+    return SDL_max(n, 0);
+}
+
 int mmr_wearable(const MmData *d, int c, int kind, uint16_t *items, int max) {
     int n = 0;
     if (kind == MM_WEAPON && c == 5) return 0; /* Ayla: her fists */

@@ -10,7 +10,8 @@
 
 /* The DS menu's page numbers (the byte at 0x0207321c). */
 enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_LOAD /* the title's files */, MM_DOORS,
-       /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW, MM_PAGES };
+       /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW,
+       MM_SHOP /* the game's number again */, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
@@ -24,7 +25,9 @@ typedef enum {
     MM_REQ_SWAP,     /* a, b: places */
     MM_REQ_FILES,    /* read the card's files */
     MM_REQ_SAVE,     /* a: file */
-    MM_REQ_LOAD      /* a: file */
+    MM_REQ_LOAD,     /* a: file */
+    MM_REQ_BUY,      /* a: item, b: how many */
+    MM_REQ_SELL      /* a: item, b: how many */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
@@ -43,7 +46,7 @@ uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
-enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4 };
+enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0x55 };
 void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the whole window */
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */

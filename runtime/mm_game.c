@@ -11,6 +11,8 @@
 #define STATE GAME_ADDR(0x02072088u, 0x020720a8u)
 #define ADD_ITEM GAME_ADDR(0x0202c278u, 0x0202c274u)
 #define TAKE_ITEM GAME_ADDR(0x0202c3bcu, 0x0202c3b8u)
+#define SPEND GAME_ADDR(0x0202c898u, 0x0202c894u)
+#define EARN GAME_ADDR(0x0202c874u, 0x0202c870u)
 #define SORT_ITEMS GAME_ADDR(0x0202c454u, 0x0202c450u)
 #define PREVIEW GAME_ADDR(0x0202b5e8u, 0x0202b5e4u)
 #define ADD_HP GAME_ADDR(0x0202b384u, 0x0202b380u)
@@ -44,6 +46,16 @@ static int equip(CPU *cpu, int c, int kind, int item) {
     rt_call_game(cpu, set[RT_JAPAN ? 1 : 0][kind], STATE, (uint32_t)c, (uint32_t)item);
     call4(cpu, TAKE_ITEM, STATE, (uint32_t)item, 1, 0);
     if (old & 0xfff) call4(cpu, ADD_ITEM, STATE, old, 1, 0);
+    return 1;
+}
+
+/* Overlay 12's 0x0212ad80 and 0x0212ae00. */
+static int trade(CPU *cpu, const MmData *d, int item, int n, int sell) {
+    int there = sell && mmr_sellable(item);
+    for (int i = 0; !sell && i < MM_STOCK && d->stock[i]; i++) there |= d->stock[i] == item;
+    if (d->number != MM_SHOP || !there || n < 1 || n > mmr_most(d, item, sell)) return 0;
+    rt_call_game(cpu, sell ? EARN : SPEND, STATE, (uint32_t)(n * mmr_cost(d, item, sell)), 0);
+    call4(cpu, sell ? TAKE_ITEM : ADD_ITEM, STATE, (uint32_t)item, (uint32_t)n, 0);
     return 1;
 }
 
@@ -218,6 +230,7 @@ int mm_act(CPU *cpu, const MmReq *r) {
     case MM_REQ_FILES: return read_files(cpu);
     case MM_REQ_SAVE: return r->a >= 0 && r->a < 3 && (d->can_save || d->number == MM_SAVE) ? save(cpu, r->a) : -43;
     case MM_REQ_LOAD: return d->number == MM_LOAD && r->a >= 0 && r->a < 3 ? load(cpu, r->a) : -28;
+    case MM_REQ_BUY: case MM_REQ_SELL: return trade(cpu, d, r->a, r->b, r->kind == MM_REQ_SELL);
     case MM_REQ_SWAP:
         if (d->place[r->a] < 0 || d->place[r->b] < 0 || d->fixed[r->a] || d->fixed[r->b]) return 0;
         rt_call_game(cpu, SET_PLACE, STATE, (uint32_t)r->a, (uint32_t)d->place[r->b]);

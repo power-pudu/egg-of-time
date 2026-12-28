@@ -166,6 +166,7 @@ set(RUNTIME_SOURCES
     runtime/mm_draw.c
     runtime/mm_game.c
     runtime/mm_gear.c
+    runtime/mm_shop.c
     runtime/mm_party.c
     runtime/mm_save.c
     runtime/mm_title.c

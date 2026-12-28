@@ -7,6 +7,11 @@
 int mmr_can_wear(int c, int item);
 int mmr_power(int item);                        /* a weapon's attack, a helm's or armor's defense; -1 the others */
 int mmr_bonus(int item, int stat[MM_STATS]);    /* the stats it raises, how many */
+/* The shop's: a price, for one; how many at most can be bought (for the gold there is, 99 with those worn) or sold. */
+int mmr_sellable(int item);
+int mmr_cost(const MmData *d, int item, int sell);
+int mmr_worn(const MmData *d, int item); /* by how many members */
+int mmr_most(const MmData *d, int item, int sell);
 int mmr_wearable(const MmData *d, int c, int kind, uint16_t *items, int max); /* in the bag, in the game's order; how many */
 void mmr_preview(const MmData *d, int c, int item, int stat[MM_STATS]);       /* the stats with it worn (as they are: -1) */
 
