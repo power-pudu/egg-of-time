@@ -1003,7 +1003,7 @@ static const Text texts[] = {
     {"Tools", "Outils", "ツール", "Werkzeuge", "Strumenti", "Herramientas", "도구", "工具", "工具"},
     /* ... and their title */
     {"Press any button", "Appuyez sur une touche", "ボタンを 押してください", "Beliebige Taste drücken", "Premi un tasto qualsiasi", "Pulsa cualquier botón", "아무 버튼이나 누르세요", "按任意键", "按任意鍵"},
-    {"Attract mode", "Démo", "デモ", "Demo", "Demo", "Demo", "데모", "演示", "演示"},
+    {"Play Demo", "Voir la démo", "デモを 見る", "Demo ansehen", "Avvia demo", "Ver demo", "데모 재생", "播放演示", "播放演示"},
     {"Begin", "Commencer", "はじめる", "Beginnen", "Inizia", "Empezar", "시작", "开始", "開始"},
     {"Start a new adventure.", "Commencer une nouvelle aventure.", "新しい 冒険を 始めます。", "Ein neues Abenteuer beginnen.", "Inizia una nuova avventura.", "Empieza una nueva aventura.", "새로운 모험을 시작합니다.", "开始新的冒险。", "開始新的冒險。"},
     {"Continue from a saved file.", "Reprendre une partie sauvegardée.", "セーブデータから 続けます。", "Von einem Spielstand fortfahren.", "Continua da un salvataggio.", "Continúa desde una partida guardada.", "저장한 파일에서 이어서 합니다.", "从存档继续。", "從存檔繼續。"},
