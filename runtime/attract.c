@@ -12,6 +12,7 @@
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u)
 #define FLAGS rt_r32(GAME_ADDR(0x0207b50cu, 0x0207b52cu)) /* the event flags, the SNES's $7F0000 */
 #define STATS GAME_ADDR(0x0207291cu, 0x0207293cu)         /* the characters', 0x60 bytes each */
+#define SCREEN_STATE GAME_ADDR(0x020708d4u, 0x020708f4u)  /* a pointer: the field's fades at +0x3c on */
 #define SCENE_KIND GAME_ADDR(0x020708ecu, 0x0207090cu)   /* what runs next: 1 the field */
 #define EVENT_NUMBER GAME_ADDR(0x0207b450u, 0x0207b470u)  /* the special event a script asks for */
 #define SCENE_NEXT GAME_ADDR(0x0202fc30u, 0x0202fc3cu)
@@ -82,7 +83,12 @@ void attract_frame(void) {
     if (SDL_GetAtomicInt(&state) != RUNNING) return;
     int now = rt_r16(LOCATION);
     if (now == was) return;
-    if (was == HUB) left = rt_r8(FLAGS + STEP);
+    if (was == HUB) {
+        left = rt_r8(FLAGS + STEP);
+        /* Commands 0xDE and 0xDF (to rooms 0xA5, 0xE6 and 0x87) ask the next room to light itself, which none of these
+         * does here: they stayed black. Without that flag the game lights them, as after 0xE0. */
+        rt_w8(rt_r32(SCREEN_STATE) + 0x42, 0);
+    }
     was = now;
     int step = now == HUB ? attract_step(left, rt_r8(FLAGS + STEP)) : now ? 0 : -1;
     rt_log("attract: room %03x, step %02x", (unsigned)now, rt_r8(FLAGS + STEP));

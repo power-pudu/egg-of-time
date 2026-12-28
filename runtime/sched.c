@@ -124,12 +124,14 @@ static void video_line_start(uint64_t abs_line) {
         rt_frame_count++;
         crash_test("game");
         video_end_frame();
-        cheevos_frame();
-        sp_frame();
-        dp_frame();
+        if (!attract_running()) { /* the demo is not the player's game: nothing it does counts */
+            cheevos_frame();
+            sp_frame();
+            dp_frame();
+            la_frame();
+            cheats_frame();
+        }
         st_frame();
-        la_frame();
-        cheats_frame();
         mm_vblank();
         attract_frame();
         battle_list_vblank();

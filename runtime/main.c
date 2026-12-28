@@ -281,6 +281,13 @@ static int SDLCALL game_thread(void *arg) {
 
 /* ---- input ---- */
 
+/* System Settings, anywhere; in the attract mode, once it is over and the title is back. */
+static int settings_after;
+static void settings_key(void) {
+    if (attract_running()) attract_leave(), settings_after = 1;
+    else sysmenu_f1();
+}
+
 /* EGG_AUTOKEYS="<ms>:<KEY>:<ms>,...": press keys at fixed times after start (automated tests).
  * KEY TOUCH taps the bottom screen at EGG_TOUCH_POS="x,y" (default: the centre), or with the main screen shown
  * alone in single screen mode that point of the main screen (as a finger would); SAVESTATE / LOADSTATE
@@ -659,7 +666,7 @@ int main(int argc, char **argv) {
             } else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && display_key(e.key.scancode)) {
                 continue;
             } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F1 && !e.key.repeat) {
-                sysmenu_f1(); /* System Settings, anywhere */
+                settings_key(); /* System Settings, anywhere */
             } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F5 && !e.key.repeat) {
                 rt_state_request = RT_STATE_SAVE;
             } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F7 && !e.key.repeat) {
@@ -676,7 +683,7 @@ int main(int argc, char **argv) {
         uint32_t pad_act = vpad_actions(); /* the virtual pad's extra buttons: as F5, F7, F1, fast forward */
         if (pad_act & ~pad_prev & VPAD_SAVE) rt_state_request = RT_STATE_SAVE;
         if (pad_act & ~pad_prev & VPAD_LOAD) sysmenu_ask_load(); /* asked first, Yes or No (a thumb may land on it) */
-        if (pad_act & ~pad_prev & VPAD_MENU) sysmenu_f1();
+        if (pad_act & ~pad_prev & VPAD_MENU) settings_key();
         pad_prev = pad_act;
         if (autok & ~auto_prev & AUTO_SAVE) rt_state_request = RT_STATE_SAVE;
         if (autok & ~auto_prev & AUTO_LOAD) {
@@ -684,7 +691,7 @@ int main(int argc, char **argv) {
             rt_state_request = RT_STATE_LOAD;
         }
         if (autok & ~auto_prev & AUTO_REBOOT) rt_state_request = RT_STATE_REBOOT;
-        if (autok & ~auto_prev & AUTO_MENU) sysmenu_f1();
+        if (autok & ~auto_prev & AUTO_MENU) settings_key();
         if (autok & ~auto_prev & AUTO_LAYOUT) display_key(SDL_SCANCODE_F2);
         if (autok & ~auto_prev & AUTO_SWAP) display_key(SDL_SCANCODE_F3);
         if (autok & ~auto_prev & AUTO_FILTER) display_key(SDL_SCANCODE_F4);
@@ -958,6 +965,7 @@ int main(int argc, char **argv) {
             static int demo, finger;
             int press = down || auto_on, runs = attract_running();
             if (runs && demo && ((in_keys & ~kept) || (press && !finger))) attract_leave();
+            if (!runs && settings_after && (mm_is_open() || !mm_modern())) settings_after = 0, sysmenu_f1();
             demo = runs, finger = press;
             if (runs) kept = in_keys, rt_touch_down = 0;
             else kept &= in_keys;
@@ -972,7 +980,7 @@ int main(int argc, char **argv) {
         rt_keys = sysmenu_input(mm_input(tmenu_keys(in_keys)));
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger), and through a
          * battle with Auto Battle on (auto_battle.c). */
-        int ff = controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF) || auto_battle_frame();
+        int ff = !attract_running() && (controls_held(pad, CTL_FAST_FORWARD) || (autok & AUTO_FF) || (pad_act & VPAD_FF) || auto_battle_frame());
         rt_set_speed(ff ? 2 : 1);
 
         int cam_dx, cam_dy, cam_cut;

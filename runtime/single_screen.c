@@ -138,6 +138,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "attract.h"
 #include "discord_presence.h"
 #include "dispatch.h"
 #include "display.h"
@@ -2741,7 +2742,7 @@ int ss_play_started(void) {
     if (rt_frame_count < frame) started = 0; /* powered on again (or an earlier state loaded: the scene tells next) */
     frame = rt_frame_count;
     int kind = current().kind;
-    if (kind == SCENE_LOGOS || kind == SCENE_TITLE || kind == SCENE_SETTINGS || kind == SCENE_NAMING) started = 0;
+    if (kind == SCENE_LOGOS || kind == SCENE_TITLE || kind == SCENE_SETTINGS || kind == SCENE_NAMING || attract_running()) started = 0;
     else if (kind != SCENE_OTHER) started = 1;
     return started;
 }

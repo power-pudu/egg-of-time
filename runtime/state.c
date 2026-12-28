@@ -16,6 +16,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "attract.h"
 #include "cheevos.h"
 #include <stdlib.h>
 #include <string.h>
@@ -252,6 +253,10 @@ static int run(const char *path, int mode) {
 /* Game thread, from rt_poll. */
 void rt_state_poll(CPU *cpu) {
     int req = rt_state_request;
+    if (req != RT_STATE_REBOOT && attract_running()) { /* its game is not the player's: nothing to save or load into */
+        SDL_CompareAndSwapAtomicInt((SDL_AtomicInt *)(void *)&rt_state_request, req, 0);
+        return;
+    }
     if (req == RT_STATE_SAVE || req == RT_STATE_SAVE_RESUME) {
         /* The running thread must be at a poll with a known address, outside interrupt handlers. */
         if (mm_is_open() && cpu->poll_pc != rt_menu_door()) return; /* a modern menu saves between its waits */
