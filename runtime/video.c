@@ -1569,6 +1569,36 @@ static int wrap_delta(int p, int c, int bits) {
 
 static int sprite_hidden(uint16_t a0) { return !(a0 & 0x100) && (a0 & 0x200); }
 
+/* The attract mode's runners change their tiles at every step, as the party in play does not: some of a runner's parts
+ * then matched another's or none, and went with the scenery for a frame, the runner cut in two and shaking. A
+ * character there goes one way whole: the parts of one palette close together, as they moved where at least half have a
+ * match and all agree, else as the ones there went the frame before. vote: 1 follows, 0 does not, -1 no match. */
+static void whole_characters(Engine *e, const uint8_t *c, const int8_t *vote, const uint8_t *prev_follows) {
+    enum { NEAR_X = 24, NEAR_Y = 32 };
+    uint8_t done[128] = {0}, part[128];
+    for (int i = 0; i < 128; i++) {
+        if (done[i] || vote[i] == -2) continue;
+        int n = 0, votes[2] = {0, 0}, before = 0;
+        part[n++] = (uint8_t)i, done[i] = 1;
+        for (int k = 0; k < n; k++) {
+            const uint8_t *a = c + part[k] * 8;
+            for (int j = 0; j < 128; j++) {
+                const uint8_t *b = c + j * 8, *p = prev_oam + j * 8;
+                if (!done[j] && vote[j] != -2 && (b[5] ^ a[5]) < 0x10 && SDL_abs(wrap_delta(a[0], b[0], 8)) <= NEAR_Y &&
+                    SDL_abs(wrap_delta(a[2] | (a[3] & 1) << 8, b[2] | (b[3] & 1) << 8, 9)) <= NEAR_X)
+                    part[n++] = (uint8_t)j, done[j] = 1;
+                if (!k && prev_follows[j] && (p[5] ^ a[5]) < 0x10 && SDL_abs(wrap_delta(a[0], p[0], 8)) <= NEAR_Y &&
+                    SDL_abs(wrap_delta(a[2] | (a[3] & 1) << 8, p[2] | (p[3] & 1) << 8, 9)) <= NEAR_X)
+                    before = 1;
+            }
+            if (vote[part[k]] >= 0) votes[vote[part[k]]]++;
+        }
+        int follows = (votes[0] + votes[1]) * 2 >= n && (!votes[0] || !votes[1]) ? votes[1] > 0 : before;
+        for (int k = 0; k < n; k++) e->follows[part[k]] = (uint8_t)follows;
+        e->party |= follows;
+    }
+}
+
 /* gliding: the camera did not move into this frame, but the display still glides toward its last step; a sprite
  * then follows if its match followed in the previous frame. */
 static void find_party(Engine *e, int dx, int dy, int gliding) {
@@ -1579,10 +1609,13 @@ static void find_party(Engine *e, int dx, int dy, int gliding) {
     const uint8_t *c = &rt_oam[e->oam];
     e->party = 0;
     memset(e->follows, 0, sizeof e->follows);
+    int8_t vote[128];
+    memset(vote, -2, sizeof vote);
     for (int i = 0; (dx || dy || gliding) && i < 128; i++) {
         uint16_t c0, c1, c2;
         memcpy(&c0, c + i * 8, 2), memcpy(&c1, c + i * 8 + 2, 2), memcpy(&c2, c + i * 8 + 4, 2);
         if (sprite_hidden(c0)) continue;
+        vote[i] = -1;
         int best = -1, bx = 0, by = 0;
         for (int j = 0; j < 128; j++) {
             uint16_t p0, p1, p2;
@@ -1593,10 +1626,10 @@ static void find_party(Engine *e, int dx, int dy, int gliding) {
         }
         if (best < 0) continue;
         bx += ox, by += oy;
-        if (dx || dy ? SDL_abs(bx) + SDL_abs(by) < SDL_abs(bx + dx) + SDL_abs(by + dy) : prev_follows[best]) {
-            e->follows[i] = 1, e->party = 1;
-        }
+        vote[i] = (dx || dy) ? SDL_abs(bx) + SDL_abs(by) < SDL_abs(bx + dx) + SDL_abs(by + dy) : prev_follows[best] != 0;
+        if (vote[i]) e->follows[i] = 1, e->party = 1;
     }
+    if ((dx || dy || gliding) && attract_running()) e->party = 0, whole_characters(e, c, vote, prev_follows);
     memcpy(prev_oam, c, sizeof prev_oam);
     memcpy(prev_follows, e->follows, sizeof prev_follows);
 }
@@ -3069,7 +3102,7 @@ static void engine_frame_start(Engine *e) {
              * shadows, BG0 blended over the room at 0, 0 until the camera moved, were clipped to the DS screen. Nor the
              * world map's BG0, its clouds: held at 0, 0 while the party arrives through a time gate, and clipped they
              * showed in a square the DS screen's size until the gate closed. */
-            if (e->margin && !ss_in_overworld() && (dispcnt & 0x100) && ((bldcnt >> 6) & 3) == 1 && (bldcnt & 1) && !(reg16(e, 0x10) | reg16(e, 0x12)) &&
+            if (e->margin && !ss_in_overworld() && !attract_map() && (dispcnt & 0x100) && ((bldcnt >> 6) & 3) == 1 && (bldcnt & 1) && !(reg16(e, 0x10) | reg16(e, 0x12)) &&
                 !(e->hdma_bgs & 1) && !(ws_filled_bgs() & 1))
                 pics |= 1;
             for (int bg = 0; bg < 4; bg++) {
@@ -3151,6 +3184,7 @@ static void engine_frame_start(Engine *e) {
                 cx = reg16(e, 0x10 + 4 * 3) & 0x1FF, cy = reg16(e, 0x12 + 4 * 3) & 0x1FF, known = 1;
                 vx = e->view_x, vy = e->view_y, wrap = 0x200;
             }
+            if (ws_shown_place(&cx, &cy)) known = 1;
             frame_dx = frame_dy = 0, frame_cut = 1;
             if (known && camera_known) {
                 frame_dx = cx + vx - camera_x, frame_dy = cy + vy - camera_y, frame_cut = 0; /* the view, shifted */

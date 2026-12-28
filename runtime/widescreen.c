@@ -75,6 +75,7 @@ static int next_x, next_y; /* and for the next frame's, from the camera in RAM *
 /* By axis: the shift follows the camera (a room's end, or a room shorter than the view kept in place), the camera it
  * was found for, and how far the camera the BGs show is past that one (ws_view_lead). */
 static int next_track[2], next_cam[2], view_lead[2];
+static int objects_placed; /* the game placed its sprites since the last frame */
 static int oam_x, oam_y;   /* the one this frame's sprites were placed with (ws_sprite_lag) */
 static int omen_epoch_gone = -1; /* frames since the game hid the Epoch (omen_epoch_keep); 0: not hidden, -1: not seen flying yet */
 static int view_loaded;    /* a state was loaded: its sprite view says the shift */
@@ -593,9 +594,38 @@ static int room_view(int axis) {
     if (tile == cam >> 3) agreed[axis] = print, apart[axis] = l1;
     int d = (((ofs >> 3) - rt_r8(scroll + 0x8e + axis) + 1) & ring) - 1; /* BG2 on its ring origin, or a tile off it */
     int on_ring = (io_get16(0x0c) >> 14) == 1 && d <= 1;
+    /* Most of the attract mode's rooms never set CAMERA: it stays an earlier scene's, by chance near them or not. Taken
+     * at it, the view was off by up to 24 rows: windows of Magus's castle under the climb's start, another room's tiles
+     * over the factory. A room that comes up away from CAMERA, or moves without it, is layer 0's for as long as it is
+     * there. Not the Guardian's, where layer 0 is the machine falling. */
+    static uint32_t lost_print[2];
+    static int lost[2], lost_cam[2], lost_at[2];
+    int dark = io_get16(0x6C), at = on_ring ? (tile + d) * 8 + (ofs & 7) : tile * 8;
+    if (lost_print[axis] != print || (dark >> 14 == 2 && (dark & 31) >= 16))
+        lost_print[axis] = print, lost_cam[axis] = cam, lost_at[axis] = at, lost[axis] = abs(tile - (cam >> 3)) > 1;
+    else if (on_ring && at != lost_at[axis] && cam == lost_cam[axis] && !attract_room(0xdb)) lost[axis] = 1;
+    if (lost[axis] && attract_running()) return at;
     if (agreed[axis] != print) return (still[axis] || own1) && on_ring ? (tile + d) * 8 + (ofs & 7) : cam;
     if (tile == cam >> 3 || l1 != apart[axis] || !on_ring) return cam;
     return (tile + d) * 8 + (ofs & 7);
+}
+
+/* The attract mode: the room's place on screen as this frame's BG2 shows it. The camera in RAM is the next frame's or
+ * this one's there, by how the scenes before went, and taken for the next one's always, the camera smoothing slid the
+ * picture a frame late: the pan in Robo's factory went a pixel on and back, its characters shaking. Not the Guardian's
+ * room, where BG2 is the machine falling into it. */
+static int room_location(void);
+int ws_shown_place(int *x, int *y) {
+    uint32_t scroll = rt_r32(SCROLL);
+    if (!attract_running() || !ss_in_field() || !ram_ptr(scroll) || (io_get16(0x0c) >> 14) != 1 || room_location() == 0xdb) return 0;
+    int at[2];
+    for (int a = 0; a < 2; a++) {
+        int ofs = io_get16(0x18 + 2 * a) & 511, d = (((ofs >> 3) - rt_r8(scroll + 0x8e + a) + 1) & (a ? 31 : 63)) - 1;
+        if (d > 1) return 0;
+        at[a] = (rt_r16(scroll + 4 + 4 * a) + d) * 8 + (ofs & 7);
+    }
+    *x = at[0], *y = at[1];
+    return 1;
 }
 
 /* The location of the room on screen, for the tables keyed by location: the game sets the next scene's location
@@ -621,7 +651,8 @@ static int room_location(void) {
     if (loc != last) last = loc, changed_at = ws_frame;
     if (print != held_print) held_print = print, held_since = ws_frame;
     if (shown == loc && ws_frame - held_since >= ROOM_HOLD) shown_print = print;
-    if (shown != loc && (print != shown_print || ws_frame - changed_at >= LOCATION_WAIT)) shown = loc, shown_print = print;
+    /* The attract mode knows when it leaves a room: its fight on Zenan Bridge changes the print just before. */
+    if (shown != loc && !attract_leaving() && (print != shown_print || ws_frame - changed_at >= LOCATION_WAIT)) shown = loc, shown_print = print;
     return shown;
 }
 
@@ -699,6 +730,9 @@ static int outside_frames;
 
 static int view_outside(uint32_t scroll) {
     int x = (int16_t)rt_r16(CAMERA), y = (int16_t)rt_r16(CAMERA + 2);
+    /* The attract mode's CAMERA can be an earlier scene's (room_view): from the Guardian on, no room had ends, the
+     * Black Omen's moon came round above its picture, and Zenan Bridge's other end showed beside the first. */
+    if (attract_running()) x = room_view(0), y = room_view(1);
     int left = rt_r8(scroll + 0x16) * 16, right = (rt_r8(scroll + 0x17) + 1) * 16;
     int top = rt_r8(scroll + 0x18) * 16, bottom = (rt_r8(scroll + 0x19) + 1) * 16;
     if (!(x + SCREEN_W <= left || x >= right || y + SCREEN_H <= top || y >= bottom)) return 0;
@@ -1187,6 +1221,7 @@ static int omen_epoch_keep(uint32_t object) { /* once a frame: it is hidden, and
 
 static void game_object_visible(CPU *cpu) { rt_call_wrapped(cpu, "ov004", 0x02130dbcu); } /* the original */
 void rt_ws_object_visible(CPU *cpu) {
+    if (!cpu->resume_pc) attract_object(R[0]), objects_placed = 1;
     uint32_t scroll = rt_r32(SCROLL);
     int dl = (next_x - field_margin) >> 3, dr = (next_x + field_margin + 7) >> 3; /* tiles, floor and ceiling */
     int dt = (next_y - field_rows - (field_rows ? ART_BELOW : 0)) >> 3, db = (next_y + field_rows + 7) >> 3;
@@ -2387,6 +2422,8 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     /* Not the Prison Towers bridge (location 0x1c), its sky a picture fixed to the screen: the last room's scroll can
      * stay in the registers past the settling, and on those visits the sky repeated, a cut in its clouds (#153). */
     if (room_location() == 0x1c) free_bgs = 0;
+    /* The attract mode's Epoch comes with its clouds on that origin: black beside them at the bottom till they were off it. */
+    if (attract_room(0x1b0)) free_bgs = 8;
     if (free_bgs) ok1 = 0;
     /* Layer 2 drifting is known as soon as its count goes on (fog_known): the smoke over Laruba Ruins (location 0x124,
      * BG0) moves a pixel every few frames, and until its whole steps were seen its margins held the room map's layer 2
@@ -2525,6 +2562,9 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
     if (crono_rescue())
         for (int bg = 0; bg < 4; bg++)
             if ((io_get16(0x00) >> (8 + bg) & 1) && !(io_get16(0x10 + 4 * bg) & 0x1F8)) picture_bgs |= 1 << bg;
+    /* The attract mode's world maps: BG0 is their clouds or snow, always scrolling. Taken for a picture as it passed
+     * 0, 0, the snow of 2300 AD went on above the screen as lines. */
+    if (attract_map()) picture_bgs &= ~1;
     if (room_location() != seen_room) seen_room = room_location(), seen_pictures = 0;
     if (room_location() != 0x1a7 || crono_rescue()) {
         uint16_t bld = io_get16(0x50);
@@ -2771,7 +2811,9 @@ static void find_view_lead(void) {
         last_cam[a] = next_cam[a];
         int lead = reg_cam[a] - next_cam[a];
         if (abs(lead) > 8) reg_cam[a] = next_cam[a], lead = 0;
-        view_lead[a] = next_track[a] ? lead : 0;
+        /* The attract mode's Guardian falls on BG2 into a room that holds still: no camera's step. The view went 7 lines
+         * down every other frame, the robot's head at its bottom. */
+        view_lead[a] = next_track[a] && !attract_room(0xdb) ? lead : 0;
     }
     known = 1;
 }
@@ -2799,7 +2841,11 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         view_y = next_y = origin ? (int32_t)rt_r32(G2D_VIEW + 4) / 4096 + 1 + ws_sprite_rows() : 0;
         view_loaded = 0;
     }
-    oam_x = view_x, oam_y = view_y;
+    /* The attract mode: a frame the game skipped has the one after show the last sprites again, with their view. One
+     * frame at most: battles place theirs another way. */
+    static int placed; /* bit n: they were, n frames ago */
+    placed = (placed << 1 | objects_placed) & 7, objects_placed = 0;
+    if ((placed & 6) != 4 || !attract_running()) oam_x = view_x, oam_y = view_y;
     view_x = next_x, view_y = next_y;
     find_view_lead();
     if (!world_rows) shown_limit = 0;
@@ -2811,7 +2857,7 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * drifting on BG0 under the room, and its edges showed for 3 frames, then went black as it was found drifting. */
     steam_ready = 0;
     uint32_t tilesets = rt_r32(TILESETS);
-    if (field && steam && ram_ptr(scroll) && ram_ptr(tilesets) && ram_ptr(rt_r32(tilesets + 0xc))) {
+    if (field && steam && !attract_entering() && ram_ptr(scroll) && ram_ptr(tilesets) && ram_ptr(rt_r32(tilesets + 0xc))) {
         uint32_t chr = 0x06000000u + ((io_get32(0) >> 24) & 7) * 0x10000u + ((io_get16(0x0c) >> 2) & 15) * 0x4000u; /* BG2's */
         /* The location BG2 shows: one whose room BG2 does not hold, with the room's bounds and tiles as they were, is a
          * scene's next location set ahead of its room. Lavos's warp after Magus's fight (0xac) sets the prehistoric
@@ -2958,6 +3004,9 @@ void ws_sprite_lag(int *x, int *y) {
      * forward, back at the DS screen's place. */
     if (sched_speed() > 1 && !world_margin) *x = view_lead[0], *y = view_lead[1];
     else *x = oam_x - view_x, *y = oam_y - view_y;
+    /* The attract mode's camera in RAM is at times this frame's: the sprites go with the BGs, not a pixel off them
+     * every other frame of a pan (Robo's factory). */
+    if (attract_running() && !world_margin) *x += view_lead[0], *y += view_lead[1];
 }
 
 /* The game's software HDMA (the HBlank handler, ITCM 0x01ff8580): channels of 0x28 bytes from 0x027e0068 up to

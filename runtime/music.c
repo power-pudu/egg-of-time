@@ -432,8 +432,8 @@ void music_prepare(int pno, uint32_t seq_data, uint32_t bank) {
     if (display_setting_get(SET_MODS)) {
         for (int i = 0; i < n && !sources[pno]; i++) sources[pno] = open_replacement(found[i]);
     }
-    int attract = is_bgm[pno] && attract_running() && steam_music_has(ATTRACT_TRACK); /* whatever Override music says */
-    for (int i = 0; i < n && !sources[pno] && is_bgm[pno] && (attract || display_setting_get(SET_STEAM_MUSIC)); i++) {
+    int attract = is_bgm[pno] && attract_steam_music();
+    for (int i = 0; i < n && !sources[pno] && is_bgm[pno] && display_setting_get(SET_STEAM_MUSIC); i++) {
         const char *name = attract ? ATTRACT_TRACK : found[i]->name;
         if (sdat_is_effect(found[i]) || !steam_music_has(name) || !(sources[pno] = av_mallocz(sizeof(Source)))) continue;
         Source *s = sources[pno]; /* opened by music_mix once unpacked */

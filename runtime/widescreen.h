@@ -103,6 +103,8 @@ int ws_radial(WsRadial *r);
 int ws_screen_bgs(int *x, int *art, int *reach, int *top, const uint16_t **map);
 /* The field camera's position in the room, or the world map's view in the world (pixels); 0 elsewhere. */
 int ws_camera(int *x, int *y);
+/* The same as this frame shows it, in the attract mode; else 0. */
+int ws_shown_place(int *x, int *y);
 /* The window positions of each line of the coming frame (WIN0H | WIN1H << 16), when the game's software HDMA
  * sets them line by line (battle effects, Magus's portal; a window it leaves alone keeps its register); else 0.
  * under: 1 on the lines the game blanked under the battle menu, given in h as the effect drew them. */

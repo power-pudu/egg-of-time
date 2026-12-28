@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include "dispatch.h"
+#include "display.h"
 #include "gfx_rom.h"
 #include "mm_data.h"
 #include "mm_draw.h"
@@ -44,7 +45,12 @@ enum { RACE = 0x60, CARD = 0x61, OMEN = 0x63 };
 enum { OFF, ASKED, RUNNING, OVER };
 static SDL_AtomicInt state, by_button, omen, map, lavos;
 static int left, was; /* the step the hub left behind; the last room */
-static int entering; /* frames left to wait for its camera, set as it is loaded (some stand at 0, 0) */
+/* A script names the next room while the last is still on screen, fading out: that one is left as it is till black. The
+ * next is loading from there until its camera, put at 0, 0 as that starts, is set, and FILLED frames more for its maps to
+ * reach VRAM (or until it is lit: some stand at 0, 0). A credit card may come in between. */
+enum { FILLED = 4, PLACED, LOADING, LEAVING };
+static int entering;
+static SDL_AtomicInt settling; /* the first frames of its light, the view not in its place yet: black */
 /* When each scene comes into view on the SNES, in seconds of its music (hundredths): the DS loads faster and got ahead of
  * it. By the hub's step, then a room, or an event's number. The last one is the music's end. */
 enum { EVENT = 0x1000, TRACK_END = 0x2000, TRACK_END_AT = 14950 };
@@ -75,7 +81,9 @@ static SDL_AtomicInt line_count, card_frame; /* card_frame: 1 on, 0 with no card
 void attract_ask(void) { SDL_CompareAndSwapAtomicInt(&state, OFF, ASKED); }
 void attract_drop(void) { SDL_CompareAndSwapAtomicInt(&state, ASKED, OFF); }
 int attract_over(void) { return SDL_GetAtomicInt(&state) == OVER; }
-int attract_entering(void) { return attract_running() && entering; }
+int attract_entering(void) { return attract_running() && entering && entering != LEAVING; }
+/* its scene set the next location, the last one still on screen */
+int attract_leaving(void) { return attract_running() && (entering == LEAVING || (int)rt_r16(LOCATION) != was); }
 int attract_lavos(void) { return attract_running() && SDL_GetAtomicInt(&lavos); }
 int attract_map(void) { return attract_running() && SDL_GetAtomicInt(&map); }
 
@@ -94,7 +102,7 @@ static SDL_AtomicInt frozen, lit;       /* black coming in: the game stands stil
 int attract_held(void) { return SDL_GetAtomicInt(&state) == RUNNING && (SDL_GetAtomicInt(&held) || SDL_GetAtomicInt(&frozen)); }
 int attract_bright(int bright) {
     if (SDL_GetAtomicInt(&state) != RUNNING) return bright;
-    if (SDL_GetAtomicInt(&held)) return 0x8010; /* black while it waits */
+    if (SDL_GetAtomicInt(&held) || SDL_GetAtomicInt(&settling)) return 0x8010; /* black while it waits */
     return SDL_GetAtomicInt(&lit) && bright >> 14 == 2 ? 0 : bright;
 }
 
@@ -150,8 +158,9 @@ void attract_wipe(SDL_Renderer *ren, const SDL_Rect *area) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderFillRects(ren, r, n);
 }
+int attract_steam_music(void) { return attract_running() && display_setting_get(SET_STEAM_MUSIC) && steam_music_has(ATTRACT_TRACK); }
 float attract_music(void) {
-    return attract_running() && !steam_music_has(ATTRACT_TRACK) ? SDL_clamp((TRACK_END_AT - now_at()) / 300.f, 0, 1) : 1;
+    return attract_running() && !attract_steam_music() ? SDL_clamp((TRACK_END_AT - now_at()) / 300.f, 0, 1) : 1;
 }
 int attract_omen(void) { return SDL_GetAtomicInt(&omen); }
 
@@ -176,7 +185,7 @@ void attract_leave(void) { end(1); }
 int attract_back(int *menu) {
     *menu = SDL_GetAtomicInt(&by_button);
     if (!SDL_CompareAndSwapAtomicInt(&state, OVER, OFF)) return 0;
-    SDL_SetAtomicInt(&card_frame, 0), SDL_SetAtomicInt(&omen, 0), SDL_SetAtomicInt(&wipe, 0); /* a button leaves from inside their scenes */
+    SDL_SetAtomicInt(&card_frame, 0), SDL_SetAtomicInt(&omen, 0), SDL_SetAtomicInt(&wipe, 0), SDL_SetAtomicInt(&settling, 0); /* a button leaves from inside their scenes */
     return 1;
 }
 
@@ -340,18 +349,21 @@ void rt_ct_command_open(CPU *cpu) {
 }
 
 /* The enemies of the battle in Magus's castle stay in view after it on the SNES: the DS hides them as it ends. */
+enum { ENEMIES = 64 };
+static uint8_t shown[ENEMIES];
+static int fought;
+
 static void keep_enemies(int now, int battle) {
-    enum { COUNT = 64 };
-    static uint8_t shown[COUNT];
-    static int fought;
     if (now != CASTLE_HALL) fought = 0;
     if (now != CASTLE_HALL || (!battle && !fought)) return;
     fought = 1;
-    for (uint32_t i = 0; i < COUNT; i++) {
-        uint32_t flag = OBJECTS + i * 0x58 + 0x31;
-        if (battle) shown[i] = rt_r8(flag);
-        else if (shown[i]) rt_w8(flag, shown[i]);
-    }
+    if (battle) for (uint32_t i = 0; i < ENEMIES; i++) shown[i] = rt_r8(OBJECTS + i * 0x58 + 0x31);
+}
+
+/* As each is drawn: put back at the frame's end, they were gone for the one it hides them in. */
+void attract_object(uint32_t object) {
+    uint32_t i = (object - OBJECTS) / 0x58;
+    if (attract_running() && fought && !rt_overlay_resident(3) && i < ENEMIES && shown[i]) rt_w8(object + 0x31, shown[i]);
 }
 
 void attract_frame(void) {
@@ -365,7 +377,15 @@ void attract_frame(void) {
     int early = step < 0 ? too_early(TRACK_END) : (SDL_GetAtomicInt(&held) || (bright >> 14 == 2 && (bright & 31) >= 16)) && too_early(now);
     if (SDL_GetAtomicInt(&card_frame)) early = 0; /* a card, up in the room before its scene */
     SDL_SetAtomicInt(&held, early);
+    uint32_t scroll = rt_r32(SCROLL);
+    int dark = bright >> 14 == 2 && (bright & 31) >= 16, placed = scroll >> 24 == 2 && (rt_r32(scroll + 4) || rt_r32(scroll + 8));
+    if (entering == LEAVING && dark) entering = LOADING, ws_reset(); /* the wide view's copy of the last one */
+    else if (entering == LOADING && !placed) entering = PLACED;
+    else if (entering == PLACED && placed) entering = FILLED;
     if (early) return;
+    SDL_SetAtomicInt(&settling, attract_entering()); /* a frame past it: the view found is the next one's */
+    if (entering && entering <= FILLED) entering--;
+    else if (entering != LEAVING && !dark) entering = 0;
     keep_enemies(now, rt_overlay_resident(3));
     if (rt_overlay_resident(3)) {
         /* A demo battle goes round its loop once, and gives turns only as this count, one up there, is odd: Flea's came
@@ -375,18 +395,14 @@ void attract_frame(void) {
         return;
     }
     SDL_SetAtomicInt(&map, now >= MAPS && now <= LAVOS_DAY), SDL_SetAtomicInt(&lavos, now == LAVOS_DAY);
-    uint32_t scroll = rt_r32(SCROLL);
-    if (entering) entering--;
-    if (entering > 4 && scroll >> 24 == 2 && (rt_r32(scroll + 4) || rt_r32(scroll + 8))) entering = 4; /* its maps reach VRAM after it */
     if (now == was) return;
-    ws_reset(); /* the wide view's copy of the room, kept for a while after a battle: here another room comes at once */
     if (was == HUB) {
         left = rt_r8(FLAGS + STEP);
         /* Commands 0xDE and 0xDF (to rooms 0xA5, 0xE6 and 0x87) ask the next room to light itself, which none of these
          * does here: they stayed black. Without that flag the game lights them, as after 0xE0. */
         rt_w8(rt_r32(SCREEN_STATE) + 0x42, 0);
     }
-    was = now, entering = 30;
+    was = now, entering = LEAVING;
     rt_log("attract: %d.%02d s: room %03x, step %02x", now_at() / 100, now_at() % 100, (unsigned)now, rt_r8(FLAGS + STEP));
     if (step < 0) end(0);
     else if (step) rt_w8(FLAGS + STEP, (uint8_t)step);

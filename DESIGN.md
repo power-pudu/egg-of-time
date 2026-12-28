@@ -858,15 +858,15 @@ original bytes, and caches the result per region until the region is written.
       that. It is chosen as the battle's own window would (`rt_ct_command_open`), Ice Sword on Zombor's upper half (his
       halves are the first and the last of the battle's enemies).
     - Music: the DS's `BGM_18` only loops, with no ending: none of its 609 sequences has the SNES track's last 46 s.
-      The Steam release has the SNES demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); linked, it
-      plays there whatever Override music says, as the logo does. Without it the driver ends `BGM_18` itself
+      The Steam release has the SNES demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); it
+      plays there with Override music on. Without it the driver ends `BGM_18` itself
       (`song_step`, snd.c), with nothing but that sequence: after its third pass, where the SNES's ending starts (104
       s), its tracks go back to its first bars, the theme comes once more, and a chord it passes in each loop is left
       to ring (146 s), as `BGM_50` does, the same song a semitone lower that ends there. A music mod's `BGM_18` fades
       out over the last 3 seconds. The scenes are as long as on the SNES, but load at once, and ran up to 9 s ahead of
       the music: each waits, black and with no VBlank for the game, for its time in the track (`SCENES`).
-    - The DS hides the enemies as the battle in Magus's castle ends; they are shown again, as on the SNES, till the
-      scene does.
+    - The DS hides the enemies as the battle in Magus's castle ends; each is shown again as it is drawn
+      (`attract_object`), as on the SNES, till the scene does. Once a frame was not enough: they were gone for one.
     - The map of 1999 (0x1F7): the SNES takes a colour off it all for the night and adds one for the flash; the DS does
       both with its brightness effect, by proportion and inside a window left empty, so it was a plain day with a
       crater like sand. The effect goes over all of it there, by steps (`shade`). The snow of 2300 AD (0x1F2) stood
@@ -877,6 +877,13 @@ original bytes, and caches the result per region until the region is written.
       Dragon Tank's sky a picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's
       castle 2 lines under its sky's top all the way, 240 lines tall at most, the sky's rows as in its map, and Zenan
       Bridge the SNES's 224 lines tall at most: over them its sky's map holds other rows.
+    - Most of its rooms never set the camera in RAM (CAMERA), which stays an earlier scene's: after the Guardian it is
+      304 rows down for the rest of the demo. The view and the camera smoothing go by BG2's scroll there (`room_view`,
+      `ws_shown_place`), except in the Guardian's room, whose BG2 is the machine falling, and the sprites go with the
+      BGs. A demo begun at a later step (`EGG_ATTRACT`) has another camera left over: test the whole one.
+    - A scene sets the next location while its room is still on screen: that room's bounds, edges and caps hold till
+      black (`attract_leaving`), the first frames of the next one's light are kept black till its view is in place
+      (`settling`), and a character's parts slide whole (`whole_characters`).
     - On a phone the demo's battles are in Classic, as on the PC, with no virtual pad nor minimap; a tap ends it.
 - **Fast forward**: holding Left Shift or the gamepad's right trigger (autokey `FF`) runs emulated time at 2x the
   host clock (`rt_set_speed`; the game thread rebases `sched_now` when it sees the change). Everything on emulated
