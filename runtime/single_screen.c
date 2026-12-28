@@ -685,7 +685,7 @@ static void relabel_select(uint32_t *main, int y) {
 #define TOUCH_BTN_Y0 29
 #define TOUCH_BTN_Y1 37
 #define TOUCH_BTN_FILL 143 /* x 143-157: plain button left of the label */
-#define CLASSIC_BTN_X0 196 /* Classic's button inside its frame (x 192-247), label x 206-235; x 196-204 plain */
+#define CLASSIC_BTN_X0 196 /* Classic's button inside its frame (x 192-247), label x 206-235; x 197-202 plain in every ROM */
 #define CLASSIC_BTN_X1 245
 #define TOUCH_HEAD_Y0 66
 #define TOUCH_HEAD_Y1 78
@@ -738,7 +738,7 @@ static void relabel_button(uint32_t *bottom, int x0, int x1, int fill, int fill_
     for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
         for (int x = x0; x < x1; x++)
             if (bright(bottom[y * SCREEN_W + x])) color = bottom[y * SCREEN_W + x] | 0xFF000000u;
-    for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
+    for (int y = TOUCH_BTN_Y0 - 2; y < TOUCH_BTN_Y1; y++) /* two rows up: a capital's accent, in a translated ROM */
         for (int x = fill + fill_w; x < x1 - 2; x++)
             bottom[y * SCREEN_W + x] = bottom[y * SCREEN_W + fill + (x - fill) % fill_w];
     const char *label = ui_text_in(ui_game_language(), en);
@@ -747,7 +747,7 @@ static void relabel_button(uint32_t *bottom, int x0, int x1, int fill, int fill_
 
 static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
     relabel_button(bottom, TOUCH_BTN_X0, TOUCH_BTN_X1, TOUCH_BTN_FILL, 15, "TOUCH");
-    relabel_button(bottom, CLASSIC_BTN_X0, CLASSIC_BTN_X1, CLASSIC_BTN_X0, 9, "CLASSIC"); /* in the same letters */
+    relabel_button(bottom, CLASSIC_BTN_X0, CLASSIC_BTN_X1, CLASSIC_BTN_X0 + 1, 6, "CLASSIC"); /* in the same letters */
 
     if (!mode_shown) return;
     /* The mode described is the one in the cursor's green frame (its left edge, row 30: DS's x 136, Classic's 192). */
