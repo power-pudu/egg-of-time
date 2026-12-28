@@ -10,6 +10,7 @@
 #include "battle_list.h"
 #include "cheats.h"
 #include "code_hint.h"
+#include "cores.h"
 #include "cheevos.h"
 #include "local_achievements.h"
 #include "crash.h"
@@ -364,6 +365,7 @@ void sched_update(void) {
             line_phase = LINE_STARTED;
             if (line_done % RT_FRAME_LINES == 0) {
                 strips_frame(halt_ns, time_dropped), halt_ns = 0, time_dropped = 0;
+                if (rt_frame_count % 128 == 0) cores_refresh();
                 frame_start_ns = strips_ticks_ns();
             }
             /* A frame started after the hold ran out (the game never waited): stop at line 0, or catching up the
@@ -410,6 +412,7 @@ int rt_stop_game(uint32_t timeout_ms) {
 
 /* Requests a poll every 0.5 ms so long-running game code still sees interrupts and video timing. */
 static int SDLCALL poll_ticker(void *arg) {
+    cores_take(CORES_OTHER);
     (void)arg;
     for (;;) {
         SDL_DelayPrecise(500000);
@@ -447,10 +450,41 @@ void rt_poll(CPU *cpu) {
     }
 }
 
-/* Cycles until the next scanline boundary or timer overflow. */
+/* Lines the game thread sleeps through at once while the game waits for an interrupt (1: it wakes for each line). On a
+ * phone waking 15,800 times a second took a good part of a slow core, made the thread look idle to the system (cores.c)
+ * and kept the drawing threads spinning between lines. The lines slept through are then done in a row, each with its
+ * interrupts and DMA in order, as they are when the game was busy meanwhile (sched_update). The VBlank, the frame's
+ * start, a line the game waits for (VCount) and the timers still end the sleep on time. */
+#ifdef __ANDROID__
+#define HALT_LINES 16
+#else
+#define HALT_LINES 1
+#endif
+
+static int halt_lines(void) {
+    static int n; /* EGG_HALT_LINES: a test's */
+    if (!n) {
+        const char *v = SDL_getenv("EGG_HALT_LINES");
+        n = SDL_clamp(v && *v ? SDL_atoi(v) : HALT_LINES, 1, 64);
+    }
+    return n;
+}
+
+/* The line boundary to sleep to, from line (absolute). The batches shorten towards the VBlank, to a line at the last: a
+ * whole batch left to draw there gave the game its VBlank late, out of the 4.5 ms it has before the next frame's first
+ * line (a hiccup then more often showed as a frame begun half updated). */
+static uint64_t halt_until(uint64_t line) {
+    uint32_t batch = (uint32_t)halt_lines(), in = (uint32_t)(line % RT_FRAME_LINES), to = (in / batch + 1) * batch;
+    to = SDL_min(to, in < 192 ? in + SDL_max((192 - in) / 2, 1u) : RT_FRAME_LINES);
+    uint32_t wanted = lyc();
+    if ((io_get16(0x004) & 0x20) && wanted > in && wanted < to) to = wanted;
+    return line - in + to;
+}
+
+/* Cycles until the next batch of lines or timer overflow. */
 static uint64_t next_event_delay(void) {
     uint64_t now = sched_now();
-    uint64_t next = (now / RT_LINE_CYCLES + 1) * RT_LINE_CYCLES;
+    uint64_t next = halt_until(now / RT_LINE_CYCLES) * RT_LINE_CYCLES;
     for (int n = 0; n < 4; n++) {
         Timer *t = &timers[n];
         if (t->running && !t->countup && t->start + timer_period(t) < next) next = t->start + timer_period(t);
@@ -466,7 +500,9 @@ void rt_halt(CPU *cpu) {
         if (irq_wanted()) break;
         uint64_t cycles = next_event_delay();
         Uint64 t = strips_ticks_ns();
-        SDL_DelayPrecise((Uint64)((double)cycles * (1e9 / RT_CLOCK_HZ) / speed) + 1);
+        Uint64 ns = (Uint64)((double)cycles * (1e9 / RT_CLOCK_HZ) / speed) + 1;
+        if (halt_lines() > 1) SDL_DelayNS(ns); /* never spins for the last microseconds */
+        else SDL_DelayPrecise(ns);
         halt_ns += strips_ticks_ns() - t;
     }
     game_waiting = 0;

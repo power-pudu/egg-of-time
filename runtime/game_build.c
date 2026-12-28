@@ -44,6 +44,7 @@
 #include "display.h"
 #include "game_build.h"
 #include "recomp_gen.h"
+#include "recomp_translate.h"
 #include "rom_extract.h"
 #include "rt.h"
 #include "translation.h"
@@ -687,6 +688,7 @@ static int SDLCALL build_thread(void *unused) {
     char recomp_dir[1024];
     kit_path(recomp_dir, sizeof recomp_dir, "kit/recomp");
     Uint64 t0 = SDL_GetTicks();
+    recomp_block_calls = 1; /* TinyCC compiles it */
     int translated = recomp_generate(&img, kit, recomp_dir, rt_rom.code, gen, why, sizeof why);
     rom_image_free(&img);
     n = translated ? snprintf(line, sizeof line, "translated in %u ms\n", (unsigned)(SDL_GetTicks() - t0))

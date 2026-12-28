@@ -22,6 +22,7 @@
 #include "battle_ui.h"
 #include "cheevos.h"
 #include "controls.h"
+#include "cores.h"
 #include "crash.h"
 #include "android_files.h"
 #include "display.h"
@@ -271,6 +272,7 @@ static int SDLCALL game_thread(void *arg) {
     crash_game_thread();
     (void)arg;
     keep_on_fast_cores();
+    cores_take(CORES_GAME);
     rt_threads_run(rt_boot);
     SDL_SetAtomicInt(&game_finished, 1);
     return 0;
@@ -611,6 +613,7 @@ int main(int argc, char **argv) {
      * reads events (SDL gives the old surface up when its thread pauses, waiting half a second; at start-up, still
      * building the game, it did not, and the TV stayed black). */
     android_set_second_mode(display_setting_get(SET_SECOND));
+    cores_take(CORES_DISPLAY);
     while (running && !SDL_GetAtomicInt(&game_finished)) {
         crash_test("main");
         SDL_Event e;

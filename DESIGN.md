@@ -98,6 +98,19 @@ original bytes, and caches the result per region until the region is written.
   map, a battle), the bottom engine draws only the rows something reads (`bottom_rows`): the map panel's, for the
   minimap and `map_panel_shown`, and of those only the panel's columns, or none in a battle; the others keep the last pixels drawn, their affine BGs moved
   on. The J7 draws the field 9% faster and a battle 28%.
+  Most columns of most lines need none of what `mix_strip` looks at for each pixel (HD art, effects carried beyond the
+  screen, layers of their own): `mix_plain` mixes those a layer at a time over the whole run, as vector code, and
+  `tile_row16` writes a tile's 8 pixels at once. On AArch64 a frame takes 12-16 million instructions instead of 42-46
+  (synthetic scenes at 4:3), the same pixels (`EGG_RENDER_CHECK`).
+  A thread waiting for another gives its core up after some 20 us (`wait_look`), and the game thread draws the bottom
+  screen's line itself when the side thread has not begun it (`take_side`). Before, with the cores busy, the waiting thread kept
+  the very core the other needed: a stand-in game on two loaded x86 cores went at 19 frames a second, now 60.
+- **Cores on Android** (`runtime/cores.c`): on a chip with fast and slow cores the game thread and the side thread are
+  kept on the fast ones, the helpers off them where they are two or less, with priorities above ordinary work; the
+  threads the game thread makes start with `CORES_OTHER`, as a thread inherits both. Set again every 128 frames: going to
+  the background undoes it. The game thread also sleeps through up to 16 lines at a time while the game waits
+  (`HALT_LINES`, sched.c; fewer towards the VBlank), not one: 1,000 wakeups a second instead of 6,500 (the stand-in game),
+  the frames and the HBlank handler's lines the same. `EGG_CORES=0` and `EGG_HALT_LINES=1` turn these off.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
   the layout's native size (Auto: the next integer multiple of the size on screen; up to 11x = 2112 rows, the
@@ -814,6 +827,8 @@ original bytes, and caches the result per region until the region is written.
     maps' 256 rows leave no room for them at 77%, so with smoothing that setting shows 240 rows, and the menu calls it 80%; 85% keeps its rows. Measured at 144 Hz while walking: the view advances ~0.83 px per window
     frame (the game's 2 px per frame over 2.4 refreshes), the game at 60. (Frame interpolation, blending
     sprites between frames, was tried first and dropped: it did not look right.)
+  - On a 4:3 screen (Android handhelds such as the KONKR Pocket Block) the aspect ratio starts at Original, once
+    (`fit_narrow_screen`, `narrowfit` in the ini): 16:9 is a strip there, and more columns to draw.
   - Color (`color` in the ini: ds, light, moderate, strong): raises each channel of every uploaded screen to
     1.0, 1.1 (default), 1.2 or 1.4 through a 256-entry table, before the filters; black and white stay.
     (The full 2.4 / 1.5 ratio of the SNES on a CRT to the DS screen, 1.6, was tried: it crushes shadows.)
@@ -1017,7 +1032,10 @@ original bytes, and caches the result per region until the region is written.
   streams, alarms, and the shared work block (player/channel status, sequence variables, tick counters). A
   driver frame runs every 2728 × 64 bus cycles (5.2 ms), as on hardware. `runtime/spu.c` mixes the 16
   channels (PCM8/16, IMA-ADPCM, PSG square, noise) at 48 kHz float with linear interpolation and queues the
-  output to an SDL3 audio stream (40-150 ms latency). Command lists run as soon as the ARM9 sends them, so the
+  output to an SDL3 audio stream (40-150 ms latency). On Android its queue is kept near 80 ms
+  (`EGG_AUDIO_STEADY`): time the game drops is sound never made, which emptied the queue, a gap of silence each time.
+  While the queue is short the mixer makes a little more sound than the game's time asks for (`steady_extra`, spu.c), at
+  its own pitch and tempo; the output's speed (`steady_rate`) only trims the rest, by 1% at most. Command lists run as soon as the ARM9 sends them, so the
   shared player/channel status is refreshed before each list's finishCommandTag is advanced: NNS checks a started
   player's status once its tag finishes and releases the handle of a player not yet marked active, after which
   all volume changes for that song are dropped (music cut off instead of fading; Game Over music stayed silent).
@@ -1383,7 +1401,9 @@ original bytes, and caches the result per region until the region is written.
   map a file of its own as code. The loader copies the segments into anonymous memory, applies the four relocation
   kinds TinyCC emits (ARM and AArch64), then sets each page's protection. Measured on the J7: translation 14 s,
   compile and link 4 s, first start 18 s; the game runs at 45-49 fps at the Millennial Fair (55 with clang's `-O2`
-  library: TinyCC does not optimise).
+  library: TinyCC does not optimise). Nor does it inline: the generated code's small functions (memory, flags, returns)
+  are calls into the runtime's compiled copies there (`rt_x_*`, `runtime/tcc_calls.c`, recomp.h), and LDM / STM one call each
+  (`recomp_block_calls`; off, the output is recomp.py's as before): about half the instructions on test code.
 - **Android's data folder** (`runtime/android_files.c`, with `EggActivity`'s static methods through JNI): an
   `EggOfTime/` folder at the top of the shared storage, which file managers and a PC over USB reach (Android 11 and
   later hide the app's own `Android/data/org.eggoftime/files`). It needs the storage permissions up to Android 10

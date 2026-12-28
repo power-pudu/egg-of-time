@@ -17,6 +17,7 @@
 #include <SDL3/SDL.h>
 
 #include "cheevos.h"
+#include "cores.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -67,6 +68,7 @@ static int write_file(const char *path, const uint8_t *buf, size_t len) {
 }
 
 static int writer_main(void *arg) {
+    cores_take(CORES_OTHER);
     (void)arg;
     SDL_LockMutex(write_lock);
     for (;;) {

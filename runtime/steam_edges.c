@@ -39,6 +39,7 @@
 #endif
 
 #include "android_files.h"
+#include "cores.h"
 #include "gfx_mod.h"
 #include "inflate.h"
 #include "rt.h"
@@ -383,6 +384,7 @@ int se_connect(const char *dir) {
 const char *se_dir(void) { return se_available() ? folder : NULL; }
 
 static int SDLCALL open_beside(void *data) {
+    cores_take(CORES_OTHER);
     void **io = data; /* in: the name; out: the stream */
     char path[sizeof archive];
     *io = folder_file(folder, *io, path, sizeof path) ? SDL_IOFromFile(path, "rb") : NULL;

@@ -419,7 +419,9 @@ static int single_transfer(FT *t, Lines *out, int64_t addr, int load, const char
     return 1;
 }
 
-/* LDM/STM and Thumb's push, pop, ldmia, stmia. Returns falls; *unimpl set for the user-bank form. */
+int recomp_block_calls;
+
+/* LDM/STM and Thumb's push, pop, ldmia, stmia (regs ascending). Returns falls; *unimpl set for the user-bank form. */
 static int block_transfer(FT *t, Lines *out, int64_t addr, int load, int rn, const int *regs, int n, int pre, int up,
                           int wb, int user, int64_t pc_val, int thumb_ldm, int *unimpl) {
     *unimpl = 0;
@@ -433,9 +435,14 @@ static int block_transfer(FT *t, Lines *out, int64_t addr, int load, int rn, con
     const char *start = up ? (pre ? "4" : "0") : pre ? S(t, "-%d", 4 * n) : S(t, "-%d", 4 * n - 4);
     L(t, out, "ob = R[%d], ad = ob + (uint32_t)(%s);", rn, start);
     const char *wb_val = up ? S(t, "ob + %du", 4 * n) : S(t, "ob - %du", 4 * n);
+    uint32_t mask = 0; /* the registers but the PC (the last), in one call where the compiler inlines nothing (rt_x_ldm) */
+    int plain = n - has15;
+    for (int i = 0; i < plain; i++) mask |= 1u << regs[i];
+    int block = recomp_block_calls && plain > 1 && (load || !has15);
     if (load) {
         int pc_loaded = 0;
-        for (int i = 0; i < n; i++) {
+        if (block) L(t, out, "rt_x_ldm(cpu, ad, 0x%x);", mask);
+        for (int i = block ? plain : 0; i < n; i++) {
             if (regs[i] == 15) {
                 L(t, out, "npc = rt_r32(ad + %d);", 4 * i);
                 pc_loaded = 1;
@@ -461,7 +468,8 @@ static int block_transfer(FT *t, Lines *out, int64_t addr, int load, int rn, con
         }
         return 1;
     }
-    for (int i = 0; i < n; i++) {
+    if (block) L(t, out, "rt_x_stm(cpu, ad, 0x%x);", mask);
+    for (int i = block ? n : 0; i < n; i++) {
         int r = regs[i];
         const char *val = r == rn ? "ob" : r == 15 ? S(t, H, U(pc_val)) : S(t, "R[%d]", r);
         L(t, out, "rt_w32(ad + %d, %s);", 4 * i, val);

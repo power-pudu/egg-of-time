@@ -30,6 +30,7 @@
 #include <rc_consoles.h>
 
 #include "cheevos.h"
+#include "cores.h"
 #include "display.h"
 #include "rt.h"
 
@@ -270,6 +271,7 @@ static int http(const char *url, const char *post, const char *content_type, Bod
 #endif
 
 static int SDLCALL http_thread(void *arg) {
+    cores_take(CORES_OTHER);
     Request *r = arg;
     Body body = {0};
     rc_api_server_response_t res = {0};
@@ -358,6 +360,7 @@ static int shrink(SDL_Surface *s, uint32_t *px) {
 
 /* Reads the badge from the cache, or downloads it into the cache, and shrinks it for the list. */
 static int SDLCALL badge_thread(void *arg) {
+    cores_take(CORES_OTHER);
     char *url = arg, path[1300] = "";
     uint32_t *px = SDL_malloc(sizeof ((Badge *)0)->px);
     int ok = 0;

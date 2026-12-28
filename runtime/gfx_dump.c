@@ -22,6 +22,7 @@
 #include <SDL3/SDL.h>
 
 #include "gfx_dump.h"
+#include "cores.h"
 #include "gfx_rom.h"
 #include "rt.h"
 #include "steam_edges.h"
@@ -188,6 +189,7 @@ static void dump_steam(const char *name) {
 }
 
 static int worker(void *arg) {
+    cores_take(CORES_OTHER);
     (void)arg;
     Uint64 t0 = SDL_GetTicks();
     snprintf(out_root, sizeof out_root, "%smods/graphics/dump/", rt_data_dir());

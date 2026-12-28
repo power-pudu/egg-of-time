@@ -2,8 +2,8 @@
  * helpers, the run's caller and, while it waits, the other pool's caller) takes chunks from either pool while one
  * has any, counting each done in its pool's done; the caller spins until all of its own are. It never waits for a
  * thread as such: one still waking (from sleep, or a core the system gave to another thread) finds the chunks
- * taken. Taken as each thread is free, a slow core (Intel's low-power ones, a phone's little cores) holds up a line
- * by a chunk at most, and neither screen's line waits while the other's has work left.
+ * taken, and the side thread its job (take_side). Taken as each thread is free, a slow core (Intel's low-power ones, a
+ * phone's little cores) holds up a line by a chunk at most, and neither screen's line waits while the other's has work left.
  *
  * A pool's next holds its run's number with the next chunk's (next_of), taken by compare-and-swap: a run first
  * closes it (its number, no chunk left), then writes the job's fields, then opens it. A thread that read next before
@@ -20,11 +20,20 @@
  * threads above the level sleep and are not woken. */
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
+#ifndef _WIN32
+#include <sched.h>
+#endif
 
+#include "cores.h"
 #include "strips.h"
 
+#ifdef __ANDROID__
+#define SPIN_NS 80000   /* lines come in batches there (sched.c HALT_LINES), one right after the other: asleep between them */
+#else
 #define SPIN_NS 200000  /* lines come every ~60 us while a frame draws; idle longer than this, sleep */
+#endif
 #define SPIN_CHECK 1024 /* spins between looks at the clock (a syscall on some 32-bit ARM kernels) */
+#define WAIT_SPINS 2000 /* looks at another thread's work before giving up the core to it (some 20 us) */
 #define MIN_COLS 64     /* a range narrower than this runs on the caller alone */
 #define CHUNK_COLS 16   /* columns a chunk has at least */
 #define CHUNK_BITS 5    /* next's chunk number: up to 30 (STRIPS_CHUNKS_MAX 16); CLOSED: none to take */
@@ -53,7 +62,7 @@ static Padded gen; /* bumped by every run of either pool: the helpers wake for i
 static Waiter helpers[STRIPS_THREADS_MAX - 2];
 static int n_helpers;
 static Waiter side;
-static Padded side_gen, side_done;
+static Padded side_gen, side_done, side_taken; /* side_taken: the last job taken, by either thread (take_side) */
 static void (*side_fn)(void *ctx);
 static void *side_ctx;
 static int side_on, started;
@@ -69,6 +78,27 @@ static atomic_int clock_live;
 static int clock_slow; /* reading the clock is slow here (measured at strips_init): the side thread publishes it */
 #define CLOCK_SLOW_NS 250
 #define CLOCK_SAME_MAX 64 /* reads of one published time before the clock is read itself (the side thread held up) */
+
+/* One look more at work another thread is doing: spins, then lets the system run that thread here. Without that, the
+ * waiting thread kept the core the other one was waiting for until its time slice ended, milliseconds for a line. */
+static void wait_look(int *looks) {
+    if (++*looks < WAIT_SPINS) {
+        SDL_CPUPauseInstruction();
+        return;
+    }
+#ifdef _WIN32
+    SDL_Delay(0);
+#else
+    sched_yield();
+#endif
+}
+
+/* The side job g is the calling thread's to run: whoever comes first. The game thread, done with its own line, does not
+ * wait for a side thread that has not begun (its core taken by another program): it draws that line too. */
+static int take_side(int g) {
+    int before = (int)((unsigned)g - 1);
+    return atomic_compare_exchange_strong(&side_taken.v, &before, g);
+}
 
 static int next_of(int run, int chunk) { return (int)((unsigned)run << CHUNK_BITS) | chunk; }
 
@@ -138,6 +168,7 @@ static void park(Waiter *w) {
 static int helper_main(void *arg) {
     Waiter *w = arg;
     my_worker = w->worker;
+    cores_take(CORES_HELPER);
     for (int seen = atomic_load(&gen.v);;) {
         while (w->worker - 2 >= atomic_load(&helpers_on) && !atomic_load(&quit)) park(w), seen = atomic_load(&gen.v);
         if ((seen = await(w, &gen.v, seen, 0)) < 0) return 0;
@@ -148,8 +179,10 @@ static int helper_main(void *arg) {
 static int side_main(void *arg) {
     Waiter *w = arg;
     my_worker = w->worker;
+    cores_take(CORES_SIDE);
     for (int seen = 0;;) {
         if ((seen = await(w, &side_gen.v, seen, 1)) < 0) return 0;
+        if (!take_side(seen)) continue;
         side_fn(side_ctx);
         atomic_store(&side_done.v, seen);
     }
@@ -196,7 +229,7 @@ void strips_init(void) {
     for (int i = 0; i < 1000; i++) t1 = SDL_GetTicksNS();
     clock_slow = t1 - t0 > 1000 * CLOCK_SLOW_NS;
     atomic_store(&quit, 0);
-    atomic_store(&side_gen.v, 0), atomic_store(&side_done.v, 0);
+    atomic_store(&side_gen.v, 0), atomic_store(&side_done.v, 0), atomic_store(&side_taken.v, 0);
     for (int p = 0; p < 2; p++) atomic_store(&pools[p].next.v, next_of(pools[p].run, CLOSED));
     side_on = threads >= 2 && start(&side, side_main, "video side", 1);
     n_helpers = 0;
@@ -230,8 +263,8 @@ void strips_run(int pool, StripFn fn, void *ctx, int x0, int x1) {
     atomic_fetch_add(&gen.v, 1);
     for (int i = 0; i < on; i++) wake(&helpers[i]);
     while (take(p, worker)) {}
-    while (atomic_load(&p->done.v) < p->n)
-        if (!take(&pools[!pool], worker)) SDL_CPUPauseInstruction(); /* the other screen's, while ours finish */
+    for (int looks = 0; atomic_load(&p->done.v) < p->n;)
+        if (!take(&pools[!pool], worker)) wait_look(&looks); /* the other screen's, while ours finish */
 }
 
 int strips_side(void (*fn)(void *ctx), void *ctx) {
@@ -249,8 +282,13 @@ int strips_side(void (*fn)(void *ctx), void *ctx) {
 void strips_side_wait(void) {
     if (!side_on) return;
     int g = atomic_load(&side_gen.v);
-    while (atomic_load(&side_done.v) != g)
-        if (!take(&pools[1], my_worker)) SDL_CPUPauseInstruction(); /* the bottom screen's chunks, while it draws */
+    if (atomic_load(&side_done.v) != g && take_side(g)) {
+        side_fn(side_ctx);
+        atomic_store(&side_done.v, g);
+        return;
+    }
+    for (int looks = 0; atomic_load(&side_done.v) != g;)
+        if (!take(&pools[1], my_worker)) wait_look(&looks); /* the bottom screen's chunks, while it draws */
 }
 
 int strips_sleeping(void) {

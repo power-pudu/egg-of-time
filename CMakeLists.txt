@@ -110,6 +110,7 @@ set(RUNTIME_SOURCES
     runtime/strips.c
     runtime/boot.c
     runtime/controls.c
+    runtime/cores.c
     runtime/crash.c
     runtime/cpu.c
     runtime/display.c
@@ -203,10 +204,17 @@ option(EGG_RUNTIME_ONLY "Build only the runtime executable (CI, releases)" OFF)
 if(ANDROID)
     # The phone's game build: dsd's and the recompiler's C copies, and the game library's loader.
     list(APPEND RUNTIME_SOURCES runtime/rom_extract.c runtime/recomp_project.c runtime/recomp_translate.c
-        runtime/recomp_gen.c runtime/elf_load.c)
+        runtime/recomp_gen.c runtime/elf_load.c runtime/tcc_calls.c)
     add_library(eggoftime SHARED ${RUNTIME_SOURCES})
     set_target_properties(eggoftime PROPERTIES OUTPUT_NAME "main")
     target_link_libraries(eggoftime PRIVATE log android EGL GLESv2)
+    # The runtime's own functions and data reached directly, not through the tables other libraries could replace them by.
+    target_link_options(eggoftime PRIVATE LINKER:-Bsymbolic)
+    # An APK for one device can be built for its processor (-DEGG_ANDROID_MARCH=armv8.2-a: Helio G85 and later); the default runs on all.
+    set(EGG_ANDROID_MARCH "" CACHE STRING "Processor architecture (-march) of the Android runtime, empty for the ABI's own")
+    if(EGG_ANDROID_MARCH)
+        target_compile_options(eggoftime PRIVATE -march=${EGG_ANDROID_MARCH})
+    endif()
     # The phone builds the game library itself (runtime/game_build.c) with TinyCC, run as a program: libtcc.so,
     # an executable named like a library so that the APK installs it in the one folder Android lets an app run
     # programs from. libtcc1.a is TCC's runtime library for the code it compiles. TinyCC is LGPL: it stays a
@@ -301,7 +309,7 @@ target_compile_definitions(eggoftime PRIVATE EGG_VERSION="${EGG_VERSION}")
 target_link_libraries(eggoftime PRIVATE SDL3::SDL3 ${FFMPEG_LIBRARIES})
 # The renderer's strip pool test (tools/strips_test.c), built on request.
 if(NOT ANDROID)
-    add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c)
+    add_executable(strips_test EXCLUDE_FROM_ALL tools/strips_test.c runtime/strips.c runtime/cores.c)
     target_link_libraries(strips_test PRIVATE SDL3::SDL3)
     # The phone's game build steps against dsd and recomp.py (tools/gen_test.c), built on request.
     add_executable(gen_test EXCLUDE_FROM_ALL tools/gen_test.c runtime/rom_extract.c runtime/blz.c runtime/recomp_project.c
