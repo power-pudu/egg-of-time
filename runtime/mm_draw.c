@@ -69,64 +69,6 @@ static int image(Image *m, int w, int h) {
     return m->px != NULL;
 }
 
-/* How far (x, y) is outside a shape of mm_art.inc's contours (negative: inside), in its units. */
-static float distance(const int16_t *shape, float x, float y) {
-    float best = 1e18f;
-    int in = 0;
-    for (const int16_t *p = shape; *p; p += 1 + 2 * p[0]) {
-        int n = p[0];
-        for (int i = 0, j = n - 1; i < n; j = i++) {
-            float ax = p[1 + 2 * j], ay = p[2 + 2 * j], bx = p[1 + 2 * i], by = p[2 + 2 * i], dx = bx - ax, dy = by - ay;
-            float l = dx * dx + dy * dy, t = l > 0 ? SDL_clamp(((x - ax) * dx + (y - ay) * dy) / l, 0.0f, 1.0f) : 0;
-            float ex = x - ax - t * dx, ey = y - ay - t * dy;
-            best = SDL_min(best, ex * ex + ey * ey);
-            if ((ay > y) != (by > y) && x < ax + (y - ay) / dy * dx) in = !in;
-        }
-    }
-    best = sqrtf(best);
-    return in ? -best : best;
-}
-
-/* A shape drawn with its (0, 0) at pixel (ox, oy), k pixels to its unit; line: a line around it, that many pixels wide. */
-static void shape(Image *m, const int16_t *s, float ox, float oy, float k, uint32_t fill, float a, uint32_t line_color, float line) {
-    for (int y = 0; y < m->h; y++) {
-        for (int x = 0; x < m->w; x++) {
-            float d = distance(s, ((float)x + 0.5f - ox) / k, ((float)y + 0.5f - oy) / k) * k;
-            if (d > line / 2 + 1) continue;
-            uint32_t *p = &m->px[y * m->w + x];
-            over(p, fill, a * SDL_clamp(0.5f - d, 0.0f, 1.0f));
-            if (line > 0) over(p, line_color, SDL_clamp(line / 2 + 0.5f - fabsf(d), 0.0f, 1.0f));
-        }
-    }
-}
-
-/* A wheel of `teeth` teeth: radius r where they start, t their height, w0 and w1 how much of its pitch a tooth takes at
- * its foot and its tip, `holes` round holes of radius o, q from the middle; k pixels to a unit. One tooth is measured, the
- * point turned to it. */
-static int wheel(Image *m, int teeth, float r, float t, float w0, float w1, int holes, float o, float q, float k, uint32_t fill, float line) {
-    int size = (int)ceilf((r + t + line) * k) * 2 + 2;
-    if (!image(m, size, size)) return 0;
-    float a = PI / (float)teeth, c = (float)size / 2;
-    int16_t wedge[1 + 14 + 1] = {7, 0, 0};
-    const float at[6][2] = {{-2 + w0, r}, {-w0, r}, {-w1, r + t}, {w1, r + t}, {w0, r}, {2 - w0, r}};
-    for (int i = 0; i < 6; i++) wedge[3 + 2 * i] = (int16_t)lroundf(at[i][1] * cosf(at[i][0] * a) * 100), wedge[4 + 2 * i] = (int16_t)lroundf(at[i][1] * sinf(at[i][0] * a) * 100);
-    for (int y = 0; y < size; y++) {
-        for (int x = 0; x < size; x++) {
-            float px = ((float)x + 0.5f - c) / k, py = ((float)y + 0.5f - c) / k, l = sqrtf(px * px + py * py), d;
-            if (l > r + t + line) continue;
-            float g = atan2f(py, px), h = g - 2 * PI / (float)holes * (floorf(g / (2 * PI / (float)holes)) + 0.5f);
-            if (l < r * 0.94f) d = l - r;
-            else g -= 2 * a * roundf(g / (2 * a)), d = distance(wedge, l * cosf(g) * 100, l * sinf(g) * 100) / 100;
-            float hx = l * cosf(h) - q, hy = l * sinf(h);
-            d = SDL_max(d, o - sqrtf(hx * hx + hy * hy)) * k;
-            uint32_t *p = &m->px[y * size + x];
-            over(p, fill, SDL_clamp(0.5f - d, 0.0f, 1.0f));
-            over(p, mml.side, SDL_clamp(line * k / 2 + 0.5f - fabsf(d), 0.0f, 1.0f));
-        }
-    }
-    return 1;
-}
-
 /* ---- the game's pictures ---- */
 
 static uint32_t rgb_of(SDL_Color c) { return (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b; }
@@ -533,29 +475,78 @@ static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and
     return 1;
 }
 
-/* The clockwork's: two small wheels, the big one, the hands. Its drawing is 0.53 / 3 units to a unit of its own. */
-#define CLOCK_K (0.53f / 3)
-enum { CLOCK_SMALL, CLOCK_SMALLER, CLOCK_BIG, CLOCK_HOUR, CLOCK_MINUTE, CLOCK_HUB };
+/* The clockwork, after the clock in the title's C: its dial, the wheel that turns in its middle, the two cogs it
+ * drives behind the dial, the hands.
+ * Its units: 100 to the dial's outer ring, CLOCK_K of the page's to one. */
+#define CLOCK_K 0.48f
+enum { CLOCK_DIAL, CLOCK_WHEEL, CLOCK_COG, CLOCK_COG2, CLOCK_HOUR, CLOCK_MINUTE };
+enum { WHEEL_TEETH = 32, COG_TEETH = 20, COG2_TEETH = 12 };
+#define DIAL_X -22 /* the middle of the dial's picture: only what the page shows of it is made */
+#define DIAL_Y -40
+
+/* How far a point is outside a bar of half width w from (ax, ay) to (bx, by). */
+static float bar(float x, float y, float ax, float ay, float bx, float by, float w) {
+    float dx = bx - ax, dy = by - ay, t = SDL_clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+    return hypotf(x - ax - t * dx, y - ay - t * dy) - w;
+}
+/* The numeral cut out of its disc, in the disc's middle: X, and I at i[]. */
+static float numeral(float x, float y, float at, const float *i, int n) {
+    float d = SDL_min(bar(x, y, at - 3.4f, -7, at + 3.4f, 7, 1.3f), bar(x, y, at + 3.4f, -7, at - 3.4f, 7, 0.5f));
+    for (int k = 0; k < n; k++) d = SDL_min(d, bar(x, y, i[k], -7, i[k], 7, 1.1f));
+    float l = SDL_min(at - 5, i[0] - 2), r = SDL_max(at + 5, i[n - 1] + 2);
+    return SDL_min(d, bar(x, fabsf(y), l, 7.2f, r, 7.2f, 0.45f));
+}
+/* A wheel's, open inside radius hole. All have teeth of one size, so they mesh: COG_R(teeth) is where they do. */
+#define COG_R(teeth) ((float)(teeth) * 1.32f)
+static float cog(float l, float g, int teeth, float hole) {
+    float pitch = 2 * PI / (float)teeth, a = g - pitch * roundf(g / pitch), r = COG_R(teeth);
+    float tooth = SDL_max(fabsf(l * sinf(a)) - 1.9f, l - r - 2.6f);
+    return SDL_max(SDL_min(tooth, l - r + 2.8f), hole - l);
+}
+/* The dial's: three rings, a line at each quarter; between them plain marks, rings on stalks, knots, and rings with a thorn. */
+static float dial(float x, float y, float l, float g) {
+    static const float nine[] = {-5.6f}, twelve[] = {2.2f, 6.2f};
+    const float w = 1.3f, step = PI / 16;
+    float d = SDL_min(SDL_min(fabsf(l - 98.7f), fabsf(l - 87)), SDL_min(fabsf(l - 77.5f), fabsf(l - 48))) - w;
+    if (l > 70 && l < 102) {
+        int quarter = (int)floorf(g / (PI / 2)) & 3; /* from III on, as the hands go */
+        float s = quarter == 1 ? 2 * step : step, n = roundf(g / s), a = g - n * s, along = l * cosf(a), off = fabsf(l * sinf(a));
+        float m = 100;
+        if (fabsf(g - roundf(g / (PI / 2)) * PI / 2) < step / 2) m = bar(along, off, 77.5f, 0, 98.7f, 0, w);
+        else if (quarter == 0) m = SDL_min(fabsf(hypotf(along - 84, off) - 3.4f) - w, bar(along, off, 88, 0, 98.7f, 0, w));
+        else if (quarter == 1) m = SDL_min(bar(along, off, 77.5f, 0, 90, 0, w), (fabsf(along - 87) + off - 5) * 0.7f);
+        else if (quarter == 2) m = SDL_min(fabsf(hypotf(along - 82.3f, off) - 3.4f) - w, SDL_max(off - (94 - along) * 0.28f, 86 - along));
+        else m = bar(along, off, 77.5f, 0, 87, 0, w);
+        d = SDL_min(d, m);
+    }
+    if (x < -99) d = SDL_min(d, SDL_max(hypotf(x + 113.5f, y) - 13, -numeral(x + 113.5f, y, 2.6f, nine, 1)));
+    if (y < -99) d = SDL_min(d, SDL_max(hypotf(x, y + 113.5f) - 13, -numeral(x, y + 113.5f, -4.2f, twelve, 2)));
+    return d;
+}
+/* A hand's, pointing up: two bars, then an open head from `base` to `tip`. */
+static float hand(float x, float y, float l, float base, float tip) {
+    float ax = fabsf(x), up = -y, in = base + (tip - base) * 0.5f;
+    float shaft = SDL_max(fabsf(ax - 2.9f) - 1.7f, SDL_max(-up, up - base));
+    float head = SDL_max(SDL_max(ax - 9.7f * (tip - up) / (tip - base), 5 * (in - up) / (in - base) - ax), base - up);
+    return SDL_min(SDL_min(shaft, head), l - 8.7f);
+}
+
 static int clock_image(Image *m, int part) {
+    static const uint8_t half[][2] = {{106, 88}, {47, 47}, {31, 31}, {20, 20}, {11, 72}, {11, 101}};
     float k = CLOCK_K * made_scale;
-    if (part <= CLOCK_SMALLER) {
-        int n = part == CLOCK_SMALL ? 24 : 16;
-        float r = (float)n * 3.5f;
-        return wheel(m, n, r - 4, 8, 0.6f, 0.3f, 5, r * 0.17f, r * 0.58f, k, mml.cog2, 3);
+    if (!image(m, (int)ceilf((float)half[part][0] * 2 * k), (int)ceilf((float)half[part][1] * 2 * k))) return 0;
+    uint32_t fill = part >= CLOCK_HOUR ? mml.hand : part >= CLOCK_COG ? mml.cog2 : mml.cog3;
+    float ox = part ? 0 : DIAL_X, oy = part ? 0 : DIAL_Y;
+    for (int i = 0; i < m->w * m->h; i++) {
+        float x = ((float)(i % m->w) + 0.5f - (float)m->w / 2) / k + ox, y = ((float)(i / m->w) + 0.5f - (float)m->h / 2) / k + oy;
+        float l = hypotf(x, y), g = atan2f(y, x), d;
+        if (part == CLOCK_DIAL) d = dial(x, y, l, g);
+        else if (part == CLOCK_WHEEL) d = cog(l, g, WHEEL_TEETH, 34);
+        else if (part == CLOCK_COG) d = SDL_min(cog(l, g, COG_TEETH, 17.5f), SDL_max(SDL_min(SDL_min(fabsf(x), fabsf(y)) - 2.4f, l - 6.5f), l - 18));
+        else if (part == CLOCK_COG2) d = cog(l, g, COG2_TEETH, 5);
+        else d = part == CLOCK_HOUR ? hand(x, y, l, 34, 70) : hand(x, y, l, 49, 100);
+        over(&m->px[i], fill, SDL_clamp(0.5f - d * k, 0.0f, 1.0f));
     }
-    if (part == CLOCK_BIG) return wheel(m, 24, 196, 24, 0.56f, 0.46f, 6, 44, 122, k, mml.cog3, 3);
-    static const int16_t *const hour[] = {hand_hour_outer0, hand_hour_outer1, hand_hour_outer2, hand_hour_outer3, hand_hour_outer4, hand_hour_inner0, hand_hour_inner1, hand_hour_inner2};
-    static const int16_t *const minute[] = {hand_minute_outer0, hand_minute_outer1, hand_minute_outer2, hand_minute_outer3, hand_minute_outer4, hand_minute_inner0, hand_minute_inner1, hand_minute_inner2};
-    static const int16_t hub[] = {16, 2600, 0, 2402, 995, 1838, 1838, 995, 2402, 0, 2600, -995, 2402, -1838, 1838, -2402, 995, -2600, 0, -2402, -995, -1838, -1838, -995, -2402, 0, -2600, 995, -2402, 1838, -1838, 2402, -995, 0};
-    int half = part == CLOCK_HUB ? 30 : 64, up = part == CLOCK_HUB ? 30 : 220; /* its middle is the picture's: turned about it */
-    if (!image(m, (int)ceilf((float)half * 2 * k), (int)ceilf((float)up * 2 * k))) return 0;
-    float cx = (float)m->w / 2, cy = (float)m->h / 2;
-    if (part == CLOCK_HUB) {
-        shape(m, hub, cx, cy, k / 100, mml.hand, 1, mml.side, 3 * k);
-        shape(m, hub, cx, cy, k / 260, mml.side, 1, 0, 0);
-        return 1;
-    }
-    for (int i = 0; i < 8; i++) shape(m, (part == CLOCK_HOUR ? hour : minute)[i], cx, cy, k / 100, i < 5 ? mml.hand : mml.side, 1, mml.side, i < 5 ? 3 * k : 0);
     return 1;
 }
 
@@ -1071,7 +1062,7 @@ void mmd_cursor(float x, float y) {
 static void clock_part(int part, float x, float y, float turn) {
     const Sprite *s = sprite((uint32_t)(KEY_CLOCK | part | 0x10), part, 0);
     if (!s || !s->w || quads == QUADS) return;
-    float cx = (mmd.w - 24 + x * CLOCK_K) * mmd.scale, cy = (mmd.h - 47.33f + y * CLOCK_K) * mmd.scale, a = turn * PI / 180, c = cosf(a), n = sinf(a);
+    float cx = (mmd.w - 40 + x * CLOCK_K) * mmd.scale, cy = (mmd.h - 44 + y * CLOCK_K) * mmd.scale, a = turn * PI / 180, c = cosf(a), n = sinf(a);
     float hw = (float)s->w / 2, hh = (float)s->h / 2;
     SDL_Vertex *v = &vertices[quads++ * 4];
     for (int i = 0; i < 4; i++) {
@@ -1088,14 +1079,14 @@ void mmd_clock(uint32_t seconds, int running) {
     last = mmd.now;
     if (tick_ms + 1000 < turned || tick_ms > turned) tick_ms = turned, ticks++; /* the hands: a minute's step each second */
     float p = SDL_min((float)(turned - tick_ms) / 160, 1), step = p >= 1 ? 1 : p + 0.45f * sinf(p * PI) * p; /* a step a little too far, and back */
-    float minutes = (float)(seconds / 60 % 720) + (float)(ticks % 720) + step - 1, turn = (float)(turned % 90000) / 250;
-    const float big = 172;
-    for (int i = 0; i < 2; i++) {
-        float r = i ? 56 : 84, a = (i ? 238.0f : 160.0f) * PI / 180;
-        clock_part(i ? CLOCK_SMALLER : CLOCK_SMALL, (big + r) * cosf(a), (big + r) * sinf(a), -turn * big / r);
+    float minutes = (float)(seconds / 60 % 720) + (float)(ticks % 720) + step - 1, turn = (float)(turned % 450000) / 250;
+    static const struct { int teeth; float at; } cogs[] = {{COG_TEETH, 222}, {COG2_TEETH, 318}}; /* at: degrees about the wheel */
+    for (int i = 0; i < 2; i++) { /* a tooth of the wheel's goes in a gap of the cog's */
+        float n = (float)cogs[i].teeth, at = cogs[i].at, r = COG_R(WHEEL_TEETH) + COG_R(n);
+        clock_part(CLOCK_COG + i, r * cosf(at * PI / 180), r * sinf(at * PI / 180), at + 180 + 180 / n - (turn - at) * WHEEL_TEETH / n);
     }
-    clock_part(CLOCK_BIG, 0, 0, turn);
+    clock_part(CLOCK_DIAL, DIAL_X, DIAL_Y, 0);
+    clock_part(CLOCK_WHEEL, 0, 0, turn);
     clock_part(CLOCK_HOUR, 0, 0, minutes / 2);
     clock_part(CLOCK_MINUTE, 0, 0, minutes * 6);
-    clock_part(CLOCK_HUB, 0, 0, 0);
 }
