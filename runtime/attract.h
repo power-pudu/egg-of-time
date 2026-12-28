@@ -8,6 +8,7 @@
 void attract_ask(void);     /* any thread: the front end leaves for the demo in place of its next movie */
 int attract_asked(void);    /* game thread, for the front end: taken once */
 int attract_running(void);  /* any thread: from its start until the title is back */
+int attract_omen(void);     /* any thread: its Black Omen appears */
 void attract_leave(void);   /* any thread: ends it, back to the title */
 int attract_back(int *menu); /* game thread, for the front end: it comes back from the demo; menu: a button ended it */
 void attract_frame(void);   /* game thread, each VBlank */

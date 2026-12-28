@@ -53,6 +53,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "attract.h"
 #include "dispatch.h"
 #include "rt.h"
 #include "single_screen.h"
@@ -662,8 +663,8 @@ int ws_screen_bgs(int *x, int *art, int *reach, int *top, const uint16_t **map) 
     return 8;
 }
 
-/* The Black Omen appearing over the Earth (location 0x1f6), as the Epoch is boarded. */
-int ws_omen_scene(void) { return ss_in_field() && room_location() == 0x1f6; }
+/* The Black Omen appearing over the Earth: as the Epoch is boarded (location 0x1f6), and in the attract mode. */
+int ws_omen_scene(void) { return ss_in_field() && (room_location() == 0x1f6 || attract_omen()); }
 
 /* The end the room is looked at from (end_rooms), or 0. It stays so while it holds (room_print): leaving the
  * Blackbird's wing, the location reads the next scene's (0x16e) for a few frames, and the view went back to the
@@ -3059,6 +3060,21 @@ static void wave_find(void) {
         return;
     }
     memset(&wave_shown, 0, sizeof wave_shown);
+}
+
+/* The attract mode's Black Omen: the Earth is room 0x6B's own map, whose rows under the DS screen come into view. The game
+ * draws none of them and the demo leaves the room at once, often before fill_field_margins has: a black band. */
+void ws_omen_rows(void) {
+    uint32_t scroll = rt_r32(SCROLL), room = rt_r32(ROOM), tilesets = rt_r32(TILESETS);
+    if (!ram_ptr(scroll) || !ram_ptr(room) || !ram_ptr(tilesets)) return;
+    copy_room_rows(scroll, room);
+    int c0 = rt_r16(scroll + 4), r0 = rt_r16(scroll + 8), slot = rt_r8(scroll + 0x90), row = rt_r8(scroll + 0x91);
+    for (int c = 0; c < 32; c++)
+        for (int r = SCREEN_H / 8; r < 32; r++) {
+            int s = (slot + c) & 63, at = (row + r) & 31;
+            put(3, s, at, map_entry(1, room_tile(scroll, tilesets, 1, c0 + c, r0 + r)));
+            tent.kept[3][s * 32 + at] = 0; /* theirs now: not given back */
+        }
 }
 
 static int wave_x(int x) { return x + wave_shown.shift[(x >> 3) & 31] * 8; }

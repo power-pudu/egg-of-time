@@ -15,6 +15,7 @@ void ws_view_shift(int *x, int *y, int *bgs);
 void ws_view_lead(int *x, int *y); /* the camera the BGs show, past the one the shift was found for */
 void ws_hold_scene(int bgs);
 int ws_omen_scene(void); /* the Black Omen appearing over the Earth (location 0x1f6) is shown */
+void ws_omen_rows(void); /* game thread, before the attract mode's: the Earth's rows past the DS screen */
 int ws_omen_kept(int x); /* BG2's column x (0..255) shows the Omen's own picture, not a column past its sides the wave brings in */
 int ws_sun_shrine(void); /* the Sun Shrine of 2300 A.D. (location 0xff) is shown */
 int ws_lucca_beam(void); /* Lucca's house (location 0x004) is shown */
