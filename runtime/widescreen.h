@@ -90,6 +90,9 @@ int ws_world_clouds(uint16_t hofs, uint16_t vofs, float *dx, float *dy);
 /* Zeal's clouds (BG2, behind the islands), scrolled to hofs this frame: how far right of their whole pixels they are;
  * 0 when they do not drift. */
 int ws_world_sea(uint16_t hofs, float *dx);
+/* The attract mode's flight over Zeal (0: not in it): the view's place on from its whole pixels, its speed and that of
+ * the clouds over the land, in pixels a frame. */
+int ws_world_pan(float *at, float *speed, float *sea);
 /* The field's drifting fog (BG0) between its whole pixels, as ws_world_clouds: 0 when there is none. */
 int ws_field_fog(uint16_t hofs, uint16_t vofs, float *dx, float *dy);
 /* A one-screen room holding a radial picture centred in it: the room's rectangle in screen coordinates (the camera's,

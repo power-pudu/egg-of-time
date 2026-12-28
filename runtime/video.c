@@ -197,6 +197,8 @@ typedef struct Engine {
                      * layer, drawn over the picture where they are between their whole pixels (clouds_x, clouds_y) */
     int sea;        /* and Zeal's clouds (BG2, ws_world_sea), whole under the picture, clouds_x on from their whole pixels */
     float clouds_x, clouds_y;
+    int pan;        /* and the attract mode's flight over them (ws_world_pan) */
+    float pan_at, pan_speed, sea_speed;
     int sel_shift, sel_rows; /* single screen's age selector: a second picture with the sprites starting above
                               * row sel_rows drawn sel_shift columns left (ss_bottom_shift, shifted_frame), with
                               * the widescreen margins */
@@ -288,8 +290,8 @@ static uint32_t present_party[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
 static int present_party_on;
 static uint32_t still_frame[VIDEO_LINE_MAX * VIDEO_ROWS_MAX]; /* still layer of the top screen (alpha 0: none) */
 static uint32_t present_still[VIDEO_LINE_MAX * VIDEO_ROWS_MAX];
-static int present_still_on, present_still_over;
-static float present_still_x, present_still_y;
+static int present_still_on;
+static VideoStill present_still_at;
 
 /* HD graphics mods (gfx_mod.c): while HD tiles are loaded, each pixel also records where its colour came from
  * (VideoHd), so the display can draw it again from the HD art. A layer pixel's source is its tile (looked up by
@@ -3055,6 +3057,7 @@ static void engine_frame_start(Engine *e) {
             int shown_margin = e->margin - (SDL_GetAtomicInt(&party_wanted) ? VIDEO_SLIDE_MAX : 0);
             int shown_rows = SDL_max(e->rows - (SDL_GetAtomicInt(&party_wanted) ? VIDEO_SLIDE_ROWS : 0), 0);
             int fill = SDL_GetAtomicInt(&fill_sides);
+            attract_sprites();
             ws_fill_margins(e->margin, e->rows, SDL_max(shown_margin, 0), shown_rows, fill, SDL_GetAtomicInt(&steam_edges));
             ws_view_shift(&e->view_x, &e->view_y, &e->view_bgs);
             for (int bg = 0; bg < 4; bg++) ws_bg_shift(bg, &e->bg_dx[bg], &e->bg_dy[bg]), e->drift_dy[bg] = ws_drift_dy(bg);
@@ -3063,7 +3066,8 @@ static void engine_frame_start(Engine *e) {
             uint16_t bld = reg16(e, 0x50);
             e->drift_bgs = (uint8_t)(((bld >> 6) & 3) == 1 ? ws_drift_bgs() & bld : 0);
             ws_sprite_lag(&e->obj_dx, &e->obj_dy);
-            win_ext_on = e->margin && ws_window_lines(win_lines, win_under_menu);
+            /* Not the attract mode's world maps, without WIN0 (display_cnt): its wipe drew the snow's first line up the view. */
+            win_ext_on = e->margin && !attract_map() && ws_window_lines(win_lines, win_under_menu);
             if (win_ext_on) window_margins();
             if (win_ext_on && e->rows) effect_rows(e);
             top_box_rows = top_box_now, top_box_now = 0;
@@ -3254,7 +3258,7 @@ static void engine_frame_start(Engine *e) {
                 e->clouds = 1;
             else if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_overworld() && !e->still_bgs && (dispcnt & 0x400) &&
                      (reg16(e, 0x0c) & 3) > (reg16(e, 0x0e) & 3) && ws_world_sea(reg16(e, 0x18), &e->clouds_x))
-                e->sea = 1, e->clouds_y = 0;
+                e->sea = 1, e->clouds_y = 0, e->pan = ws_world_pan(&e->pan_at, &e->pan_speed, &e->sea_speed);
             /* So is the field's drifting fog (BG0 over the room: Arris Dome's lower floors), by the room's own drift
              * counter (ws_field_fog): a pixel every 8 frames, it went in steps. */
             else if (e->margin && SDL_GetAtomicInt(&party_wanted) && ss_in_field() && !e->still_bgs && (dispcnt & 0x100) &&
@@ -5468,7 +5472,8 @@ void video_end_frame(void) {
         memcpy(&present_party[y * w], &party_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }
     present_still_on = still_used(et) && present_main_w == w;
-    present_still_over = et->clouds ? 1 : et->sea ? 2 : 0, present_still_x = et->clouds_x, present_still_y = et->clouds_y;
+    present_still_at = (VideoStill){.over = et->clouds ? 1 : et->sea ? 2 : 0, .x = et->clouds_x, .y = et->clouds_y,
+                                    .pan = et->sea && et->pan, .pan_at = et->pan_at, .pan_speed = et->pan_speed, .sea_speed = et->sea_speed};
     for (int y = 0; present_still_on && y < h; y++) {
         memcpy(&present_still[y * w], &still_frame[y * VIDEO_LINE_MAX], (size_t)w * 4);
     }
@@ -5555,7 +5560,7 @@ int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_
     *party_on = present_party_on;
     if (present_party_on) memcpy(party, present_party, (size_t)w * h * 4);
     *still_on = present_still_on;
-    *still_at = (VideoStill){present_still_over, present_still_x, present_still_y};
+    *still_at = present_still_at;
     if (present_still_on) memcpy(still, present_still, (size_t)w * h * 4);
     if (hd && (hd->on = present_hd_on)) {
         memcpy(hd->top, present_hd[0], sizeof present_hd[0]);

@@ -865,15 +865,24 @@ original bytes, and caches the result per region until the region is written.
       to ring (146 s), as `BGM_50` does, the same song a semitone lower that ends there. A music mod's `BGM_18` fades
       out over the last 3 seconds. The scenes are as long as on the SNES, but load at once, and ran up to 9 s ahead of
       the music: each waits, black and with no VBlank for the game, for its time in the track (`SCENES`).
+      1999's map is black for less than a frame: a fade that turns back just short of it counts too (`turned`), or that
+      scene was missed and all after it came early.
     - The DS hides the enemies as the battle in Magus's castle ends; each is shown again as it is drawn
       (`attract_object`), as on the SNES, till the scene does. Once a frame was not enough: they were gone for one.
+      The first frame of the room after the battle has the party's sprites alone; it shows the last one's
+      (`attract_sprites`).
+    - Zeal (0x1F5): the camera crosses only 30 metatiles of map, so a wide view stopped at one side, went on at the
+      camera's speed and stopped at the other. It crosses the room it has at one speed (`world_shift`). There the land
+      and the clouds are shown between their whole pixels from their exact places and speeds (`ws_world_pan`), not from
+      the camera's steps, against which the clouds shook; at 60 fps a slow view steps with the clouds.
     - The map of 1999 (0x1F7): the SNES takes a colour off it all for the night and adds one for the flash; the DS does
       both with its brightness effect, by proportion and inside a window left empty, so it was a plain day with a
       crater like sand. The effect goes over all of it there, by steps (`shade`). The snow of 2300 AD (0x1F2) stood
       still: its switch is a bit of the world maps' wipe's table, which the map's load fills with leftovers of the
       earlier scenes; the bit is cleared each frame there.
     - What the wide view needs there is done while the demo runs only, the same rooms in the story as they were: no
-      fill before a room is loaded, the world maps without window 0 (their wipe), the Black Omen as the story's, the
+      fill before a room is loaded, the world maps without window 0 (their wipe, in the lines beyond the screen too),
+      the Black Omen as the story's, with no layer filled as a room's (`omen_layers`), the
       Dragon Tank's sky a picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's
       castle 2 lines under its sky's top all the way, 240 lines tall at most, the sky's rows as in its map, and Zenan
       Bridge the SNES's 224 lines tall at most: over them its sky's map holds other rows.

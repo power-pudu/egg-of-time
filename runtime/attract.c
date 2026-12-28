@@ -366,9 +366,31 @@ void attract_object(uint32_t object) {
     if (attract_running() && fought && !rt_overlay_resident(3) && i < ENEMIES && shown[i]) rt_w8(object + 0x31, shown[i]);
 }
 
+/* As a frame starts to be drawn: the one after the enemies are hidden has the party alone, the field's objects not
+ * drawn yet. It shows the last one's sprites. */
+void attract_sprites(void) {
+    static uint8_t last[sizeof rt_oam];
+    static int hidden_was;
+    if (!attract_running() || !fought) return;
+    int hidden = 0;
+    for (uint32_t i = 0; i < ENEMIES; i++) hidden |= shown[i] && !rt_r8(OBJECTS + i * 0x58 + 0x31);
+    if ((hidden || hidden_was) && !rt_overlay_resident(3)) memcpy(rt_oam, last, sizeof last);
+    else memcpy(last, rt_oam, sizeof last);
+    hidden_was = hidden;
+}
+
+/* The screen's brightness, a fade out that turned back a step or two short of black taken for black: the day of Lavos's
+ * is black for less than a frame, and as no frame showed it that scene and all after it came early. */
+static int turned(int bright) {
+    static int last, most;
+    int dark = bright >> 14 == 2 ? bright & 31 : 0, back = dark >= 14 && dark <= last && most < 16;
+    most = dark < 14 ? 0 : SDL_max(most, dark), last = dark;
+    return back ? 0x8010 : bright;
+}
+
 void attract_frame(void) {
     if (SDL_GetAtomicInt(&state) != RUNNING) return;
-    int now = rt_r16(LOCATION), bright = io_get16(0x6C);
+    int now = rt_r16(LOCATION), bright = turned(io_get16(0x6C));
     if (!SDL_GetAtomicInt(&held) && wipes(bright)) return;
     /* 2300 AD's snow looks at a bit of the world maps' own wipe's table for whether to stop; that map's load fills it too */
     uint32_t snow = rt_r32(MAP_MEMORY) + 0x294;

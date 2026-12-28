@@ -2017,7 +2017,15 @@ int ws_world_sea(uint16_t hofs, float *dx) {
     return 0;
 }
 
+/* The attract mode's flight over Zeal: how far on from its whole pixels the view is, and its speed (pixels a frame). */
+static float pan_at, pan_speed;
+int ws_world_pan(float *at, float *speed, float *sea) {
+    *at = pan_at, *speed = pan_speed, *sea = 1.0f / SEA_FRAMES;
+    return pan_speed != 0;
+}
+
 static void world_shift(int limit, int limit_rows) {
+    pan_speed = 0;
     world_dx = world_dy = 0;
     uint32_t base = rt_r32(CURRENT_SCENE), w = base + WORLD;
     if (!ram_ptr(base)) return;
@@ -2034,10 +2042,24 @@ static void world_shift(int limit, int limit_rows) {
     static int last_x, last_land;
     if (x != last_x && cx[2] == last_land) world_drift = 1;
     last_x = x, last_land = cx[2];
+    int pan = attract_running() && rt_r16(LOCATION) == 0x1f5; /* the demo's flight over Zeal: the land never holds still there */
+    if (pan) world_drift = 1;
     if (world_drift) x = cx[2];
     sea_step(cx[1], cx[2]);
     if (!ram_ptr(map) || x >= 0x600 || y >= 0x400 || !world_extent(map, ext)) return;
     if (ext[0] > 0 || ext[1] < 0x5f) world_dx = view_shift(ext[0] * 16 - x, (ext[1] + 1) * 16 - x, SCREEN_W, limit, 1, 1);
+    /* In that flight the camera crosses a part of the map 30 metatiles wide, and a wide view stopped at its side, went on at full
+     * speed, then stopped at the other. It crosses what it can at one speed instead, from the scene's first light to its
+     * last (PAN_FROM, PAN_TO: the camera then). */
+    if (pan) {
+        enum { PAN_FROM = 752, PAN_TO = 540 };
+        int lo = SDL_max(ext[0] * 16 + limit, PAN_TO), hi = SDL_min((ext[1] + 1) * 16 - SCREEN_W - limit, PAN_FROM);
+        float at = (float)lo + (float)((hi - lo) * (SDL_clamp(x, PAN_TO, PAN_FROM) - PAN_TO)) / (PAN_FROM - PAN_TO);
+        /* A slow view's whole pixels go with the clouds' own, or the clouds shook a pixel back and forth between the two. */
+        static int view;
+        if (2 * (hi - lo) > PAN_FROM - PAN_TO || sea_steps[0].x == 0 || SDL_fabsf(at - (float)view) > 2) view = (int)at;
+        if (hi > lo) world_dx = view - x, pan_at = at - (float)view, pan_speed = x > PAN_TO && x < PAN_FROM ? (float)(lo - hi) / (PAN_FROM - PAN_TO) : 0;
+    }
     /* Zeal sinking as the Ocean Palace rises (location 0x1f5): the view stops at the map's top, and zoomed out its
      * picture reaches a line past its rows; in layer 3's ring that line holds the island's underside filled below
      * the screen, strips of it at the view's top. Camera smoothing keeps VIDEO_SLIDE_ROWS rows hidden there; without
@@ -2224,6 +2246,13 @@ void ws_bg_shift(int bg, int *x, int *y) {
 
 static int filled_bgs; /* the BGs filled beyond the screen from the room's layers (BG2, BG3, BG0); none out of the field */
 int ws_filled_bgs(void) { return filled_bgs; }
+
+/* The attract mode's Black Omen: its BGs are pictures of its own, no room's layers (ws_omen_rows has the Earth whole).
+ * Filled as one's, the Earth and the moon had pieces of each other, by the frame the fill began at. */
+static void omen_layers(void) {
+    filled_bgs = picture_bgs = view_bgs = steam_bgs = steam_repeat = free_bgs = l1_fixed = l1_rows = 0;
+    shown_held = -1, repeat_bgs = 8;
+}
 
 static void fill_field_margins(int margin, int rows, int shown_rows) {
     int seen = repeat_bgs, pictured = picture_bgs, was_fixed = l1_fixed, was_rows = l1_rows, was_filled = filled_bgs;
@@ -2870,7 +2899,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         steam_ready = se_room(shown_loc, left, right, rt_r8(scroll + 0x18), rt_r8(scroll + 0x19), rt_r32(tilesets + 0xc), chr, shown_loc == loc);
     }
     /* Not before the room the attract mode goes to is loaded: cells kept empty then came back as holes in its map. */
-    if (!attract_entering()) fill_field_margins(margin, rows, limit_rows);
+    if (attract_omen()) omen_layers();
+    else if (!attract_entering()) fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
@@ -3140,12 +3170,12 @@ void ws_omen_rows(void) {
     uint32_t scroll = rt_r32(SCROLL), room = rt_r32(ROOM), tilesets = rt_r32(TILESETS);
     if (!ram_ptr(scroll) || !ram_ptr(room) || !ram_ptr(tilesets)) return;
     copy_room_rows(scroll, room);
+    tent_reset(); /* nothing is given back over it */
     int c0 = rt_r16(scroll + 4), r0 = rt_r16(scroll + 8), slot = rt_r8(scroll + 0x90), row = rt_r8(scroll + 0x91);
     for (int c = 0; c < 32; c++)
         for (int r = SCREEN_H / 8; r < 32; r++) {
             int s = (slot + c) & 63, at = (row + r) & 31;
             put(3, s, at, map_entry(1, room_tile(scroll, tilesets, 1, c0 + c, r0 + r)));
-            tent.kept[3][s * 32 + at] = 0; /* theirs now: not given back */
         }
 }
 

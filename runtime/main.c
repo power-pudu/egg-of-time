@@ -1013,9 +1013,15 @@ int main(int argc, char **argv) {
         now_ns = beat(&present_beat, now_ns, present_period);
         float lag_x = display_camera_smoothing() ? glide_lag(&glide_x, now_ns) : 0;
         float lag_y = display_camera_smoothing() ? glide_lag(&glide_y, now_ns) : 0;
+        VideoStill still_now = still_at;
+        if (still_on && still_at.pan && display_camera_smoothing()) { /* both at their own even speeds, a frame behind */
+            float left = 1 - SDL_clamp((float)((double)now_ns - (double)frame_t) / (float)game_period, 0.0f, 1.0f);
+            lag_x = still_at.pan_at - still_at.pan_speed * left;
+            still_now.x += still_at.sea_speed * left;
+        }
         if (sysmenu_is_open()) new_frame = 1; /* the layer over the game redrawn (display.c) */
         display_frame(screens, party_on ? party_px : NULL, still_on ? still_px : NULL, ui_on ? ui_px : NULL, main_w, main_h, new_frame, lag_x, lag_y,
-                      &still_at, hd.on && !sysmenu_is_open() ? &hd : NULL);
+                      &still_now, hd.on && !sysmenu_is_open() ? &hd : NULL);
         presented++;
         if (log_fps && SDL_GetTicks() >= fps_at) {
             rt_log("fps: window %d, drawn %llu, game %llu, draw threads %d", presented, (unsigned long long)(shown_serial - drawn_from),
