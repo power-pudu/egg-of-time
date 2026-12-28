@@ -408,12 +408,12 @@ int ss_enabled(void) { return EGG_SINGLE_SCREEN && !SDL_GetAtomicInt(&turned_off
 void ss_set_enabled(int on) { SDL_SetAtomicInt(&turned_off, !on); }
 int ss_main_alone(void) { return ss_enabled() && display_main_only(); }
 #ifdef __ANDROID__
-int ss_classic_only(void) { return ss_main_alone() && second_display_tv(); } /* TV mode: no touch there, as on the PC */
+int ss_classic_only(void) { return ss_main_alone() && (second_display_tv() || attract_running()); } /* TV mode: no touch there, as on the PC */
 #else
-int ss_classic_only(void) { return ss_main_alone() && !vpad_enabled(); } /* EGG_VPAD=1: as on Android (tests) */
+int ss_classic_only(void) { return ss_main_alone() && (!vpad_enabled() || attract_running()); } /* EGG_VPAD=1: as on Android (tests) */
 #endif
 
-/* Game Mode held at Classic while ss_classic_only: set each frame outside battle (overlay 3), so a Game Mode
+/* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone too): set each frame outside battle (overlay 3), so a Game Mode
  * chosen with both screens shown goes back to Classic once the layout shows the main screen alone again; the
  * battle it was started in keeps its interface. */
 static void hold_classic(void) {

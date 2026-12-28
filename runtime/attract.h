@@ -12,6 +12,8 @@ int attract_entering(void); /* game thread: its next room is not loaded yet */
 int attract_zeal(void);     /* any thread: its first room */
 int attract_omen(void);     /* any thread: its Black Omen appears */
 void attract_leave(void);   /* any thread: ends it, back to the title */
+void attract_drop(void);    /* any thread: asked for but not begun: no more (a state is loaded, the game powers on) */
+int attract_over(void);     /* any thread: ended, its reboot still to come */
 int attract_back(int *menu); /* game thread, for the front end: it comes back from the demo; menu: a button ended it */
 void attract_frame(void);   /* game thread, each VBlank */
 int attract_shown(void);    /* host thread: it draws the window itself (a credit card) */

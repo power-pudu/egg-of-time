@@ -963,7 +963,7 @@ int main(int argc, char **argv) {
         {
             static uint32_t kept;
             static int demo, finger;
-            int press = down || auto_on, runs = attract_running();
+            int press = down || auto_on || touching, runs = attract_running();
             if (runs && demo && ((in_keys & ~kept) || (press && !finger))) attract_leave();
             if (!runs && settings_after && (mm_is_open() || !mm_modern())) settings_after = 0, sysmenu_f1();
             demo = runs, finger = press;

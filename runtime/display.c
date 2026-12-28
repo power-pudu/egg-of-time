@@ -53,6 +53,7 @@
 #include "system_menu.h"
 #include "ui_font.h"
 #include "ui_text.h"
+#include "attract.h"
 #include "auto_battle.h"
 #include "battle_list.h"
 #include "battle_ui.h"
@@ -861,7 +862,7 @@ static float minimap_scale(void) { return minimap_scales[SETTING(SET_MINIMAP_SIZ
 
 /* A text box stays uncovered: the map's last row must be above its first. */
 static int minimap_shown(const View *v) {
-    return SETTING(SET_MINIMAP) && minimap_allowed(v) && !sysmenu_is_open() &&
+    return SETTING(SET_MINIMAP) && minimap_allowed(v) && !sysmenu_is_open() && !attract_running() &&
            ss_minimap_rows() >= MINIMAP_MARGIN + (int)SDL_ceilf(SS_MAP_H * minimap_scale());
 }
 

@@ -48,6 +48,8 @@ static AttractLine lines[ATTRACT_LINES];
 static SDL_AtomicInt line_count, card_frame; /* card_frame: 1 on, 0 with no card up */
 
 void attract_ask(void) { SDL_CompareAndSwapAtomicInt(&state, OFF, ASKED); }
+void attract_drop(void) { SDL_CompareAndSwapAtomicInt(&state, ASKED, OFF); }
+int attract_over(void) { return SDL_GetAtomicInt(&state) == OVER; }
 int attract_entering(void) { return attract_running() && entering; }
 int attract_zeal(void) { return attract_running() && SDL_GetAtomicInt(&zeal); }
 int attract_omen(void) { return SDL_GetAtomicInt(&omen); }

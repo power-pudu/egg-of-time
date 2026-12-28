@@ -253,8 +253,9 @@ static int run(const char *path, int mode) {
 /* Game thread, from rt_poll. */
 void rt_state_poll(CPU *cpu) {
     int req = rt_state_request;
-    if (req != RT_STATE_REBOOT && attract_running()) { /* its game is not the player's: nothing to save or load into */
-        SDL_CompareAndSwapAtomicInt((SDL_AtomicInt *)(void *)&rt_state_request, req, 0);
+    if (req != RT_STATE_REBOOT && attract_running()) { /* its game is not the player's: nothing to save or load into;
+                                                          * over, the request took the place of its reboot */
+        SDL_CompareAndSwapAtomicInt((SDL_AtomicInt *)(void *)&rt_state_request, req, attract_over() ? RT_STATE_REBOOT : 0);
         return;
     }
     if (req == RT_STATE_SAVE || req == RT_STATE_SAVE_RESUME) {
@@ -287,12 +288,12 @@ void rt_state_poll(CPU *cpu) {
             snprintf(rt_state_refused, sizeof rt_state_refused, "%s", rt_state_load_path);
             return;
         }
-        movie_reset(), mm_reset();
+        movie_reset(), mm_reset(), attract_drop();
         rt_threads_restart(0); /* continues in rt_state_apply_requested, on the scheduler */
     } else if (rt_state_request == RT_STATE_REBOOT) {
         rt_state_request = 0;
         rt_log("reboot");
-        movie_reset(), mm_reset();
+        movie_reset(), mm_reset(), attract_drop();
         rt_threads_restart(1); /* continues in rt_boot, on a new boot thread */
     }
 }
