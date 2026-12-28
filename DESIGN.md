@@ -853,8 +853,11 @@ original bytes, and caches the result per region until the region is written.
     - The wipe between scenes: the DS lost the rooms' and the events', and has the world maps' with its window table's
       bytes the wrong way round (two frames of scrambled map). `attract_wipe` draws all of them over the window, at the
       host's rate, with the sides, moments and length measured on the SNES (`WIPES`; the scenes not in it fade there
-      too). Over a scene the game stands still for its 0.45 s; off one, the wipe waits for the scene. The game's own
-      fades are not shown meanwhile (`attract_bright`).
+      too). Over a scene the game stands still for its 0.45 s; off one, the wipe waits for the scene, and a room stands
+      still from its first light till the wipe is over (`opening`), or its script ran ahead of the SNES's, its start in
+      the black: Crono stands before the Dragon Tank, then draws. The other rooms stop a frame later, as the game draws
+      the last of their map then (a black column on the bridge). The game's own fades are not shown meanwhile
+      (`attract_bright`).
     - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
       that. It is chosen as the battle's own window would (`rt_ct_command_open`), Ice Sword on Zombor's upper half (his
       halves are the first and the last of the battle's enemies). The numbers over Flea and over the castle's enemies

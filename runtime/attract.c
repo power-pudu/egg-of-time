@@ -98,7 +98,8 @@ static const struct { uint16_t at; uint8_t how; } WIPES[] = {
     {11358, OFF_IT | FROM_RIGHT}, {11757, 0}, {11935, OFF_IT}, {14790, 0}};
 static int next_wipe, was_dark; /* was_dark: the scene of the last black is over */
 static SDL_AtomicInt wipe, wipe_from;   /* 1 + the one shown, 0 none, -1 all black; the ticks it began at */
-static SDL_AtomicInt frozen, lit;       /* black coming in: the game stands still; its own fades are not shown */
+static SDL_AtomicInt frozen, lit;       /* a wipe in a room: the game stands still; its own fades are not shown */
+static int opening;                     /* it stands still for black going off, from the scene's first light */
 
 int attract_held(void) { return SDL_GetAtomicInt(&state) == RUNNING && (SDL_GetAtomicInt(&held) || SDL_GetAtomicInt(&frozen)); }
 int attract_bright(int bright) {
@@ -113,7 +114,8 @@ static int wipes(int bright) {
     int now = now_at(), dark = bright >> 14 == 2 ? SDL_min(bright & 31, 16) : 0, darker = dark > dark_was;
     dark_was = dark;
     int on = SDL_GetAtomicInt(&wipe), done = (uint32_t)SDL_GetTicks() - (uint32_t)SDL_GetAtomicInt(&wipe_from) >= WIPE_TICKS * 10;
-    if (SDL_GetAtomicInt(&frozen)) {
+    if (opening && on > 0 && done && WIPES[on - 1].how & OFF_IT) opening = 0, SDL_SetAtomicInt(&frozen, 0);
+    if (SDL_GetAtomicInt(&frozen) && !opening) {
         if (!done) return 1;
         SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
         return 0;
@@ -126,10 +128,18 @@ static int wipes(int bright) {
     was_dark |= dark == 16;
     int off = WIPES[next_wipe].how & OFF_IT, at = WIPES[next_wipe].at + (WIPES[next_wipe].how & OFF_IT ? 0 : late);
     if (!off && !dark && rt_overlay_resident(3)) return 0; /* a battle ends first */
+    if (off && entering == LEAVING && was != HUB && was < MAPS) return 0; /* the last room's own fade out */
+    /* On the SNES a room's scene starts once it is all in view: Crono stands before the Dragon Tank, then draws */
+    if (off && dark < 16 && was_dark && scene && SCENES[scene - 1].what == was && was < MAPS) {
+        /* The game draws the last of a room's map a frame after its first light; Crono has drawn by then */
+        if (entering > 1 && was != 0x1C) return 0;
+        opening = 1, SDL_SetAtomicInt(&frozen, 1);
+        if (entering) return 0; /* the view is not in place yet */
+    }
     /* Off a scene once the game shows it; over one early if the game's own fade out is */
     if (off ? now < at || dark == 16 || !was_dark : now < at && !(now > at - 300 && darker)) return 0;
     SDL_SetAtomicInt(&wipe_from, (int)(uint32_t)SDL_GetTicks());
-    SDL_SetAtomicInt(&lit, 1), SDL_SetAtomicInt(&frozen, !off);
+    SDL_SetAtomicInt(&lit, 1), SDL_SetAtomicInt(&frozen, !off || opening);
     was_dark = 0;
     SDL_SetAtomicInt(&wipe, ++next_wipe);
     return !off;
@@ -215,7 +225,7 @@ void rt_ct_scene_next(CPU *cpu) {
     while (scene < LAST_SCENE && SCENES[scene].step < step) scene++;
     if (scene) began -= (uint64_t)((SCENES[scene].at - 60) * 0.5983); /* a test's */
     for (next_wipe = 0; WIPES[next_wipe].at < now_at();) next_wipe++;
-    SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
+    opening = 0, SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
     SDL_SetAtomicInt(&wipe, WIPES[next_wipe].how & OFF_IT ? -1 : 0);
     rt_log("attract: start");
 }
