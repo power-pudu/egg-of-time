@@ -40,6 +40,7 @@
 #endif
 
 #include "display.h"
+#include "cores.h"
 #include "button_art.h"
 #include "gfx_font.h"
 #include "gfx_mod.h"
@@ -472,11 +473,12 @@ static int lookup(const char *const *names, int n, const char *v) {
 
 #ifdef __ANDROID__
 static int framerate_read; /* the ini has a Framerate (else the first start's: display_init) */
+static int narrow_fitted;  /* fit_narrow_screen has run once (in the ini) */
 #endif
 
 static void load_settings(void) {
 #ifdef __ANDROID__
-    framerate_read = 0;
+    framerate_read = narrow_fitted = 0;
 #endif
     FILE *f = fopen(ini_path, "r");
     if (!f) return;
@@ -492,6 +494,9 @@ static void load_settings(void) {
         if (!strcmp(key, "shader")) snprintf(saved_shader, sizeof saved_shader, "%s", val);
         if (!strcmp(key, "steamlang")) snprintf(saved_steam_lang, sizeof saved_steam_lang, "%s", val);
         if (!strcmp(key, "steampath")) snprintf(steam_path, sizeof steam_path, "%s", val);
+#ifdef __ANDROID__
+        if (!strcmp(key, "narrowfit")) narrow_fitted = val[0] == '1';
+#endif
         if (!strcmp(key, "swap")) swapped = val[0] == '1';
         else if (!strcmp(key, "secondplace")) {
             SDL_Rect r;
@@ -515,6 +520,9 @@ static void save_settings(void) {
     if (!f) return;
     fprintf(f, "# Egg of Time display settings (System Settings menu; F2 layout, F3 swap screens, F4 filter)\n");
     fprintf(f, "swap = %d\n", swapped);
+#ifdef __ANDROID__
+    fprintf(f, "narrowfit = %d\n", narrow_fitted);
+#endif
     if (second_rect.w) fprintf(f, "secondplace = %d, %d, %d, %d\n", second_rect.x, second_rect.y, second_rect.w, second_rect.h);
     if (steam_path[0]) fprintf(f, "steampath = %s\n", steam_path);
     for (int i = 0; i < SET_COUNT; i++) {
@@ -524,6 +532,23 @@ static void save_settings(void) {
     }
     fclose(f);
 }
+
+#ifdef __ANDROID__
+/* A handheld with a 4:3 screen (KONKR Pocket Block, 960 x 720): 16:9, the default, shows there as a strip with bands
+ * above and below, and draws a third more columns for it. Once, on the first start with this: the game's own 4:3, which
+ * fills the screen. The player can choose 16:9 again. */
+static void fit_narrow_screen(SDL_Renderer *ren) {
+    int w = 0, h = 0;
+    if (narrow_fitted || !SDL_GetRenderOutputSize(ren, &w, &h) || w <= 0 || h <= 0) return;
+    if (SDL_max(w, h) * 10 >= SDL_min(w, h) * 15) return; /* 3:2 and wider: as it is */
+    narrow_fitted = 1;
+    if (SETTING(SET_ASPECT) == ASPECT_16_9) {
+        SETTING(SET_ASPECT) = ASPECT_ORIGINAL;
+        rt_log("display: a %d x %d screen, aspect ratio Original (4:3)", w, h);
+    }
+    save_settings();
+}
+#endif
 
 /* What a crash report needs to be read: every setting at the start (each change is logged as it is made), and what
  * draws. */
@@ -1029,6 +1054,7 @@ static SDL_Semaphore *hd_go[HD_WORKERS], *hd_done;
 static int hd_workers = -1;
 
 static int SDLCALL hd_worker(void *arg) {
+    cores_take(CORES_OTHER);
     int i = (int)(intptr_t)arg;
     for (;;) {
         SDL_WaitSemaphore(hd_go[i]);
@@ -1152,6 +1178,18 @@ static const uint32_t *clouds_corrected(const uint32_t *px, const uint32_t *unde
     return clouds_px;
 }
 
+/* The enlarged copy of screen `tex` for the Smooth filter, made the first time it is used: 16 times the screen's pixels
+ * each, all of them took 46 MB of a phone's memory, unused with the other filters. */
+static SDL_Texture *smooth_texture(View *v, int tex) {
+    if (v->smooth[tex]) return v->smooth[tex];
+    int w = tex >= 2 ? VIDEO_LINE_MAX : SCREEN_W, h = tex >= 2 ? VIDEO_ROWS_MAX : SCREEN_H;
+    SDL_Texture *t = v->smooth[tex] = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w * SMOOTH_SCALE, h * SMOOTH_SCALE);
+    if (!t) return NULL; /* drawn without it (draw_tex) */
+    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+    if (tex >= 2) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    return t;
+}
+
 /* Uploads screen `tex` to the view; shown: the screen is in its layout (only those are drawn from HD art). */
 static void upload(View *v, int tex, const uint32_t *px, int shown) {
     int w = screen_width(tex), h = screen_height(tex);
@@ -1170,7 +1208,7 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
         px = clear;
     }
     SDL_UpdateTexture(v->native[tex], &(SDL_Rect){0, 0, w, h}, px, w * 4);
-    if (SETTING(SET_FILTER) == FILTER_SMOOTH) {
+    if (SETTING(SET_FILTER) == FILTER_SMOOTH && smooth_texture(v, tex)) {
         scale2x(px, w, h, scale2x_tmp);
         scale2x(scale2x_tmp, w * 2, h * 2, scaled);
         SDL_UpdateTexture(v->smooth[tex], &(SDL_Rect){0, 0, w * SMOOTH_SCALE, h * SMOOTH_SCALE}, scaled,
@@ -1254,7 +1292,7 @@ static int draw_shaded(const SDL_FRect *shown, const int *screens, int nshown, i
 
 /* Draws part s (native pixels) of screen `tex` at d: the screen, then its HD art over it. */
 static void draw_tex(const View *v, int tex, SDL_FRect s, SDL_FRect d) {
-    int k = !view_shader(v) && SETTING(SET_FILTER) == FILTER_SMOOTH ? SMOOTH_SCALE : 1, hk = v->hd_k[tex];
+    int k = !view_shader(v) && SETTING(SET_FILTER) == FILTER_SMOOTH && v->smooth[tex] ? SMOOTH_SCALE : 1, hk = v->hd_k[tex];
     SDL_RenderTexture(v->ren, k > 1 ? v->smooth[tex] : v->native[tex], &(SDL_FRect){s.x * k, s.y * k, s.w * k, s.h * k}, &d);
     if (hk) SDL_RenderTexture(v->ren, v->hd_tex[tex], &(SDL_FRect){s.x * hk, s.y * hk, s.w * hk, s.h * hk}, &d);
 }
@@ -1434,15 +1472,9 @@ static int create_textures(View *v, int count) {
     for (int i = 0; i < count; i++) {
         int w = i >= 2 ? VIDEO_LINE_MAX : SCREEN_W, h = i >= 2 ? VIDEO_ROWS_MAX : SCREEN_H;
         v->native[i] = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
-        v->smooth[i] = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING,
-                                         w * SMOOTH_SCALE, h * SMOOTH_SCALE);
-        if (!v->native[i] || !v->smooth[i]) return 0;
+        if (!v->native[i]) return 0;
         SDL_SetTextureScaleMode(v->native[i], SDL_SCALEMODE_NEAREST);
-        SDL_SetTextureScaleMode(v->smooth[i], SDL_SCALEMODE_LINEAR);
-    }
-    for (int i = 2; i < count; i++) {
-        SDL_SetTextureBlendMode(v->native[i], SDL_BLENDMODE_BLEND);
-        SDL_SetTextureBlendMode(v->smooth[i], SDL_BLENDMODE_BLEND);
+        if (i >= 2) SDL_SetTextureBlendMode(v->native[i], SDL_BLENDMODE_BLEND);
     }
     return 1;
 }
@@ -1542,6 +1574,9 @@ void display_event(const SDL_Event *e) {
 void display_reload_settings(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();
+#ifdef __ANDROID__
+    fit_narrow_screen(primary.ren);
+#endif
     if (!se_available()) se_init(steam_path), list_steam_languages(); /* this folder's Steam copy */
 }
 
@@ -1593,6 +1628,9 @@ int display_init(void) {
     SDL_SetRenderVSync(ren, SETTING(SET_VSYNC));
     if (SETTING(SET_WINDOW) != WINDOW_WINDOWED) last_full = SETTING(SET_WINDOW);
     if (!force_windowed) apply_window_mode(win, SETTING(SET_WINDOW));
+#ifdef __ANDROID__
+    fit_narrow_screen(ren);
+#endif
     log_settings();
     log_renderer(win, ren);
     if (!create_textures(&primary, 7)) return 0;
@@ -1712,7 +1750,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
                 at[tex] = views[i];
             }
         }
-        for (int i = 0; i < 3; i++) upload(at[i], i, screens[i], shown[i]);
+        for (int i = 0; i < 3; i++) if (shown[i]) upload(at[i], i, screens[i], 1); /* the others are drawn nowhere */
         if (minimap_shown(&primary)) upload_minimap();
         if (party_on) upload(&primary, 3, party, shown[2]);
         if (still_on) upload(&primary, 4, still_over ? clouds_corrected(still, screens[2], width, height) : still, shown[2]);
@@ -1930,7 +1968,7 @@ void display_setting_set(int id, int v) {
         apply_window_mode(primary.win, v);
         apply_second_mode();
         break;
-    case SET_LAYOUT: resize_window(), apply_orientation(); break;
+    case SET_LAYOUT: resize_window(), apply_orientation(), reupload = 1; break; /* another screen shown */
     case SET_SECOND:
 #ifdef __ANDROID__
         android_set_second_mode(v);

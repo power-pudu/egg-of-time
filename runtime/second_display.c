@@ -3,6 +3,7 @@
  * context on that surface (OpenGL ES 2) and draws each new picture the display thread submits, fitted to the display
  * with black bars. SDL's context stays the display thread's; this one is only ever current on its own thread. */
 #include "second_display.h"
+#include "cores.h"
 
 #include <SDL3/SDL.h>
 
@@ -182,6 +183,7 @@ static GLuint shader(GLenum type, const char *src) {
 }
 
 static int draw_thread(void *unused) {
+    cores_take(CORES_OTHER);
     (void)unused;
     EGLDisplay dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLConfig cfg;

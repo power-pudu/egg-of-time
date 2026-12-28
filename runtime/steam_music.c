@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include "rt.h"
+#include "cores.h"
 #include "sound.h"
 #include "sound_dump.h"
 #include "steam_edges.h"
@@ -136,6 +137,7 @@ static float level(const char *seq, SteamTrack *t) {
 }
 
 static int SDLCALL worker(void *unused) {
+    cores_take(CORES_OTHER);
     (void)unused;
     SDL_LockMutex(lock);
     for (;;) {

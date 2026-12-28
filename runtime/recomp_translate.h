@@ -7,6 +7,10 @@
 
 typedef struct RcGen RcGen;
 
+/* 1: LDM and STM (each function's push and pop) as one call of the runtime's (rt_x_ldm, rt_x_stm in tcc_calls.c), not a
+ * call a register: for TinyCC, which inlines nothing. 0 (the default): recomp.py's output. */
+extern int recomp_block_calls;
+
 /* The C function for a call or branch from `from` to target, or NULL when it must be dispatched at run time
  * (recomp.py's Recompiler.resolve). The name lives as long as the recompiler. */
 const char *rc_gen_resolve(RcGen *g, const RcModule *m, uint32_t from, int64_t target);

@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "display.h"
+#include "cores.h"
 #include "rt.h"
 #include "sdat.h"
 #include "sound.h"
@@ -320,6 +321,7 @@ static FILE *open_list(const char *name, const char *header) {
 }
 
 static int worker(void *arg) {
+    cores_take(CORES_OTHER);
     (void)arg;
     Uint64 t0 = SDL_GetTicks();
     snprintf(out_root, sizeof out_root, "%smods/sounds/dump/", rt_data_dir());

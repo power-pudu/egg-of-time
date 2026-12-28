@@ -61,6 +61,70 @@ typedef struct CPU {
 #define COND_GT (!cpu->z && cpu->n == cpu->v)
 #define COND_LE (cpu->z || cpu->n != cpu->v)
 
+/* TinyCC, which builds the game on Android, inlines nothing and optimises nothing: each of the small functions below was
+ * a call into its own naive code, and each memcpy of a word one more, into the C library. There the game calls the
+ * runtime's copies of them instead (tcc_calls.c), which clang compiled: the same functions, in about half the
+ * instructions overall. */
+#ifdef __TINYC__
+RT_API uint32_t rt_x_logic_s(CPU *cpu, uint32_t r);
+RT_API uint32_t rt_x_add_s(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_adc_s(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_sub_s(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_sbc_s(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_ror(uint32_t v, uint32_t n);
+RT_API uint32_t rt_x_clz(uint32_t v);
+RT_API uint32_t rt_x_lsl_r(uint32_t v, uint32_t a);
+RT_API uint32_t rt_x_lsr_r(uint32_t v, uint32_t a);
+RT_API uint32_t rt_x_asr_r(uint32_t v, uint32_t a);
+RT_API uint32_t rt_x_ror_r(uint32_t v, uint32_t a);
+RT_API uint32_t rt_x_lsl_rc(uint32_t v, uint32_t a, uint32_t *c);
+RT_API uint32_t rt_x_lsr_rc(uint32_t v, uint32_t a, uint32_t *c);
+RT_API uint32_t rt_x_asr_rc(uint32_t v, uint32_t a, uint32_t *c);
+RT_API uint32_t rt_x_ror_rc(uint32_t v, uint32_t a, uint32_t *c);
+RT_API uint32_t rt_x_qadd(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_qsub(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_qadd_flag(CPU *cpu, uint32_t a, uint32_t b);
+RT_API uint32_t rt_x_r32(uint32_t a);
+RT_API uint32_t rt_x_ldr32(uint32_t a);
+RT_API uint32_t rt_x_r16(uint32_t a);
+RT_API uint32_t rt_x_ldrsh(uint32_t a);
+RT_API uint32_t rt_x_r8(uint32_t a);
+RT_API void rt_x_w32(uint32_t a, uint32_t v);
+RT_API void rt_x_w16(uint32_t a, uint32_t v);
+RT_API void rt_x_w8(uint32_t a, uint32_t v);
+RT_API void rt_x_ret_push(CPU *cpu, uint32_t ret);
+RT_API void rt_x_ret_pop(CPU *cpu);
+RT_API void rt_x_ldm(CPU *cpu, uint32_t a, uint32_t regs); /* LDM / STM: the registers of regs (a bit each), from a up */
+RT_API void rt_x_stm(CPU *cpu, uint32_t a, uint32_t regs);
+#define rt_logic_s rt_x_logic_s
+#define rt_add_s rt_x_add_s
+#define rt_adc_s rt_x_adc_s
+#define rt_sub_s rt_x_sub_s
+#define rt_sbc_s rt_x_sbc_s
+#define rt_ror rt_x_ror
+#define rt_clz rt_x_clz
+#define rt_lsl_r rt_x_lsl_r
+#define rt_lsr_r rt_x_lsr_r
+#define rt_asr_r rt_x_asr_r
+#define rt_ror_r rt_x_ror_r
+#define rt_lsl_rc rt_x_lsl_rc
+#define rt_lsr_rc rt_x_lsr_rc
+#define rt_asr_rc rt_x_asr_rc
+#define rt_ror_rc rt_x_ror_rc
+#define rt_qadd rt_x_qadd
+#define rt_qsub rt_x_qsub
+#define rt_qadd_flag rt_x_qadd_flag
+#define rt_r32 rt_x_r32
+#define rt_ldr32 rt_x_ldr32
+#define rt_r16 rt_x_r16
+#define rt_ldrsh rt_x_ldrsh
+#define rt_r8 rt_x_r8
+#define rt_w32 rt_x_w32
+#define rt_w16 rt_x_w16
+#define rt_w8 rt_x_w8
+#define rt_ret_push rt_x_ret_push
+#define rt_ret_pop rt_x_ret_pop
+#else
 /* ---- ALU ---- */
 static inline uint32_t rt_logic_s(CPU *cpu, uint32_t r) {
     cpu->n = r >> 31;
@@ -92,19 +156,7 @@ static inline uint32_t rt_sbc_s(CPU *cpu, uint32_t a, uint32_t b) {
 }
 
 static inline uint32_t rt_ror(uint32_t v, uint32_t n) { n &= 31; return n ? (v >> n) | (v << (32 - n)) : v; }
-#ifdef __TINYC__ /* TCC has no __builtin_clz on ARM or AArch64 (the phone's game build) */
-static inline uint32_t rt_clz(uint32_t v) {
-    uint32_t n = 0;
-    if (!v) return 32;
-    if (!(v >> 16)) n += 16, v <<= 16;
-    if (!(v >> 24)) n += 8, v <<= 8;
-    if (!(v >> 28)) n += 4, v <<= 4;
-    if (!(v >> 30)) n += 2, v <<= 2;
-    return n + !(v >> 31);
-}
-#else
 static inline uint32_t rt_clz(uint32_t v) { return v ? (uint32_t)__builtin_clz(v) : 32; }
-#endif
 
 /* Register-specified shifts (amount 0..255), without and with carry-out. */
 static inline uint32_t rt_lsl_r(uint32_t v, uint32_t a) { return a >= 32 ? 0 : v << a; }
@@ -157,6 +209,8 @@ static inline uint32_t rt_qadd_flag(CPU *cpu, uint32_t a, uint32_t b) {
     return r;
 }
 
+#endif
+
 /* ---- memory ---- */
 #define RT_MAIN_RAM_SIZE 0x400000u
 #define RT_ITCM_SIZE 0x8000u
@@ -180,6 +234,7 @@ RT_API void rt_watch_hit(uint32_t a, uint32_t v, int size);
 /* Main RAM fast path (0x02000000-0x02FFFFFF mirrors 4 MB), excluding the DTCM window inside it. */
 #define RT_IS_MAIN(a) (((a) >> 24) == 2 && (uint32_t)((a) - rt_dtcm_base) >= RT_DTCM_SIZE)
 
+#ifndef __TINYC__ /* see ALU above */
 static inline uint32_t rt_r32(uint32_t a) {
     a &= ~3u;
     if (RT_IS_MAIN(a)) { uint32_t v; memcpy(&v, &rt_main_ram[a & (RT_MAIN_RAM_SIZE - 1)], 4); return v; }
@@ -213,6 +268,7 @@ static inline void rt_w8(uint32_t a, uint32_t v) {
     if (RT_IS_MAIN(a)) { rt_main_ram[a & (RT_MAIN_RAM_SIZE - 1)] = (uint8_t)v; return; }
     rt_w8_slow(a, v);
 }
+#endif
 
 /* ---- system ---- */
 RT_API void rt_swi(CPU *cpu, uint32_t n);
@@ -238,12 +294,14 @@ RT_API void rt_poll(CPU *cpu);
 RT_API void rt_resume_failed(CPU *cpu, uint32_t target);
 
 RT_API void rt_ret_overflow(CPU *cpu);
+#ifndef __TINYC__
 static inline void rt_ret_push(CPU *cpu, uint32_t ret) {
     if (cpu->ret_depth == RT_RET_STACK) rt_ret_overflow(cpu);
     cpu->unwind[cpu->ret_depth] = 0;
     cpu->ret_stack[cpu->ret_depth++] = ret;
 }
 static inline void rt_ret_pop(CPU *cpu) { cpu->ret_depth--; }
+#endif
 
 #define RT_CALL(fn, ret) do { R[14] = (ret); rt_ret_push(cpu, (ret)); fn(cpu); rt_ret_pop(cpu); } while (0)
 /* Call through an address (register calls, ambiguous overlay targets). */

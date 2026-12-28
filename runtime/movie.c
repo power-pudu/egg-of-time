@@ -38,6 +38,7 @@
 #include <libswscale/swscale.h>
 
 #include "dispatch.h"
+#include "cores.h"
 #include "display.h"
 #include "movie.h"
 #include "single_screen.h"
@@ -268,7 +269,9 @@ static AVCodecContext *open_decoder(Player *p, int stream, int video) {
             c->thread_count = 0; /* one per core */
         }
     }
+    cores_making_threads(1); /* its decoding threads: on every core */
     if (avcodec_open2(c, codec, NULL) < 0) avcodec_free_context(&c);
+    cores_making_threads(0);
     return c;
 }
 

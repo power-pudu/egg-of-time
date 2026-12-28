@@ -11,6 +11,10 @@
 #include "steam_edges.h"
 #include "strips.h"
 #include "video.h"
+#ifdef __aarch64__
+#include <arm_neon.h>
+#define EGG_NEON 1
+#endif
 #include "widescreen.h"
 
 #define PAGE 0x4000u
@@ -493,6 +497,31 @@ static void bg_text_cols_ref(const Engine *e, int bg, int y, uint32_t dispcnt, u
     }
 }
 
+/* The pixels first..first+run-1 of a 16-colour tile's row (4 bytes, two pixels each, the left one low) into out, where
+ * they are not transparent (0); flipped: the row's pixels from its right. */
+static inline void tile_row16(uint16_t *out, const uint8_t *bytes, const uint16_t *colors, uint32_t first, int run, int flipped) {
+#ifdef EGG_NEON
+    if (run == 8) {
+        uint32_t four;
+        memcpy(&four, bytes, 4);
+        uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(four));
+        uint8x8_t idx = vzip1_u8(vand_u8(b, vdup_n_u8(15)), vshr_n_u8(b, 4));
+        if (flipped) idx = vrev64_u8(idx);
+        uint8x16x2_t table = vld1q_u8_x2((const uint8_t *)colors);
+        uint8x8_t at = vshl_n_u8(idx, 1);
+        uint8x16_t bytes_at = vcombine_u8(vzip1_u8(at, vorr_u8(at, vdup_n_u8(1))), vzip2_u8(at, vorr_u8(at, vdup_n_u8(1))));
+        uint16x8_t color = vorrq_u16(vreinterpretq_u16_u8(vqtbl2q_u8(table, bytes_at)), vdupq_n_u16(OPAQUE));
+        uint16x8_t clear = vceqq_u16(vmovl_u8(idx), vdupq_n_u16(0));
+        vst1q_u16(out, vbslq_u16(clear, vld1q_u16(out), color));
+        return;
+    }
+#endif
+    for (int i = 0; i < run; i++) {
+        uint32_t px = (first + (uint32_t)i) ^ (flipped ? 7u : 0u), idx = (bytes[px / 2] >> (px & 1) * 4) & 15u;
+        if (idx) out[i] = colors[idx] | OPAQUE;
+    }
+}
+
 static void bg_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                     int x0, int x1, uint16_t *out, HdLine *hd, int worker) {
     int m = e->margin;
@@ -521,6 +550,20 @@ static void bg_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t c
         uint32_t tile = ent & 0x3FF, hflip = (ent & 0x400) ? 7 : 0, py = (yy & 7) ^ ((ent & 0x800) ? 7 : 0);
         uint32_t pal = ent >> 12, addr = (chr + tile * unit + py * (bpp8 ? 8 : 4)) & e->bg_mask;
         const uint8_t *page = e->bg[addr >> PAGE_SHIFT], *bytes = page ? page + (addr & (PAGE - 1)) : zero_row;
+        uint32_t row_a, row_b = 0;
+        memcpy(&row_a, bytes, 4);
+        if (bpp8) memcpy(&row_b, bytes + 4, 4);
+        if (!(row_a | row_b)) { /* nothing on this tile row (most of the upper layers'): nothing to write */
+            x += run;
+            continue;
+        }
+        if (!hd && !bpp8) { /* 16 colours: its palette read once, whole tiles without a branch */
+            uint16_t colors[16];
+            memcpy(colors, &rt_palette[(e->pal + pal * 32) & 0x7E0], sizeof colors);
+            tile_row16(out + x + m, bytes, colors, (xx & 7), run, hflip != 0);
+            x += run;
+            continue;
+        }
         uint32_t hd_t = 0;
         int hd_known = 0;
         for (int i = 0; i < run; i++, x++) {
@@ -581,7 +624,9 @@ static void bg_batch_strip(void *ctx, int worker, int chunk, int x0, int x1) {
 static void bg_batch_run(const Engine *e) {
     BgBatch *q = &bg_batches[e->id];
     q->on = 0;
-    if (q->n) strips_run(e->id, bg_batch_strip, q, 0, SCREEN_W + 2 * e->margin);
+    /* Without HD art the caller fetches them itself: whole tiles at a time, it is done before a helper would be. */
+    if (q->n && !hd_on) bg_batch_strip(q, strips_worker(), 0, 0, SCREEN_W + 2 * e->margin);
+    else if (q->n) strips_run(e->id, bg_batch_strip, q, 0, SCREEN_W + 2 * e->margin);
     q->n = 0;
 }
 
@@ -3947,6 +3992,173 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
     }
 }
 
+/* ---- mixing a line's plain columns ----
+ * mix_strip decides everything a pixel at a time (some 350 instructions each), which most lines do not need: no HD art,
+ * no effect carried beyond the screen, no layer of its own. mix_plain does those a layer at a time from the back over
+ * whole runs of columns, without a branch, so the compiler makes it vector code (NEON: 8 pixels at once). It draws just
+ * what mix_strip does (EGG_RENDER_CHECK compares both with the reference). */
+/* The buffer columns *x0..*x1-1 of those asked for that mix_plain may draw; 0: none. The screen's side columns, whose
+ * layers are noted for the margins (MixAcc), stay with mix_strip, as do the margins. */
+static int mix_plain_range(const MixCtx *c, int *x0, int *x1) {
+    const Engine *e = c->e;
+    if (c->pass || c->hd || c->is3d || c->y < 0 || c->y >= SCREEN_H || e->ring || c->ray_row || e->clouds || e->still_bgs || e->view_x) return 0;
+    if ((c->win0 || c->win1) && ((e->radial_bgs && win_ext_on) || e->zoom_bgs)) return 0;
+    if (e->track_top && e->panel_ui) return 0;
+    int wide = SDL_GetAtomicInt(&wide_margin) || SDL_GetAtomicInt(&zoom_rows) || render_check; /* else no margins to come either */
+    int side = c->line_side || c->margin_kept || !wide ? 0 : SIDE_COLS;
+    int a = c->m + side, b = c->m + SCREEN_W - side;
+    if (e->room_clip) {
+        if (e->rows && (c->y < e->room_y0 || c->y >= e->room_y1)) return 0;
+        a = SDL_max(a, e->room_x0 + c->m), b = SDL_min(b, e->room_x1 + c->m);
+    }
+    *x0 = SDL_max(*x0, a), *x1 = SDL_min(*x1, b);
+    return *x1 - *x0 >= 16;
+}
+
+/* Fills ctl[0..n-1] (screen columns from first) where column x is in the window with positions h (in_window). */
+static void plain_window(uint8_t *ctl, int first, int n, uint16_t h, const int16_t *ext, uint8_t v) {
+    int a = h >> 8, b = ext && (h & 0xFF) == 0xFF ? SCREEN_W : h & 0xFF;
+    if (a <= b) {
+        int from = SDL_max(a, first), to = SDL_min(b, first + n);
+        if (from < to) memset(ctl + from - first, v, (size_t)(to - from));
+        return;
+    }
+    if (b > first) memset(ctl, v, (size_t)SDL_min(b - first, n));
+    if (a < first + n) {
+        int from = SDL_max(a, first);
+        memset(ctl + from - first, v, (size_t)(first + n - from));
+    }
+}
+
+/* a * ea + b * eb in sixteenths by channel, as blend(), over n pixels where on is all ones. */
+static inline void plain_blend(uint16_t *restrict res, const uint16_t *restrict a, const uint16_t *restrict b, const uint16_t *restrict ea,
+                               const uint16_t *restrict eb, const uint16_t *restrict on, int n) {
+    for (int i = 0; i < n; i++) {
+        uint16_t r = (uint16_t)(((a[i] & 31) * ea[i] + (b[i] & 31) * eb[i]) >> 4);
+        uint16_t g = (uint16_t)((((a[i] >> 5) & 31) * ea[i] + ((b[i] >> 5) & 31) * eb[i]) >> 4);
+        uint16_t l = (uint16_t)((((a[i] >> 10) & 31) * ea[i] + ((b[i] >> 10) & 31) * eb[i]) >> 4);
+        r = r > 31 ? 31 : r, g = g > 31 ? 31 : g, l = l > 31 ? 31 : l;
+        uint16_t v = (uint16_t)(r | g << 5 | l << 10);
+        res[i] = (uint16_t)((v & on[i]) | (res[i] & (uint16_t)~on[i]));
+    }
+}
+
+static void mix_plain(const MixCtx *c, MixAcc *acc, int x0, int x1) {
+    enum { N = SCREEN_W };
+    Engine *e = c->e;
+    const ObjLine *o = c->o;
+    int n = x1 - x0, first = x0 - c->m, side = c->line_side, y = c->y;
+    uint16_t top[N], sec[N], top_l[N], sec_l[N], ctl[N], res[N]; /* the top two layers' colours, and each as a bit */
+    for (int i = 0; i < n; i++) top[i] = sec[i] = c->backdrop, top_l[i] = sec_l[i] = 1u << 5;
+    int windows = c->win0 || c->win1 || c->winobj;
+    if (windows) {
+        uint8_t w[N];
+        memset(w, c->winout & 0x3F, (size_t)n);
+        if (c->winobj) {
+            const uint8_t *in = o->win + x0;
+            uint8_t v = (uint8_t)((c->winout >> 8) & 0x3F);
+            for (int i = 0; i < n; i++) {
+                uint8_t on = (uint8_t)(0 - (in[i] & 1));
+                w[i] = (uint8_t)((v & on) | (w[i] & (uint8_t)~on));
+            }
+        }
+        if (c->in_w1y) plain_window(w, first, n, c->w1h, c->ext1, (uint8_t)((c->winin >> 8) & 0x3F));
+        if (c->in_w0y) plain_window(w, first, n, c->w0h, c->ext0, (uint8_t)(c->winin & 0x3F));
+        for (int i = 0; i < n; i++) ctl[i] = w[i];
+    } else {
+        for (int i = 0; i < n; i++) ctl[i] = 0x3F;
+    }
+    const uint16_t *restrict oc = o->color + x0;
+    const uint8_t *restrict op = o->prio + x0, *restrict oa = o->alpha + x0;
+    int obj_prios = 0, semi = 0; /* the priorities of the line's sprite pixels; one of them translucent */
+    if (c->objs) {
+        uint8_t in = 0, translucent = 0;
+        for (int i = 0; i < n; i++) {
+            uint8_t there = (uint8_t)(0 - (oc[i] >> 15));
+            in |= there & (uint8_t)(1u << (op[i] & 3)), translucent |= there & (uint8_t)~oa[i];
+        }
+        obj_prios = in, semi = translucent != 0;
+    }
+    const uint8_t *ord = c->order[side][0], *ord_p = c->order_prio[side][0];
+    for (int p = 3, k = c->orders[side][0] - 1; p >= 0; p--) { /* from the back: a priority's BGs, the last first, then its sprites */
+        for (; k >= 0 && ord_p[k] == p; k--) {
+            const uint16_t *restrict in = c->src[ord[k]] + x0;
+            uint16_t bit = (uint16_t)(1u << ord[k]);
+            for (int i = 0; i < n; i++) {
+                uint16_t on = (uint16_t)(0 - ((in[i] >> 15) & (uint16_t)((ctl[i] & bit) != 0))), off = (uint16_t)~on;
+                sec[i] = (uint16_t)((top[i] & on) | (sec[i] & off)), sec_l[i] = (uint16_t)((top_l[i] & on) | (sec_l[i] & off));
+                top[i] = (uint16_t)((in[i] & 0x7FFF & on) | (top[i] & off)), top_l[i] = (uint16_t)((bit & on) | (top_l[i] & off));
+            }
+        }
+        if (!(obj_prios >> p & 1)) continue;
+        for (int i = 0; i < n; i++) {
+            uint16_t on = (uint16_t)(0 - ((oc[i] >> 15) & (uint16_t)(op[i] == p) & ((ctl[i] >> 4) & 1))), off = (uint16_t)~on;
+            sec[i] = (uint16_t)((top[i] & on) | (sec[i] & off)), sec_l[i] = (uint16_t)((top_l[i] & on) | (sec_l[i] & off));
+            top[i] = (uint16_t)((oc[i] & 0x7FFF & on) | (top[i] & off)), top_l[i] = (uint16_t)((16u & on) | (top_l[i] & off));
+        }
+    }
+    memcpy(res, top, (size_t)n * sizeof *res);
+    uint16_t bldcnt = c->bld[side][0], firsts = bldcnt & 0x3F, seconds = (bldcnt >> 8) & 0x3F;
+    int effect = c->effects[side], eva = c->evas[side], evb = c->evbs[side], evy = c->evy;
+    if ((effect && firsts) || (semi && seconds)) {
+        uint16_t on[N], ea[N], eb[N];
+        if (effect == 1) {
+            for (int i = 0; i < n; i++) {
+                ea[i] = (uint16_t)eva, eb[i] = (uint16_t)evb;
+                on[i] = (uint16_t)(0 - (uint16_t)(((ctl[i] & 0x20) != 0) & ((top_l[i] & firsts) != 0) & ((sec_l[i] & seconds) != 0)));
+            }
+        } else {
+            memset(on, 0, sizeof on), memset(ea, 0, sizeof ea), memset(eb, 0, sizeof eb);
+            for (int i = 0; effect && i < n; i++) {
+                uint16_t lit = (uint16_t)(0 - (uint16_t)(((ctl[i] & 0x20) != 0) & ((top_l[i] & firsts) != 0))), v = top[i];
+                uint16_t r = v & 31, g = (v >> 5) & 31, l = (v >> 10) & 31, to = effect == 2 ? 31 : 0;
+                r = effect == 2 ? (uint16_t)(r + (((to - r) * evy) >> 4)) : (uint16_t)(r - ((r * evy) >> 4));
+                g = effect == 2 ? (uint16_t)(g + (((to - g) * evy) >> 4)) : (uint16_t)(g - ((g * evy) >> 4));
+                l = effect == 2 ? (uint16_t)(l + (((to - l) * evy) >> 4)) : (uint16_t)(l - ((l * evy) >> 4));
+                res[i] = (uint16_t)(((r | g << 5 | l << 10) & lit) | (v & (uint16_t)~lit));
+            }
+        }
+        if (semi) { /* translucent sprites blend with a second target whatever the effect */
+            for (int i = 0; i < n; i++) {
+                uint16_t t = (uint16_t)(0 - (uint16_t)((top_l[i] == 16) & (oa[i] != 0xFF) & ((sec_l[i] & seconds) != 0))), keep = (uint16_t)~t;
+                uint16_t own = oa[i], a = own == 0xFE ? (uint16_t)eva : own, b = own == 0xFE ? (uint16_t)evb : (uint16_t)(16 - own);
+                on[i] |= t, ea[i] = (uint16_t)((a & t) | (ea[i] & keep)), eb[i] = (uint16_t)((b & t) | (eb[i] & keep));
+            }
+        }
+        if (effect == 1 || semi) plain_blend(res, top, sec, ea, eb, on, n);
+    }
+    uint32_t *restrict dst = c->dst + x0;
+    for (int i = 0; i < n; i++) dst[i] = to_rgba(res[i]);
+    if (c->edge && !e->repeat_bgs) /* the edges' columns with nothing on them, over a black backdrop (edge_gap) */
+        for (int i = 0; i < n; i++) if (c->edge[x0 + i] && top_l[i] == 32 && !(top[i] & 0x7FFF)) dst[i] = e->void_col;
+    if (e->track_top) {
+        uint16_t layer[N], under[N]; /* the layers' numbers, from their bits */
+        uint16_t *restrict color = &bottom_top.color[y][first], *restrict under_color = &bottom_top.under_color[y][first];
+        uint8_t *restrict layer_out = &bottom_top.layer[y][first], *restrict under_out = &bottom_top.under_layer[y][first];
+        for (int i = 0; i < n; i++) {
+            uint16_t sprite = (uint16_t)(0 - ((top_l[i] >> 4) & 1)), other = (uint16_t)~sprite; /* a sprite: what is under it */
+            under[i] = (uint16_t)((sec_l[i] & sprite) | (top_l[i] & other));
+            color[i] = top[i] & 0x7FFF, under_color[i] = (uint16_t)(((sec[i] & sprite) | (top[i] & other)) & 0x7FFF);
+        }
+        for (int i = 0; i < n; i++) {
+            uint16_t t = top_l[i], u = under[i];
+            layer[i] = (uint16_t)((t >> 1 & 1) + (t >> 2 & 1) * 2 + (t >> 3 & 1) * 3 + (t >> 4 & 1) * 4 + (t >> 5 & 1) * 5);
+            under[i] = (uint16_t)((u >> 1 & 1) + (u >> 2 & 1) * 2 + (u >> 3 & 1) * 3 + (u >> 4 & 1) * 4 + (u >> 5 & 1) * 5);
+        }
+        for (int i = 0; i < n; i++) layer_out[i] = (uint8_t)layer[i], under_out[i] = (uint8_t)under[i];
+        int from = SDL_max(first, SS_MAP_X), to = SDL_min(first + n, SS_MAP_X + SS_MAP_W);
+        if (y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H) {
+            int seen = 0;
+            for (int x = from; x < to; x++) {
+                int sprite = top_l[x - first] == 16;
+                marker_now[y][x] = sprite ? (uint16_t)(top[x - first] | OPAQUE) : 0;
+                seen |= sprite;
+            }
+            acc->marker_seen |= seen;
+        }
+    }
+}
+
 static void render_engine_line(Engine *e, int y, uint32_t *out) {
     uint32_t dispcnt = reg32(e, 0);
     int m = e->margin, width = SCREEN_W + 2 * m;
@@ -4290,7 +4502,14 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
             if (hd) for (int x = mx0; x < mx1; x++) if (x < p0 || x >= p1) hd[x] = (VideoHd){0};
             mx0 = p0, mx1 = p1;
         }
-        if (mx0 < mx1) strips_run(e->id, mix_strip, &mc, mx0, mx1);
+        int px0 = mx0, px1 = mx1;
+        if (mx0 < mx1 && mix_plain_range(&mc, &px0, &px1)) { /* its few other columns here too, in column order */
+            if (mx0 < px0) mix_strip(&mc, strips_worker(), 0, mx0, px0);
+            mix_plain(&mc, &acc[0], px0, px1);
+            if (px1 < mx1) mix_strip(&mc, strips_worker(), 0, px1, mx1);
+        } else if (mx0 < mx1) {
+            strips_run(e->id, mix_strip, &mc, mx0, mx1);
+        }
         for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
             e->shown_now |= acc[k].shown;
             if (acc[k].marker_seen) marker_seen = 1; /* written only so: the other engine may be drawing (video_render_line) */
@@ -5262,9 +5481,11 @@ static int frame_skipped(void) {
     return skip;
 }
 
-static void side_line(void *ctx) {
+static void side_line(void *ctx) { /* on the side thread, or on the game's where that one did not begin (strips.c) */
+    int lane = prof_lane;
     prof_lane = 1;
     draw_engine_rows(&engines[1], *(const int *)ctx);
+    prof_lane = lane;
 }
 
 void video_render_line(int line) {

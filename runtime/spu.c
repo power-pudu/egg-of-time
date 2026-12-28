@@ -12,6 +12,8 @@
 
 #define LATENCY_MIN 0.04 /* seconds queued when output (re)starts, and the most allowed before dropping */
 #define LATENCY_MAX 0.15
+#define LATENCY_STEADY 0.08 /* kept queued on phones (steady_rate): twice LATENCY_MIN */
+#define STEADY_SLACK 0.015 /* the queue's own rise and fall, not made up (steady_extra) */
 
 SpuChannel spu_ch[SPU_CHANNELS];
 float spu_master = 1.0f;
@@ -44,6 +46,44 @@ static void wav_header(void) {
     fseek(wav, 0, SEEK_END);
 }
 
+/* On phones the output's speed follows its queue. The game makes a second of sound per second of its own time, so
+ * whatever it falls behind (a busy scene, a core taken away for some milliseconds: sched_now drops the time) is
+ * missing from the queue for good: it ran dry, and each time a gap of silence filled it again. A few such a second
+ * was the crackle of a slow phone. So while the queue is short the mixer makes a little more sound than the game's time
+ * asks for (steady_extra): the channels and the music play on at their own pitch and tempo, and the queue fills up
+ * again. (Playing it slower instead, by up to 20%, was heard as the music dragging.) The output's speed only trims what
+ * is left, by at most 0.5% slower and 1% faster, not heard. */
+#ifdef __ANDROID__
+#define STEADY 1
+#else
+#define STEADY 0
+#endif
+static int steady; /* EGG_AUDIO_STEADY: a test's */
+static float steady_level, steady_ratio;
+
+static void steady_start(void) {
+    const char *v = getenv("EGG_AUDIO_STEADY");
+    steady = v && *v ? *v != '0' : STEADY;
+    steady_level = (float)LATENCY_STEADY, steady_ratio = 1;
+}
+
+static void steady_rate(float queued) { /* seconds; each time sound is queued (5.2 ms) */
+    steady_level += (queued - steady_level) * 0.08f;
+    float off = (steady_level - (float)LATENCY_STEADY) / (float)LATENCY_STEADY;
+    float ratio = 1 + SDL_clamp(off * 0.01f + off * SDL_fabsf(off) * 0.3f, -0.005f, 0.01f);
+    if (SDL_fabsf(ratio - 1) < 0.001f) ratio = 1; /* as it is: not resampled */
+    if (SDL_fabsf(ratio - steady_ratio) < 0.0005f) return;
+    if (SDL_SetAudioStreamFrequencyRatio(stream, ratio)) steady_ratio = ratio;
+}
+
+/* Frames to mix beyond the `frames` of the game's time: a tenth of what the queue lacks, at most as many again. */
+static uint32_t steady_extra(uint32_t frames) {
+    if (!steady || !stream) return 0;
+    int queued = SDL_GetAudioStreamQueued(stream) / (2 * (int)sizeof(float));
+    int lacks = (int)(SPU_RATE * (LATENCY_STEADY - STEADY_SLACK)) - queued;
+    return queued > 0 && lacks > 0 ? SDL_min((uint32_t)lacks / 10, frames) : 0; /* 0 queued: output() starts it again */
+}
+
 void spu_open_output(void) {
     const char *path = getenv("EGG_WAV");
     if (path && (wav = fopen(path, "wb")) != NULL) wav_header();
@@ -58,6 +98,7 @@ void spu_open_output(void) {
         rt_log("audio: %s", SDL_GetError());
         return;
     }
+    steady_start();
     SDL_ResumeAudioStreamDevice(stream);
 }
 
@@ -219,10 +260,13 @@ static void output(const float *buf, uint32_t frames) {
 #endif
     int bytes = (int)(frames * 2 * sizeof(float));
     if (stream) {
-        int queued = SDL_GetAudioStreamQueued(stream);
-        if (queued == 0) { /* (re)start: queue some silence so host scheduling jitter does not underrun */
+        int queued = SDL_GetAudioStreamQueued(stream), second = SPU_RATE * 2 * (int)sizeof(float);
+        if (queued <= (steady ? second / 1000 : 0)) { /* (re)start: queue some silence so host scheduling jitter does not underrun */
             static float silence[SPU_RATE / 25 * 2]; /* LATENCY_MIN */
             SDL_PutAudioStreamData(stream, silence, sizeof silence);
+            if (steady) SDL_PutAudioStreamData(stream, silence, sizeof silence), steady_level = (float)LATENCY_STEADY;
+        } else if (steady) {
+            steady_rate((float)queued / (float)second);
         }
         if (queued < (int)(SPU_RATE * LATENCY_MAX) * 2 * (int)sizeof(float)) SDL_PutAudioStreamData(stream, buf, bytes);
     }
@@ -246,6 +290,7 @@ void spu_render(double seconds, int speed, uint16_t normal, uint16_t music, floa
     if (frames > SPU_RATE / 10) frames = SPU_RATE / 10; /* host stall: drop the rest */
     frac_frames -= (uint32_t)frac_frames;
     if (frames == 0) return;
+    frames = SDL_min(frames + steady_extra(frames), (uint32_t)SPU_RATE / 10);
     memset(buf, 0, frames * 2 * sizeof(float));
     for (int ch = 0; ch < SPU_CHANNELS; ch++) {
         SpuChannel *c = &spu_ch[ch];
