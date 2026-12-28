@@ -40,7 +40,7 @@
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SPECIAL_EVENT GAME_ADDR(0x0202eda4u, 0x0202edb0u)
 #define OBJECTS GAME_ADDR(0x020745dcu, 0x020745fcu)     /* the field's, 0x58 bytes each, their shown flag at +0x31 */
-enum { HUB = 0x1B1, MAPS = 0x1F0, SNOWY = 0x1F2, LAVOS_DAY = 0x1F7, CASTLE_HALL = 0x7D, STEP = 0x62, DEMO = 0x57 };
+enum { HUB = 0x1B1, MAPS = 0x1F0, SNOWY = 0x1F2, LAVOS_DAY = 0x1F7, CASTLE_HALL = 0x7D, BRIDGE = 0x1C, STEP = 0x62, DEMO = 0x57 };
 enum { RACE = 0x60, CARD = 0x61, OMEN = 0x63 };
 
 enum { OFF, ASKED, RUNNING, OVER };
@@ -128,11 +128,8 @@ static int wipes(int bright) {
     was_dark |= dark == 16;
     int off = WIPES[next_wipe].how & OFF_IT, at = WIPES[next_wipe].at + (WIPES[next_wipe].how & OFF_IT ? 0 : late);
     if (!off && !dark && rt_overlay_resident(3)) return 0; /* a battle ends first */
-    if (off && entering == LEAVING && was != HUB && was < MAPS) return 0; /* the last room's own fade out */
-    /* On the SNES a room's scene starts once it is all in view: Crono stands before the Dragon Tank, then draws */
-    if (off && dark < 16 && was_dark && scene && SCENES[scene - 1].what == was && was < MAPS) {
-        /* The game draws the last of a room's map a frame after its first light; Crono has drawn by then */
-        if (entering > 1 && was != 0x1C) return 0;
+    /* Crono stands before the Dragon Tank till it is all in view, then draws; the other rooms' scenes go on under it */
+    if (off && was == BRIDGE && entering != LEAVING && dark < 16 && was_dark) {
         opening = 1, SDL_SetAtomicInt(&frozen, 1);
         if (entering) return 0; /* the view is not in place yet */
     }
@@ -366,14 +363,14 @@ void rt_ct_command_open(CPU *cpu) {
 }
 
 /* A hit, its damage taken and kept for the number over its target (4 bytes a target: the damage, what it is): the SNES
- * demo's numbers on Flea and in Magus's castle, with none the weaker for it. A tech of two leaves two lots, shown as one. */
+ * demo's numbers on Flea, Zombor and in Magus's castle, with none the weaker for it. A tech of two leaves two lots, shown as one. */
 RT_API void rt_ct_hit(CPU *cpu);
 void rt_ct_hit(CPU *cpu) {
-    static const uint16_t DAMAGE[3] = {271, 0, 3455};
+    static const uint16_t DAMAGE[3] = {271, 443, 3455};
     enum { ENEMY = 3, TARGETS = 11, HURT = 3 };
     rt_call_wrapped(cpu, "ov003", HIT);
     int demo = attract_running() && (rt_r8(BATTLE_FLAGS) & 0x20) ? rt_r8(rt_r32(ROOM_MEMORY) + 0x9AC) : 3;
-    if (demo >= 3 || !DAMAGE[demo]) return;
+    if (demo >= 3) return;
     for (uint32_t t = rt_r32(BATTLE2) + 0x13, i = ENEMY; i < 2 * TARGETS; i++) {
         int damage = i < TARGETS ? DAMAGE[demo] : 0;
         if (rt_r8(t + 4 * i + 2) == HURT) rt_w8(t + 4 * i, damage & 0xFF), rt_w8(t + 4 * i + 1, damage >> 8);

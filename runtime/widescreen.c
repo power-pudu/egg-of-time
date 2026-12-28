@@ -2874,7 +2874,13 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * frame at most: battles place theirs another way. */
     static int placed; /* bit n: they were, n frames ago */
     placed = (placed << 1 | objects_placed) & 7, objects_placed = 0;
-    if ((placed & 6) != 4 || !attract_running()) oam_x = view_x, oam_y = view_y;
+    /* Its game standing still, they stay as they are, and the ones it had placed come up as it goes on. */
+    static int stood, stood_x, stood_y;
+    int stands = attract_held();
+    if (stands && !stood) stood_x = next_x, stood_y = next_y;
+    if (!stands && stood) oam_x = stood_x, oam_y = stood_y;
+    else if (!stands && ((placed & 6) != 4 || !attract_running())) oam_x = view_x, oam_y = view_y;
+    stood = stands;
     view_x = next_x, view_y = next_y;
     find_view_lead();
     if (!world_rows) shown_limit = 0;
@@ -2902,6 +2908,9 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     if (attract_omen()) omen_layers();
     else if (!attract_entering()) fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);
+    /* The attract mode's Guardian, on BG1, has a tile of steps beside its head, above the DS screen: empty on the SNES. */
+    if (field && attract_room(0xdb))
+        for (int i = 0; i < 32 * 32; i++) if ((get(1, i & 31, i >> 5) & 0x3FF) == 0x1B0) put(1, i & 31, i >> 5, 0);
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the
      * others keep theirs. The Blackbird's wing (location 0x16a) has its clouds drifting on BG3 under the plane: with
@@ -2931,6 +2940,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     /* The attract mode's climb up Magus's castle: at the full zoom out the view crosses 33 tile rows of the BGs' 32 as
      * it moves, a line of its bottom at its top. */
     if (attract_room(0xa5)) cap = SCREEN_H + 2 * 24;
+    /* Its Guardian: over those rows its brow is there again. */
+    if (attract_room(0xdb)) cap = SCREEN_H + 2 * 24;
     /* Its fight on Zenan Bridge: 16 lines of sky above the DS screen, as the SNES shows; over them, another room's. */
     if (attract_room(0x87)) cap = SCREEN_H + 2 * 16;
 
