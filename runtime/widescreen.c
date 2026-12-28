@@ -2855,6 +2855,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
     /* The attract mode's climb up Magus's castle: at the full zoom out the view crosses 33 tile rows of the BGs' 32 as
      * it moves, a line of its bottom at its top. */
     if (attract_room(0xa5)) cap = SCREEN_H + 2 * 24;
+    /* Its fight on Zenan Bridge: 16 lines of sky above the DS screen, as the SNES shows; over them, another room's. */
+    if (attract_room(0x87)) cap = SCREEN_H + 2 * 16;
 
     video_set_zoom_cap(cap);
     next_x = next_y = 0;

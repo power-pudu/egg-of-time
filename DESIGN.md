@@ -847,21 +847,34 @@ original bytes, and caches the result per region until the region is written.
     - Special events (main 0x0202eda4, the number at `*0x0207b520 + 0x384`): 0x61, a staff credit card, is not in the
       DS program: its lines are read from `PS_BIN/SpecialEvent.bin` (the SNES bank whole, address = offset + 0x2A00)
       and drawn by the runtime. 0x60, the bike race, and 0x63, the Black Omen, are the game's own scenes. They
-      stopped at two routines of the SNES's jagged black wipe (0x424D, 0x67D4), missing from the DS's table: they
-      are left out, wipe and all. The race's laps, points and distance are hidden.
+      stopped at two routines of the SNES's ragged black wipe (0x424D, 0x67D4), missing from the DS's table: they
+      are left out. The race's laps, points and distance are hidden.
+    - The wipe between scenes: the DS lost the rooms' and the events', and has the world maps' with its window table's
+      bytes the wrong way round (two frames of scrambled map). `attract_wipe` draws all of them over the window, at the
+      host's rate, with the sides, moments and length measured on the SNES (`WIPES`; the scenes not in it fade there
+      too). Over a scene the game stands still for its 0.45 s; off one, the wipe waits for the scene. The game's own
+      fades are not shown meanwhile (`attract_bright`).
     - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
-      that. It is chosen as the battle's own window would (`rt_ct_command_open`).
-    - Music: the DS's `BGM_18` only loops, with no ending. The Steam release has the SNES demo's whole track
-      (`BGM_61`, 150.5 s, its ending with the last scene); linked, it plays there whatever Override music says, as the
-      logo does. Without it the DS's loop fades out over the last 3 seconds. The scenes are as long as on the SNES, but
-      load at once, and ran up to 9 s ahead of the music: each waits, black and with no VBlank for the game, for its
-      time in the track (`SCENES`).
+      that. It is chosen as the battle's own window would (`rt_ct_command_open`), Ice Sword on Zombor's upper half (his
+      halves are the first and the last of the battle's enemies).
+    - Music: the DS's `BGM_18` only loops, with no ending: none of its 609 sequences has the SNES track's last 46 s
+      (`BGM_50` does end, but is the music box's "Determination", another arrangement). The Steam release has the SNES
+      demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); linked, it plays there whatever Override
+      music says, as the logo does. Without it the DS's loop fades out over the last 3 seconds. The scenes are as long
+      as on the SNES, but load at once, and ran up to 9 s ahead of the music: each waits, black and with no VBlank for
+      the game, for its time in the track (`SCENES`).
     - The DS hides the enemies as the battle in Magus's castle ends; they are shown again, as on the SNES, till the
       scene does.
+    - The map of 1999 (0x1F7): the SNES takes a colour off it all for the night and adds one for the flash; the DS does
+      both with its brightness effect, by proportion and inside a window left empty, so it was a plain day with a
+      crater like sand. The effect goes over all of it there, by steps (`shade`). The snow of 2300 AD (0x1F2) stood
+      still: its switch is a bit of the world maps' wipe's table, which the map's load fills with leftovers of the
+      earlier scenes; the bit is cleared each frame there.
     - What the wide view needs there is done while the demo runs only, the same rooms in the story as they were: no
-      fill before a room is loaded, Zeal without its window 0, the Black Omen as the story's, the Dragon Tank's sky a
-      picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's castle 2 lines under
-      its sky's top all the way, 240 lines tall at most, the sky's rows as in its map.
+      fill before a room is loaded, the world maps without window 0 (their wipe), the Black Omen as the story's, the
+      Dragon Tank's sky a picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's
+      castle 2 lines under its sky's top all the way, 240 lines tall at most, the sky's rows as in its map, and Zenan
+      Bridge the SNES's 224 lines tall at most: over them its sky's map holds other rows.
     - On a phone the demo's battles are in Classic, as on the PC, with no virtual pad nor minimap; a tap ends it.
 - **Fast forward**: holding Left Shift or the gamepad's right trigger (autokey `FF`) runs emulated time at 2x the
   host clock (`rt_set_speed`; the game thread rebases `sched_now` when it sees the change). Everything on emulated

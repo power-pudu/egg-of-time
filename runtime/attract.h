@@ -9,9 +9,14 @@ void attract_ask(void);     /* any thread: the front end leaves for the demo in 
 int attract_asked(void);    /* game thread, for the front end: taken once */
 int attract_running(void);  /* any thread: from its start until the title is back */
 int attract_entering(void); /* game thread: its next room is not loaded yet */
-int attract_zeal(void);     /* any thread: its first room */
+int attract_map(void);      /* any thread: one of its world maps */
 int attract_held(void);     /* game thread: its game gets no VBlank interrupt, so it waits */
 #define ATTRACT_TRACK "BGM_61" /* the Steam release's own track for it: the DS's BGM_18 loops, with no ending */
+int attract_lavos(void);    /* any thread: its map of 1999 */
+int attract_bright(int bright); /* any thread: the main screen's brightness, given the game's */
+struct SDL_Renderer;
+struct SDL_Rect;
+void attract_wipe(struct SDL_Renderer *ren, const struct SDL_Rect *area); /* host thread, over the screens */
 float attract_music(void);  /* game thread: the music's volume, faded out at its end where only the DS's track is there */
 int attract_omen(void);     /* any thread: its Black Omen appears */
 void attract_leave(void);   /* any thread: ends it, back to the title */

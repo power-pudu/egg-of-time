@@ -38,11 +38,11 @@
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SPECIAL_EVENT GAME_ADDR(0x0202eda4u, 0x0202edb0u)
 #define OBJECTS GAME_ADDR(0x020745dcu, 0x020745fcu)     /* the field's, 0x58 bytes each, their shown flag at +0x31 */
-enum { HUB = 0x1B1, ZEAL = 0x1F5, CASTLE_HALL = 0x7D, STEP = 0x62, DEMO = 0x57 };
+enum { HUB = 0x1B1, MAPS = 0x1F0, SNOWY = 0x1F2, LAVOS_DAY = 0x1F7, CASTLE_HALL = 0x7D, STEP = 0x62, DEMO = 0x57 };
 enum { RACE = 0x60, CARD = 0x61, OMEN = 0x63 };
 
 enum { OFF, ASKED, RUNNING, OVER };
-static SDL_AtomicInt state, by_button, omen, zeal;
+static SDL_AtomicInt state, by_button, omen, map, lavos;
 static int left, was; /* the step the hub left behind; the last room */
 static int entering; /* frames left to wait for its camera, set as it is loaded (some stand at 0, 0) */
 /* When each scene comes into view on the SNES, in seconds of its music (hundredths): the DS loads faster and got ahead of
@@ -56,6 +56,7 @@ static const struct { uint8_t step; uint16_t what, at; } SCENES[] = {
     {0x4C, 0x1F3, 13470}, {0x50, 0x1B0, 13940}, {0x50, 0x1F0, 14490}, {0x50, TRACK_END, TRACK_END_AT}};
 enum { LAST_SCENE = SDL_arraysize(SCENES) - 1 };
 static int scene;        /* the next one */
+static int late;         /* how late the last one came, on a computer too slow for them */
 static uint64_t began;   /* the frame its music began at */
 static SDL_AtomicInt held; /* the game waits for the next scene's time */
 static int now_at(void) { return (int)((double)(rt_frame_count - began) * (100 / 59.83)); }
@@ -64,6 +65,7 @@ static int too_early(int what) {
     enum { LEAD = 20 };
     if (SCENES[scene].what != what) return 0;
     if (now_at() + LEAD < SCENES[scene].at) return 1;
+    late = SDL_max(now_at() - SCENES[scene].at, 0);
     if (scene < LAST_SCENE) scene++;
     return 0;
 }
@@ -74,8 +76,80 @@ void attract_ask(void) { SDL_CompareAndSwapAtomicInt(&state, OFF, ASKED); }
 void attract_drop(void) { SDL_CompareAndSwapAtomicInt(&state, ASKED, OFF); }
 int attract_over(void) { return SDL_GetAtomicInt(&state) == OVER; }
 int attract_entering(void) { return attract_running() && entering; }
-int attract_zeal(void) { return attract_running() && SDL_GetAtomicInt(&zeal); }
-int attract_held(void) { return SDL_GetAtomicInt(&state) == RUNNING && SDL_GetAtomicInt(&held); }
+int attract_lavos(void) { return attract_running() && SDL_GetAtomicInt(&lavos); }
+int attract_map(void) { return attract_running() && SDL_GetAtomicInt(&map); }
+
+/* The SNES's way between most scenes: black with a ragged edge comes across the picture, or goes off it. The DS lost the
+ * rooms' and has the world maps' with its table's bytes the wrong way round. In order, by the same clock as SCENES; the
+ * others fade, as the DS has them. After a black that comes in, the window stays black until the next goes off. */
+enum { OFF_IT = 1, FROM_RIGHT = 2, WIPE_TICKS = 45 };
+static const struct { uint16_t at; uint8_t how; } WIPES[] = {
+    {127, OFF_IT | FROM_RIGHT}, {909, 0}, {1251, OFF_IT | FROM_RIGHT}, {3775, 0}, {4134, OFF_IT}, {5474, 0},
+    {5859, OFF_IT}, {8760, 0}, {9186, OFF_IT | FROM_RIGHT}, {10195, 0}, {10384, OFF_IT}, {10933, FROM_RIGHT},
+    {11358, OFF_IT | FROM_RIGHT}, {11757, 0}, {11935, OFF_IT}, {14790, 0}};
+static int next_wipe, was_dark; /* was_dark: the scene of the last black is over */
+static SDL_AtomicInt wipe, wipe_from;   /* 1 + the one shown, 0 none, -1 all black; the ticks it began at */
+static SDL_AtomicInt frozen, lit;       /* black coming in: the game stands still; its own fades are not shown */
+
+int attract_held(void) { return SDL_GetAtomicInt(&state) == RUNNING && (SDL_GetAtomicInt(&held) || SDL_GetAtomicInt(&frozen)); }
+int attract_bright(int bright) {
+    if (SDL_GetAtomicInt(&state) != RUNNING) return bright;
+    if (SDL_GetAtomicInt(&held)) return 0x8010; /* black while it waits */
+    return SDL_GetAtomicInt(&lit) && bright >> 14 == 2 ? 0 : bright;
+}
+
+/* Each frame the game is not held: the wipe due, and the game with it. True while the game stands still. */
+static int wipes(int bright) {
+    static int dark_was;
+    int now = now_at(), dark = bright >> 14 == 2 ? SDL_min(bright & 31, 16) : 0, darker = dark > dark_was;
+    dark_was = dark;
+    int on = SDL_GetAtomicInt(&wipe), done = (uint32_t)SDL_GetTicks() - (uint32_t)SDL_GetAtomicInt(&wipe_from) >= WIPE_TICKS * 10;
+    if (SDL_GetAtomicInt(&frozen)) {
+        if (!done) return 1;
+        SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
+        return 0;
+    }
+    if (on > 0 && done && WIPES[on - 1].how & OFF_IT) {
+        SDL_SetAtomicInt(&wipe, 0);
+        if (!dark) SDL_SetAtomicInt(&lit, 0);
+    } else if (!on && !dark) SDL_SetAtomicInt(&lit, 0);
+    if (next_wipe >= (int)SDL_arraysize(WIPES)) return 0;
+    was_dark |= dark == 16;
+    int off = WIPES[next_wipe].how & OFF_IT, at = WIPES[next_wipe].at + (WIPES[next_wipe].how & OFF_IT ? 0 : late);
+    if (!off && !dark && rt_overlay_resident(3)) return 0; /* a battle ends first */
+    /* Off a scene once the game shows it; over one early if the game's own fade out is */
+    if (off ? now < at || dark == 16 || !was_dark : now < at && !(now > at - 300 && darker)) return 0;
+    SDL_SetAtomicInt(&wipe_from, (int)(uint32_t)SDL_GetTicks());
+    SDL_SetAtomicInt(&lit, 1), SDL_SetAtomicInt(&frozen, !off);
+    was_dark = 0;
+    SDL_SetAtomicInt(&wipe, ++next_wipe);
+    return !off;
+}
+
+void attract_wipe(SDL_Renderer *ren, const SDL_Rect *area) {
+    enum { ROWS = 224, RAGGED = 24 };
+    int on = attract_running() ? SDL_GetAtomicInt(&wipe) : 0;
+    if (!on || attract_shown()) return;
+    int how = on > 0 ? WIPES[on - 1].how : 0, row = 0;
+    float unit = (float)area->h / ROWS, w = (float)area->w;
+    float gone = SDL_min((float)((uint32_t)SDL_GetTicks() - (uint32_t)SDL_GetAtomicInt(&wipe_from)) / (WIPE_TICKS * 10), 1);
+    if (on < 0) gone = 1;
+    float at = gone * (w + RAGGED * unit), ragged = unit * (0.12f + 0.88f * gone); /* the edge comes apart as it goes */
+    SDL_FRect r[ROWS];
+    int n = 0, back = 12;
+    for (uint32_t rnd = 0x1995; row < ROWS;) { /* steps of up to 4 pixels each 1 to 3 rows, the same each time */
+        rnd = rnd * 1103515245u + 12345u;
+        int rows = SDL_min(1 + (int)(rnd >> 16 & 0xFF) % 3, ROWS - row), step = (int)(rnd >> 24) % 9 - 4;
+        back = back + step < 0 || back + step > RAGGED ? back - step : back + step;
+        float past = SDL_clamp(at - (float)back * ragged, 0, w), black = how & OFF_IT ? w - past : past;
+        int left = (how & OFF_IT) ? how & FROM_RIGHT : !(how & FROM_RIGHT); /* the black on the left */
+        float y0 = SDL_floorf((float)row * unit), y1 = SDL_ceilf((float)(row + rows) * unit);
+        if (black > 0) r[n++] = (SDL_FRect){(float)area->x + (left ? 0 : w - black), (float)area->y + y0, black, y1 - y0};
+        row += rows;
+    }
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderFillRects(ren, r, n);
+}
 float attract_music(void) {
     return attract_running() && !steam_music_has(ATTRACT_TRACK) ? SDL_clamp((TRACK_END_AT - now_at()) / 300.f, 0, 1) : 1;
 }
@@ -102,7 +176,7 @@ void attract_leave(void) { end(1); }
 int attract_back(int *menu) {
     *menu = SDL_GetAtomicInt(&by_button);
     if (!SDL_CompareAndSwapAtomicInt(&state, OVER, OFF)) return 0;
-    SDL_SetAtomicInt(&card_frame, 0), SDL_SetAtomicInt(&omen, 0); /* a button leaves from inside their scenes */
+    SDL_SetAtomicInt(&card_frame, 0), SDL_SetAtomicInt(&omen, 0), SDL_SetAtomicInt(&wipe, 0); /* a button leaves from inside their scenes */
     return 1;
 }
 
@@ -120,10 +194,13 @@ void rt_ct_scene_next(CPU *cpu) {
         rt_w16(s, 800), rt_w16(s + 2, 800), rt_w16(s + 4, 80), rt_w16(s + 6, 80);
     }
     SDL_SetAtomicInt(&held, 0);
-    left = 0, was = -1, scene = 0, began = rt_frame_count;
+    left = 0, was = -1, scene = 0, late = 0, began = rt_frame_count;
     int step = rt_r8(FLAGS + STEP);
     while (scene < LAST_SCENE && SCENES[scene].step < step) scene++;
     if (scene) began -= (uint64_t)((SCENES[scene].at - 60) * 0.5983); /* a test's */
+    for (next_wipe = 0; WIPES[next_wipe].at < now_at();) next_wipe++;
+    SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
+    SDL_SetAtomicInt(&wipe, WIPES[next_wipe].how & OFF_IT ? -1 : 0);
     rt_log("attract: start");
 }
 
@@ -247,6 +324,7 @@ void rt_ct_command_open(CPU *cpu) {
     }
     uint32_t b = rt_r32(BATTLE) + 0x1000, target = 3; /* 0-2 the party, then the enemies */
     while (target < 10 && !rt_r8(b + 0x545 + target)) target++;
+    if (demo == 1) for (uint32_t i = target; i < 11; i++) if (rt_r8(b + 0x545 + i)) target = i; /* Zombor's upper half, the last */
     rt_w8(b + 0x4EB, (uint8_t)who);          /* the member choosing */
     rt_w8(b + 0x931, 0), rt_w8(b + 0x4F1, 1); /* a tech */
     rt_w8(b + 0x5D8, TECHS[demo].tech);
@@ -254,7 +332,7 @@ void rt_ct_command_open(CPU *cpu) {
     rt_w8(b + 0x514, 1), rt_w8(b + 0x90F, (uint8_t)target);
     rt_w8(b + 0x690, 1); /* the cursors are left where they are */
     rt_w8(rt_r32(BATTLE2) + 0x416 + (uint32_t)who, 0x80); /* had its window open */
-    rt_log("attract: battle %d, place %d with %d, target %u", demo, who, with, target);
+    rt_log("attract: %d.%02d s: battle %d, place %d with %d, target %u", now_at() / 100, now_at() % 100, demo, who, with, target);
     uint32_t back = cpu->r[14];
     rt_call_game(cpu, COMMAND_CHOSEN, 0, 0, 0);
     cpu->r[14] = back;
@@ -279,8 +357,12 @@ static void keep_enemies(int now, int battle) {
 void attract_frame(void) {
     if (SDL_GetAtomicInt(&state) != RUNNING) return;
     int now = rt_r16(LOCATION), bright = io_get16(0x6C);
+    if (!SDL_GetAtomicInt(&held) && wipes(bright)) return;
+    /* 2300 AD's snow looks at a bit of the world maps' own wipe's table for whether to stop; that map's load fills it too */
+    uint32_t snow = rt_r32(MAP_MEMORY) + 0x294;
+    if (now == SNOWY && snow >> 24 == 2) rt_w8(snow, rt_r8(snow) & ~0x10);
     int step = now == was ? 0 : now == HUB ? attract_step(left, rt_r8(FLAGS + STEP)) : now ? 0 : -1;
-    int early = step < 0 ? too_early(TRACK_END) : (attract_held() || (bright >> 14 == 2 && (bright & 31) >= 16)) && too_early(now);
+    int early = step < 0 ? too_early(TRACK_END) : (SDL_GetAtomicInt(&held) || (bright >> 14 == 2 && (bright & 31) >= 16)) && too_early(now);
     if (SDL_GetAtomicInt(&card_frame)) early = 0; /* a card, up in the room before its scene */
     SDL_SetAtomicInt(&held, early);
     if (early) return;
@@ -292,7 +374,7 @@ void attract_frame(void) {
         if (!(rt_r8(BATTLE_FLAGS) & 0x20)) rt_w8(count, rt_r8(count) & ~1);
         return;
     }
-    SDL_SetAtomicInt(&zeal, now == ZEAL);
+    SDL_SetAtomicInt(&map, now >= MAPS && now <= LAVOS_DAY), SDL_SetAtomicInt(&lavos, now == LAVOS_DAY);
     uint32_t scroll = rt_r32(SCROLL);
     if (entering) entering--;
     if (entering > 4 && scroll >> 24 == 2 && (rt_r32(scroll + 4) || rt_r32(scroll + 8))) entering = 4; /* its maps reach VRAM after it */

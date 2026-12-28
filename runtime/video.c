@@ -355,9 +355,9 @@ static inline uint16_t ext16(uint8_t *slot, uint32_t idx) {
 }
 static inline uint16_t reg16(const Engine *e, uint32_t off) { return io_get16(e->io + off); }
 static inline uint32_t reg32(const Engine *e, uint32_t off) { return io_get32(e->io + off); }
-/* DISPCNT. The attract mode's Zeal without WIN0: it is the SNES's black wipe over the start of that scene, whose shape
- * the DS never makes, and a black wedge stood at the bottom. */
-static inline uint32_t display_cnt(const Engine *e) { return reg32(e, 0) & ~(!e->id && attract_zeal() ? 0x2000u : 0); }
+/* DISPCNT. The attract mode's world maps without WIN0: it is the SNES's black wipe over their start or end, whose shape
+ * the DS makes with its bytes the wrong way round, scrambling the picture (attract_wipe draws it). */
+static inline uint32_t display_cnt(const Engine *e) { return reg32(e, 0) & ~(!e->id && attract_map() ? 0x2000u : 0); }
 
 void video_affine_ref_written(int engine, int bg) { engines[engine].ref_reload[bg] = 1; }
 
@@ -1631,6 +1631,16 @@ static uint16_t brighten(uint16_t a, int evy, int up) {
         c = up ? c + (((31 - c) * evy) >> 4) : c - ((c * evy) >> 4);
         r |= (uint16_t)(c << s);
     }
+    return r;
+}
+
+/* The brightness effect. The SNES adds or takes off a colour instead, twice the DS's step in each part: with the part
+ * left only in proportion, the attract mode's night of 1999 was a dim day (by_steps: its map). */
+static _Thread_local int by_steps; /* a thread draws each screen */
+static uint16_t shade(uint16_t a, int evy, int up) {
+    if (!by_steps) return brighten(a, evy, up);
+    uint16_t r = 0;
+    for (int s = 0; s < 15; s += 5) r |= (uint16_t)(SDL_clamp((a >> s & 31) + (up ? 2 : -2) * evy, 0, 31) << s);
     return r;
 }
 
@@ -3671,7 +3681,7 @@ typedef struct MixCtx {
 /* A pixel of Zeal's clouds (Engine.sea) with the land over it: what shows at the land's edge as they go between their
  * whole pixels, faded as the clouds beside it. */
 static uint16_t sea_under(uint16_t c, uint16_t bldcnt, uint32_t ctl, int effect, int evy) {
-    return (ctl & 0x20) && (bldcnt & 4) && effect >= 2 ? brighten(c, evy, effect == 2) : c;
+    return (ctl & 0x20) && (bldcnt & 4) && effect >= 2 ? shade(c, evy, effect == 2) : c;
 }
 
 static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
@@ -3894,10 +3904,10 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
                 c = blend(col[0], col[1], eva, evb), sprite_shows |= layer[1] == 4;
                 weight = eva, added = blend(col[1], 0, evb, 0);
             } else if (effect == 2) {
-                c = brighten(c, evy, 1);
+                c = shade(c, evy, 1);
                 weight = 16 - evy, added = blend(0x7FFF, 0, evy, 0);
             } else if (effect == 3) {
-                c = brighten(c, evy, 0);
+                c = shade(c, evy, 0);
                 weight = 16 - evy;
             }
         }
@@ -4180,6 +4190,8 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         uint16_t backdrop = pal16(e->pal);
         int win0 = dispcnt & 0x2000, win1 = dispcnt & 0x4000, winobj = dispcnt & 0x8000;
         uint16_t winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
+        by_steps = !e->id && attract_lavos();
+        if (by_steps) winout |= 0x20; /* its darkness and flash, kept to an empty window */
         uint16_t w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
         if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
         int in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
@@ -4334,7 +4346,7 @@ advance:
         e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
     }
     /* Master brightness. */
-    uint16_t mb = attract_held() ? 0x8010 : reg16(e, 0x6C); /* black while the attract mode waits */
+    uint16_t mb = (uint16_t)attract_bright(reg16(e, 0x6C));
     int f = mb & 31, mmode = mb >> 14;
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {
@@ -4584,6 +4596,8 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
         uint16_t backdrop = pal16(e->pal);
         int win0 = dispcnt & 0x2000, win1 = dispcnt & 0x4000, winobj = dispcnt & 0x8000;
         uint16_t winin = reg16(e, 0x48), winout = reg16(e, 0x4A);
+        by_steps = !e->id && attract_lavos();
+        if (by_steps) winout |= 0x20; /* its darkness and flash, kept to an empty window */
         uint16_t w0h = reg16(e, 0x40), w1h = reg16(e, 0x42), w0v = reg16(e, 0x44), w1v = reg16(e, 0x46);
         if (shifted || (win_ext_on && wy >= 0 && wy < SCREEN_H && win_under_menu[wy])) w0h = (uint16_t)win_lines[wy], w1h = (uint16_t)(win_lines[wy] >> 16);
         int in_w0y = win0 && in_win_v(wy, w0v), in_w1y = win1 && in_win_v(wy, w1v);
@@ -4833,10 +4847,10 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                     c = blend(col[0], col[1], eva, evb), sprite_shows |= layer[1] == 4;
                     weight = eva, added = blend(col[1], 0, evb, 0);
                 } else if (effect == 2) {
-                    c = brighten(c, evy, 1);
+                    c = shade(c, evy, 1);
                     weight = 16 - evy, added = blend(0x7FFF, 0, evy, 0);
                 } else if (effect == 3) {
-                    c = brighten(c, evy, 0);
+                    c = shade(c, evy, 0);
                     weight = 16 - evy;
                 }
             }
@@ -4919,7 +4933,7 @@ advance:
         e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
     }
     /* Master brightness. */
-    uint16_t mb = attract_held() ? 0x8010 : reg16(e, 0x6C); /* black while the attract mode waits */
+    uint16_t mb = (uint16_t)attract_bright(reg16(e, 0x6C));
     int f = mb & 31, mmode = mb >> 14;
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {

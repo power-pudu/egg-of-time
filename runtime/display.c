@@ -1795,6 +1795,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (!movie && modern) draw_modern(ren, &area);
     else if (!movie) {
         draw_screens(&primary);
+        attract_wipe(ren, &area);
         if (mm_covers()) modern_k = 1, mm_draw(ren, &area); /* Quick load's question, over the game */
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
