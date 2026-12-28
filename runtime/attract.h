@@ -17,7 +17,7 @@ int attract_bright(int bright); /* any thread: the main screen's brightness, giv
 struct SDL_Renderer;
 struct SDL_Rect;
 void attract_wipe(struct SDL_Renderer *ren, const struct SDL_Rect *area); /* host thread, over the screens */
-float attract_music(void);  /* game thread: the music's volume, faded out at its end where only the DS's track is there */
+float attract_music(void);  /* game thread: the volume of a music with no end (a mod's), faded out with the demo */
 int attract_omen(void);     /* any thread: its Black Omen appears */
 void attract_leave(void);   /* any thread: ends it, back to the title */
 void attract_drop(void);    /* any thread: asked for but not begun: no more (a state is loaded, the game powers on) */

@@ -634,10 +634,44 @@ static void music_clock(double seconds) {
     SDL_SetAtomicInt(&music_heard, music_time > 0 ? SDL_max((int)((music_time - spu_queued()) * 1000), 0) : 0);
 }
 
+/* The attract mode's song (BGM_18) without the Steam release's: the DS's only loops, so it is ended here, in time with
+ * the demo. After its third pass, where the SNES's own ending starts, come its first bars again and the theme once more,
+ * up to a chord it passes each time, which is left to ring as in BGM_50, the same song with an end. In ticks (48 a beat). */
+enum { SONG_BARS = 48, SONG_JOIN = 10800, SONG_CHORD = 15168, SONG_END = SONG_CHORD + 420 };
+static int song_tick = -1;      /* -1: another music */
+static Track song_tracks[16];   /* at SONG_BARS, and the tempo */
+static uint16_t song_tempo;
+
+/* Before each of its ticks; 0 at its end. */
+static int song_step(Player *p) {
+    int t = song_tick++;
+    if (t == SONG_END) return 0;
+    if (t == SONG_BARS) song_tempo = p->tempo;
+    if (t == SONG_JOIN) p->tempo = song_tempo;
+    for (int i = 0; i < 16; i++) {
+        if (p->tracks[i] < 0) continue;
+        Track *k = &tracks[p->tracks[i]];
+        if (t == SONG_BARS) song_tracks[i] = *k;
+        if (t == SONG_JOIN) {
+            int sounding = k->ch_head;
+            *k = song_tracks[i];
+            k->ch_head = sounding;
+        }
+        if (t == SONG_CHORD && i == 6) k->wait += 24; /* its timpani roll as late as BGM_50's */
+        /* What leads on from the chord: the bass and the harp, then the rest, once it has echoed */
+        if (t == SONG_CHORD + 96 || (t == SONG_CHORD + 48 && (0x7106 >> i & 1))) k->mute = 1;
+        if (t == SONG_CHORD + 1) { /* the bass and the cymbal (track 7) held */
+            for (int c = k->ch_head; c >= 0; c = ex[c].next)
+                if (ex[c].length > 0) ex[c].length += i == 7 ? 126 : 0x2004 >> i & 1 ? 36 : 0;
+        }
+    }
+    return 1;
+}
+
 static void player_stop(int pno) {
     Player *p = &players[pno];
     if (!p->active) return;
-    if (pno == 0) music_time = 0, SDL_SetAtomicInt(&music_heard, 0);
+    if (pno == 0) music_time = 0, song_tick = -1, SDL_SetAtomicInt(&music_heard, 0);
     for (int i = 0; i < 16; i++) {
         if (p->tracks[i] >= 0) close_track(p, i);
     }
@@ -672,12 +706,14 @@ static void player_prepare(int pno, uint32_t base, uint32_t offset, uint32_t ban
     }
     p->active = 1;
     music_prepare(pno, base, bank);
+    if (pno == 0) song_tick = attract_running() && music_is_bgm(0) && !music_replaced(0) ? 0 : -1;
 }
 
 /* One tick of every track; 0 when all have ended. */
 static int player_tick(int pno, int allow_note) {
     Player *p = &players[pno];
     int playing = 0;
+    if (pno == 0 && song_tick >= 0 && !song_step(p)) return 0;
     for (int i = 0; i < 16; i++) {
         int ti = p->tracks[i];
         if (ti < 0 || !tracks[ti].cur) continue;
@@ -873,7 +909,7 @@ static void snd_frame(void) {
     static uint64_t last_ns;  /* host time of the last frame at Normal speed, 0: none */
     int speed = sched_speed();
     double frame = (double)SND_FRAME_CYCLES / RT_CLOCK_HZ, seconds = frame / speed;
-    float music_gain = display_music_volume() * attract_music(), effects_gain = display_effects_volume();
+    float music_gain = display_music_volume() * (song_tick < 0 ? attract_music() : 1), effects_gain = display_effects_volume();
     if (speed > 1 && display_setting_get(SET_FF_SOUND) == FF_SOUND_MUSIC) effects_gain = 0;
     if (speed == 1 || display_setting_get(SET_FF_MUSIC) != FF_MUSIC_NORMAL) {
         bgm_frames = 0, last_ns = 0;

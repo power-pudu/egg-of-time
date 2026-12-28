@@ -857,12 +857,14 @@ original bytes, and caches the result per region until the region is written.
     - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
       that. It is chosen as the battle's own window would (`rt_ct_command_open`), Ice Sword on Zombor's upper half (his
       halves are the first and the last of the battle's enemies).
-    - Music: the DS's `BGM_18` only loops, with no ending: none of its 609 sequences has the SNES track's last 46 s
-      (`BGM_50` does end, but is the music box's "Determination", another arrangement). The Steam release has the SNES
-      demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); linked, it plays there whatever Override
-      music says, as the logo does. Without it the DS's loop fades out over the last 3 seconds. The scenes are as long
-      as on the SNES, but load at once, and ran up to 9 s ahead of the music: each waits, black and with no VBlank for
-      the game, for its time in the track (`SCENES`).
+    - Music: the DS's `BGM_18` only loops, with no ending: none of its 609 sequences has the SNES track's last 46 s.
+      The Steam release has the SNES demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); linked, it
+      plays there whatever Override music says, as the logo does. Without it the driver ends `BGM_18` itself
+      (`song_step`, snd.c), with nothing but that sequence: after its third pass, where the SNES's ending starts (104
+      s), its tracks go back to its first bars, the theme comes once more, and a chord it passes in each loop is left
+      to ring (146 s), as `BGM_50` does, the same song a semitone lower that ends there. A music mod's `BGM_18` fades
+      out over the last 3 seconds. The scenes are as long as on the SNES, but load at once, and ran up to 9 s ahead of
+      the music: each waits, black and with no VBlank for the game, for its time in the track (`SCENES`).
     - The DS hides the enemies as the battle in Magus's castle ends; they are shown again, as on the SNES, till the
       scene does.
     - The map of 1999 (0x1F7): the SNES takes a colour off it all for the night and adds one for the flash; the DS does
