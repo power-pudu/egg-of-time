@@ -72,7 +72,9 @@ void attract_leave(void) { end(1); }
 
 int attract_back(int *menu) {
     *menu = SDL_GetAtomicInt(&by_button);
-    return SDL_CompareAndSwapAtomicInt(&state, OVER, OFF);
+    if (!SDL_CompareAndSwapAtomicInt(&state, OVER, OFF)) return 0;
+    SDL_SetAtomicInt(&card_frame, 0), SDL_SetAtomicInt(&omen, 0); /* a button leaves from inside their scenes */
+    return 1;
 }
 
 /* After the front end, r0 what was chosen: 0 a New Game, which sets up the game's memory. */
@@ -107,7 +109,7 @@ static void show_card(CPU *cpu) {
     SDL_SetAtomicInt(&card_frame, 0);
 }
 
-int attract_shown(void) { return SDL_GetAtomicInt(&card_frame) != 0; }
+int attract_shown(void) { return SDL_GetAtomicInt(&state) == RUNNING && SDL_GetAtomicInt(&card_frame); }
 
 /* The SNES's places, two and a half times as far apart from the middle: its 8-pixel names are 20 units tall there. */
 void attract_draw(void) {
