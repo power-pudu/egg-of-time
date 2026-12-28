@@ -26,6 +26,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "dispatch.h"
 #include "display.h"
 #include "rl_achievements.h"
 #include "gfx_rom.h"
@@ -61,9 +62,15 @@ ENDING(12) ENDING(13)
  * falls, 0xCB Crono falls in the Ocean Palace, 0xD2 the Blackbird crashes (the Epoch gets its wings), 0xD5 Crono
  * revived, 0xD6 Black Omen destroyed. */
 #define SNES_BANK_7F GAME_ADDR(0x02072088u, 0x020720a8u)
-static unsigned storyline(void) {
+/* The bank's address; 0 while it is no story: travel through a time gate (ov010) keeps the bank's first 0x200 bytes
+ * aside (0x021216e0), draws its effect in their place and puts them back at its end (0x02121768). */
+static uint32_t story_bank(void) {
     uint32_t bank = rt_r32(SNES_BANK_7F);
-    return bank >= 0x02000000u && bank < 0x02400000u ? rt_r8(bank) : 0;
+    return bank >= 0x02000000u && bank < 0x02400000u && !rt_overlay_resident(10) ? bank : 0;
+}
+static unsigned storyline(void) {
+    uint32_t bank = story_bank();
+    return bank ? rt_r8(bank) : 0;
 }
 /* A quest's flag in the same bank ($7F0000 + offset, the byte a save slot keeps at slot offset 0x228 + offset). Each
  * is set by the quest's last scene in the game's event scripts, and only there:
@@ -71,8 +78,8 @@ static unsigned storyline(void) {
  * 2300 AD (the charged Sun Stone taken), the Hero's Grave (Cyrus at rest), Ozzie's Fort (Ozzie gone), the Geno
  * Dome mainframe (Mother Brain defeated), Lucca's workshop (Lara saved; the scene's other ending leaves it clear). */
 static int bank_bit(unsigned offset, unsigned bit) {
-    uint32_t bank = rt_r32(SNES_BANK_7F);
-    return bank >= 0x02000000u && bank < 0x02400000u && (rt_r8(bank + offset) & bit) != 0;
+    uint32_t bank = story_bank();
+    return bank && (rt_r8(bank + offset) & bit) != 0;
 }
 #define QUEST(name, offset, bit) static int name(void) { return bank_bit((offset), (bit)); }
 QUEST(fiona, 0x19E, 0x02) QUEST(rainbow_shell, 0x0A7, 0x40) QUEST(sun_stone, 0x13A, 0x40)

@@ -194,10 +194,17 @@ static uint32_t title_held; /* keys held since before the title started: not a p
 #define ARENA_TRAIN_ERA 0x0214783cu   /* the eras */
 #define ARENA_PREP 0x02148838u /* ov013: the scene before an Arena battle ("Preparing arena for battle.") */
 #define ARENA_BATTLE 0x02147f7cu /* ov013: an Arena battle */
-/* ov003: a battle won, 0 from its start (cleared with the battle's state), 1 from its last enemy's fall to its end
- * (set by 0x02143cf0, before the fanfare and the results' texts). */
-#define BATTLE_WON 0x02119520u
-#define BATTLE_ACTING GAME_ADDR(0x0211af6bu, 0x0211af8bu) /* ov000: the member being commanded (0-2), 0xff: none */
+/* The battle's state, and in it who stands in each place (u16: 0-2 the party, 3-10 the enemies): 0xffff no one, an
+ * enemy that fell included (ov003 0x02143b24 looks for those). */
+#define BATTLE_STATE GAME_ADDR(0x02118c10u, 0x02118c30u)
+#define BATTLE_PLACES 0x176u
+static int enemy_left(void) {
+    uint32_t state = rt_r32(BATTLE_STATE);
+    if (state >> 24 != 0x02) return 0; /* gone as the battle closes */
+    for (uint32_t i = 3; i <= 10; i++)
+        if (rt_r16(state + BATTLE_PLACES + 2 * i) != 0xffffu) return 1;
+    return 0;
+}
 #define ARENA_RESULT 0x021465c0u /* ov013: after an Arena battle (the prize, "Return to the stables.") */
 #define ARENA_SHOP_BUY 0x2a4e /* the Arena's shop: its Buy button's sprite is shown (byte), on Buy / Sell only */
 
@@ -678,7 +685,7 @@ static void relabel_select(uint32_t *main, int y) {
 #define TOUCH_BTN_Y0 29
 #define TOUCH_BTN_Y1 37
 #define TOUCH_BTN_FILL 143 /* x 143-157: plain button left of the label */
-#define CLASSIC_BTN_X0 196 /* Classic's button inside its frame (x 192-247), label x 206-235; x 196-204 plain */
+#define CLASSIC_BTN_X0 196 /* Classic's button inside its frame (x 192-247), label x 206-235; x 197-202 plain in every ROM */
 #define CLASSIC_BTN_X1 245
 #define TOUCH_HEAD_Y0 66
 #define TOUCH_HEAD_Y1 78
@@ -731,7 +738,7 @@ static void relabel_button(uint32_t *bottom, int x0, int x1, int fill, int fill_
     for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
         for (int x = x0; x < x1; x++)
             if (bright(bottom[y * SCREEN_W + x])) color = bottom[y * SCREEN_W + x] | 0xFF000000u;
-    for (int y = TOUCH_BTN_Y0; y < TOUCH_BTN_Y1; y++)
+    for (int y = TOUCH_BTN_Y0 - 2; y < TOUCH_BTN_Y1; y++) /* two rows up: a capital's accent, in a translated ROM */
         for (int x = fill + fill_w; x < x1 - 2; x++)
             bottom[y * SCREEN_W + x] = bottom[y * SCREEN_W + fill + (x - fill) % fill_w];
     const char *label = ui_text_in(ui_game_language(), en);
@@ -740,7 +747,7 @@ static void relabel_button(uint32_t *bottom, int x0, int x1, int fill, int fill_
 
 static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
     relabel_button(bottom, TOUCH_BTN_X0, TOUCH_BTN_X1, TOUCH_BTN_FILL, 15, "TOUCH");
-    relabel_button(bottom, CLASSIC_BTN_X0, CLASSIC_BTN_X1, CLASSIC_BTN_X0, 9, "CLASSIC"); /* in the same letters */
+    relabel_button(bottom, CLASSIC_BTN_X0, CLASSIC_BTN_X1, CLASSIC_BTN_X0 + 1, 6, "CLASSIC"); /* in the same letters */
 
     if (!mode_shown) return;
     /* The mode described is the one in the cursor's green frame (its left edge, row 30: DS's x 136, Classic's 192). */
@@ -2803,9 +2810,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
-    /* the results ("Earned 6 EXP."): no menu left. The flag can come before a menu is done with (an enemy felled by
-     * a counter while a member's target choice was open: the game still takes it), so not while one is commanded. */
-    int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON) && rt_r8(BATTLE_ACTING) > 2;
+    int won = rt_overlay_resident(3) && !enemy_left(); /* the results ("Earned 6 EXP."): no menu left */
     int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
     SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);
     SDL_SetAtomicInt(&battle_results, ds_battle && won);
