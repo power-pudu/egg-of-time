@@ -131,22 +131,29 @@ static int button_of(int action) { /* 0-2: which of A, B, X, Y it is; -1: no suc
     for (int b = 0; b < 4; b++) if (D->config[at[action]] == code[b]) return b;
     return -1;
 }
+/* The one left over, which the pages know as Y. */
+static int free_button(void) {
+    int b = 3;
+    while (b && (b == button_of(0) || b == button_of(1) || b == button_of(2))) b--;
+    return b;
+}
 static uint32_t as_assigned(uint32_t keys) {
     static const uint32_t key[] = {KEY_A, KEY_B, KEY_X, KEY_Y};
     int b[3];
     for (int i = 0; i < 3; i++) if ((b[i] = button_of(i)) < 0) return keys;
     uint32_t k = keys & ~(KEY_A | KEY_B | KEY_X | KEY_Y);
     for (int i = 0; i < 3; i++) if (keys & key[b[i]]) k |= key[i];
+    if (keys & key[free_button()]) k |= KEY_Y;
     return k;
 }
 const char *ui_key_label(const char *key) {
-    int b = SDL_strcmp(key, "A") == 0 ? button_of(0) : SDL_strcmp(key, "B") == 0 ? button_of(1) : -1;
+    int b = SDL_strcmp(key, "A") == 0 ? button_of(0) : SDL_strcmp(key, "B") == 0 ? button_of(1) : SDL_strcmp(key, "Y") == 0 ? free_button() : -1;
     static const char *const name[] = {"A", "B", "X", "Y"};
     return b < 0 ? key : name[b];
 }
 
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
-    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : KEY_SELECT;
+    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : KEY_SELECT;
     key = ui_key_label(key);
     float w = mmd_text_width(word), a = mmd_alpha(off ? 0.35f : 1), y = mmd.h - 17;
     mmd_text(word, x - w, y, 0, MM_WHITE);

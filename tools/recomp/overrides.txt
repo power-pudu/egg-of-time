@@ -37,6 +37,11 @@ main 0204bfcc rt_ct_front_end wrap jp=0204bffc
 main 0204c668 rt_ct_intro wrap jp=0204c698
 ov007 02121704 rt_ct_scene_result wrap
 
+# After the front end, the scene its choice leads to; and a field script's special event (the race and others, overlay 11):
+# the attract mode's start, and the events its scripts ask for that the DS game lacks (runtime/attract.c).
+main 0202fc30 rt_ct_scene_next wrap jp=0202fc3c
+main 0202eda4 rt_ct_special_event wrap jp=0202edb0
+
 # The way into the game's menus (it loads overlays 12 and 18 and runs their scene): the modern menus instead
 # (runtime/modern_menu.c).
 main 0202edf8 rt_ct_menu_door wrap jp=0202ee04

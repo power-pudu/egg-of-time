@@ -50,4 +50,5 @@ void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state f
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);
 uint32_t rt_menu_door(void); /* where the game went into the menu that is open: the address a state saved in it goes on at */
+void mm_title_menu(int on);  /* the next title comes up with its menu, not forming (game thread) */
 void mm_black(void);         /* the game goes from one scene to the next: black until that one draws */

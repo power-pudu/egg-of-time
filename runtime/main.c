@@ -16,6 +16,7 @@
 #define fileno _fileno
 #endif
 
+#include "attract.h"
 #include "auto_battle.h"
 #include "battle_list.h"
 #include "game_list.h"
@@ -950,6 +951,17 @@ int main(int argc, char **argv) {
                 if (shots && (in_keys & ~rep_prev & KEY_A)) save_shot(shots, 9000 + a_n++), rt_log("replay: A at frame %llu", (unsigned long long)rt_frame_count);
                 rep_prev = in_keys;
             }
+        }
+        /* The attract mode: any button or touch, new since it began, ends it and does nothing else. */
+        {
+            static uint32_t kept;
+            static int demo, finger;
+            int press = down || auto_on, runs = attract_running();
+            if (runs && demo && ((in_keys & ~kept) || (press && !finger))) attract_leave();
+            demo = runs, finger = press;
+            if (runs) kept = in_keys, rt_touch_down = 0;
+            else kept &= in_keys;
+            in_keys &= ~kept;
         }
         static uint32_t menu_keys_prev;
         static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */

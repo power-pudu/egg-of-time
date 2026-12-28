@@ -129,6 +129,8 @@ set(RUNTIME_SOURCES
     runtime/sdat.c
     runtime/sound_dump.c
     runtime/patches.c
+    runtime/attract.c
+    runtime/attract_data.c
     runtime/pxi.c
     runtime/rompatch.c
     runtime/rt_dispatch.c
@@ -322,6 +324,8 @@ if(NOT ANDROID)
     # The resume state's start-up decision (tools/resume_test.c), built on request.
     add_executable(resume_test EXCLUDE_FROM_ALL tools/resume_test.c runtime/resume_files.c)
     target_link_libraries(resume_test PRIVATE SDL3::SDL3)
+    # The attract mode's rules (tools/attract_test.c), built on request.
+    add_executable(attract_test EXCLUDE_FROM_ALL tools/attract_test.c runtime/attract_data.c)
     # The one-screen DS battle UI on captured bottom screens (tools/battle_ui_test.c), built on request.
     add_executable(battle_ui_test EXCLUDE_FROM_ALL tools/battle_ui_test.c runtime/battle_ui.c runtime/ui_panel.c runtime/ui_font.c)
     target_link_libraries(battle_ui_test PRIVATE SDL3::SDL3)

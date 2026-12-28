@@ -171,6 +171,8 @@ static int front_page(uint32_t table) {
     return table == GAME_ADDR(0x0212ad68u, 0x0212abe8u) ? MM_LOGOS : table == GAME_ADDR(0x0212aed4u, 0x0212ad54u) ? MM_TITLE : table == GAME_ADDR(0x0212b300u, 0x0212b180u) ? MM_NEW : 0;
 }
 
+static int title_menu; /* the next title comes up with its menu */
+
 RT_API void rt_ct_scene_run(CPU *cpu);
 void rt_ct_scene_run(CPU *cpu) {
     int page = cpu->resume_pc || !mm_modern() ? 0 : front_page(rt_r32(R[0]));
@@ -189,6 +191,8 @@ void rt_ct_scene_run(CPU *cpu) {
         rt_call_game(cpu, MUSIC_PLAY, 0x30, 0, 0);
     }
     mm_front = (struct MmFront){page, rt_r8(result + 1), rt_r8(SAVED + 0x58), rt_r8(result) == 4};
+    if (page == MM_TITLE && title_menu) mm_front.again = 1, mm_front.mode = mm_front.level != 0; /* on Load Game, if there is one */
+    if (page == MM_TITLE) title_menu = 0;
     MmReq r = wait(cpu, &entry, SCENE_RUN, result);
     if (page == MM_TITLE) rt_call_game(cpu, MUSIC_STOP, 0, 0, 0);
     put_back(cpu, &entry);
@@ -210,6 +214,7 @@ void rt_ct_scene_run(CPU *cpu) {
     RT_RETURN(R[14]);
 }
 
+void mm_title_menu(int on) { title_menu = on; }
 void mm_black(void) { if (mm_modern()) SDL_SetAtomicInt(&holding, HOLD_BLACK); }
 
 void mm_vblank(void) {

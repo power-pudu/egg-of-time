@@ -4,6 +4,7 @@
 
 #include <math.h>
 
+#include "attract.h"
 #include "sound.h"
 #include "system_menu.h"
 #include "ui_text.h"
@@ -103,6 +104,7 @@ static void title_key(uint32_t k) {
     int row = mmd.std ? 2 : 1, was = cur;
     if (has(k, KEY_A)) enter_ms = mmd.now | 1, mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_B)) to(FORMED), mm_sound(MM_SOUND_CURSOR);
+    else if (has(k, KEY_Y)) mm_sound(MM_SOUND_CURSOR), attract_ask(), leave(TO_MOVIE, 0);
     else if (has(k, KEY_SELECT)) mm_sound(MM_SOUND_CURSOR), ui_go(MM_SETTINGS);
     else if (has(k, KEY_UP | KEY_DOWN)) cur = (cur + (has(k, KEY_DOWN) ? row : entries - row)) % entries;
     else if (mmd.std && has(k, KEY_LEFT | KEY_RIGHT)) cur = SDL_min(cur ^ 1, entries - 1);
@@ -160,7 +162,7 @@ static void title_menu(void) {
         mmd_text(ui_entry_name(entry[i]), x + pad + 16 + (std ? 5 : 7), y + (h - 10) / 2, w - 2 * pad - (std ? 21 : 23), MM_WHITE);
     }
     if (shown_ms > 220) mmd_cursor(hx - 15, hy);
-    entry_line(entry[cur], ui_foot_key("A", T(T_ACCEPT), ui_foot(), 0));
+    entry_line(entry[cur], ui_foot_key("Y", mm_words(ui_text("Attract mode")), ui_foot_key("A", T(T_ACCEPT), ui_foot(), 0), 0));
 }
 
 static void title_draw(void) {

@@ -6,6 +6,7 @@
  * on time), everything up to "now" is raised. A host timer requests a poll every millisecond. */
 #include <SDL3/SDL.h>
 
+#include "attract.h"
 #include "auto_battle.h"
 #include "battle_list.h"
 #include "cheats.h"
@@ -130,6 +131,7 @@ static void video_line_start(uint64_t abs_line) {
         la_frame();
         cheats_frame();
         mm_vblank();
+        attract_frame();
         battle_list_vblank();
         auto_battle_vblank();
         uint32_t keys = auto_battle_keys(ss_game_keys(rt_keys));
