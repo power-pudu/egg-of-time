@@ -13,16 +13,20 @@ back, played by the game itself, so it gains the port's widescreen, frame rates,
 - It works from the DS ROM alone, USA/Europe and Japanese, in the Modern and the DS UI Style.
 - System Settings gets **Title demo**: Both (default), Movie, SNES. Both plays the movie and the demo in turn, the movie
   first. With Skip intro movie on, the first intro stays skipped, as now.
+- The Modern title menu (New Game, Load Game...) plays it on **Y**, whatever Title demo says, with a hint in the bottom bar
+  that can be tapped.
 - Any button, or a touch, ends the demo and shows the title at once.
 
 ## Non-goals
 
 - The SNES title logo inside the demo (the title page already shows it) and an SNES UI Style.
-- A menu entry to watch the demo.
+- The Y button in the DS UI Style's title menu: there the demo plays from the idle title.
 - Correcting the original cards' spelling ("DIRECTER").
 
 ## Anti-goals
 
+- Any change to these scenes in the story. Every fix here (brightness, clouds, race, Black Omen) runs only while the demo
+  does.
 - Anything of the player's changed by the demo: save files, save states, the resume state, settings, achievements.
 - Any cost outside the demo beyond one test of a flag.
 - Demo art or text in the repository: all of it is read from the player's files at run time.
@@ -48,7 +52,7 @@ back, played by the game itself, so it gains the port's widescreen, frame rates,
 - **Crashes:** FF 60 and room 0x6B ask overlay 11 (0x02133624) for SNES routines 0x424D and 0x67D4, which its table of
   87 lacks. Its search has no "not found" case, so it calls garbage.
 - **Dark scenes:** 0xA5, 0xE6 and 0x87 show properly when entered directly and stay dark when entered from the hub.
-- **Blackbird's clouds:** gaps at both sides, also without the demo's flag, at 4:3 with the Steam edges off.
+- **Blackbird's clouds:** gaps at both sides in the demo and in a test save with blank story flags; right in the story.
 - **Black Omen art:** room 0x6B uses tileset 23 and palette 33 in both versions; in the Steam files they are the ship, the
   planet and the moon. The DS copy of the tileset has not been drawn yet.
 - **Race:** the DS has a working race (`CSpecialEventRace`, overlay 11) with its art in `special/`.
@@ -68,8 +72,8 @@ back, played by the game itself, so it gains the port's widescreen, frame rates,
 - A new unit, `runtime/attract.c`, owns the demo: its flag, its start, its end and the rebuilt parts.
 - When the title has idled, it asks `attract.c` what is next. For the demo the front end starts the field as New Game
   does, but with the demo's party and flags, in room 0x1B1 at step 1.
-- The demo ends when the hub comes up at step 0 or past its last step, or on a button. The front end then goes back to the
-  title as a soft reset does, without the logos.
+- The demo ends when the hub comes up at step 0 or past its last step, or on a button. The port then powers the game on again
+  (System Settings' Quit to title does the same) and goes straight to the title, so nothing of the demo is left in RAM.
 - The runtime watches for the button too, so the race, the cards and the scene changes can be left as quickly.
 
 ### Party
@@ -91,12 +95,12 @@ While the demo's flag is up:
 - **Cards:** at each FF 61, a black screen with the next card's text: small headings, names below, faded in and out as on the
   SNES, at its positions. Text from `SpecialEvent.bin`, letters from the game's font.
 - **Race:** the game's own race scene, driven by a fixed run instead of the pad, with no laps, score or results.
-  If the scene cannot be driven that way, the runtime draws it from the race's art.
+  The runtime never draws a race of its own: if the scene resists, work on it stops and the user is asked.
 - **Black Omen:** drawn by the runtime from room 0x6B's tiles: the planet turning below as a floor in perspective, the ship
   rising out of it, the moon above.
 - FF 60 and FF 63 go to these parts only while the demo's flag is up. The game's own uses of them stay as they are.
-- **Clouds:** find whether the gaps are the game's or the port's before touching anything. The fix is for that room alone; the
-  Blackbird's existing rules and the parked Epoch's wing are retested after it.
+- **Clouds:** find what the demo's Blackbird scene lacks that the story's sets up (the story shows it right). The fix is for room 0x16E while
+  the demo runs; the Blackbird's rules in the story are not touched.
 
 ### Pace
 
