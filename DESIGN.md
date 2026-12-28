@@ -1245,7 +1245,9 @@ original bytes, and caches the result per region until the region is written.
   `la_poll` on the host thread writes `local_achievements.ini` (data folder, one `id = unix time` line each,
   unknown ids dropped) and shows popups through `display_popup`. A mutex guards the unlock times and a small
   popup queue: several unlocks in one frame (a save loaded far along) make one summary popup. Checks read the
-  DS copy of the SNES $7F0000 bank, whose address is the u32 at `GAME_ADDR(0x02072088, 0x020720a8)`:
+  DS copy of the SNES $7F0000 bank, whose address is the u32 at `GAME_ADDR(0x02072088, 0x020720a8)`, but not during
+  travel through a time gate (ov010), which draws its effect in the bank's first 0x200 bytes (kept aside, then put
+  back): five of them unlocked on the first trip to 600 AD:
   - story: byte 0 is the storyline counter (0x1B Leene rescued, 0x30 escaped Guardia, 0x3C Robo repaired,
     0x81 Masamune reforged, 0x8A Magus defeated, 0x99 Lavos falls, 0xB7 Mt. Woe falls, 0xCB Ocean Palace,
     0xD2 Blackbird crashes, 0xD5 Crono revived, 0xD6 Black Omen destroyed);
