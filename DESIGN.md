@@ -853,6 +853,7 @@ original bytes, and caches the result per region until the region is written.
       that. It is chosen as the battle's own window would (`rt_ct_command_open`).
     - What the wide view needs there is done while the demo runs only: no fill before a room is loaded, Zeal without
       its window 0, the Black Omen as the story's.
+    - On a phone the demo's battles are in Classic, as on the PC, with no virtual pad nor minimap; a tap ends it.
 - **Fast forward**: holding Left Shift or the gamepad's right trigger (autokey `FF`) runs emulated time at 2x the
   host clock (`rt_set_speed`; the game thread rebases `sched_now` when it sees the change). Everything on emulated
   time speeds up; the window keeps presenting at its own rate. The sound driver's frames halve in host time and
