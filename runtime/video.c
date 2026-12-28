@@ -3,6 +3,7 @@
  * priority, translucent ones (alpha under 31) blended with a second target under them. */
 #include <SDL3/SDL.h>
 
+#include "attract.h"
 #include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
@@ -354,6 +355,9 @@ static inline uint16_t ext16(uint8_t *slot, uint32_t idx) {
 }
 static inline uint16_t reg16(const Engine *e, uint32_t off) { return io_get16(e->io + off); }
 static inline uint32_t reg32(const Engine *e, uint32_t off) { return io_get32(e->io + off); }
+/* DISPCNT. The attract mode's Zeal without WIN0: it is the SNES's black wipe over the start of that scene, whose shape
+ * the DS never makes, and a black wedge stood at the bottom. */
+static inline uint32_t display_cnt(const Engine *e) { return reg32(e, 0) & ~(!e->id && attract_zeal() ? 0x2000u : 0); }
 
 void video_affine_ref_written(int engine, int bg) { engines[engine].ref_reload[bg] = 1; }
 
@@ -2933,7 +2937,7 @@ static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
 
 /* What holds for a whole frame, before its first row. */
 static void engine_frame_start(Engine *e) {
-    uint32_t dispcnt = reg32(e, 0);
+    uint32_t dispcnt = display_cnt(e);
     {
         reload_ref(e, 0);
         reload_ref(e, 1);
@@ -3962,7 +3966,7 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
 }
 
 static void render_engine_line(Engine *e, int y, uint32_t *out) {
-    uint32_t dispcnt = reg32(e, 0);
+    uint32_t dispcnt = display_cnt(e);
     int m = e->margin, width = SCREEN_W + 2 * m;
     int on_screen = y >= 0 && y < SCREEN_H, ly = row_line(e, y); /* the line it is drawn as (its registers) */
     int by = e->band_rows && !e->ring && !e->rays ? ly : y; /* and whose BG rows, for the BGs not the room's (own_bgs: the effect's map) */
@@ -4379,7 +4383,7 @@ advance:
 
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
 static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
-    uint32_t dispcnt = reg32(e, 0);
+    uint32_t dispcnt = display_cnt(e);
     int m = e->margin, width = SCREEN_W + 2 * m;
     int on_screen = y >= 0 && y < SCREEN_H, ly = row_line(e, y); /* the line it is drawn as (its registers) */
     int by = e->band_rows && !e->ring && !e->rays ? ly : y; /* and whose BG rows, for the BGs not the room's (own_bgs: the effect's map) */

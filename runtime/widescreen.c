@@ -2814,7 +2814,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
         if (shown_held == loc || key != shown_key || shown_loc < 0) shown_loc = loc, shown_key = key;
         steam_ready = se_room(shown_loc, left, right, rt_r8(scroll + 0x18), rt_r8(scroll + 0x19), rt_r32(tilesets + 0xc), chr, shown_loc == loc);
     }
-    fill_field_margins(margin, rows, limit_rows);
+    /* Not before the room the attract mode goes to is loaded: cells kept empty then came back as holes in its map. */
+    if (!attract_entering()) fill_field_margins(margin, rows, limit_rows);
     give_back(tent_back);
     WsRadial radial;
     /* A layer they are drawn on that repeats into the margins goes on its own way: it is left out of the edges, the

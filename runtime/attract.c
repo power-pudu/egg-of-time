@@ -16,6 +16,7 @@
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u)
 #define FLAGS rt_r32(GAME_ADDR(0x0207b50cu, 0x0207b52cu)) /* the event flags, the SNES's $7F0000 */
 #define STATS GAME_ADDR(0x0207291cu, 0x0207293cu)         /* the characters', 0x60 bytes each */
+#define SCROLL GAME_ADDR(0x020708e0u, 0x02070900u)        /* a pointer: the room's scroll, its camera at +4 and +8 */
 #define SCREEN_STATE GAME_ADDR(0x020708d4u, 0x020708f4u)  /* a pointer: the field's fades at +0x3c on,
                                                           * and a pointer to the party's three members at +0x874 */
 #define SCENE_KIND GAME_ADDR(0x020708ecu, 0x0207090cu)   /* what runs next: 1 the field */
@@ -35,17 +36,20 @@
 #define COMMAND_CHOSEN 0x02163988u
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SPECIAL_EVENT GAME_ADDR(0x0202eda4u, 0x0202edb0u)
-enum { HUB = 0x1B1, STEP = 0x62, DEMO = 0x57 };
+enum { HUB = 0x1B1, ZEAL = 0x1F5, STEP = 0x62, DEMO = 0x57 };
 enum { RACE = 0x60, CARD = 0x61, OMEN = 0x63 };
 
 enum { OFF, ASKED, RUNNING, OVER };
-static SDL_AtomicInt state, by_button, omen;
+static SDL_AtomicInt state, by_button, omen, zeal;
 static int left, was; /* the step the hub left behind; the last room */
+static int entering; /* frames left to wait for its camera, set as it is loaded (some stand at 0, 0) */
 static int card; /* the next credit card */
 static AttractLine lines[ATTRACT_LINES];
 static SDL_AtomicInt line_count, card_frame; /* card_frame: 1 on, 0 with no card up */
 
 void attract_ask(void) { SDL_CompareAndSwapAtomicInt(&state, OFF, ASKED); }
+int attract_entering(void) { return attract_running() && entering; }
+int attract_zeal(void) { return attract_running() && SDL_GetAtomicInt(&zeal); }
 int attract_omen(void) { return SDL_GetAtomicInt(&omen); }
 
 int attract_running(void) { return SDL_GetAtomicInt(&state) >= RUNNING; }
@@ -185,7 +189,7 @@ void rt_ct_map_if_byte(CPU *cpu) {
 static int party_place(int who) {
     uint32_t party = rt_r32(rt_r32(SCREEN_STATE) + 0x874);
     for (int i = 0; i < 3; i++)
-        if (rt_r8(party + (uint32_t)i) == who) return i;
+        if ((int)rt_r8(party + (uint32_t)i) == who) return i;
     return -1;
 }
 
@@ -229,6 +233,10 @@ void attract_frame(void) {
         return;
     }
     int now = rt_r16(LOCATION);
+    SDL_SetAtomicInt(&zeal, now == ZEAL);
+    uint32_t scroll = rt_r32(SCROLL);
+    if (entering) entering--;
+    if (entering > 4 && scroll >> 24 == 2 && (rt_r32(scroll + 4) || rt_r32(scroll + 8))) entering = 4; /* its maps reach VRAM after it */
     if (now == was) return;
     ws_reset(); /* the wide view's copy of the room, kept for a while after a battle: here another room comes at once */
     if (was == HUB) {
@@ -237,7 +245,7 @@ void attract_frame(void) {
          * does here: they stayed black. Without that flag the game lights them, as after 0xE0. */
         rt_w8(rt_r32(SCREEN_STATE) + 0x42, 0);
     }
-    was = now;
+    was = now, entering = 30;
     int step = now == HUB ? attract_step(left, rt_r8(FLAGS + STEP)) : now ? 0 : -1;
     rt_log("attract: room %03x, step %02x", (unsigned)now, rt_r8(FLAGS + STEP));
     if (step < 0) end(0);
