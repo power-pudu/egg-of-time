@@ -1422,6 +1422,7 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   light blue (`no_shine`); a member below an eighth of the HP, where the battles call it weak, kneels.
   The clock at the bottom right follows the one in the title's C (`clock_image`, shapes by formula, made once for the window's
   size): the wheel in its middle drives the two cogs behind the dial, all with teeth of one size. The wheels turn, the hands step a minute a second.
+  The shop, emptier, has a great wheel and its pinion at the bottom left too; a quarter of the wheel is made and drawn four times.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
 - **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`

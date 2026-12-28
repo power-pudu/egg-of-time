@@ -98,6 +98,6 @@ float mmd_number_right(int v, float x, float y, uint32_t color); /* ending at x 
 
 void mmd_cursor(float x, float y); /* the hand, its tip at x, swaying; glides to a new place */
 void mmd_cursor_jump(void);        /* the next place at once (another page) */
-void mmd_clock(uint32_t seconds, int running); /* the clockwork at the window's bottom right */
+void mmd_clock(uint32_t seconds, int running, int train); /* the clockwork at the window's bottom right; train: the great wheel at the left too */
 
 int mmd_quads(void); /* drawn in the last frame */
