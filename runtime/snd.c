@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "attract.h"
 #include "display.h"
 #include "movie.h"
 #include "sound.h"
@@ -872,7 +873,7 @@ static void snd_frame(void) {
     static uint64_t last_ns;  /* host time of the last frame at Normal speed, 0: none */
     int speed = sched_speed();
     double frame = (double)SND_FRAME_CYCLES / RT_CLOCK_HZ, seconds = frame / speed;
-    float music_gain = display_music_volume(), effects_gain = display_effects_volume();
+    float music_gain = display_music_volume() * attract_music(), effects_gain = display_effects_volume();
     if (speed > 1 && display_setting_get(SET_FF_SOUND) == FF_SOUND_MUSIC) effects_gain = 0;
     if (speed == 1 || display_setting_get(SET_FF_MUSIC) != FF_MUSIC_NORMAL) {
         bgm_frames = 0, last_ns = 0;

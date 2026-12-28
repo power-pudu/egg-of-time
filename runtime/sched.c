@@ -142,7 +142,7 @@ static void video_line_start(uint64_t abs_line) {
          * bit 15 = lid closed. */
         rt_w16(BUTTON_XY_BUF, (uint16_t)(0x2C00u & ~(((keys & KEY_X) ? 0x400u : 0) | ((keys & KEY_Y) ? 0x800u : 0))));
         rt_w32(VBLANK_COUNT, rt_r32(VBLANK_COUNT) + 1);
-        if (ds & 0x08) irq_raise(IRQ_VBLANK);
+        if ((ds & 0x08) && !attract_held()) irq_raise(IRQ_VBLANK);
         dma_trigger(DMA_START_VBLANK);
     }
     if (line == lyc() && (ds & 0x20)) irq_raise(IRQ_VCOUNT);

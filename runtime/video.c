@@ -4334,7 +4334,7 @@ advance:
         e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
     }
     /* Master brightness. */
-    uint16_t mb = reg16(e, 0x6C);
+    uint16_t mb = attract_held() ? 0x8010 : reg16(e, 0x6C); /* black while the attract mode waits */
     int f = mb & 31, mmode = mb >> 14;
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {
@@ -4919,7 +4919,7 @@ advance:
         e->ref_y[i] += (int16_t)reg16(e, 0x26 + 0x10 * i);
     }
     /* Master brightness. */
-    uint16_t mb = reg16(e, 0x6C);
+    uint16_t mb = attract_held() ? 0x8010 : reg16(e, 0x6C); /* black while the attract mode waits */
     int f = mb & 31, mmode = mb >> 14;
     if (f > 16) f = 16;
     if (f && (mmode == 1 || mmode == 2)) {

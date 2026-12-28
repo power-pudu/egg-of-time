@@ -10,6 +10,9 @@ int attract_asked(void);    /* game thread, for the front end: taken once */
 int attract_running(void);  /* any thread: from its start until the title is back */
 int attract_entering(void); /* game thread: its next room is not loaded yet */
 int attract_zeal(void);     /* any thread: its first room */
+int attract_held(void);     /* game thread: its game gets no VBlank interrupt, so it waits */
+#define ATTRACT_TRACK "BGM_61" /* the Steam release's own track for it: the DS's BGM_18 loops, with no ending */
+float attract_music(void);  /* game thread: the music's volume, faded out at its end where only the DS's track is there */
 int attract_omen(void);     /* any thread: its Black Omen appears */
 void attract_leave(void);   /* any thread: ends it, back to the title */
 void attract_drop(void);    /* any thread: asked for but not begun: no more (a state is loaded, the game powers on) */

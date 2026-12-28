@@ -248,6 +248,10 @@ static int repeat_row(uint32_t scroll, int L, int r) {
 static int16_t sky_row[256];
 static int sky_rows, sky_top; /* sky_top: the picture's first tile row (-1: none, it goes on round the ring) */
 
+/* The attract mode shows this room: its own fixes, for what the same room never shows in the game. */
+static int room_location(void);
+static int attract_room(int location) { return attract_running() && room_location() == location; }
+
 static uint32_t room_print(uint32_t scroll);
 static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
     static uint32_t seen_print;
@@ -274,6 +278,9 @@ static void find_sky_rows(uint32_t scroll, uint32_t tilesets) {
      * row 0 as the scene fades in, a piece of Lavos at the view's bottom). */
     sky_top = a == 0 && !flat[n - 1] ? -1 : a;
     for (int r = 0; r < n; r++) sky_row[r] = (int16_t)(flat[r] ? a + ((r - a) % (b - a + 1) + (b - a + 1)) % (b - a + 1) : r);
+    /* The attract mode's climb up Magus's castle shows that sky whole: its map's rows as they are, dark under the clouds.
+     * A row of one tile in it (row 32 of its rows 4-35) was taken for its end, and the clouds came again there. */
+    if (attract_room(0xa5)) for (int r = 0; r < n; r++) sky_row[r] = (int16_t)r;
     sky_rows = n;
 }
 
@@ -2150,6 +2157,7 @@ static int bg_shift(int bg, int a, int v) {
     if (in_parked_epoch && !field_margin) return v;
     int effect = (io_get16(0x08 + 2 * bg) >> 14) == 3;
     int own = rates.room && !world_margin && !effect && !(held_bgs >> bg & 1);
+    if (bg == 3 && attract_room(0xa5)) own = 0; /* the sky held to the tower (ws_fill_margins) */
     int r = own ? rates.rate[bg][a] : 256, p = v * r; /* the world map's: all of it */
     if (own && (rates.free >> bg & 1)) {
         /* From the shift it had: turned free with the view shifted (the fog's count first seen), it dropped all of
@@ -2477,7 +2485,8 @@ static void fill_field_margins(int margin, int rows, int shown_rows) {
      * walking to the room's left end, the camera's column went below 8 and the box came back. */
     static uint32_t fixed_room;
     int fixed1 = held1 && own_l1 && !layer_col(scroll, 1) && !layer_row(scroll, 1);
-    if (fixed1 && (layer_col(scroll, 0) >= 8 || layer_row(scroll, 0) >= 8)) fixed_room = here;
+    /* The attract mode's Dragon Tank has the room's camera at column 2, row 4: its sky is fixed all the same. */
+    if (fixed1 && (layer_col(scroll, 0) >= 8 || layer_row(scroll, 0) >= 8 || attract_room(0x1c))) fixed_room = here;
     fixed1 = fixed1 && fixed_room == here;
     /* A layer the room never scrolls (+0x37: bit 1 layer 1, bit 2 layer 2; the scroll handler, ov004 0x0213b65c and
      * its counterparts, then leaves its ring alone) is a picture fixed to the screen from the room's first frame: the
@@ -2829,6 +2838,8 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * widened to them showed its wing (#119). */
     in_parked_epoch = field && ram_ptr(scroll) ? parked_epoch(scroll) : in_parked_epoch;
     if (in_parked_epoch) steam_ready = 0;
+    /* The attract mode's fight with Flea: the stars drift to the view's sides, where the Steam room is black. */
+    if (attract_room(0xad)) steam_ready = 0;
     /* Death Peak's snowy faces (locations 0xf4-0xf7 and 0x104, the Steam release's tileset 8): a room 14 rows tall
      * (0xf7, rows 49..62) between other parts of the mountain, which the Steam release's map leaves bare beside it
      * (0xf7: row 48 has no left side, the map ends at row 62). Zoomed out past its 224 rows, the top corners showed
@@ -2841,6 +2852,9 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
      * the Dragon Tank's fight alike. Zoomed out further, with the Steam edges or without, they ended in a straight cut
      * under the sky (#153). */
     if (field && peak == 0x1c) cap = SCREEN_H + 2 * 16;
+    /* The attract mode's climb up Magus's castle: at the full zoom out the view crosses 33 tile rows of the BGs' 32 as
+     * it moves, a line of its bottom at its top. */
+    if (attract_room(0xa5)) cap = SCREEN_H + 2 * 24;
 
     video_set_zoom_cap(cap);
     next_x = next_y = 0;
@@ -2884,7 +2898,13 @@ void ws_fill_margins(int margin, int rows, int limit, int limit_rows, int fill, 
             if (sky_cam_loc != room_location()) sky_cam_row = sky_need = -1, sky_cam_loc = room_location();
             int cam_row = ram_ptr(rt_r32(SCROLL)) ? rt_r16(rt_r32(SCROLL) + 0x10) : -1, drawn_row = sky_cam_row >= 0 ? sky_cam_row : cam_row;
             sky_cam_row = cam_row;
-            if (sky_rows && sky_top >= 0 && ss_in_field() && cam_row >= 0) {
+            /* The attract mode's climb up Magus's castle ends 2 lines under the sky's top: the view that much lower for
+             * all of it, tower and sky alike (bg_shift). Lowered as the top came, by the sky's half speed, the tower
+             * shook and ended off the moon. */
+            if (attract_room(0xa5)) {
+                int down = limit_rows - 2, room = hi - SCREEN_H - limit_rows;
+                next_y = down < room ? down : room, next_track[1] = next_y == room;
+            } else if (sky_rows && sky_top >= 0 && ss_in_field() && cam_row >= 0) {
                 int above = drawn_row * 8 + (io_get16(0x1e) & 7) - sky_top * 8; /* sky over the screen */
                 int rate = rates.room ? rates.rate[3][1] : 256;
                 if (above >= 0 && above < limit_rows && rate > 0) {

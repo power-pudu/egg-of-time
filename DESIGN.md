@@ -851,8 +851,17 @@ original bytes, and caches the result per region until the region is written.
       are left out, wipe and all. The race's laps, points and distance are hidden.
     - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
       that. It is chosen as the battle's own window would (`rt_ct_command_open`).
-    - What the wide view needs there is done while the demo runs only: no fill before a room is loaded, Zeal without
-      its window 0, the Black Omen as the story's.
+    - Music: the DS's `BGM_18` only loops, with no ending. The Steam release has the SNES demo's whole track
+      (`BGM_61`, 150.5 s, its ending with the last scene); linked, it plays there whatever Override music says, as the
+      logo does. Without it the DS's loop fades out over the last 3 seconds. The scenes are as long as on the SNES, but
+      load at once, and ran up to 9 s ahead of the music: each waits, black and with no VBlank for the game, for its
+      time in the track (`SCENES`).
+    - The DS hides the enemies as the battle in Magus's castle ends; they are shown again, as on the SNES, till the
+      scene does.
+    - What the wide view needs there is done while the demo runs only, the same rooms in the story as they were: no
+      fill before a room is loaded, Zeal without its window 0, the Black Omen as the story's, the Dragon Tank's sky a
+      picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's castle 2 lines under
+      its sky's top all the way, 240 lines tall at most, the sky's rows as in its map.
     - On a phone the demo's battles are in Classic, as on the PC, with no virtual pad nor minimap; a tap ends it.
 - **Fast forward**: holding Left Shift or the gamepad's right trigger (autokey `FF`) runs emulated time at 2x the
   host clock (`rt_set_speed`; the game thread rebases `sched_now` when it sees the change). Everything on emulated

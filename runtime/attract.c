@@ -11,6 +11,7 @@
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "rt.h"
+#include "steam_music.h"
 #include "widescreen.h"
 
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u)
@@ -36,14 +37,36 @@
 #define COMMAND_CHOSEN 0x02163988u
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SPECIAL_EVENT GAME_ADDR(0x0202eda4u, 0x0202edb0u)
-enum { HUB = 0x1B1, ZEAL = 0x1F5, STEP = 0x62, DEMO = 0x57 };
+#define OBJECTS GAME_ADDR(0x020745dcu, 0x020745fcu)     /* the field's, 0x58 bytes each, their shown flag at +0x31 */
+enum { HUB = 0x1B1, ZEAL = 0x1F5, CASTLE_HALL = 0x7D, STEP = 0x62, DEMO = 0x57 };
 enum { RACE = 0x60, CARD = 0x61, OMEN = 0x63 };
 
 enum { OFF, ASKED, RUNNING, OVER };
 static SDL_AtomicInt state, by_button, omen, zeal;
 static int left, was; /* the step the hub left behind; the last room */
 static int entering; /* frames left to wait for its camera, set as it is loaded (some stand at 0, 0) */
-static int card; /* the next credit card */
+/* When each scene comes into view on the SNES, in seconds of its music (hundredths): the DS loads faster and got ahead of
+ * it. By the hub's step, then a room, or an event's number. The last one is the music's end. */
+enum { EVENT = 0x1000, TRACK_END = 0x2000, TRACK_END_AT = 14950 };
+static const struct { uint8_t step; uint16_t what, at; } SCENES[] = {
+    {0x01, 0x1F5, 120}, {0x01, 0x16E, 550}, {0x01, EVENT | CARD, 1030}, {0x01, 0x01C, 1250}, {0x01, 0x01B, 1880}, {0x01, 0x0AD, 2460},
+    {0x01, EVENT | CARD, 3910}, {0x01, 0x112, 4140}, {0x01, 0x0DB, 4650}, {0x01, 0x1F7, 4970}, {0x2C, EVENT | CARD, 5650},
+    {0x2C, 0x0A5, 5860}, {0x2C, 0x07D, 7220}, {0x38, EVENT | CARD, 8930}, {0x38, 0x0E6, 9190}, {0x38, 0x1F2, 9780},
+    {0x39, EVENT | RACE, 10380}, {0x40, EVENT | CARD, 11080}, {0x48, EVENT | OMEN, 11360}, {0x4A, 0x087, 11940},
+    {0x4C, 0x1F3, 13470}, {0x50, 0x1B0, 13940}, {0x50, 0x1F0, 14490}, {0x50, TRACK_END, TRACK_END_AT}};
+enum { LAST_SCENE = SDL_arraysize(SCENES) - 1 };
+static int scene;        /* the next one */
+static uint64_t began;   /* the frame its music began at */
+static SDL_AtomicInt held; /* the game waits for the next scene's time */
+static int now_at(void) { return (int)((double)(rt_frame_count - began) * (100 / 59.83)); }
+/* Its next scene is this one, and it is too early for it: a scene is seen LEAD after the game goes on. */
+static int too_early(int what) {
+    enum { LEAD = 20 };
+    if (SCENES[scene].what != what) return 0;
+    if (now_at() + LEAD < SCENES[scene].at) return 1;
+    if (scene < LAST_SCENE) scene++;
+    return 0;
+}
 static AttractLine lines[ATTRACT_LINES];
 static SDL_AtomicInt line_count, card_frame; /* card_frame: 1 on, 0 with no card up */
 
@@ -52,6 +75,10 @@ void attract_drop(void) { SDL_CompareAndSwapAtomicInt(&state, ASKED, OFF); }
 int attract_over(void) { return SDL_GetAtomicInt(&state) == OVER; }
 int attract_entering(void) { return attract_running() && entering; }
 int attract_zeal(void) { return attract_running() && SDL_GetAtomicInt(&zeal); }
+int attract_held(void) { return SDL_GetAtomicInt(&state) == RUNNING && SDL_GetAtomicInt(&held); }
+float attract_music(void) {
+    return attract_running() && !steam_music_has(ATTRACT_TRACK) ? SDL_clamp((TRACK_END_AT - now_at()) / 300.f, 0, 1) : 1;
+}
 int attract_omen(void) { return SDL_GetAtomicInt(&omen); }
 
 int attract_running(void) { return SDL_GetAtomicInt(&state) >= RUNNING; }
@@ -92,15 +119,21 @@ void rt_ct_scene_next(CPU *cpu) {
         uint32_t s = STATS + 0x60u * c;
         rt_w16(s, 800), rt_w16(s + 2, 800), rt_w16(s + 4, 80), rt_w16(s + 6, 80);
     }
-    left = 0, was = -1, card = 0;
+    SDL_SetAtomicInt(&held, 0);
+    left = 0, was = -1, scene = 0, began = rt_frame_count;
+    int step = rt_r8(FLAGS + STEP);
+    while (scene < LAST_SCENE && SCENES[scene].step < step) scene++;
+    if (scene) began -= (uint64_t)((SCENES[scene].at - 60) * 0.5983); /* a test's */
     rt_log("attract: start");
 }
 
 /* A staff credit card, timed as the SNES shows it. */
 enum { CARD_FADE = 15, CARD_FRAMES = 102 };
 static void show_card(CPU *cpu) {
+    int card = 0;
+    for (int i = 0; i < scene - 1; i++) card += SCENES[i].what == (EVENT | CARD);
     const GfxFile *f = gfx_list_files() ? gfx_find("PS_BIN/SpecialEvent.bin") : NULL;
-    int n = f ? attract_card(rt_rom.data + f->offset, f->size, card++, lines) : 0;
+    int n = f ? attract_card(rt_rom.data + f->offset, f->size, card, lines) : 0;
     if (!n) return;
     mm_refresh(); /* the letters, with the DS's menus on too */
     SDL_SetAtomicInt(&line_count, n);
@@ -136,6 +169,7 @@ void rt_ct_special_event(CPU *cpu) {
     }
     int event = rt_r16(EVENT_NUMBER), step = rt_r8(FLAGS + STEP);
     rt_log("attract: event %02x at step %02x", (unsigned)event, (unsigned)step);
+    while (SDL_GetAtomicInt(&state) == RUNNING && too_early(EVENT | event)) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     if (event == CARD) show_card(cpu);
     if (event == RACE || event == OMEN) {
         if (event == OMEN) ws_omen_rows();
@@ -227,8 +261,30 @@ void rt_ct_command_open(CPU *cpu) {
     RT_RETURN(R[14]);
 }
 
+/* The enemies of the battle in Magus's castle stay in view after it on the SNES: the DS hides them as it ends. */
+static void keep_enemies(int now, int battle) {
+    enum { COUNT = 64 };
+    static uint8_t shown[COUNT];
+    static int fought;
+    if (now != CASTLE_HALL) fought = 0;
+    if (now != CASTLE_HALL || (!battle && !fought)) return;
+    fought = 1;
+    for (uint32_t i = 0; i < COUNT; i++) {
+        uint32_t flag = OBJECTS + i * 0x58 + 0x31;
+        if (battle) shown[i] = rt_r8(flag);
+        else if (shown[i]) rt_w8(flag, shown[i]);
+    }
+}
+
 void attract_frame(void) {
     if (SDL_GetAtomicInt(&state) != RUNNING) return;
+    int now = rt_r16(LOCATION), bright = io_get16(0x6C);
+    int step = now == was ? 0 : now == HUB ? attract_step(left, rt_r8(FLAGS + STEP)) : now ? 0 : -1;
+    int early = step < 0 ? too_early(TRACK_END) : (attract_held() || (bright >> 14 == 2 && (bright & 31) >= 16)) && too_early(now);
+    if (SDL_GetAtomicInt(&card_frame)) early = 0; /* a card, up in the room before its scene */
+    SDL_SetAtomicInt(&held, early);
+    if (early) return;
+    keep_enemies(now, rt_overlay_resident(3));
     if (rt_overlay_resident(3)) {
         /* A demo battle goes round its loop once, and gives turns only as this count, one up there, is odd: Flea's came
          * on an even one, and ended with no turn. */
@@ -236,7 +292,6 @@ void attract_frame(void) {
         if (!(rt_r8(BATTLE_FLAGS) & 0x20)) rt_w8(count, rt_r8(count) & ~1);
         return;
     }
-    int now = rt_r16(LOCATION);
     SDL_SetAtomicInt(&zeal, now == ZEAL);
     uint32_t scroll = rt_r32(SCROLL);
     if (entering) entering--;
@@ -250,8 +305,7 @@ void attract_frame(void) {
         rt_w8(rt_r32(SCREEN_STATE) + 0x42, 0);
     }
     was = now, entering = 30;
-    int step = now == HUB ? attract_step(left, rt_r8(FLAGS + STEP)) : now ? 0 : -1;
-    rt_log("attract: room %03x, step %02x", (unsigned)now, rt_r8(FLAGS + STEP));
+    rt_log("attract: %d.%02d s: room %03x, step %02x", now_at() / 100, now_at() % 100, (unsigned)now, rt_r8(FLAGS + STEP));
     if (step < 0) end(0);
     else if (step) rt_w8(FLAGS + STEP, (uint8_t)step);
 }
