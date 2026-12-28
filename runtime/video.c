@@ -987,6 +987,14 @@ static void bg_zoomed(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, 
     }
 }
 
+/* The attract mode's moon (BG1), its top cut by its picture's: the map has that row of tiles twice more over it, shown
+ * where the view goes higher. The moon goes up instead, its cut edge at the view's top, the Earth where it is. */
+static int omen_moon(const Engine *e, int y, uint16_t vofs) {
+    int scroll = ((vofs + 256) & 511) - 256, top = -16 - scroll, earth = 32 - scroll; /* the lines of its first row, and of the Earth's */
+    int above = top + e->rows - (SDL_GetAtomicInt(&party_wanted) ? VIDEO_SLIDE_ROWS : 0);
+    return above > 0 && y < earth ? SDL_clamp(y + above, top, earth - 1) : y;
+}
+
 static void bg_omen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint16_t hofs, uint16_t vofs, uint16_t *out, HdLine *hd) {
     static uint16_t row_by[2][VIDEO_LINE_MAX];
     static HdLine row_hd_by[2];
@@ -995,6 +1003,7 @@ static void bg_omen(Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, ui
     int m = e->margin, sway = omen_sway(hofs);
     memset(row, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row);
     if (row_hd) memset(row_hd->src, 0, (size_t)(SCREEN_W + 2 * m) * sizeof *row_hd->src), memset(row_hd->pal, 0, (size_t)(SCREEN_W + 2 * m));
+    if (bg == 1 && attract_omen()) y = omen_moon(e, y, vofs);
     bg_text_cols(e, bg, y, dispcnt, cnt, 0, vofs, 0, SCREEN_W, row, row_hd);
     int ox, oy, edges = ws_steam_bg(2, &ox, &oy); /* the rest of the Omen: steam_line has what each column shows */
     for (int x = 0; bg == 2 && !edges && x < 8; x++) copy_col(row, row_hd, m + x, m + SCREEN_W - 1 - x);

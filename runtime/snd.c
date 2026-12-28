@@ -639,6 +639,7 @@ static void music_clock(double seconds) {
  * up to a chord it passes each time, which is left to ring as in BGM_50, the same song with an end. In ticks (48 a beat). */
 enum { SONG_BARS = 48, SONG_JOIN = 10800, SONG_CHORD = 15168, SONG_END = SONG_CHORD + 420 };
 static int song_tick = -1;      /* -1: another music */
+static int song_player;         /* whose it is: 0, or 3 when the title was up before the demo */
 static Track song_tracks[16];   /* at SONG_BARS, and the tempo */
 static uint16_t song_tempo;
 
@@ -671,7 +672,8 @@ static int song_step(Player *p) {
 static void player_stop(int pno) {
     Player *p = &players[pno];
     if (!p->active) return;
-    if (pno == 0) music_time = 0, song_tick = -1, SDL_SetAtomicInt(&music_heard, 0);
+    if (pno == 0) music_time = 0, SDL_SetAtomicInt(&music_heard, 0);
+    if (pno == song_player) song_tick = -1;
     for (int i = 0; i < 16; i++) {
         if (p->tracks[i] >= 0) close_track(p, i);
     }
@@ -706,14 +708,14 @@ static void player_prepare(int pno, uint32_t base, uint32_t offset, uint32_t ban
     }
     p->active = 1;
     music_prepare(pno, base, bank);
-    if (pno == 0) song_tick = attract_running() && music_is_bgm(0) && !music_replaced(0) ? 0 : -1;
+    if (attract_running() && music_is_bgm(pno) && !music_replaced(pno)) song_tick = 0, song_player = pno;
 }
 
 /* One tick of every track; 0 when all have ended. */
 static int player_tick(int pno, int allow_note) {
     Player *p = &players[pno];
     int playing = 0;
-    if (pno == 0 && song_tick >= 0 && !song_step(p)) return 0;
+    if (pno == song_player && song_tick >= 0 && !song_step(p)) return 0;
     for (int i = 0; i < 16; i++) {
         int ti = p->tracks[i];
         if (ti < 0 || !tracks[ti].cur) continue;

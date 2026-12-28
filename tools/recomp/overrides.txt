@@ -43,6 +43,7 @@ main 0202fc30 rt_ct_scene_next wrap jp=0202fc3c
 main 0202eda4 rt_ct_special_event wrap jp=0202edb0
 ov002 02105370 rt_ct_map_if_byte wrap jp=02105390
 ov003 02164b80 rt_ct_command_open wrap
+ov003 021294cc rt_ct_hit wrap
 ov011 02133624 rt_ct_event_routine wrap
 ov011 0213ec90 rt_ct_race wrap
 ov011 0213ff80 rt_ct_race_draw wrap

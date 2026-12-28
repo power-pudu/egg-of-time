@@ -17,7 +17,7 @@
 
 #define LOCATION GAME_ADDR(0x020720a0u, 0x020720c0u)
 #define FLAGS rt_r32(GAME_ADDR(0x0207b50cu, 0x0207b52cu)) /* the event flags, the SNES's $7F0000 */
-#define STATS GAME_ADDR(0x0207291cu, 0x0207293cu)         /* the characters', 0x60 bytes each */
+#define STATS GAME_ADDR(0x0207291cu, 0x0207293cu)         /* the characters', 0x60 bytes each: most HP, HP, most MP, MP */
 #define SCROLL GAME_ADDR(0x020708e0u, 0x02070900u)        /* a pointer: the room's scroll, its camera at +4 and +8 */
 #define SCREEN_STATE GAME_ADDR(0x020708d4u, 0x020708f4u)  /* a pointer: the field's fades at +0x3c on,
                                                           * and a pointer to the party's three members at +0x874 */
@@ -36,6 +36,7 @@
 #define RACE_DRAW 0x0213ff80u
 #define COMMAND_OPEN 0x02164b80u
 #define COMMAND_CHOSEN 0x02163988u
+#define HIT 0x021294ccu
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SPECIAL_EVENT GAME_ADDR(0x0202eda4u, 0x0202edb0u)
 #define OBJECTS GAME_ADDR(0x020745dcu, 0x020745fcu)     /* the field's, 0x58 bytes each, their shown flag at +0x31 */
@@ -189,6 +190,15 @@ int attract_back(int *menu) {
     return 1;
 }
 
+/* The SNES demo's HP and MP, whole again in each room: 800 and 80, Frog hurt in Magus's castle. */
+static void heal(int room) {
+    enum { FROG = 4 };
+    for (uint32_t c = 0; c < 7; c++) {
+        uint32_t s = STATS + 0x60u * c;
+        rt_w16(s, 800), rt_w16(s + 2, room == CASTLE_HALL && c == FROG ? 50 : 800), rt_w16(s + 4, 80), rt_w16(s + 6, 80);
+    }
+}
+
 /* After the front end, r0 what was chosen: 0 a New Game, which sets up the game's memory. */
 RT_API void rt_ct_scene_next(CPU *cpu);
 void rt_ct_scene_next(CPU *cpu) {
@@ -198,10 +208,7 @@ void rt_ct_scene_next(CPU *cpu) {
     rt_w16(LOCATION, HUB);
     rt_w8(FLAGS + STEP, from ? (uint8_t)SDL_strtol(from, NULL, 16) : 1);
     rt_w8(FLAGS + DEMO, rt_r8(FLAGS + DEMO) | 4);
-    for (uint32_t c = 0; c < 7; c++) { /* the SNES demo's 800 HP and 80 MP: most, now */
-        uint32_t s = STATS + 0x60u * c;
-        rt_w16(s, 800), rt_w16(s + 2, 800), rt_w16(s + 4, 80), rt_w16(s + 6, 80);
-    }
+    heal(HUB);
     SDL_SetAtomicInt(&held, 0);
     left = 0, was = -1, scene = 0, late = 0, began = rt_frame_count;
     int step = rt_r8(FLAGS + STEP);
@@ -348,6 +355,21 @@ void rt_ct_command_open(CPU *cpu) {
     RT_RETURN(R[14]);
 }
 
+/* A hit, its damage taken and kept for the number over its target (4 bytes a target: the damage, what it is): the SNES
+ * demo's numbers on Flea and in Magus's castle, with none the weaker for it. A tech of two leaves two lots, shown as one. */
+RT_API void rt_ct_hit(CPU *cpu);
+void rt_ct_hit(CPU *cpu) {
+    static const uint16_t DAMAGE[3] = {271, 0, 3455};
+    enum { ENEMY = 3, TARGETS = 11, HURT = 3 };
+    rt_call_wrapped(cpu, "ov003", HIT);
+    int demo = attract_running() && (rt_r8(BATTLE_FLAGS) & 0x20) ? rt_r8(rt_r32(ROOM_MEMORY) + 0x9AC) : 3;
+    if (demo >= 3 || !DAMAGE[demo]) return;
+    for (uint32_t t = rt_r32(BATTLE2) + 0x13, i = ENEMY; i < 2 * TARGETS; i++) {
+        int damage = i < TARGETS ? DAMAGE[demo] : 0;
+        if (rt_r8(t + 4 * i + 2) == HURT) rt_w8(t + 4 * i, damage & 0xFF), rt_w8(t + 4 * i + 1, damage >> 8);
+    }
+}
+
 /* The enemies of the battle in Magus's castle stay in view after it on the SNES: the DS hides them as it ends. */
 enum { ENEMIES = 64 };
 static uint8_t shown[ENEMIES];
@@ -425,6 +447,7 @@ void attract_frame(void) {
         rt_w8(rt_r32(SCREEN_STATE) + 0x42, 0);
     }
     was = now, entering = LEAVING;
+    heal(now);
     rt_log("attract: %d.%02d s: room %03x, step %02x", now_at() / 100, now_at() % 100, (unsigned)now, rt_r8(FLAGS + STEP));
     if (step < 0) end(0);
     else if (step) rt_w8(FLAGS + STEP, (uint8_t)step);

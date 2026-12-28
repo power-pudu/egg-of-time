@@ -840,8 +840,9 @@ original bytes, and caches the result per region until the region is written.
   - Title demo (Both, Movie, SNES; `attract.c`): the SNES version's attract mode, whose rooms, scripts and special
     events are still in the DS game's files, though the DS game never goes there. Y on the title's menu plays it too.
     - Way in: the front end ends with state 7 and choice 0, as for a New Game, then `rt_ct_scene_next` writes the
-      hub's location (0x1B1), its step (`$7F0062`), the demo's flag (`$7F0057` bit 2) and the party's 800 HP and 80
-      MP. The hub's script plays each scene and comes back; `attract_step` gives it its step again. Way out: the end
+      hub's location (0x1B1), its step (`$7F0062`) and the demo's flag (`$7F0057` bit 2). The party has 800 HP and 80
+      MP, whole again in each room as on the SNES, Frog 50 HP in Magus's castle (`heal`). The hub's script plays each
+      scene and comes back; `attract_step` gives it its step again. Way out: the end
       of its last step, or any button, powers the game on again up to the title. Saves, states, the resume state,
       achievements and Discord do nothing meanwhile.
     - Special events (main 0x0202eda4, the number at `*0x0207b520 + 0x384`): 0x61, a staff credit card, is not in the
@@ -856,13 +857,15 @@ original bytes, and caches the result per region until the region is written.
       fades are not shown meanwhile (`attract_bright`).
     - The three demo battles end after one turn, whose tech the SNES chose by the number at `$7E09AC`; the DS lost
       that. It is chosen as the battle's own window would (`rt_ct_command_open`), Ice Sword on Zombor's upper half (his
-      halves are the first and the last of the battle's enemies).
+      halves are the first and the last of the battle's enemies). The numbers over Flea and over the castle's enemies
+      are the SNES's, 271 and 3455, put where a hit leaves its number (`rt_ct_hit`): what they lose is the DS's.
     - Music: the DS's `BGM_18` only loops, with no ending: none of its 609 sequences has the SNES track's last 46 s.
       The Steam release has the SNES demo's whole track (`BGM_61`, 150.5 s, its ending with the last scene); it
       plays there with Override music on. Without it the driver ends `BGM_18` itself
       (`song_step`, snd.c), with nothing but that sequence: after its third pass, where the SNES's ending starts (104
       s), its tracks go back to its first bars, the theme comes once more, and a chord it passes in each loop is left
-      to ring (146 s), as `BGM_50` does, the same song a semitone lower that ends there. A music mod's `BGM_18` fades
+      to ring (146 s), as `BGM_50` does, the same song a semitone lower that ends there. The sound player it is on
+      depends on the way in: 0 with `EGG_ATTRACT`, 3 from the title. A music mod's `BGM_18` fades
       out over the last 3 seconds. The scenes are as long as on the SNES, but load at once, and ran up to 9 s ahead of
       the music: each waits, black and with no VBlank for the game, for its time in the track (`SCENES`).
       1999's map is black for less than a frame: a fade that turns back just short of it counts too (`turned`), or that
@@ -882,7 +885,8 @@ original bytes, and caches the result per region until the region is written.
       earlier scenes; the bit is cleared each frame there.
     - What the wide view needs there is done while the demo runs only, the same rooms in the story as they were: no
       fill before a room is loaded, the world maps without window 0 (their wipe, in the lines beyond the screen too),
-      the Black Omen as the story's, with no layer filled as a room's (`omen_layers`), the
+      the Black Omen as the story's, with no layer filled as a room's (`omen_layers`), its moon's cut top at the view's
+      (`omen_moon`: over it the map has that row twice more), the
       Dragon Tank's sky a picture fixed to the screen, no Steam room edges over Flea's stars, and the climb up Magus's
       castle 2 lines under its sky's top all the way, 240 lines tall at most, the sky's rows as in its map, and Zenan
       Bridge the SNES's 224 lines tall at most: over them its sky's map holds other rows.
