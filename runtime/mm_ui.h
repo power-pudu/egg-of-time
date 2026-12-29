@@ -76,6 +76,7 @@ void ui_target(int c, float x, float y, float w, int small, int on, const MmUse 
 
 /* The Arena's monster on its stage, `stage` tall, its name, HP and wins below (item: what it takes along, 0 nothing; hp: it
  * will grow): how tall they are. */
+extern const int8_t mm_training_element[MM_TRAININGS]; /* the element each teaches, -1 none */
 float ui_monster(float x, float y, float w, float stage, int item, int hp);
 
 /* Touch: what is drawn at a box, the last given on top. Acted on when let go there; UI_LIVE at once, and following the

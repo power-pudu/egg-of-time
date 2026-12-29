@@ -27,6 +27,7 @@
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
+#include "mm_arena_battle.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
 #include "movie.h"
@@ -916,6 +917,14 @@ int main(int argc, char **argv) {
         if (gl_touch(&list_tx, &list_ty)) list_until = now_ms + LIST_PULSE_MS; /* an item picked: its touch */
         if (now_ms < list_until) touching = 1, tx_ = list_tx, ty_ = list_ty;
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
+        if (mm_arena_battle_shown() && !mm_is_open() && !mm_covers()) {
+            float px = 0, py = 0;
+            display_modern_point(mx, my, &px, &py);
+            px /= mmd.scale, py /= mmd.scale;
+            if (auto_on) px = (float)ax, py = (float)ay; /* a test's: in the menu's units */
+            touching = (down || auto_on) && mm_arena_battle_touch(px, py, &tx_, &ty_);
+            tap_select = 0, tap_keys = 0;
+        }
         if (touching) {
             rt_touch_x = tx_;
             rt_touch_y = ty_;

@@ -7,6 +7,7 @@
 #include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
+#include "mm_arena_battle.h"
 #include "mm_dialog.h"
 #include "modern_menu.h"
 #include "rt.h"
@@ -5340,7 +5341,8 @@ static int ages_loading(void) {
 static int frame_skipped(void) {
     int mode = SDL_GetAtomicInt(&frameskip_mode);
     int skip = mode == 1 ? skip_run < SKIP_RUN && sched_video_lag() >= SKIP_LAG : mode >= 2 && skip_run < mode - 1;
-    if (ages_loading() || mm_is_open()) skip = 1;
+    int rows;
+    if (ages_loading() || mm_is_open() || (mm_arena_battle_rows(&rows) && !rows)) skip = 1;
     skip_run = skip ? skip_run + 1 : 0;
     return skip;
 }
@@ -5359,6 +5361,12 @@ void video_render_line(int line) {
     lines_drawn++;
     if (line == 0) sampler_start();
     if (line == 0) hd_on = gfxmod_hd_scale() > 0;
+    static int top_alone, top_rows; /* the modern Arena battle: only so many lines of the top screen */
+    if (line == 0) top_alone = mm_arena_battle_rows(&top_rows);
+    if (line && top_alone) {
+        if (line < top_rows) draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1 ? 0 : 1], line);
+        return;
+    }
     if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {
         draw_engine_rows(&engines[0], line);
         strips_side_wait();

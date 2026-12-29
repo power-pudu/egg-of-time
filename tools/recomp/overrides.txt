@@ -153,6 +153,17 @@ ov003 0214433c rt_ct_battle_techs wrap
 ov003 021621f0 rt_ct_battle_menu_frame wrap
 ov003 02144028 rt_ct_battle_menu_state wrap
 ov003 02153eec rt_ct_battle_lists wrap
+# The Arena's battles, in the modern style: the messages under the pit are kept, not drawn, and nothing is of the bottom
+# screen's names, items, HP, description and gauges (mm_arena_battle.c).
+main 0203ae34 rt_ct_text_letters wrap jp=0203ae5c
+main 0203b114 rt_ct_text_clear wrap jp=0203b144
+ov013 02134780 rt_ct_arena_message wrap
+ov013 02139fb8 rt_ct_arena_items_draw wrap
+ov013 0213a2d4 rt_ct_arena_queued_draw wrap
+ov013 0213a4dc rt_ct_arena_names_draw wrap
+ov013 0213a67c rt_ct_arena_hp_draw wrap
+ov013 0213a884 rt_ct_arena_line_draw wrap
+ov013 021345d8 rt_ct_arena_gauges_draw wrap
 
 # The Extras' Theater, each frame: a movie tapped in the one-screen list (runtime/extras_list.c) is made the chosen
 # one first, the game's rows drawn for it by the game's own routine.

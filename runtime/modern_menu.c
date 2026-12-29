@@ -4,6 +4,7 @@
 #include "attract.h"
 #include "display.h"
 #include "dispatch.h"
+#include "mm_arena_battle.h"
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "mm_game.h"
@@ -261,6 +262,7 @@ void mm_vblank(void) {
     int c = SDL_SetAtomicInt(&config_asked, 0);
     if (c) mm_config_write((c - 1) >> 8, (c - 1) & 0xff);
     if (SDL_SetAtomicInt(&state_asked, 0) || c || mm_texts_old()) mm_refresh();
+    mm_arena_battle_vblank();
 }
 
 /* ---- host thread ---- */

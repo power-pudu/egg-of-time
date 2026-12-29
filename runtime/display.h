@@ -46,6 +46,8 @@ int display_menu_point(float wx, float wy, int *lx, float *ly);
 const uint8_t *display_color_curve(void); /* the Color setting: what each value of a channel becomes; NULL: itself */
 int display_smooth(void); /* the filter is Smooth */
 void display_scale2x(const uint32_t *src, int w, int h, uint32_t *dst); /* its rounding: twice the size */
+/* Part `from` of the top screen at `to` of the renderer's target; lit: the lighter of it and what is there. */
+void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit);
 void display_modern_point(float wx, float wy, float *x, float *y); /* a point of the window in the pixels the modern menus are drawn in */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */

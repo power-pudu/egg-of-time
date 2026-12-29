@@ -25,6 +25,7 @@
 #include "attract.h"
 #include "dispatch.h"
 #include "gfx_font.h"
+#include "mm_arena_battle.h"
 #include "mm_battle.h"
 #include "mm_data.h"
 #include "mm_draw.h"
@@ -63,13 +64,12 @@ enum { MESSAGE_TEXT = 0x41 };
 #define CAMERA rt_r32(GAME_ADDR(0x020708e0u, 0x02070900u))
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 
-typedef struct Letter { uint16_t glyph; int16_t x, y, color; } Letter; /* x, y: in the DS box's pixels */
 enum { LETTERS = 256, LINE = 13 /* a line's height */, LINES_ALL = 4 };
-typedef struct Text { int32_t modern, count; Letter letter[LETTERS]; } Text;
+typedef struct Text { int32_t modern, count; MmLetter letter[LETTERS]; } Text;
 static Text box, message; /* the game thread's */
 static Text *reading; /* whose letters the game is drawing */
 
-typedef struct Shown { uint64_t frame; int opening, middle, choice, design, count; Letter letter[LETTERS]; } Shown;
+typedef struct Shown { uint64_t frame; int opening, middle, choice, design, count; MmLetter letter[LETTERS]; } Shown;
 enum { BOX, MESSAGE, KINDS };
 static Shown shown[KINDS]; /* frame: when it was last set, 0: not to be seen */
 static SDL_SpinLock lock;
@@ -81,8 +81,8 @@ static int seen(int kind) { return shown[kind].frame && rt_frame_count - shown[k
 /* ---- game thread ---- */
 
 int mm_dialog_letter(uint32_t glyph, int x, int y, int color) {
-    if (!reading) return 0;
-    if (reading->count < LETTERS) reading->letter[reading->count++] = (Letter){(uint16_t)glyph, (int16_t)x, (int16_t)y, (int16_t)color};
+    if (!reading) return mm_arena_battle_letter(glyph, x, y);
+    if (reading->count < LETTERS) reading->letter[reading->count++] = (MmLetter){(uint16_t)glyph, (int16_t)x, (int16_t)y, (int16_t)color};
     return 1;
 }
 
@@ -101,6 +101,7 @@ void mm_dialog_state(RtStateIO *s) {
     }
     for (int i = 0; rt_state_loading(s) && i < KINDS; i++) shown[i].frame = 0;
     if (rt_state_loading(s)) mm_battle_reset();
+    mm_arena_battle_state(s);
 }
 
 static int modern_now(void) { return mm_modern() && !attract_running(); }
@@ -232,7 +233,7 @@ void rt_ct_message_window(CPU *cpu) { mm_message_unseen(cpu, "ov000", MESSAGE_WI
 
 int mm_dialog_shown(void) { return (seen(BOX) || seen(MESSAGE) || mm_battle_shown()) && mm_ready(); }
 
-static uint32_t code_of(const Letter *l) { return l->glyph < GFXFONT_EXTRA ? l->glyph : MMT_CHAR + (l->glyph >= 0xe000 ? l->glyph - 0xe000u : l->glyph); }
+uint32_t mm_letter_code(const MmLetter *l) { return l->glyph < GFXFONT_EXTRA ? l->glyph : MMT_CHAR + (l->glyph >= 0xe000 ? l->glyph - 0xe000u : l->glyph); }
 
 /* A panel at the picture's top or bottom. The box's has room for the DS one's four lines of 240 pixels, and opens from
  * its middle line as that one does, its text from the first of its lines on; a message's for one, in the middle both ways. */
@@ -254,14 +255,14 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) 
     if (d.opening == FULL) {
         float tx = x + 16, ty = y + h / 2 - ((float)(lines - 1) * LINE / 2 + mmd_text_middle()) * k;
         if (kind == MESSAGE && d.count) {
-            const Letter *last = &d.letter[d.count - 1];
+            const MmLetter *last = &d.letter[d.count - 1];
             left = d.letter[0].x;
-            tx = (mmd.w - ((float)(last->x - left) + mmd_text_width((uint32_t[]){code_of(last), MMT_END})) * k) / 2;
+            tx = (mmd.w - ((float)(last->x - left) + mmd_text_width((uint32_t[]){mm_letter_code(last), MMT_END})) * k) / 2;
         }
         if (d.choice >= 0) mmd_lit(x + 6, ty + ((float)d.choice * LINE + mmd_text_middle() - LINE / 2.0f) * k, w - 12, LINE * k);
         for (int i = 0; i < d.count; i++) {
-            const Letter *l = &d.letter[i];
-            mmd_letter(code_of(l), tx + (float)(l->x - left) * k, ty + (float)(l->y - top) * k, k, l->color < (int)SDL_arraysize(colors) ? colors[l->color] : MM_WHITE);
+            const MmLetter *l = &d.letter[i];
+            mmd_letter(mm_letter_code(l), tx + (float)(l->x - left) * k, ty + (float)(l->y - top) * k, k, l->color < (int)SDL_arraysize(colors) ? colors[l->color] : MM_WHITE);
         }
         if (d.choice >= 0) {
             if (chosen < 0) mmd_cursor_jump();

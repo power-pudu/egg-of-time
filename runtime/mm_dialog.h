@@ -6,6 +6,9 @@
 
 #include "rt.h"
 
+typedef struct MmLetter { uint16_t glyph; int16_t x, y, color; } MmLetter; /* a letter the game writes; x, y: in the DS box's pixels */
+uint32_t mm_letter_code(const MmLetter *l); /* as mm_data.h has them */
+
 /* Game thread. */
 int mm_dialog_letter(uint32_t glyph, int x, int y, int color); /* 1: a letter of the box, kept here and not to be drawn */
 int mm_dialog_top(void); /* the box's first line on the DS screen; SCREEN_H: there is none, or it is the DS one */

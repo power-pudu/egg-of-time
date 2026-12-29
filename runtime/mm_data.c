@@ -162,17 +162,21 @@ static void read_arena_shop(MmData *d) {
 
 /* The Arena's monster: its record, and overlay 13's tables of the kinds (24 bytes each: +2 its sprite, +4 its palette, +6 its
  * name, +10 its element), the techs (8 bytes: +2 the name, +4 the element) and the messages by state, from the ROM's file. */
-static void read_monster(MmMonster *m) {
-    enum { AT = 0x021216e0, KIND_TABLE = 0x02149628 - AT, TECH_TABLE = 0x02148d48 - AT, MESSAGES = 0x02145588 - AT, KINDS = 64, TECHS = 124 };
-    static uint8_t kinds[KINDS * 24], techs[TECHS * 8], messages[(MM_MONSTER_STATES - MM_AWAY) * 2];
-    static const uint8_t at[MM_TRAITS] = {0x18, 0x38, 0x20, 0x40, 0x28, 0x48, 0x30, 0x50}; /* as mm_arena.c has them */
+enum { KINDS = 64, TECHS = 124 };
+static uint8_t kinds[KINDS * 24], techs[TECHS * 8], messages[(MM_MONSTER_STATES - MM_AWAY) * 2];
+static void read_kinds(void) {
+    enum { AT = 0x021216e0, KIND_TABLE = 0x02149628 - AT, TECH_TABLE = 0x02148d48 - AT, MESSAGES = 0x02145588 - AT };
     static int have;
-    if (!have) {
-        uint32_t size = 0;
-        uint8_t *code = gfx_overlay(13, &size);
-        if (code && size >= KIND_TABLE + sizeof kinds) memcpy(kinds, code + KIND_TABLE, sizeof kinds), memcpy(techs, code + TECH_TABLE, sizeof techs), memcpy(messages, code + MESSAGES, sizeof messages), have = 1;
-        SDL_free(code);
-    }
+    if (have) return;
+    uint32_t size = 0;
+    uint8_t *code = gfx_overlay(13, &size);
+    if (code && size >= KIND_TABLE + sizeof kinds) memcpy(kinds, code + KIND_TABLE, sizeof kinds), memcpy(techs, code + TECH_TABLE, sizeof techs), memcpy(messages, code + MESSAGES, sizeof messages), have = 1;
+    SDL_free(code);
+}
+int mm_monster_name(int kind) { return read_kinds(), (int)gfx_le16(kinds + kind % KINDS * 24 + 6); }
+static void read_monster(MmMonster *m) {
+    static const uint8_t at[MM_TRAITS] = {0x18, 0x38, 0x20, 0x40, 0x28, 0x48, 0x30, 0x50}; /* as mm_arena.c has them */
+    read_kinds();
     const uint32_t r = MM_MONSTER_AT;
     *m = (MmMonster){.state = rt_r8(r + 4), .fresh = mm_front.number == MM_ARENA && mm_front.mode, .kind = rt_r8(r) % KINDS, .element = rt_r8(r + 2)};
     const uint8_t *k = kinds + m->kind * 24;

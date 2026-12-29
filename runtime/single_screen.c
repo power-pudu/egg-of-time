@@ -150,6 +150,7 @@
 #include "ui_panel.h"
 #include "ui_text.h"
 #include "single_screen.h"
+#include "mm_arena_battle.h"
 #include "movie.h"
 #include "system_menu.h"
 #include "ui_font.h"
@@ -396,7 +397,7 @@ static uint32_t arena_keys(uint32_t keys) {
  * of items as rows, so Left/Right move as the game's Up/Down and Up/Down as its Left/Right. */
 static SDL_AtomicInt arena_choosing;
 static uint32_t arena_battle_keys(uint32_t keys) {
-    if (!ss_main_alone() || !SDL_GetAtomicInt(&arena_choosing)) return keys;
+    if (!mm_arena_battle_choosing() && (!ss_main_alone() || !SDL_GetAtomicInt(&arena_choosing))) return keys;
     uint32_t moved = (keys & KEY_LEFT ? KEY_UP : 0) | (keys & KEY_RIGHT ? KEY_DOWN : 0) |
                      (keys & KEY_UP ? KEY_LEFT : 0) | (keys & KEY_DOWN ? KEY_RIGHT : 0);
     return (keys & ~(KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) | moved;
@@ -2821,6 +2822,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     o_main = main, o_map = NULL, o_pending = origin, o_under = under, o_top = top, o_bottom = bottom, o_taps = taps;
     if (taps) taps->n = 0;
     letter_rows = 0;
+    int rows; /* the modern Arena battle's: nothing is composed */
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
     extras_ready = 0;
@@ -2956,10 +2958,10 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         copy_all(main, bottom, SCREEN_W * SCREEN_H * 4, from, SS_FROM_BOTTOM); /* the first frame, drawn before the scene was known */
         break;
     case SCENE_ARENA_BATTLE:
-        compose_arena_battle(main, top, bottom);
+        if (!mm_arena_battle_rows(&rows)) compose_arena_battle(main, top, bottom);
         break;
     case SCENE_ARENA_RESULT:
-        compose_arena_result(main, top, bottom);
+        if (!mm_arena_battle_rows(&rows)) compose_arena_result(main, top, bottom);
         break;
     case SCENE_CREDITS:
         compose_credits(main, top, bottom);

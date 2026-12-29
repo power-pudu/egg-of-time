@@ -58,6 +58,7 @@
 #include "battle_list.h"
 #include "battle_ui.h"
 #include "code_hint.h"
+#include "mm_arena_battle.h"
 #include "mm_dialog.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
@@ -1401,7 +1402,7 @@ static void draw_screens(View *v) {
  * more than 200 rows for interlaced (crt-geom) leave out every other row of the letters. Smooth
  * is in their pictures (mm_draw.c), and the others are their own drawing, straight to the window. */
 static float modern_k = 1; /* the pixels they are drawn in, to one of the window */
-static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area) {
+static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, void (*draw)(SDL_Renderer *, const SDL_Rect *)) {
     int shader = view_shader(&primary), lcd = !shader && SETTING(SET_FILTER) == FILTER_LCD;
     float unit = SDL_min((float)area->w / ((float)area->w / (float)area->h < 1.49f ? 480 : 640), (float)area->h / 360); /* mmd_begin's */
     modern_k = 1;
@@ -1415,7 +1416,7 @@ static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area) {
             SDL_SetRenderTarget(ren, in);
             SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
             SDL_RenderClear(ren);
-            mm_draw(ren, &all);
+            draw(ren, &all);
             if (grid) SDL_RenderTextureTiled(ren, grid, NULL, 1, NULL);
             SDL_SetRenderTarget(ren, NULL);
             if (shader && sized_target(ren, &shader_out[0], area->w, area->h) && shader_run(0, SETTING(SET_SHADER) - 1, in, shader_out[0], shader_frames++))
@@ -1425,7 +1426,23 @@ static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area) {
             return;
         }
     }
-    mm_draw(ren, area);
+    draw(ren, area);
+}
+
+void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit) {
+    static SDL_Texture *whole; /* at a whole number of pixels to one of its own */
+    int n = SDL_clamp((int)SDL_ceilf(to->w / from->w - 0.01f), 1, RES_MAX);
+    SDL_Texture *target = SDL_GetRenderTarget(ren), *in = sized_target(ren, &whole, (int)from->w * n, (int)from->h * n);
+    if (!in) return;
+    SDL_SetRenderTarget(ren, in);
+    draw_tex(&primary, 0, *from, (SDL_FRect){0, 0, from->w * (float)n, from->h * (float)n});
+    SDL_SetRenderTarget(ren, target);
+    if (!lit) SDL_SetTextureBlendMode(in, SDL_BLENDMODE_NONE);
+    else if (!SDL_SetTextureBlendMode(in, SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_MAXIMUM, SDL_BLENDFACTOR_ONE,
+                                                                     SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_MAXIMUM)))
+        SDL_SetTextureBlendMode(in, SDL_BLENDMODE_ADD); /* not every renderer has the other */
+    SDL_SetTextureScaleMode(in, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+    SDL_RenderTexture(ren, in, NULL, to);
 }
 
 /* ---- interface ---- */
@@ -1775,7 +1792,14 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
     int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
-    if (!modern && (new_frame || reupload || (reupload_second && bottom_away))) {
+    int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
+    static int arena_was; /* the other pictures are to be sent after it */
+    if (arena && (new_frame || reupload || !arena_was)) {
+        hd_frame = hd;
+        upload(&primary, 0, screens[0], 1);
+        hd_frame = NULL;
+        reupload = 0, arena_was = 1;
+    } else if (!arena && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
         hd_frame = hd;
         if (bottom_away) submit_second(screens[1]);
         int shown[3] = {0};
@@ -1796,14 +1820,15 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         if (ui_on) upload(&primary, 5, ui, shown[2]);
         battle_ui_frame(screens[1]);
         hd_frame = NULL;
-        reupload = 0;
+        reupload = arena_was = 0;
     }
     SDL_Renderer *ren = primary.ren;
     SDL_Rect area = output_area(ren); /* clear of a phone's camera */
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie && modern) draw_modern(ren, &area);
+    if (!movie && modern) draw_modern(ren, &area, mm_draw);
+    else if (!movie && arena) draw_modern(ren, &area, mm_arena_battle_draw);
     else if (!movie) {
         draw_screens(&primary);
         attract_wipe(ren, &area);
@@ -1826,7 +1851,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        if (!modern) draw_screens(&secondary);
+        if (!modern && !arena) draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
     if (second_moved && SDL_GetTicks() - second_moved >= 500) {

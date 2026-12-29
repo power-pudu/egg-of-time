@@ -56,6 +56,7 @@ typedef struct MmData {
 
 /* Game thread. */
 extern struct MmFront { int number, mode, level, again; } mm_front; /* the menu open: into the snapshots */
+int mm_monster_name(int kind);       /* a string of MMT_ARENA_MON */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
 void mm_refresh(void);               /* only what Settings and the battles need (the settings, the names, the texts), at any moment: no routine of the game is called */
 void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into the next snapshots */

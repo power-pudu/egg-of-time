@@ -1415,7 +1415,13 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   `[[0x020708d4]] + 0x1cd` (0: as it is); selling gives half of the item's. At most 99 of an item, those worn counted.
   Equip opens the Equipment page, which goes back to the shop.
 - **The Arena of the Ages.** Its scenes are functions of their own that load overlay 13: the monster's page (main 0x0202f114)
-  and the shop (0x0202f154) are wrapped the same way (`arena_door`); the battles and the wireless rooms stay the game's.
+  and the shop (0x0202f154) are wrapped the same way (`arena_door`); the wireless rooms stay the game's.
+- **The Arena's battles** (`mm_arena_battle.c`), against the game's own monsters. The three scenes (preparing, battle, prize) run as ever; which one
+  is on is read from the current scene's table each VBlank, so a style change or a loaded state needs nothing else. `video.c` draws only the top
+  screen's lines with the pit (0-127) or the prize's picture (0-141), and nothing while preparing. The routines that draw the bottom screen's names, HP,
+  items, description and gauges return at once, and the messages' letters are kept instead of drawn. The host thread draws the pit over the window's
+  width (`display_top_part`) and the panels over it. The items are four columns of two, so the directions are swapped (`arena_battle_keys`), and a tap
+  on one is a touch of its DS button. Left for the DS style, a battle's panels are drawn again (the byte `SIGN` in the items' object).
   The monster's record is at 0x020fd770: its kind, the element at +2, the state at +4 (0 none, 1 home, 2 away, then what
   came of it), the HP at +0x10, eight values of 8 bytes from +0x18 (now; +2 what it was, once it is back), the item at
   +0x58, three techs at +0x5a, the eras it can go to at +0x5f, an item it brought at +0x60. `0x0204ce5c` makes the first

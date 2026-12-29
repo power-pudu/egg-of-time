@@ -15,6 +15,8 @@ static const int trait_art[MM_TRAITS] = {MM_STAT + MM_STRENGTH, MM_STAT + MM_ACC
 enum { TRAINS_HP = 1 << MM_TRAITS, TRAINS_TECHS = 1 << (MM_TRAITS + 1) };
 static const uint16_t trains[MM_ERAS] = {1 << 1 | 1 << 5, TRAINS_HP, 1 << 0, TRAINS_TECHS, 1 << 2};
 
+const int8_t mm_training_element[MM_TRAININGS] = {-1, 0, 1, 2, 3, -1, -1, -1};
+
 static int entry, on, yes;
 static UiList items, eras;
 
@@ -178,12 +180,11 @@ static void training(float x) {
     float y = TOP, gap = page_gap(), iw = std ? 158 : 186, ew = std ? 132 : 190, cw = page_w() - iw - ew - 2 * gap, ex = x + iw + gap, cx = ex + ew + gap, off;
     ui_list_begin(&items, x, y, iw, MM_TRAININGS, &last, &off);
     for (int i = 0; i < MM_TRAININGS; i++) {
-        static const int8_t element[MM_TRAININGS] = {-1, 0, 1, 2, 3, -1, -1, -1};
         int n = owned(MM_TRAINING + i);
         float ry = y + 1 + (float)(i * ROW_H), r = x + iw - (std ? 6 : 10), nx = row(&items, i, ON_ITEMS, ITEMS, x, ry, iw);
         uint32_t color = n && (on == ON_ITEMS || i == items.cur) ? MM_WHITE : mml.dim;
         mmd_number_right(n, r, ry + 5, color);
-        if (element[i] >= 0) mmd_art_at(MM_ELEMENT + element[i], 0, r - 28, ry + 10);
+        if (mm_training_element[i] >= 0) mmd_art_at(MM_ELEMENT + mm_training_element[i], 0, r - 28, ry + 10);
         mmd_text(mm_item_name(MM_TRAINING + i), nx, ry + 5, r - 38 - nx, color);
     }
     ui_list_end(&items, x, y, iw, MM_TRAININGS);
