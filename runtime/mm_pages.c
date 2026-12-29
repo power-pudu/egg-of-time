@@ -549,7 +549,7 @@ void mm_pages_draw(const MmData *d) {
     if (page == MM_LOGOS || page == MM_TITLE) mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else {
         mmd_backdrop();
-        mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME, page == MM_SHOP);
+        mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
     }
     pages[page]->draw();
     mm_settings_question();

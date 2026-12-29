@@ -481,7 +481,7 @@ static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and
 #define CLOCK_K 0.48f
 enum { CLOCK_DIAL, CLOCK_WHEEL, CLOCK_COG, CLOCK_COG2, CLOCK_HOUR, CLOCK_MINUTE, CLOCK_RING, CLOCK_SUN, CLOCK_PLANET };
 enum { WHEEL_TEETH = 32, COG_TEETH = 20, COG2_TEETH = 12, RING_TEETH = 96, OUTER_TEETH = 120, SUN_TEETH = 48, PLANET_TEETH = 24 };
-/* The shop's, half of it out of the page: a wide ring with teeth on both sides, four cogs that roll in it, and the wheel
+/* The great one at the left edge, half of it out of the page: a wide ring with teeth on both sides, four cogs that roll in it, and the wheel
  * they roll on. One quarter of the ring and of the wheel is made, and drawn four times. */
 #define TRAIN_K 0.9f
 enum { SEAM = 2 }; /* pixels of the quarter's neighbours, for no line between them */
@@ -557,8 +557,11 @@ static float sun(float l, float g) {
     return SDL_min(d, fabsf(hypotf(along - 32.5f, off) - 4) - 1.3f);
 }
 
+/* Pixels a unit part `part` is made with. With Smooth the texture has the other pictures larger, and no room for these at 4K. */
+static float part_scale(int part) { return part >= CLOCK_RING && display_smooth() ? SDL_min(made_scale, 3) : made_scale; }
+
 static int quarter_image(Image *m, int part) {
-    const float k = TRAIN_K * made_scale, reach = part == CLOCK_RING ? COG_R(OUTER_TEETH) + 4 : 100, from = part == CLOCK_RING ? COG_R(RING_TEETH) - 4 : 0;
+    const float k = TRAIN_K * part_scale(part), reach = part == CLOCK_RING ? COG_R(OUTER_TEETH) + 4 : 100, from = part == CLOCK_RING ? COG_R(RING_TEETH) - 4 : 0;
     int size = (int)ceilf(reach * k) + SEAM;
     if (!image(m, size, size)) return 0;
     for (int i = 0; i < size * size; i++) {
@@ -575,7 +578,7 @@ static int quarter_image(Image *m, int part) {
 static int clock_image(Image *m, int part) {
     if (part == CLOCK_RING || part == CLOCK_SUN) return quarter_image(m, part);
     static const uint8_t half[][2] = {{106, 88}, {47, 47}, {31, 31}, {20, 20}, {11, 72}, {11, 101}, {0, 0}, {0, 0}, {36, 36}};
-    float k = (part == CLOCK_PLANET ? TRAIN_K : CLOCK_K) * made_scale;
+    float k = (part == CLOCK_PLANET ? TRAIN_K : CLOCK_K) * part_scale(part);
     if (!image(m, (int)ceilf((float)half[part][0] * 2 * k), (int)ceilf((float)half[part][1] * 2 * k))) return 0;
     uint32_t fill = part == CLOCK_HOUR || part == CLOCK_MINUTE ? mml.hand : part >= CLOCK_COG ? mml.cog2 : mml.cog3;
     float ox = part ? 0 : DIAL_X, oy = part ? 0 : DIAL_Y;
@@ -693,7 +696,7 @@ static Sprite *sprite(uint32_t key, int art, int frame) {
         if ((ok = image(&m, 4, 4))) memset(m.px, 255, 64);
     } else if (key == KEY_STRIPES) ok = stripes_image(&m);
     else if (key & KEY_ART) ok = art_image(&m, art, frame, &unit);
-    else ok = clock_image(&m, art), unit = 1 / made_scale;
+    else ok = clock_image(&m, art), unit = 1 / part_scale(art);
     int drawn = art >= MM_LOGO && art < MM_LOGO + 9 && unit != 1; /* Steam's: at the window's pixels already */
     s = place(key, ok ? &m : NULL, (key & KEY_ART) && !drawn);
     if (s) s->unit = unit;
@@ -1105,7 +1108,7 @@ void mmd_cursor(float x, float y) {
 static void turned_part(int part, float x, float y, float turn) {
     const Sprite *s = sprite((uint32_t)(KEY_CLOCK | part | 0x10), part, 0);
     if (!s || !s->w || quads == QUADS) return;
-    float cx = x * mmd.scale, cy = y * mmd.scale, a = turn * PI / 180, c = cosf(a), n = sinf(a);
+    float cx = x * mmd.scale, cy = y * mmd.scale, a = turn * PI / 180, k = s->unit * mmd.scale, c = cosf(a) * k, n = sinf(a) * k;
     float hw = (float)s->w / 2, hh = (float)s->h / 2, mx = 0, my = 0; /* mx, my: the picture's middle from what it turns about */
     float u = (float)s->x + hw, w = (float)s->y + hh;
     if (part == CLOCK_RING || part == CLOCK_SUN) hw -= SEAM / 2.0f, hh = hw, mx = my = hw, u += SEAM / 2.0f, w += SEAM / 2.0f;
@@ -1118,7 +1121,7 @@ static void turned_part(int part, float x, float y, float turn) {
 /* The same for the clock's, (x, y) in its units from its middle. */
 static void clock_part(int part, float x, float y, float turn) { turned_part(part, mmd.w - 40 + x * CLOCK_K, mmd.h - 44 + y * CLOCK_K, turn); }
 
-void mmd_clock(uint32_t seconds, int running, int train) {
+void mmd_clock(uint32_t seconds, int running) {
     running &= display_setting_get(SET_UI_CLOCK);
     static uint32_t last, turned; /* ms the wheels have turned */
     static uint32_t ticks, tick_ms;
@@ -1136,7 +1139,6 @@ void mmd_clock(uint32_t seconds, int running, int train) {
     clock_part(CLOCK_WHEEL, 0, 0, turn);
     clock_part(CLOCK_HOUR, 0, 0, minutes / 2);
     clock_part(CLOCK_MINUTE, 0, 0, minutes * 6);
-    if (!train) return;
     /* the ring one way, the cogs' places the other: the cogs and the wheel follow from the teeth */
     const float x = 0, y = (mmd.h + 3) / 2 /* between the bars */, out = turn * 0.4f, held = turn * -0.2f, r = COG_R(SUN_TEETH + PLANET_TEETH) * TRAIN_K;
     const float in = held - (out - held) * RING_TEETH / SUN_TEETH, spin = held + (out - held) * RING_TEETH / PLANET_TEETH + 180.0f / PLANET_TEETH;
