@@ -171,6 +171,7 @@ set(RUNTIME_SOURCES
     runtime/mm_arena_battle.c
     runtime/mm_battle.c
     runtime/mm_dialog.c
+    runtime/mm_ages.c
     runtime/mm_party.c
     runtime/mm_save.c
     runtime/mm_title.c

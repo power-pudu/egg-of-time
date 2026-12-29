@@ -204,6 +204,7 @@ typedef struct Engine {
     int sel_shift, sel_rows; /* single screen's age selector: a second picture with the sprites starting above
                               * row sel_rows drawn sel_shift columns left (ss_bottom_shift, shifted_frame), with
                               * the widescreen margins */
+    int sel_alone; /* and without the others (its buttons: the modern style has its own) */
     uint8_t follows[128]; /* by OAM slot: the sprite moves with the camera */
     uint16_t frame_bg[4][3]; /* widescreen: BGxCNT, HOFS, VOFS as the frame started, and its blending: */
     uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
@@ -1464,6 +1465,7 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
         if (!ui) ox += e->obj_dx;
         if (ox + bw <= 0) ox += 512;   /* X wraps at 512: beyond the left edge is the right one */
         if (shift && ((a0 & 0xFF) < e->sel_rows || (a0 & 0xFF) >= SCREEN_H)) ox -= shift;
+        else if (shift && e->sel_alone) continue;
         int mode = (a0 >> 10) & 3, prio = (a2 >> 10) & 3;
         int bpp8 = a0 & 0x2000;
         uint32_t tile = a2 & 0x3FF, pal = a2 >> 12;
@@ -2998,7 +3000,7 @@ static void engine_frame_start(Engine *e) {
         reload_ref(e, 0);
         reload_ref(e, 1);
         int a_top = (io_get16(0x304) >> 15) & 1; /* POWCNT1 bit 15: engine A on the top screen */
-        e->sel_shift = e->id == !a_top ? 0 : ss_bottom_shift(&e->sel_rows);
+        e->sel_shift = e->id == !a_top ? 0 : ss_bottom_shift(SCREEN_W + 2 * SDL_GetAtomicInt(&wide_margin), &e->sel_rows, &e->sel_alone);
         /* Widescreen: the top screen, and the bottom one when the age selector's picture is the main screen. */
         e->margin = e->id == !a_top || e->sel_shift ? SDL_GetAtomicInt(&wide_margin) : 0;
         /* Zoom out: the field and the world map, on the top screen. */
@@ -5626,7 +5628,7 @@ void video_state(RtStateIO *s) {
 int video_main_tap(int x, int y, int *bx, int *by) {
     enum { N = SCREEN_W * SCREEN_H, REACH = 10 };
     int got = SS_TAP_NONE;
-    if (!present_lock || x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return got;
+    if (!present_lock || y < 0 || y >= SCREEN_H) return got;
     SDL_LockMutex(present_lock);
     for (int i = 0; i < present_taps.n; i++) {
         const SsTap *t = &present_taps.tap[i];
@@ -5637,7 +5639,7 @@ int video_main_tap(int x, int y, int *bx, int *by) {
             break;
         }
     }
-    if (got == SS_TAP_NONE && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
+    if (got == SS_TAP_NONE && x >= 0 && x < SCREEN_W && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
         if (present_from == SS_FROM_BOTTOM) {
             got = SS_TAP_TOUCH, *bx = x, *by = y;
         } else if (present_from == SS_FROM_TOP && !ss_pad_wanted()) {

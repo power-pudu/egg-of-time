@@ -43,7 +43,7 @@ enum { ROLE_NONE, ROLE_STICK, ROLE_BUTTON, ROLE_HELD }; /* HELD: nothing under i
 typedef struct Finger { SDL_FingerID id; int role, button; float x, y; } Finger;
 static Finger fingers[10];
 static float stick_x, stick_y; /* the stick's centre while a finger steers */
-static int device_used;        /* a key or gamepad was pressed since the last touch: the pad is hidden */
+static SDL_AtomicInt device_used; /* a key or gamepad was pressed since the last touch: the pad is hidden */
 static Uint64 pressed_until[B_COUNT]; /* a press holds its button at least PRESS_MS: a quick tap still reaches the game */
 #define PRESS_MS 60
 
@@ -60,12 +60,14 @@ int vpad_enabled(void) {
 #endif
 }
 
+int vpad_touching(void) { return vpad_enabled() && !SDL_GetAtomicInt(&device_used); }
+
 /* A DS-mode battle on one screen: the battle UI takes the screen, the pad keeps its Save/Load/Fast forward buttons. */
 static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && ss_battle_ui_wanted(); }
 static int shown(void) {
     if (attract_running()) return 0; /* a touch anywhere ends it */
-    if (second_display_tv()) return vpad_enabled() && !device_used;
-    return vpad_enabled() && !device_used && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open() && !mm_is_open() && !mm_arena_battle_shown();
+    if (second_display_tv()) return vpad_enabled() && !SDL_GetAtomicInt(&device_used);
+    return vpad_enabled() && !SDL_GetAtomicInt(&device_used) && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open() && !mm_is_open() && !mm_arena_battle_shown();
 }
 /* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
 static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }
@@ -173,14 +175,14 @@ void vpad_event(const SDL_Event *e) {
     if (!vpad_enabled()) return;
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:
-        if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) device_used = 1;
+        if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) SDL_SetAtomicInt(&device_used, 1);
         return;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: device_used = 1; return;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: SDL_SetAtomicInt(&device_used, 1); return;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (e->gaxis.value > 16000 || e->gaxis.value < -16000) device_used = 1;
+        if (e->gaxis.value > 16000 || e->gaxis.value < -16000) SDL_SetAtomicInt(&device_used, 1);
         return;
     case SDL_EVENT_FINGER_DOWN: {
-        device_used = 0;
+        SDL_SetAtomicInt(&device_used, 0);
         if (!out_w || !shown()) return;
         Finger *f = finger(e->tfinger.fingerID, 1);
         if (!f) return;

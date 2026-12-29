@@ -37,9 +37,9 @@ int ss_in_lavos_fall(void);           /* Lavos falling through space to the plan
 int ss_in_extras(void);               /* the title's Extras menu or one of its pages (ov009) */
 int ss_in_race(void);                 /* the race against Johnny is running (widescreen, sky layers repeated) */
 int ss_play_started(void);            /* the player has left the logos and title screen since the game last showed them */
-/* Columns the bottom screen's sprites starting above row *rows move left in a second picture for the main
- * screen (the age selector; 0: none). */
-int ss_bottom_shift(int *rows);
+/* Columns the bottom screen's sprites starting above row *rows move left (negative: right) in a second picture for the main
+ * screen, w columns wide (the age selector; 0: none); *alone: the other sprites are left out of it. */
+int ss_bottom_shift(int w, int *rows, int *alone);
 /* Any thread: whether the System Settings menu (system_menu.c) may open now, and from where: the game's
  * Game Settings screen, the field paused, or the title screen's menu (New Game...). */
 enum { SS_MENU_NONE, SS_MENU_GAME_SETTINGS, SS_MENU_PAUSE, SS_MENU_TITLE };

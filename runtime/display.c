@@ -58,6 +58,7 @@
 #include "battle_list.h"
 #include "battle_ui.h"
 #include "code_hint.h"
+#include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_dialog.h"
 #include "modern_menu.h"
@@ -1379,18 +1380,18 @@ static void draw_screens(View *v) {
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
-    int dialog = nshown && !screens[0] && mm_dialog_shown(); /* over the field's screen, under what a filter does to it */
-    if (dialog && (shader || grid)) mm_dialog_draw(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), dialog = 0;
+    void (*over)(SDL_Renderer *, const SDL_Rect *) = !nshown || screens[0] ? NULL : mm_dialog_shown() ? mm_dialog_draw : main_shown(v) && mm_ages_shown() ? mm_ages_draw : NULL; /* over the field's screen, under what a filter does to it */
+    if (over && (shader || grid)) over(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), over = NULL;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
     if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, &dest)) {
         SDL_SetTextureScaleMode(internal, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         SDL_RenderTexture(ren, internal, NULL, &dest);
     }
-    if (dialog) { /* straight to the window, sharper */
+    if (over) { /* straight to the window, sharper */
         float kx = dest.w / (float)(cw * n), ky = dest.h / (float)(ch * n);
-        mm_dialog_draw(ren, &(SDL_Rect){(int)SDL_roundf(dest.x + shown[0].x * kx), (int)SDL_roundf(dest.y + shown[0].y * ky),
-                                        (int)SDL_roundf(shown[0].w * kx), (int)SDL_roundf(shown[0].h * ky)});
+        over(ren, &(SDL_Rect){(int)SDL_roundf(dest.x + shown[0].x * kx), (int)SDL_roundf(dest.y + shown[0].y * ky),
+                              (int)SDL_roundf(shown[0].w * kx), (int)SDL_roundf(shown[0].h * ky)});
     }
     SDL_FRect m;
     if (tm_on && v == &primary && menu_rect(v, &m)) /* System Settings by touch: over everything, the window wide */
@@ -2083,8 +2084,9 @@ int display_screen_point(float wx, float wy, int screen, int *x, int *y) {
     if (screen == 0 && main_shown(v)) { /* a wide main screen: pixels of the 4:3 view in its middle */
         cx -= (float)(cw - SCREEN_W) / 2, cy -= (float)(ch - SCREEN_H) / 2;
     }
-    if (cx < 0 || cy < 0 || cx >= SCREEN_W || cy >= SCREEN_H) return 0;
-    *x = (int)cx;
+    float beside = screen == 0 && main_shown(v) ? (float)(cw - SCREEN_W) / 2 : 0; /* its margins' too */
+    if (cx < -beside || cy < 0 || cx >= SCREEN_W + beside || cy >= SCREEN_H) return 0;
+    *x = (int)SDL_floorf(cx);
     *y = (int)cy;
     return 1;
 }
