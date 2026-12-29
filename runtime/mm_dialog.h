@@ -1,5 +1,4 @@
-/* The field's text box, the battles' messages and the world map's place names and year in the modern style (UI Style:
- * Modern), in place of the DS ones: the game goes through its text and keeps their state as ever, but draws nothing of
+/* The field's text box and the battles' messages in the modern style (UI Style: Modern), in place of the DS ones: the game goes through its text and keeps their state as ever, but draws nothing of
  * them (mm_dialog.c). */
 #pragma once
 

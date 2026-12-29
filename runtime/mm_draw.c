@@ -43,7 +43,7 @@ static int made_design = -1;
 static SDL_Vertex vertices[QUADS * 4];
 static int indices[QUADS * 6], quads, last_quads;
 
-static float base_x, base_y, alpha = 1, clip_x0, clip_y0, clip_x1, clip_y1, tint_dim = 1;
+static float base_x, base_y, alpha = 1, opacity = 1, clip_x0, clip_y0, clip_x1, clip_y1, tint_dim = 1;
 static uint32_t tint = MM_WHITE;
 static float hand_x, hand_y;
 static int hand_known;
@@ -841,6 +841,7 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
         empty();
     }
     SDL_SetRenderViewport(ren, area);
+    opacity = display_ui_opacity();
     quads = 0, alpha = 1, tint = MM_WHITE, tint_dim = 1;
     mmd_page(0), mmd_clip(0, 0, 0, 0);
     return 1;
@@ -884,10 +885,15 @@ static void edge(float x, float y, float w, float h, uint32_t c) {
 void mmd_box(float x, float y, float w, float h, uint32_t fill, uint32_t line) {
     mmd_fill(x + 1, y + 1, w - 2, h - 2, fill), edge(x, y, w, h, line);
 }
-void mmd_panel(float x, float y, float w, float h) { mmd_box(x, y, w, h, mml.panel, mml.edge); }
+void mmd_pane(float x, float y, float w, float h, uint32_t color) {
+    float a = mmd_alpha(alpha * opacity);
+    mmd_fill(x, y, w, h, color);
+    alpha = a;
+}
+void mmd_panel(float x, float y, float w, float h) { mmd_pane(x + 1, y + 1, w - 2, h - 2, mml.panel), edge(x, y, w, h, mml.edge); }
 void mmd_lit(float x, float y, float w, float h) {
     float t = 0.5f - 0.5f * cosf((float)(mmd.now % 2200) * 2 * PI / 2200);
-    mmd_box(x, y, w, h, mml.lit, mix(0x7dffe9, t, 0x0e8f7a));
+    mmd_pane(x + 1, y + 1, w - 2, h - 2, mml.lit), edge(x, y, w, h, mix(0x7dffe9, t, 0x0e8f7a));
 }
 
 void mmd_bar(float x, float y, float w, float h, int value, int max, int more, uint32_t color) {
@@ -1047,6 +1053,17 @@ static float text_width(const uint32_t *t, int big) {
     return big ? w * 2 : w;
 }
 float mmd_text_width(const uint32_t *t) { return text_width(t, 0); }
+float mmd_text_middle(void) {
+    static const void *of;
+    static float middle;
+    const GfxFont *f = mm_font();
+    if (of == f->data) return middle;
+    const uint8_t *glyph = gfx_font_glyph(f, (int)mm_letter('H'));
+    int top = f->height, foot = 0;
+    for (int i = 0; glyph && i < 16 * f->height; i++) if (gfx_font_px(f, glyph, i % 16, i / 16) == 1) top = SDL_min(top, i / 16), foot = i / 16 + 1;
+    of = f->data;
+    return middle = (float)(top + foot) / 2;
+}
 
 static float text(const uint32_t *t, float x, float y, float max_w, uint32_t color, int flat, int big) {
     float w = text_width(t, big), k = big ? 2 : 1, space = 0, squeeze = 1, x0 = x;

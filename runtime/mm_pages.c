@@ -91,7 +91,7 @@ int ui_flashing(void) { return flash_ms && mmd.now - flash_ms < FLASH_MS / 2; }
 static float margin(void) { return mmd.ox + (mmd.std ? 16 : 20); }
 float ui_top(const uint32_t *title) {
     mmd_page(0);
-    mmd_fill(0, 0, mmd.w, TOP_H - 1, mml.bar), mmd_fill(0, TOP_H - 1, mmd.w, 1, mml.edge);
+    mmd_pane(0, 0, mmd.w, TOP_H - 1, mml.bar), mmd_fill(0, TOP_H - 1, mmd.w, 1, mml.edge);
     return margin() + mmd_text_big(title, margin(), 3, MM_WHITE) + 8;
 }
 float ui_separator(float x) { return mmd_fill(x, 7, 1, 12, mml.edge), x + 9; }
@@ -166,7 +166,7 @@ float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
 }
 float ui_foot(void) {
     mmd_page(0);
-    mmd_fill(0, mmd.h - FOOT_H + 1, mmd.w, FOOT_H - 1, mml.bar), mmd_fill(0, mmd.h - FOOT_H, mmd.w, 1, mml.edge);
+    mmd_pane(0, mmd.h - FOOT_H + 1, mmd.w, FOOT_H - 1, mml.bar), mmd_fill(0, mmd.h - FOOT_H, mmd.w, 1, mml.edge);
     return mmd.w - margin();
 }
 void ui_foot_line(const uint32_t *line, float right) { mmd_text(line, margin(), mmd.h - 17, right - margin(), MM_WHITE); }

@@ -55,7 +55,8 @@ void mmd_clip(float x, float y, float w, float h);
 void mmd_backdrop(void);
 void mmd_fill(float x, float y, float w, float h, uint32_t color);
 void mmd_box(float x, float y, float w, float h, uint32_t fill, uint32_t edge); /* with an edge a unit wide */
-void mmd_panel(float x, float y, float w, float h);
+void mmd_pane(float x, float y, float w, float h, uint32_t color); /* as opaque as Panel opacity says */
+void mmd_panel(float x, float y, float w, float h);     /* one with an edge */
 void mmd_lit(float x, float y, float w, float h);       /* a chosen one: its edge glows */
 void mmd_bar(float x, float y, float w, float h, int value, int max, int more, uint32_t color); /* a gauge; more: what it would be */
 void mmd_triangle(float x, float y, int up, uint32_t color); /* 6 x 5 */
@@ -85,6 +86,7 @@ void mmd_tint(uint32_t color, float dim); /* the pictures' colour after this (0x
 
 /* Text: codes (mm_data.h), 10 units tall. Past max_w (0: any) its spaces, then its letters, are narrowed. Returns the
  * width. mmd_text_right: ending at x. */
+float mmd_text_middle(void); /* a capital's middle, from its text's top */
 float mmd_text(const uint32_t *t, float x, float y, float max_w, uint32_t color);
 float mmd_text_right(const uint32_t *t, float x, float y, float max_w, uint32_t color);
 float mmd_text_flat(const uint32_t *t, float x, float y, uint32_t color); /* without its shadow, for light grounds */
