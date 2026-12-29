@@ -45,11 +45,12 @@
 #define NO_HELP 0x167c /* of the battle: 0x80 when Help Messages is off: the lists' lines are not put in the message bar */
 #define TECHS GAME_ADDR(0x02118c40u, 0x02118c60u) /* 0xa0 a place, 8 a tech: its number, 2: bit 7 no use, 3: MP by place (bit 7 not in it) */
 #define ITEMS GAME_ADDR(0x02118e20u, 0x02118e40u) /* 6 each: the item, bit 7 of 3 no use, 4 how many */
+#define ITEMS_LAST 0x1952 /* of the battle: how far down the items' list goes, of the three in view the first one */
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 
 /* The windows' object: which state, how far in it. */
 enum { WINDOWS_STATE, WINDOWS_STEP = 4, COMING = 3, GOING = 4, GONE = 2 /* GOING's last step */, OURS = 0x4d4d /* a step of none of the game's: modern ones are up */ };
-enum { PLACES = 3, FOES = 3, IN_BAG = 253, LIST_MAX = 20, NOBODY = 0x80 };
+enum { PLACES = 3, FOES = 3, IN_BAG = 256, IN_VIEW = 3 /* of the game's */, LAST_THEIRS = 0xfa, LIST_MAX = 20, NOBODY = 0x80 };
 enum { NO_LIST, TECH_LIST, ITEM_LIST };
 enum { LIST_FIT = 6 /* rows of a list */ };
 
@@ -87,6 +88,33 @@ static Row item_row(uint32_t at) {
     return (Row){.id = rt_r16(r), .count = rt_r8(r + 4), .off = rt_r8(r + 3) >> 7};
 }
 
+static int item_there(uint32_t at) { return rt_r16(ITEMS + 6 * at) && rt_r8(ITEMS + 6 * at + 4); }
+
+/* The bag's empty places, and what was used up in the battle, go behind the items, and the hand stays among these. Those
+ * used up are kept: the battle gives one back by its number, and clears its place in the bag by it when it ends. */
+static void items_in_a_row(uint32_t b) {
+    enum { SIZE = 6 };
+    uint8_t rest[IN_BAG][SIZE];
+    uint32_t n = 0, rests = 0, row = rt_r8(b + 0x14fb) >> 1, cur = rt_r16(b + 0x14fc) + row, at = cur;
+    for (uint32_t i = 0; i < IN_BAG; i++) {
+        uint32_t from = ITEMS + SIZE * i, to = ITEMS + SIZE * n;
+        if (!item_there(i)) {
+            for (uint32_t k = 0; k < SIZE; k++) rest[rests][k] = rt_r8(from + k);
+            rests++, at -= i < cur;
+            continue;
+        }
+        if (n++ != i)
+            for (uint32_t k = 0; k < SIZE; k++) rt_w8(to + k, rt_r8(from + k));
+    }
+    for (uint32_t i = 0; i < rests; i++)
+        for (uint32_t k = 0; k < SIZE; k++) rt_w8(ITEMS + SIZE * (n + i) + k, rest[i][k]);
+    uint32_t last = n > IN_VIEW ? n - IN_VIEW : 0;
+    at = n ? SDL_min(at, n - 1) : 0;
+    uint32_t top = SDL_min(at - SDL_min(row, at), last);
+    rt_w16(b + ITEMS_LAST, (uint16_t)last), rt_w16(b + 0x14fc, (uint16_t)top);
+    rt_w8(b + 0x14fb, (uint8_t)((at - top) << 1));
+}
+
 /* The list's rows about the chosen one: LIST_FIT of them, moved only as far as it takes. */
 static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
     static int first, last_kind;
@@ -108,8 +136,8 @@ static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
         w->pick = tech_row(b, place, at[w->chosen]);
     } else {
         cur = rt_r16(b + 0x14fc) + (rt_r8(b + 0x14fb) >> 1);
-        while (w->rows < IN_BAG && rt_r16(ITEMS + 6 * (uint32_t)w->rows)) w->rows++;
-        w->rows = SDL_min(SDL_max(w->rows, cur + 1), IN_BAG);
+        while (w->rows < IN_BAG && item_there((uint32_t)w->rows)) w->rows++;
+        if (!w->rows) return;
         w->chosen = SDL_min(cur, w->rows - 1), w->pick = item_row((uint32_t)w->chosen);
     }
     first = SDL_clamp(first, SDL_max(w->chosen - LIST_FIT + 1, 0), w->chosen);
@@ -171,7 +199,7 @@ static void hide_theirs(CPU *cpu) {
 }
 static void show_theirs(CPU *cpu, uint32_t o) {
     rt_w8(o + WINDOWS_STATE, 0), rt_w32(o + WINDOWS_STEP, 0);
-    rt_w8(BATTLE + NO_HELP, rt_r8(CONFIG) & 0x80);
+    rt_w8(BATTLE + NO_HELP, rt_r8(CONFIG) & 0x80), rt_w16(BATTLE + ITEMS_LAST, LAST_THEIRS);
     rt_call_game(cpu, SPRITE_SHOW, o + 0x294, 1, 0);
     rt_call_game(cpu, TEXT_CLEAR, TEXTS, 0, 0);
     rt_call_game(cpu, LAYER_SHOW, TEXTS, 0x40, 1);
@@ -225,7 +253,10 @@ static void in_one_column(CPU *cpu, uint32_t addr) {
     if (other) rt_w32(LANGUAGE, language);
 }
 RT_API void rt_ct_battle_menu_frame(CPU *cpu);
-void rt_ct_battle_menu_frame(CPU *cpu) { in_one_column(cpu, MENU_FRAME); }
+void rt_ct_battle_menu_frame(CPU *cpu) {
+    in_one_column(cpu, MENU_FRAME);
+    if (mm_battle_modern() && !rt_r8(BATTLE + 0x1509)) items_in_a_row(BATTLE); /* not while aiming: the item is known by its place */
+}
 RT_API void rt_ct_battle_menu_state(CPU *cpu);
 void rt_ct_battle_menu_state(CPU *cpu) { in_one_column(cpu, MENU_STATE); }
 RT_API void rt_ct_battle_lists(CPU *cpu);

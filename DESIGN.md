@@ -1448,6 +1448,8 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   battle's message share the screen's edge (`mm_battle_edge`): the first to come has it, the other goes beside it, and neither moves
   while it is shown. The object's step says 0x4d4d while the windows are modern, so a change of UI Style in a battle, or a state saved with
   the other style, puts the right ones up. Battle Gauges and Help Messages are not listed in Settings where these windows are used.
+  The battle's list of items copies the bag's empty places and keeps what is used up as empty rows, and its hand goes 250 rows down:
+  after each frame of the menu, but while aiming, those go behind the items and `BATTLE + 0x1952` stops the hand at the last one.
   DS mode's battle menu on the bottom screen (overlay 15) stays the game's own.
 - **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
 - `EGG_MODERN_UI` 0 (DS) or 1 (Modern) overrides UI Style, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
