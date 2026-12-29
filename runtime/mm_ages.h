@@ -1,16 +1,21 @@
-/* The age selector's buttons in the modern style (UI Style: Modern), over the main screen shown alone, in place of the DS ones; the
- * rest of the page is the game's own picture (single_screen.c compose_ages_modern). */
+/* The age selector (the Epoch's time travel) in the modern style, over the whole window, where the main screen is shown
+ * alone (mm_ages.c). */
 #pragma once
+
+#include <stdint.h>
 
 #include <SDL3/SDL.h>
 
-enum { MM_AGES_WARP, MM_AGES_BACK, MM_AGES_UP, MM_AGES_DOWN, MM_AGES_BOXES, MM_AGES_W = 52, MM_AGES_H = 14 };
-typedef struct MmAges {
-    int w, arrows, lit, design; /* the main screen's columns; Up and Down are there; 0 to 16: how far the page has faded in */
-    SDL_Rect box[MM_AGES_BOXES]; /* in the main screen's pixels */
-} MmAges;
+enum { MM_AGES_RING_X = 88, MM_AGES_RING_Y = 40, MM_AGES_RING_W = 64, MM_AGES_RING_H = 96, /* on the DS's bottom screen */
+       MM_AGES_MAP_X = 26, MM_AGES_MAP_Y = 26, MM_AGES_MAP_W = 204, MM_AGES_MAP_H = 140 }; /* on its top one */
 
-void mm_ages_set(const MmAges *a); /* game thread, each frame composed; NULL: the page is not on */
+/* Game thread. */
+int mm_ages_on(void); /* the frame about to be drawn is this page's: only its three pictures are needed */
+/* They are drawn: the bottom screen's swirl alone, w x 192; its ring, 0 where there is none of it; the top screen, `stride`
+ * its rows' length; and how far the bottom screen has faded in, 0 to 16. */
+void mm_ages_frame(const uint32_t *swirl, int w, const uint32_t *ring, const uint32_t *top, int stride, int lit);
+void mm_ages_off(void); /* another scene's frame is drawn */
 /* Host thread. */
 int mm_ages_shown(void);
-void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area); /* over the main screen's picture, which is at `area` */
+void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area);
+int mm_ages_touch(float x, float y, int *key, int *row); /* a point of the window, in units: a SsTapKind, its key, or the ring's DS row */

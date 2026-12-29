@@ -1213,6 +1213,24 @@ static void upload(View *v, int tex, const uint32_t *px, int shown) {
     }
 }
 
+/* A picture of the game's in a texture of its own, for a modern page: with the Color setting and the Smooth filter.
+ * Its colours are as they show (0 where there is none). */
+void display_picture(SDL_Renderer *ren, SDL_Texture **t, const uint32_t *px, int w, int h) {
+    int smooth = display_smooth(), k = smooth ? SMOOTH_SCALE : 1;
+    float tw = 0, th = 0;
+    px = color_corrected(px, w, h);
+    if (smooth) display_scale2x(px, w, h, scale2x_tmp), display_scale2x(scale2x_tmp, w * 2, h * 2, scaled), px = scaled;
+    if (*t) SDL_GetTextureSize(*t, &tw, &th);
+    if ((int)tw != w * k || (int)th != h * k) {
+        SDL_DestroyTexture(*t);
+        *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w * k, h * k);
+        if (!*t) return;
+        SDL_SetTextureBlendMode(*t, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        SDL_SetTextureScaleMode(*t, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
+    }
+    SDL_UpdateTexture(*t, NULL, px, w * k * 4);
+}
+
 /* LCD (DS) filter: the DS screen's pixel grid, after Gigaherz's lcd3x shader (public domain): within each
  * screen pixel, a row factor (scanlines between rows) times a column factor per color channel (the red, green
  * and blue subpixel stripes), (brighten + sin(2 pi t + phase)) / (brighten + 1) with lcd3x's defaults. The
@@ -1380,18 +1398,18 @@ static void draw_screens(View *v) {
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
-    void (*over)(SDL_Renderer *, const SDL_Rect *) = !nshown || screens[0] ? NULL : mm_dialog_shown() ? mm_dialog_draw : main_shown(v) && mm_ages_shown() ? mm_ages_draw : NULL; /* over the field's screen, under what a filter does to it */
-    if (over && (shader || grid)) over(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), over = NULL;
+    int dialog = nshown && !screens[0] && mm_dialog_shown(); /* over the field's screen, under what a filter does to it */
+    if (dialog && (shader || grid)) mm_dialog_draw(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), dialog = 0;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
     if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, &dest)) {
         SDL_SetTextureScaleMode(internal, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         SDL_RenderTexture(ren, internal, NULL, &dest);
     }
-    if (over) { /* straight to the window, sharper */
+    if (dialog) { /* straight to the window, sharper */
         float kx = dest.w / (float)(cw * n), ky = dest.h / (float)(ch * n);
-        over(ren, &(SDL_Rect){(int)SDL_roundf(dest.x + shown[0].x * kx), (int)SDL_roundf(dest.y + shown[0].y * ky),
-                              (int)SDL_roundf(shown[0].w * kx), (int)SDL_roundf(shown[0].h * ky)});
+        mm_dialog_draw(ren, &(SDL_Rect){(int)SDL_roundf(dest.x + shown[0].x * kx), (int)SDL_roundf(dest.y + shown[0].y * ky),
+                                        (int)SDL_roundf(shown[0].w * kx), (int)SDL_roundf(shown[0].h * ky)});
     }
     SDL_FRect m;
     if (tm_on && v == &primary && menu_rect(v, &m)) /* System Settings by touch: over everything, the window wide */
@@ -1794,13 +1812,15 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     int bottom_away = second_display_on() || top_away();
     int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
     int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
+    int ages = !modern && mm_ages_shown(); /* it has pictures of its own */
     static int arena_was; /* the other pictures are to be sent after it */
+    if (ages) arena_was = 1;
     if (arena && (new_frame || reupload || !arena_was)) {
         hd_frame = hd;
         upload(&primary, 0, screens[0], 1);
         hd_frame = NULL;
         reupload = 0, arena_was = 1;
-    } else if (!arena && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
+    } else if (!arena && !ages && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
         hd_frame = hd;
         if (bottom_away) submit_second(screens[1]);
         int shown[3] = {0};
@@ -1829,7 +1849,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
     if (!movie && modern) draw_modern(ren, &area, mm_draw);
-    else if (!movie && arena) draw_modern(ren, &area, mm_arena_battle_draw);
+    else if (!movie && (arena || ages)) draw_modern(ren, &area, ages ? mm_ages_draw : mm_arena_battle_draw);
     else if (!movie) {
         draw_screens(&primary);
         attract_wipe(ren, &area);
@@ -1852,7 +1872,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        if (!modern && !arena) draw_screens(&secondary);
+        if (!modern && !arena && !ages) draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
     if (second_moved && SDL_GetTicks() - second_moved >= 500) {
@@ -2084,9 +2104,8 @@ int display_screen_point(float wx, float wy, int screen, int *x, int *y) {
     if (screen == 0 && main_shown(v)) { /* a wide main screen: pixels of the 4:3 view in its middle */
         cx -= (float)(cw - SCREEN_W) / 2, cy -= (float)(ch - SCREEN_H) / 2;
     }
-    float beside = screen == 0 && main_shown(v) ? (float)(cw - SCREEN_W) / 2 : 0; /* its margins' too */
-    if (cx < -beside || cy < 0 || cx >= SCREEN_W + beside || cy >= SCREEN_H) return 0;
-    *x = (int)SDL_floorf(cx);
+    if (cx < 0 || cy < 0 || cx >= SCREEN_W || cy >= SCREEN_H) return 0;
+    *x = (int)cx;
     *y = (int)cy;
     return 1;
 }

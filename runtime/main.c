@@ -27,6 +27,7 @@
 #include "android_files.h"
 #include "display.h"
 #include "game_build.h"
+#include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
@@ -839,6 +840,14 @@ int main(int argc, char **argv) {
                 tap_got = video_main_tap(tx, ty, &tx_, &ty_);
                 touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
             }
+        }
+        if (mm_ages_shown() && !mm_is_open() && !mm_covers()) {
+            float px = 0, py = 0;
+            display_modern_point(mx, my, &px, &py);
+            px /= mmd.scale, py /= mmd.scale;
+            if (auto_on) px = (float)ax, py = (float)ay; /* a test's: in the menu's units */
+            tap_got = down || auto_on ? mm_ages_touch(px, py, &tx_, &ty_) : SS_TAP_NONE;
+            touching = 0, tap_select = 0;
         }
         /* The runtime's key buttons, held while touched; a drag (the age selector's ring): one Up or Down pulse per
          * DRAG_STEP rows moved, pulses apart so the game sees each press. */

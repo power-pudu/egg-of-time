@@ -152,7 +152,6 @@
 #include "single_screen.h"
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
-#include "modern_menu.h"
 #include "movie.h"
 #include "system_menu.h"
 #include "ui_font.h"
@@ -2569,36 +2568,24 @@ static void compose_shop(Scene sc, uint32_t *main, const uint32_t *top, const ui
 #define AGES_MAP_Y 26
 #define AGES_MAP_W 102
 #define AGES_MAP_H 70          /* the parchment ends at row 165: the screen's dark backdrop below */
-#define AGES_MAP_MID (AGES_RING_Y + AGES_RING_H / 2) /* the map's middle row: centred on the ring */
+#define AGES_MAP_TO_Y (AGES_RING_Y + (AGES_RING_H - AGES_MAP_H) / 2) /* the map's top row: centred on the ring */
 
 /* The top screen's backdrop around the parchment is grey, the parchment never. */
 static int grey(uint32_t c) { return (c & 0xFF) == (c >> 8 & 0xFF) && (c & 0xFF) == (c >> 16 & 0xFF); }
 
-/* The map drawn at q eighths of its size, its left column at mx, under the sprites: each pixel the average of
- * what it covers of the map; on the map's outer pixels only of the parchment's (its corners are rounded), none where there is none. */
-static void ages_map(uint32_t *main, const uint32_t *top, const uint8_t *sprite, int wide_w, int mx, int q) {
-    int mw = AGES_MAP_W * 2 * q / 8, mh = AGES_MAP_H * 2 * q / 8, my = AGES_MAP_MID - mh / 2;
-    for (int y = 0; y < mh; y++) {
-        for (int x = 0; x < mw; x++) {
-            int at = (my + y) * wide_w + mx + x;
-            if (sprite[at]) continue;
-            int edge = 2 * x < q || 2 * y < q || 2 * (mw - x) <= q || 2 * (mh - y) <= q;
-            uint32_t sum[4] = {0}, n = 0;
-            for (int sy = y * 8 / q; sy * q < (y + 1) * 8; sy++) {
-                for (int sx = x * 8 / q; sx * q < (x + 1) * 8; sx++) {
-                    uint32_t p = top[(AGES_MAP_Y + sy) * SCREEN_W + AGES_MAP_X + sx];
-                    if (edge && grey(p)) continue;
-                    uint32_t part = (uint32_t)((SDL_min((sy + 1) * q, (y + 1) * 8) - SDL_max(sy * q, y * 8)) *
-                                               (SDL_min((sx + 1) * q, (x + 1) * 8) - SDL_max(sx * q, x * 8)));
-                    for (int s = 0; s < 4; s++) sum[s] += (p >> 8 * s & 0xFF) * part;
-                    n += part;
-                }
-            }
-            uint32_t out = 0;
-            for (int s = 0; n && s < 4; s++) out |= (sum[s] + n / 2) / n << 8 * s;
-            if (n) main[at] = out; /* else the swirl */
-        }
+/* The average of a 2x2 block of the map; on its outer pixels only of the parchment's (its corners are rounded):
+ * 0 when there is none there. */
+static uint32_t map_pixel(const uint32_t *p, int edge) {
+    const uint32_t px[4] = {p[0], p[1], p[SCREEN_W], p[SCREEN_W + 1]};
+    uint32_t sum[4] = {0}, n = 0;
+    for (int i = 0; i < 4; i++) {
+        if (edge && grey(px[i])) continue;
+        for (int s = 0; s < 4; s++) sum[s] += px[i] >> 8 * s & 0xFF;
+        n++;
     }
+    uint32_t out = 0;
+    for (int s = 0; n && s < 4; s++) out |= (sum[s] + n / 2) / n << 8 * s;
+    return out;
 }
 
 /* Touch on the age selector (the DS turns the ring with the stylus on the hidden bottom screen): Up and Down arrows
@@ -2646,42 +2633,19 @@ static void ages_touch(uint32_t *main, int wide_w) {
             SS_TAP_DRAG, 0, 0);
 }
 
-/* In the modern style the ring is at the right, only its names (up to AGES_NAMES_END on the DS) between it and the edge, and the
- * map left of it as large as fits; Warp and Back are the menus' (mm_ages.c), and by touch alone, the arrows, left of the map. */
-#define AGES_NAMES_END 250
-static int ages_modern(void) { return mm_modern() && !attract_running(); }
-
-static void compose_ages_modern(uint32_t *main, const uint32_t *top, const uint8_t *sprite, int w) {
-    enum { SIDE = 6 };
-    static const int size[] = {8, 6, 4, 3};
-    int ox = (w - SCREEN_W) / 2, touch = vpad_touching(), narrow = w < 280, side = narrow ? 2 : SIDE, arrow_w = narrow ? 20 : AGES_ARROW_W;
-    int from = touch ? side + arrow_w + side : 0, room = w - AGES_NAMES_END + AGES_RING_X - from, i = 0;
-    while (i < 3 - !touch && AGES_MAP_W * 2 * size[i] / 8 > room) i++;
-    ages_map(main, top, sprite, w, from + SDL_max(room - AGES_MAP_W * 2 * size[i] / 8, 0) / 2, size[i]);
-    MmAges a = {.w = w, .arrows = touch, .lit = 16, .design = rt_r8(GAME_ADDR(0x02072909u, 0x02072929u)) & 7};
-    int fade = io_get16((io_get16(0x304) >> 15 & 1 ? 0x1000 : 0) + 0x6C); /* the bottom screen's: the page fades in and out */
-    if (fade >> 14) a.lit = 16 - SDL_min(fade & 31, 16);
-    a.box[MM_AGES_BACK] = (SDL_Rect){w - SIDE - MM_AGES_W, SCREEN_H - SIDE - MM_AGES_H, MM_AGES_W, MM_AGES_H};
-    a.box[MM_AGES_WARP] = a.box[MM_AGES_BACK], a.box[MM_AGES_WARP].x -= MM_AGES_W + SIDE;
-    a.box[MM_AGES_UP] = (SDL_Rect){side, AGES_MAP_MID - 5 - AGES_ARROW_H, arrow_w, AGES_ARROW_H};
-    a.box[MM_AGES_DOWN] = a.box[MM_AGES_UP], a.box[MM_AGES_DOWN].y = AGES_MAP_MID + 5;
-    static const int key[MM_AGES_BOXES] = {KEY_A, KEY_B, KEY_UP, KEY_DOWN};
-    for (int k = 0; k < (touch ? MM_AGES_BOXES : MM_AGES_UP); k++) {
-        const SDL_Rect *b = &a.box[k];
-        add_tap(b->x - ox - 2, b->y - 4, b->x + b->w - ox + 2, b->y + b->h + 4, SS_TAP_KEYS, key[k], 0);
-    }
-    add_tap(w - AGES_NAMES_END + AGES_RING_X - 8 - ox, AGES_RING_Y - 8, w - ox, AGES_RING_Y + AGES_RING_H + 8, SS_TAP_DRAG, 0, 0);
-    mm_ages_set(&a);
-}
-
 static void compose_ages(uint32_t *main, const uint32_t *top, const uint32_t *shifted, const uint8_t *sprite,
                          int wide_w) {
     cp(main, shifted, (size_t)wide_w * SCREEN_H * 4);
-    if (ages_modern()) {
-        compose_ages_modern(main, top, sprite, wide_w);
-        return;
+    int mx = (wide_w - SCREEN_W) / 2 + AGES_RING_X - AGES_SHIFT + AGES_RING_W + AGES_GAP, my = AGES_MAP_TO_Y;
+    for (int y = 0; y < AGES_MAP_H; y++) {
+        for (int x = 0; x < AGES_MAP_W; x++) {
+            const uint32_t *p = &top[(AGES_MAP_Y + 2 * y) * SCREEN_W + AGES_MAP_X + 2 * x];
+            int edge = x < 2 || y < 2 || x >= AGES_MAP_W - 2 || y >= AGES_MAP_H - 2;
+            uint32_t c = map_pixel(p, edge);
+            int at = (my + y) * wide_w + mx + x;
+            if (c && !sprite[at]) main[at] = c; /* else the swirl, or a sprite */
+        }
     }
-    ages_map(main, top, sprite, wide_w, (wide_w - SCREEN_W) / 2 + AGES_RING_X - AGES_SHIFT + AGES_RING_W + AGES_GAP, 4);
     ages_touch(main, wide_w);
 }
 
@@ -2793,10 +2757,9 @@ int ss_in_race(void) { return current().kind == SCENE_RACE; }
 int ss_in_epoch_ride(void) { return current().kind == SCENE_EPOCH_RIDE; }
 int ss_in_ages(void) { return current().kind == SCENE_AGES; }
 int ss_in_lavos_fall(void) { return current().kind == SCENE_LAVOS_FALL; }
-int ss_bottom_shift(int w, int *rows, int *alone) {
-    *rows = AGES_SELECTOR_ROWS, *alone = ages_modern();
-    if (!ss_enabled() || current().kind != SCENE_AGES) return 0;
-    return *alone ? AGES_NAMES_END - (w + SCREEN_W) / 2 : AGES_SHIFT;
+int ss_bottom_shift(int *rows) {
+    *rows = AGES_SELECTOR_ROWS;
+    return ss_enabled() && current().kind == SCENE_AGES && !mm_ages_on() ? AGES_SHIFT : 0;
 }
 
 static SDL_AtomicInt menu_place, minimap_rows, in_play;
@@ -2863,7 +2826,6 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     int rows; /* the modern Arena battle's: nothing is composed */
     Scene sc = current();
     if (sc.kind != SCENE_SHOP) shop_list_leave();
-    if (sc.kind != SCENE_AGES || !ages_modern()) mm_ages_set(NULL);
     extras_ready = 0;
     if (sc.kind != SCENE_THEATER && sc.kind != SCENE_GALLERY && sc.kind != SCENE_MUSIC && sc.kind != SCENE_DOJO &&
         sc.kind != SCENE_ITEM_BOOK && sc.kind != SCENE_ENDINGS && sc.kind != SCENE_ATLAS && sc.kind != SCENE_BESTIARY)
@@ -2990,6 +2952,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
         compose_train_era(main, top, bottom);
         break;
     case SCENE_AGES:
+        if (mm_ages_on()) break;
         if (bottom_shifted) {
             compose_ages(main, top, bottom_shifted, shifted_sprite, wide_w);
             return wide_w;

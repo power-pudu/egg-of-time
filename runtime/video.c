@@ -7,6 +7,7 @@
 #include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
+#include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_dialog.h"
 #include "modern_menu.h"
@@ -204,7 +205,8 @@ typedef struct Engine {
     int sel_shift, sel_rows; /* single screen's age selector: a second picture with the sprites starting above
                               * row sel_rows drawn sel_shift columns left (ss_bottom_shift, shifted_frame), with
                               * the widescreen margins */
-    int sel_alone; /* and without the others (its buttons: the modern style has its own) */
+    int ages;       /* the bottom screen of the modern age selector (mm_ages.h): its BGs alone, with the margins; */
+    int ages_ring;  /* and the sprites being drawn are the ring's alone */
     uint8_t follows[128]; /* by OAM slot: the sprite moves with the camera */
     uint16_t frame_bg[4][3]; /* widescreen: BGxCNT, HOFS, VOFS as the frame started, and its blending: */
     uint16_t frame_win[7];   /* DISPCNT's window and BG bits, WININ, WINOUT, WIN0H, WIN1H, WIN0V, WIN1V (see margin_bg) */
@@ -247,6 +249,7 @@ typedef struct Engine {
 } Engine;
 
 static Engine engines[2];
+static int ages_page; /* this frame is the modern age selector's (mm_ages.h) */
 static SDL_AtomicInt track_bottom; /* video_set_track_bottom */
 static SDL_AtomicInt bottom_hidden; /* video_set_bottom_shown(0) */
 static VideoBottomTop bottom_top, present_bottom_top, shown_bottom_top; /* being drawn, finished, copied by the host */
@@ -362,7 +365,7 @@ static inline uint16_t reg16(const Engine *e, uint32_t off) { return io_get16(e-
 static inline uint32_t reg32(const Engine *e, uint32_t off) { return io_get32(e->io + off); }
 /* DISPCNT. The attract mode's world maps without WIN0: it is the SNES's black wipe over their start or end, whose shape
  * the DS makes with its bytes the wrong way round, scrambling the picture (attract_wipe draws it). */
-static inline uint32_t display_cnt(const Engine *e) { return reg32(e, 0) & ~(!e->id && attract_map() ? 0x2000u : 0); }
+static inline uint32_t display_cnt(const Engine *e) { return reg32(e, 0) & ~((!e->id && attract_map() ? 0x2000u : 0) | (e->ages ? 0x9100u /* sprites, 3D */ : 0)); }
 
 void video_affine_ref_written(int engine, int bg) { engines[engine].ref_reload[bg] = 1; }
 
@@ -1427,6 +1430,7 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
         if (shape == 3) continue;
         int w = obj_w[shape][size], h = obj_h[shape][size];
         int bw = w, bh = h;
+        if (e->ages_ring && ((a1 & 0x1FF) != MM_AGES_RING_X || w != MM_AGES_RING_W)) continue;
         if (affine && (a0 & 0x200)) { bw *= 2; bh *= 2; }
         int ui = e->rows && !affine && (a1 & WS_OAM_UI) ? (a1 & WS_OAM_PLACED ? 2 : 1) : 0;
         /* A number placed at an actor above the screen (damage on a turret at the room's top: its Y on the DS screen
@@ -1465,7 +1469,6 @@ static void render_objs_cols(const Engine *e, int y, uint32_t dispcnt, ObjLine *
         if (!ui) ox += e->obj_dx;
         if (ox + bw <= 0) ox += 512;   /* X wraps at 512: beyond the left edge is the right one */
         if (shift && ((a0 & 0xFF) < e->sel_rows || (a0 & 0xFF) >= SCREEN_H)) ox -= shift;
-        else if (shift && e->sel_alone) continue;
         int mode = (a0 >> 10) & 3, prio = (a2 >> 10) & 3;
         int bpp8 = a0 & 0x2000;
         uint32_t tile = a2 & 0x3FF, pal = a2 >> 12;
@@ -2995,14 +2998,15 @@ static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
 
 /* What holds for a whole frame, before its first row. */
 static void engine_frame_start(Engine *e) {
+    e->ages = ages_page && e->id == (io_get16(0x304) >> 15 & 1);
     uint32_t dispcnt = display_cnt(e);
     {
         reload_ref(e, 0);
         reload_ref(e, 1);
         int a_top = (io_get16(0x304) >> 15) & 1; /* POWCNT1 bit 15: engine A on the top screen */
-        e->sel_shift = e->id == !a_top ? 0 : ss_bottom_shift(SCREEN_W + 2 * SDL_GetAtomicInt(&wide_margin), &e->sel_rows, &e->sel_alone);
+        e->sel_shift = e->id == !a_top ? 0 : ss_bottom_shift(&e->sel_rows);
         /* Widescreen: the top screen, and the bottom one when the age selector's picture is the main screen. */
-        e->margin = e->id == !a_top || e->sel_shift ? SDL_GetAtomicInt(&wide_margin) : 0;
+        e->margin = (e->id == !a_top && !ages_page) || e->sel_shift || e->ages ? SDL_GetAtomicInt(&wide_margin) : 0;
         /* Zoom out: the field and the world map, on the top screen. */
         e->rows = e->id == !a_top && (ss_in_field() || ss_in_overworld()) ? SDL_GetAtomicInt(&zoom_rows) : 0;
         if (e->rows) e->margin = SDL_GetAtomicInt(&zoom_margin);
@@ -5364,9 +5368,13 @@ void video_render_line(int line) {
     if (line == 0) sampler_start();
     if (line == 0) hd_on = gfxmod_hd_scale() > 0;
     static int top_alone, top_rows; /* the modern Arena battle: only so many lines of the top screen */
-    if (line == 0) top_alone = mm_arena_battle_rows(&top_rows);
+    if (line == 0) top_alone = mm_arena_battle_rows(&top_rows), ages_page = mm_ages_on();
     if (line && top_alone) {
         if (line < top_rows) draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1 ? 0 : 1], line);
+        return;
+    }
+    if (ages_page && line >= MM_AGES_MAP_Y + MM_AGES_MAP_H) { /* the top screen's map is done */
+        draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1], line);
         return;
     }
     if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {
@@ -5443,8 +5451,30 @@ static void ui_to_edges(int w, int rows, int shown) {
     }
 }
 
+static void end_ages(Engine *e) {
+    static uint32_t ring[MM_AGES_RING_W * MM_AGES_RING_H];
+    static ObjLine ol;
+    uint16_t bright = reg16(e, 0x6C);
+    e->ages_ring = 1;
+    for (int y = 0; y < MM_AGES_RING_H; y++) {
+        memset(&ol, 0, sizeof ol);
+        render_objs(e, MM_AGES_RING_Y + y, reg32(e, 0), &ol, 0, 0, 1);
+        for (int x = 0; x < MM_AGES_RING_W; x++) {
+            uint16_t c = ol.color[e->margin + MM_AGES_RING_X + x];
+            ring[y * MM_AGES_RING_W + x] = c & OPAQUE ? to_rgba(c) : 0;
+        }
+    }
+    e->ages_ring = 0;
+    static uint32_t swirl[VIDEO_LINE_MAX * SCREEN_H];
+    int w = SCREEN_W + 2 * e->margin;
+    for (int y = 0; y < SCREEN_H; y++) memcpy(&swirl[y * w], &frame[e->id][y * VIDEO_LINE_MAX], (size_t)w * 4);
+    mm_ages_frame(swirl, w, ring, frame[!e->id], VIDEO_LINE_MAX, bright >> 14 == 2 ? 16 - SDL_min(bright & 31, 16) : 16);
+}
+
 void video_end_frame(void) {
     if (skip_frame) return; /* frame skip: nothing drawn, nothing new shown */
+    if (ages_page) end_ages(&engines[io_get16(0x304) >> 15 & 1]);
+    else mm_ages_off();
     static int log_frames;
     if ((render_check || render_profile) && ++log_frames == 60) {
         log_frames = 0;
@@ -5628,7 +5658,7 @@ void video_state(RtStateIO *s) {
 int video_main_tap(int x, int y, int *bx, int *by) {
     enum { N = SCREEN_W * SCREEN_H, REACH = 10 };
     int got = SS_TAP_NONE;
-    if (!present_lock || y < 0 || y >= SCREEN_H) return got;
+    if (!present_lock || x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H) return got;
     SDL_LockMutex(present_lock);
     for (int i = 0; i < present_taps.n; i++) {
         const SsTap *t = &present_taps.tap[i];
@@ -5639,7 +5669,7 @@ int video_main_tap(int x, int y, int *bx, int *by) {
             break;
         }
     }
-    if (got == SS_TAP_NONE && x >= 0 && x < SCREEN_W && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
+    if (got == SS_TAP_NONE && present_main_w == SCREEN_W && present_main_h == SCREEN_H) {
         if (present_from == SS_FROM_BOTTOM) {
             got = SS_TAP_TOUCH, *bx = x, *by = y;
         } else if (present_from == SS_FROM_TOP && !ss_pad_wanted()) {

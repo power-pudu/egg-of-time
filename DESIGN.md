@@ -1378,7 +1378,7 @@ original bytes, and caches the result per region until the region is written.
 ### Modern menus
 
 With UI Style at Modern (`uistyle`, the default) the boot logos, the title with its pages, the field menu, the Bestiary,
-the save page, the shops and System Settings are the runtime's own. Name entry stays the game's, and so does the age selector but for its buttons.
+the save page, the shops, the age selector and System Settings are the runtime's own. Name entry stays the game's.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
@@ -1416,12 +1416,14 @@ the save page, the shops and System Settings are the runtime's own. Name entry s
   Equip opens the Equipment page, which goes back to the shop.
 - **The Arena of the Ages.** Its scenes are functions of their own that load overlay 13: the monster's page (main 0x0202f114)
   and the shop (0x0202f154) are wrapped the same way (`arena_door`); the wireless rooms stay the game's.
-- **The age selector** (`compose_ages_modern`, `mm_ages.c`), with the main screen shown alone: the ring, needle, line, names and swirl are the game's
-  own picture, composed as for the DS style (see Age selector above) but moved right (`ss_bottom_shift` is negative), until only the longest name's
-  room (to column 250 of the DS screen) is left between them and the edge. The sprites from row 148 on, the DS buttons, are left out (`sel_alone`).
-  The map takes the room left of the ring, at the largest of whole, 3/4 and half size that fits (3/8 by touch on a 4:3 screen). Warp and Back are
-  drawn over the picture by the host as the menus' panels, and fade with the bottom screen's master brightness. Up and Down, left of the map, are
-  there only while played by touch (`vpad_touching`). The layouts with both screens keep the DS buttons.
+- **The age selector** (`mm_ages.c`), with the main screen shown alone, over the whole window. The scene runs as ever; `video.c` draws only three
+  pictures of it: the bottom screen's swirl without its sprites and 3D layer, with the widescreen margins (`Engine.ages`), its ring (the two sprites
+  at x 88), and the top screen down to the map's last line. The host puts them in textures of their own: the swirl covers the window, the map is at
+  the left, the ring at the right, 2.5 times its size and cut by the window's edge (2 on a 4:3 one). The rest is drawn from the scene's numbers: the
+  needle from its angle (+0x737c), the chosen age (+0x739e), its name and year from `menu.msg`. As on the DS the name stays while the needle turns,
+  then its line goes back while the new one comes out of the ring, and the new name shows when the game shows its own (+0x739c). By touch
+  (`vpad_touching`) there are Up and Down at the left of the map; a drag at the ring turns it; Warp and Back are in the foot. The layouts
+  with both screens keep the DS page.
 - **The Arena's battles** (`mm_arena_battle.c`), against the game's own monsters. The three scenes (preparing, battle, prize) run as ever; which one
   is on is read from the current scene's table each VBlank, so a style change or a loaded state needs nothing else. `video.c` draws only the top
   screen's lines with the pit (0-127) or the prize's picture (0-141), and nothing while preparing. The routines that draw the bottom screen's names, HP,
