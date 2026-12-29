@@ -1116,6 +1116,11 @@ float mmd_number_right(int v, float x, float y, uint32_t color) {
 /* ---- what moves ---- */
 
 void mmd_cursor_jump(void) { hand_known = 0; }
+static void cursor_at(float x, float y) { mmd_art(MM_HAND, 0, x - 1 + 2 * cosf((float)(mmd.now % 1200) * 2 * PI / 1200), y); }
+void mmd_cursor_more(float x, float y) {
+    enum { SHOWN_MS = 67 }; /* four of the DS's frames, and as many not */
+    if (mmd.now / SHOWN_MS % 2) cursor_at(x, y);
+}
 void mmd_cursor(float x, float y) {
     float dt = (float)(mmd.now - hand_ms) / 1000;
     hand_ms = mmd.now;
@@ -1124,7 +1129,7 @@ void mmd_cursor(float x, float y) {
     hand_x += (x - hand_x) * k, hand_y += (y - hand_y) * k;
     if (fabsf(hand_x - x) < 0.3f) hand_x = x;
     if (fabsf(hand_y - y) < 0.3f) hand_y = y;
-    mmd_art(MM_HAND, 0, hand_x - 1 + 2 * cosf((float)(mmd.now % 1200) * 2 * PI / 1200), hand_y);
+    cursor_at(hand_x, hand_y);
 }
 
 /* Part `part` turned by `turn` degrees about its middle, there at (x, y). */

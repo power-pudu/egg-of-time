@@ -137,9 +137,10 @@ static void techs_draw(void) {
             int c = D->place[i], on = u.all || i == using;
             if (c < 0) continue;
             float ty = y + 25 + 59 * (float)n++;
-            if (i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 22;
+            if (on && (!u.all || n == 1)) hand_x = px, hand_y = ty + 22;
             ui_touch(PLACE + i, px, ty, pw, 59);
             ui_target(c, px, ty, pw, 1, on, on ? &u : NULL, c == who ? t.cost[0] : 0);
+            if (u.all && on && n > 1) mmd_cursor_more(px - 13, ty + 22);
         }
     } else if (!list.n) ui_target(who, px, y, pw, 1, 0, NULL, 0);
     else for (int k = 0; k < t.n; k++) ui_target(t.users[k], px, y + 59 * (float)k, pw, 1, 0, NULL, t.known && D->ch[t.users[k]].mp >= t.cost[k] ? t.cost[k] : 0);

@@ -335,9 +335,10 @@ static void bag_draw(void) {
             int c = D->place[i], on = using >= 0 && (u.all || i == using);
             if (c < 0) continue;
             float ty = y + 86 * (float)n++;
-            if (using >= 0 && i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 35;
+            if (on && (!u.all || n == 1)) hand_x = px, hand_y = ty + 35;
             ui_touch(PLACE + i, px, ty, pw, 84);
             ui_target(c, px, ty, pw, 0, on, on && usable ? &u : NULL, 0);
+            if (u.all && on && n > 1) mmd_cursor_more(px - 13, ty + 35);
         }
     } else if (item && kind <= MM_ACCESSORY) ui_bearers(item, px, y, pw);
     if (owned) mmd_cursor(hand_x - 13, hand_y);
