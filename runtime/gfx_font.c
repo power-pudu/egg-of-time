@@ -37,6 +37,7 @@
 #include "display.h"
 #include "gfx_font.h"
 #include "gfx_rom.h"
+#include "mm_dialog.h"
 #include "rt.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -753,7 +754,13 @@ uint32_t gfxfont_art(int small, int g) {
     return GFXFONT_LETTERS + ((uint32_t)i << 16 | (uint32_t)g << 2);
 }
 
+void rt_font_advance(CPU *cpu);
 void rt_font_draw_glyph(CPU *cpu) {
+    if (mm_dialog_letter(R[3], (int)rt_r16(R[13]), (int)rt_r16(R[13] + 4), (int)rt_r8(R[13] + 8))) { /* the modern box draws it */
+        R[1] = R[3];
+        rt_font_advance(cpu);
+        return;
+    }
     /* an extra letter's number is always taken (a save state's text may hold one this session has not): past the
      * game's glyph table, its own routine would draw whatever lies there */
     int on = display_setting_get(SET_MODS) || SDL_GetAtomicInt(&extras_on) || (int)R[3] >= GFXFONT_EXTRA;

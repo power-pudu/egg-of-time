@@ -89,6 +89,7 @@ float mmd_text(const uint32_t *t, float x, float y, float max_w, uint32_t color)
 float mmd_text_right(const uint32_t *t, float x, float y, float max_w, uint32_t color);
 float mmd_text_flat(const uint32_t *t, float x, float y, uint32_t color); /* without its shadow, for light grounds */
 float mmd_text_big(const uint32_t *t, float x, float y, uint32_t color);  /* twice the size */
+float mmd_letter(uint32_t c, float x, float y, float k, uint32_t color);   /* one, k times its size */
 float mmd_text_width(const uint32_t *t);
 /* The same with the port's words (UTF-8, translated: ui_text) and numbers. */
 float mmd_label(const char *s, float x, float y, float max_w, uint32_t color);

@@ -1068,6 +1068,12 @@ static float text(const uint32_t *t, float x, float y, float max_w, uint32_t col
     }
     return x - x0;
 }
+float mmd_letter(uint32_t c, float x, float y, float k, uint32_t color) {
+    const Sprite *s = letter(c, 0, k > 1);
+    if (!s) return 0;
+    draw(s, x, y, 0, 0, s->w, s->h, k, k, color_of(color, 1, alpha));
+    return (float)s->adv * k;
+}
 float mmd_text(const uint32_t *t, float x, float y, float max_w, uint32_t color) { return text(t, x, y, max_w, color, 0, 0); }
 float mmd_text_right(const uint32_t *t, float x, float y, float max_w, uint32_t color) {
     float w = mmd_text_width(t);

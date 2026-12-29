@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mm_dialog.h"
 #include "modern_menu.h"
 #include "movie.h"
 #include "local_achievements.h"
@@ -224,6 +225,7 @@ static void all_state(RtStateIO *s) {
     threads_state(s);
     ws_state(s); /* optional */
     ss_state(s); /* optional */
+    mm_dialog_state(s); /* optional */
 }
 
 /* Saving: the snapshot, handed to the writer thread. Its buffer is kept for the next one (one is written at a time),

@@ -7,6 +7,7 @@
 #include "dispatch.h"
 #include "gfx_mod.h"
 #include "gx.h"
+#include "mm_dialog.h"
 #include "modern_menu.h"
 #include "rt.h"
 #include "single_screen.h"
@@ -5379,7 +5380,7 @@ void video_set_bottom_shown(int on) { SDL_SetAtomicInt(&bottom_hidden, !on); }
 
 const VideoBottomTop *video_bottom_top(void) { return &shown_bottom_top; }
 
-int video_box_top(void) { return engines[(io_get16(0x304) >> 15) & 1 ? 0 : 1].box_top; }
+int video_box_top(void) { return SDL_min(engines[(io_get16(0x304) >> 15) & 1 ? 0 : 1].box_top, mm_dialog_top()); }
 
 void video_set_wide_margin(int margin) { SDL_SetAtomicInt(&wide_margin, SDL_clamp(margin, 0, VIDEO_MARGIN_MAX)); }
 

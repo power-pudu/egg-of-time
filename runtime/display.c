@@ -58,6 +58,7 @@
 #include "battle_list.h"
 #include "battle_ui.h"
 #include "code_hint.h"
+#include "mm_dialog.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
@@ -1374,11 +1375,18 @@ static void draw_screens(View *v) {
     }
     if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
+    int dialog = nshown && !screens[0] && mm_dialog_shown(); /* over the field's screen, under what a filter does to it */
+    if (dialog && (shader || grid)) mm_dialog_draw(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), dialog = 0;
     for (int i = 0; grid && i < nshown; i++) SDL_RenderTextureTiled(ren, grid, NULL, 1, &shown[i]);
     SDL_SetRenderTarget(ren, NULL);
     if (!shader || !draw_shaded(shown, screens, nshown, cw, ch, &dest)) {
         SDL_SetTextureScaleMode(internal, SETTING(SET_FILTER) == FILTER_PIXEL ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         SDL_RenderTexture(ren, internal, NULL, &dest);
+    }
+    if (dialog) { /* straight to the window, sharper */
+        float kx = dest.w / (float)(cw * n), ky = dest.h / (float)(ch * n);
+        mm_dialog_draw(ren, &(SDL_Rect){(int)SDL_roundf(dest.x + shown[0].x * kx), (int)SDL_roundf(dest.y + shown[0].y * ky),
+                                        (int)SDL_roundf(shown[0].w * kx), (int)SDL_roundf(shown[0].h * ky)});
     }
     SDL_FRect m;
     if (tm_on && v == &primary && menu_rect(v, &m)) /* System Settings by touch: over everything, the window wide */

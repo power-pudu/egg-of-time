@@ -1431,6 +1431,14 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam
   copy lacks is in `ui_text.c`.
+- **The field's text box** (`mm_dialog.c`). The game's own is replaced, not covered: overlay 0's routines that open it (`0x02107b5c`),
+  start a text (`0x02107fac`), step it (`0x02107ca0`), set its scan lines up in the VBlank (`0x02108110`) and place the hand at a
+  choice (`0x021080a4`) are wrapped. The text goes on as in the game, but each letter is noted (`mm_dialog_letter`, from
+  `rt_font_draw_glyph`) instead of drawn into the tile buffer, the buffer is neither emptied nor copied to VRAM, the table of 192 lines is not filled, and the
+  registers stay the room's. The display draws a panel over the picture, before LCD and the shaders. UI Style counts when a box opens. Its letters
+  are an optional block of the save states, without which an open box is the DS one until it closes. `video_box_top` answers for
+  both, for the minimap and the code hint. The boxes of battles and of the world map are still the DS ones.
+  Cost, a game frame: the renderer 3.6 ms against 4.0 with the DS box, the game's side 3 us against 9, the panel 15 us a window frame.
 - **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
 - `EGG_MODERN_UI` 0 (DS) or 1 (Modern) overrides UI Style, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
   `tools/mm_addresses.py` compares the USA and Japanese addresses.

@@ -133,6 +133,13 @@ main 020380b8 rt_ct_text_step wrap jp=020380d8
 # first, the game's rows and item panel drawn for it by the game's own routines.
 ov012 0212877c rt_ct_shop_input wrap
 
+# The field's text box: in the modern style, its state and text go on and nothing of it is drawn (mm_dialog.c).
+ov000 02107b5c rt_ct_box_open wrap jp=02107b7c
+ov000 02107fac rt_ct_box_start wrap jp=02107fcc
+ov000 02107ca0 rt_ct_box_update wrap jp=02107cc0
+ov000 02108110 rt_ct_box_lines wrap jp=02108130
+ov000 021080a4 rt_ct_box_hand wrap jp=021080c4
+
 # The Extras' Theater, each frame: a movie tapped in the one-screen list (runtime/extras_list.c) is made the chosen
 # one first, the game's rows drawn for it by the game's own routine.
 ov009 02125bc8 rt_ct_theater_input wrap
