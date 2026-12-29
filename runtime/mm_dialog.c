@@ -245,10 +245,10 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) 
     d = shown[kind];
     SDL_UnlockSpinlock(&lock);
     if (!mmd_begin(ren, area, d.design)) return;
-    float k = SDL_max(1.5f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
+    float k = SDL_max(kind == BOX ? 1.5f : 1.25f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */
     int lines = kind == BOX ? LINES_ALL : 1;
-    float w = COLUMNS * k + 32, h = (float)lines * LINE * k + 16, x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - edge : edge;
+    float w = COLUMNS * SDL_max(k, 1.5f) + 32, h = kind == BOX ? (float)lines * LINE * k + 16 : SDL_max((float)MM_EDGE_H, LINE * k), x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - edge : edge;
     float open = h * (float)d.opening / FULL;
     if (open >= 2) mmd_panel(x, y + (h - open) / 2, w, open);
     if (d.opening == FULL) {

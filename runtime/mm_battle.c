@@ -267,7 +267,7 @@ void rt_ct_battle_lists(CPU *cpu) { in_one_column(cpu, LISTS_BUILD); }
 static int seen(void) { return shown.frame && rt_frame_count - shown.frame <= LATE && rt_overlay_resident(3) && rt_overlay_resident(14); }
 int mm_battle_shown(void) { return seen() && mm_ready(); }
 
-enum { PANELS_W = 392, LEFT_W = 160, GAP = 4, RIGHT_W = PANELS_W - LEFT_W - GAP, ROW = 20, PANELS_H = 3 * ROW + 8, EDGE = 10, LINE_H = 24, MESSAGE_H = 36 };
+enum { PANELS_W = 392, LEFT_W = 160, GAP = 4, RIGHT_W = PANELS_W - LEFT_W - GAP, ROW = 20, PANELS_H = 3 * ROW + 8, EDGE = 10 };
 #define LOW_COLOR 0xf8f878
 #define READY_COLOR 0xf0b429
 #define WAIT_COLOR 0xa8925c
@@ -276,7 +276,7 @@ float mm_battle_edge(int box, int is_up) {
     static int place[MM_EDGE_BOXES]; /* 1 the edge, 2 beside it */
     if (!is_up) place[box] = 0;
     else if (!place[box]) place[box] = place[!box] == 1 ? 2 : 1;
-    return place[box] == 2 ? EDGE + (float)(box == MM_EDGE_LINE ? MESSAGE_H : LINE_H) + GAP : EDGE;
+    return place[box] == 2 ? EDGE + MM_EDGE_H + GAP : EDGE;
 }
 
 /* A label, value/most and the bar under them; then: what the value would be. */
@@ -394,9 +394,9 @@ void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     }
     if (line) {
         const uint32_t *t = mm_letters(w.list == TECH_LIST ? mm_text(MMT_TECH_MES, w.pick.id) : mm_item_line(w.pick.id));
-        float ly = w.bottom ? edge : mmd.h - edge - LINE_H, tw = SDL_min(mmd_text_width(t), PANELS_W - 16);
-        mmd_panel(x, ly, PANELS_W, LINE_H);
-        mmd_text(t, x + (PANELS_W - tw) / 2, ly + LINE_H / 2.0f - mmd_text_middle(), PANELS_W - 16, MM_WHITE);
+        float ly = w.bottom ? edge : mmd.h - edge - MM_EDGE_H, tw = SDL_min(mmd_text_width(t), PANELS_W - 16);
+        mmd_panel(x, ly, PANELS_W, MM_EDGE_H);
+        mmd_text(t, x + (PANELS_W - tw) / 2, ly + MM_EDGE_H / 2.0f - mmd_text_middle(), PANELS_W - 16, MM_WHITE);
     }
     mmd_end();
 }
