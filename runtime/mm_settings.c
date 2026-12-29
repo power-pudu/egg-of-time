@@ -91,6 +91,7 @@ static int game_rows(int *out) {
     int k = 0, two = !ss_main_alone();
     for (size_t i = 0; i < SDL_arraysize(all); i++) {
         if (!two && (all[i] == MM_CFG_MODE || all[i] == MM_CFG_BARS || all[i] == G_SHORTCUTS)) continue;
+        if ((all[i] == MM_CFG_GAUGES || all[i] == MM_CFG_HELP) && (!two || game_value(MM_CFG_MODE) == 1)) continue; /* of the DS style's battle windows */
         if (all[i] == G_SHORTCUTS && !mm_is_open()) continue; /* the game's own page */
         out[k++] = all[i];
     }

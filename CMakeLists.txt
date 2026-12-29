@@ -167,6 +167,7 @@ set(RUNTIME_SOURCES
     runtime/mm_game.c
     runtime/mm_gear.c
     runtime/mm_shop.c
+    runtime/mm_battle.c
     runtime/mm_dialog.c
     runtime/mm_party.c
     runtime/mm_save.c

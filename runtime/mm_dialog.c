@@ -25,6 +25,7 @@
 #include "attract.h"
 #include "dispatch.h"
 #include "gfx_font.h"
+#include "mm_battle.h"
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
@@ -99,6 +100,7 @@ void mm_dialog_state(RtStateIO *s) {
         if (rt_state_loading(s)) t->count = SDL_clamp(t->count, 0, LETTERS);
     }
     for (int i = 0; rt_state_loading(s) && i < KINDS; i++) shown[i].frame = 0;
+    if (rt_state_loading(s)) mm_battle_reset();
 }
 
 static int modern_now(void) { return mm_modern() && !attract_running(); }
@@ -228,13 +230,13 @@ void rt_ct_message_window(CPU *cpu) { mm_message_unseen(cpu, "ov000", MESSAGE_WI
 
 /* ---- host thread ---- */
 
-int mm_dialog_shown(void) { return (seen(BOX) || seen(MESSAGE)) && mm_ready(); }
+int mm_dialog_shown(void) { return (seen(BOX) || seen(MESSAGE) || mm_battle_shown()) && mm_ready(); }
 
 static uint32_t code_of(const Letter *l) { return l->glyph < GFXFONT_EXTRA ? l->glyph : MMT_CHAR + (l->glyph >= 0xe000 ? l->glyph - 0xe000u : l->glyph); }
 
 /* A panel at the picture's top or bottom. The box's has room for the DS one's four lines of 240 pixels, and opens from
  * its middle line as that one does, its text from the first of its lines on; a message's for one, in the middle both ways. */
-static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
+static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) {
     static Shown d;
     static int chosen = -1;
     enum { COLUMNS = 240 }; /* the DS box's text's width */
@@ -246,7 +248,7 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
     float k = SDL_max(1.5f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */
     int lines = kind == BOX ? LINES_ALL : 1;
-    float w = COLUMNS * k + 32, h = (float)lines * LINE * k + 16, x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - 10 : 10;
+    float w = COLUMNS * k + 32, h = (float)lines * LINE * k + 16, x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - edge : edge;
     float open = h * (float)d.opening / FULL;
     if (open >= 2) mmd_panel(x, y + (h - open) / 2, w, open);
     if (d.opening == FULL) {
@@ -272,5 +274,7 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
 
 void mm_dialog_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     mm_data(); /* takes the texts just read, and with them the font */
-    for (int kind = 0; kind < KINDS; kind++) if (seen(kind)) draw(ren, area, kind);
+    mm_battle_draw(ren, area);
+    float edge = mm_battle_edge(MM_EDGE_MESSAGE, seen(MESSAGE));
+    for (int kind = 0; kind < KINDS; kind++) if (seen(kind)) draw(ren, area, kind, kind == MESSAGE ? edge : 10);
 }

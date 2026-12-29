@@ -43,7 +43,7 @@ typedef struct MmData {
 /* Game thread. */
 extern struct MmFront { int number, mode, level, again; } mm_front; /* the menu open: into the snapshots */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
-void mm_refresh(void);               /* only what Settings needs, at any moment: no routine of the game is called */
+void mm_refresh(void);               /* only what Settings and the battles need (the settings, the names, the texts), at any moment: no routine of the game is called */
 void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into the next snapshots */
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
@@ -52,7 +52,7 @@ int mm_texts_old(void); /* game thread: a Steam language was chosen since they w
 int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_FILES };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_BATTLE, MMT_FOE, MMT_FILES };
 enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */
@@ -70,6 +70,7 @@ const uint32_t *mm_file_name(int file, int c); /* as the file calls them */
 const uint32_t *mm_item_name(int item);
 const uint32_t *mm_item_line(int item);     /* the footer's */
 const uint32_t *mm_tech_name(int id);       /* a space after the star of the magic ones */
+const uint32_t *mm_tech_plain(int id);      /* without it */
 const uint32_t *mm_item_effect(int item);   /* what a piece of gear does, a line each */
 const uint32_t *mm_letters(const uint32_t *t); /* without the control codes; line breaks as spaces */
 const uint32_t *mm_after_colon(const uint32_t *t); /* "Equipment: Change..." from "Change" */

@@ -35,7 +35,7 @@
 #define CODE_NONE GAME_ADDR(0x3eu, 0x63u) /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system", "battle", "monster"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -124,11 +124,15 @@ static void read_config(MmData *d) {
     if (!location_strings(d->location, &d->era, &d->area)) d->era = d->area = -1;
 }
 
+static void read_names(void) {
+    for (uint32_t i = 0; i < sizeof fresh_names; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
+}
+
 void mm_refresh(void) {
     prepare();
     SDL_LockMutex(lock);
     if (!has_fresh) fresh = shown;
-    read_config(&fresh), has_fresh = 1;
+    read_config(&fresh), read_names(), has_fresh = 1;
     SDL_UnlockMutex(lock);
     SDL_SetAtomicInt(&ready, 1);
 }
@@ -184,7 +188,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);
     fresh = d, has_fresh = 1;
-    for (uint32_t i = 0; i < 128; i++) fresh_names[i / 16][i % 16] = (uint8_t)rt_r8(NAMES + i);
+    read_names();
     SDL_UnlockMutex(lock);
     SDL_SetAtomicInt(&ready, 1);
     return &d;
@@ -325,11 +329,15 @@ static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t
 const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
 const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
 
-const uint32_t *mm_tech_name(int id) {
+const uint32_t *mm_tech_plain(int id) {
     enum { CURE = 12 }; /* magic in every language: its first letter is the star */
     uint32_t star = mm_text(MMT_TECH, CURE)[0];
     const uint32_t *name = mm_text(MMT_TECH, id);
-    if (star == MMT_END || name[0] != star) return name;
+    return name + (star != MMT_END && name[0] == star);
+}
+const uint32_t *mm_tech_name(int id) {
+    const uint32_t *name = mm_text(MMT_TECH, id), *plain = mm_tech_plain(id);
+    if (plain == name) return name;
     uint32_t *t = buffer();
     int n = 0;
     t[n++] = *name++, t[n++] = letter_of(' ');

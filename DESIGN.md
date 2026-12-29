@@ -1439,6 +1439,16 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   are an optional block of the save states, without which an open box is the DS one until it closes. `video_box_top` answers for
   both, for the minimap and the code hint. It stays up until the game closes it, also over frames the game is late for (a graphics mod's pictures being read). A battle's messages (attack names, rewards) go the same way: their text sprite gets no letters, and the panel stands where the bar was. The world map's place names and year stay the game's own. Panel opacity (50 to 100 %, 75 by default, listed with UI Style on Modern) is how solid every panel's fill is; its edge, its text and the questions over a page stay solid.
   Cost, a game frame: the renderer 3.6 ms against 4.0 with the DS box, the game's side 3 us against 9, the panel 15 us a window frame.
+- **The battles' windows** (`mm_battle.c`), in Classic mode, where they are an object of overlay 14. Its update (`0x0219a780`) and its
+  show routine (`0x0219ad38`) are not run with modern windows: nothing is drawn into tiles, no sprite is placed. Overlay 3's menu, keys
+  and choices go on as they were, and each game frame a copy of what is chosen, by whom and on whom is taken from the battle's memory
+  for the display to draw. `0x0214433c`, which marks the usable techs, does all of them and not only the three in view; the
+  Japanese lists are built in one column (`0x021621f0`, `0x02144028`, `0x02153eec` are told another language); the battle's own
+  flag for Help Messages (`+0x167c`) is held at off, since the lists' descriptions have a box of their own. That box and the
+  battle's message share the screen's edge (`mm_battle_edge`): the first to come has it, the other goes beside it, and neither moves
+  while it is shown. The object's step says 0x4d4d while the windows are modern, so a change of UI Style in a battle, or a state saved with
+  the other style, puts the right ones up. Battle Gauges and Help Messages are not listed in Settings where these windows are used.
+  DS mode's battle menu on the bottom screen (overlay 15) stays the game's own.
 - **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
 - `EGG_MODERN_UI` 0 (DS) or 1 (Modern) overrides UI Style, `EGG_MENU_CHECK=1` checks the copy against the game's own values.
   `tools/mm_addresses.py` compares the USA and Japanese addresses.
