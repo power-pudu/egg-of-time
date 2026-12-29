@@ -55,6 +55,7 @@
 
 #include "attract.h"
 #include "dispatch.h"
+#include "mm_dialog.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "steam_edges.h"
@@ -3220,7 +3221,7 @@ void rt_ws_window_blank(CPU *cpu) {
         built_at[k] = table;
         for (int y = 0; y < SCREEN_H; y++) built[k][y] = rt_r32(table + 4u * (uint32_t)y);
     }
-    rt_call_wrapped(cpu, "ov000", GAME_ADDR(0x0210da58u, 0x0210da78u));
+    mm_message_unseen(cpu, "ov000", GAME_ADDR(0x0210da58u, 0x0210da78u));
 }
 
 /* The lines of table src (as ws_window_lines read them into h) blanked under the battle menu at the bottom: set

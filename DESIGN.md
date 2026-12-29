@@ -1437,7 +1437,7 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   `rt_font_draw_glyph`) instead of drawn into the tile buffer, the buffer is neither emptied nor copied to VRAM, the table of 192 lines is not filled, and the
   registers stay the room's. The display draws a panel over the picture, before LCD and the shaders. UI Style counts when a box opens. Its letters
   are an optional block of the save states, without which an open box is the DS one until it closes. `video_box_top` answers for
-  both, for the minimap and the code hint. The boxes of battles and of the world map are still the DS ones.
+  both, for the minimap and the code hint. A battle's messages (attack names, rewards) and the world map's place names go the same way: their text sprites get no letters, and the panel stands where the bar was, or at the top, as wide as the name. The map's year is a picture, one of its sprites: it is not added, and the panel in the bottom left corner says which year it was.
   Cost, a game frame: the renderer 3.6 ms against 4.0 with the DS box, the game's side 3 us against 9, the panel 15 us a window frame.
 - **Cost** at 2880x1800 and 120 fps, all threads, in shares of a core: 8 to 12 %, where the DS menu takes 86 to 92 %.
 - `EGG_MODERN_UI` 0 (DS) or 1 (Modern) overrides UI Style, `EGG_MENU_CHECK=1` checks the copy against the game's own values.

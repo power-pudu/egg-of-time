@@ -1,5 +1,6 @@
-/* The field's text box in the modern style (UI Style: Modern), in place of the DS one: the game goes through its text
- * and keeps its box's state as ever, but draws nothing of it (mm_dialog.c). */
+/* The field's text box, the battles' messages and the world map's place names and year in the modern style (UI Style:
+ * Modern), in place of the DS ones: the game goes through its text and keeps their state as ever, but draws nothing of
+ * them (mm_dialog.c). */
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -9,6 +10,7 @@
 /* Game thread. */
 int mm_dialog_letter(uint32_t glyph, int x, int y, int color); /* 1: a letter of the box, kept here and not to be drawn */
 int mm_dialog_top(void); /* the box's first line on the DS screen; SCREEN_H: there is none, or it is the DS one */
+void mm_message_unseen(CPU *cpu, const char *module, uint32_t addr); /* a wrapped function's call, told that no battle message is up if it is modern */
 void mm_dialog_state(RtStateIO *s);
 /* Host thread. */
 int mm_dialog_shown(void);
