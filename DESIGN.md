@@ -1416,9 +1416,10 @@ the save page, the shops, the age selector and System Settings are the runtime's
   Equip opens the Equipment page, which goes back to the shop.
 - **The Arena of the Ages.** Its scenes are functions of their own that load overlay 13: the monster's page (main 0x0202f114)
   and the shop (0x0202f154) are wrapped the same way (`arena_door`); the wireless rooms stay the game's.
-- **The age selector** (`mm_ages.c`), with the main screen shown alone, over the whole window. The scene runs as ever; `video.c` draws only three
-  pictures of it: the bottom screen's swirl without its sprites and 3D layer, with the widescreen margins (`Engine.ages`), its ring (the two sprites
-  at x 88), and the top screen down to the map's last line. The host puts them in textures of their own: the swirl covers the window, the map is at
+- **The age selector** (`mm_ages.c`), with the main screen shown alone, over the whole window. The scene runs as ever; `video.c` draws only two
+  pictures of it, both of the bottom screen, and nothing of the top one: the bottom screen's swirl without its sprites and 3D layer, with the widescreen margins (`Engine.ages`), its ring (the two sprites
+  at x 88). The maps are read from the game's files (`menu/bg/minimap_W-*`; which of its fifteen the story shows: `map_of`), and one turns into the
+  next as the needle goes, where the DS darkens its screen between them. The host puts them in textures of their own: the swirl covers the window, the map is at
   the left, the ring at the right, 2.5 times its size and cut by the window's edge (2 on a 4:3 one). The rest is drawn from the scene's numbers: the
   needle from its angle (+0x737c), the chosen age (+0x739e), its name and year from `menu.msg`. As on the DS the name stays while the needle turns,
   then its line goes back while the new one comes out of the ring, and the new name shows when the game shows its own (+0x739c). By touch

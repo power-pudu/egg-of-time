@@ -5373,7 +5373,7 @@ void video_render_line(int line) {
         if (line < top_rows) draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1 ? 0 : 1], line);
         return;
     }
-    if (ages_page && line >= MM_AGES_MAP_Y + MM_AGES_MAP_H) { /* the top screen's map is done */
+    if (line && ages_page) { /* nothing of the top screen */
         draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1], line);
         return;
     }
@@ -5385,7 +5385,7 @@ void video_render_line(int line) {
     for (int i = 0; i < 2; i++) {
         Engine *e = &engines[i];
         if (line == 0) PROF(PROF_FRAME_START, engine_frame_start(e));
-        draw_engine_rows(e, line);
+        if (!ages_page || e->ages) draw_engine_rows(e, line);
     }
     if (line == 0) engines_apart = frame_apart();
 }
@@ -5468,7 +5468,7 @@ static void end_ages(Engine *e) {
     static uint32_t swirl[VIDEO_LINE_MAX * SCREEN_H];
     int w = SCREEN_W + 2 * e->margin;
     for (int y = 0; y < SCREEN_H; y++) memcpy(&swirl[y * w], &frame[e->id][y * VIDEO_LINE_MAX], (size_t)w * 4);
-    mm_ages_frame(swirl, w, ring, frame[!e->id], VIDEO_LINE_MAX, bright >> 14 == 2 ? 16 - SDL_min(bright & 31, 16) : 16);
+    mm_ages_frame(swirl, w, ring, bright >> 14 == 2 ? 16 - SDL_min(bright & 31, 16) : 16);
 }
 
 void video_end_frame(void) {
