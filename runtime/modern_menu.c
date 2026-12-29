@@ -24,6 +24,14 @@
 #define SOUND_FRAME GAME_ADDR(0x02043770u, 0x020437a0u) /* what the game's loops call each frame: it sends the sounds asked for */
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; 0xb: name entry, MM_SHOP, 0xd: ages */
 
+#define ARENA GAME_ADDR(0x0202f114u, 0x0202f120u) /* the monster's page */
+#define ARENA_SHOP GAME_ADDR(0x0202f154u, 0x0202f160u)
+#define OVERLAY_IN GAME_ADDR(0x0202ecc8u, 0x0202ecd4u)   /* loads overlay r1 in the place of another, kept at r0 */
+#define OVERLAY_BACK GAME_ADDR(0x0202ecf4u, 0x0202ed00u) /* that one again */
+#define MONSTER_COMES GAME_ADDR(0x0204ce5cu, 0x0204ce8cu) /* makes the first one (1), or ends its training */
+#define MONSTER_KNOWN GAME_ADDR(0x0204debcu, 0x0204deecu) /* at home, what changed forgotten */
+#define MONSTER_ERAS GAME_ADDR(0x0204def0u, 0x0204df20u)
+
 static SDL_AtomicInt is_open, sound_asked; /* is_open: how many were opened, 0 while none is; sound_asked: 1 + a sound */
 static int opened;
 static SDL_AtomicInt holding; /* between two scenes, neither the DS's: HOLD_* */
@@ -136,7 +144,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
-    if (number >= MM_LOAD && number != MM_SHOP) SDL_SetAtomicInt(&holding, HOLD_PAGE);
+    if (number >= MM_LOAD && number < MM_SHOP) SDL_SetAtomicInt(&holding, HOLD_PAGE);
     SDL_SetAtomicInt(&is_open, 0);
     put_back(cpu, entry);
     return r;
@@ -155,6 +163,36 @@ void rt_ct_menu_door(CPU *cpu) {
     wait(cpu, &entry, DOOR, 0);
     RT_RETURN(R[14]); /* loaded from a state, the caller has to be gone into again */
 }
+
+/* The Arena of the Ages: its monster's page and its shop, each a function that loads overlay 13 and runs a scene. Only what
+ * a monster comes home with needs that overlay's code, before the menu opens: a state saved in it has the field's. */
+static void arena_door(CPU *cpu, uint32_t at, int number) {
+    if (cpu->resume_pc || !mm_modern()) {
+        rt_call_wrapped(cpu, "main", at);
+        return;
+    }
+    Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
+    mm_front = (struct MmFront){.number = number};
+    if (number == MM_ARENA) {
+        uint32_t was = rt_r8(MM_MONSTER_AT + 4);
+        R[13] -= 8;
+        rt_call_game(cpu, OVERLAY_IN, R[13], 13, 0);
+        mm_front.mode = rt_call_game(cpu, MONSTER_COMES, MM_MONSTER_AT, 0, 0) == 1;
+        rt_call_game(cpu, OVERLAY_BACK, R[13], 0, 0);
+        R[13] += 8;
+        rt_call_game(cpu, MONSTER_ERAS, MM_MONSTER_AT, 0, 0);
+        if (was == MM_AWAY && rt_r8(MM_MONSTER_AT + 4) == MM_BROUGHT) mm_give_item(cpu, (int)rt_r16(MM_MONSTER_AT + 0x60));
+    }
+    wait(cpu, &entry, at, 0);
+    uint32_t state = number == MM_ARENA ? rt_r8(MM_MONSTER_AT + 4) : 0;
+    if (state && state != MM_AWAY) rt_call_game(cpu, MONSTER_KNOWN, MM_MONSTER_AT, 0, 0);
+    put_back(cpu, &entry);
+    RT_RETURN(R[14]);
+}
+RT_API void rt_ct_arena_door(CPU *cpu);
+void rt_ct_arena_door(CPU *cpu) { arena_door(cpu, ARENA, MM_ARENA); }
+RT_API void rt_ct_arena_shop_door(CPU *cpu);
+void rt_ct_arena_shop_door(CPU *cpu) { arena_door(cpu, ARENA_SHOP, MM_ARENA_SHOP); }
 
 /* ---- the front end's scenes: the logos, the title and New Game's settings ---- */
 

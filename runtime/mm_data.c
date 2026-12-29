@@ -35,7 +35,7 @@
 #define CODE_NONE GAME_ADDR(0x3eu, 0x63u) /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system", "battle", "monster"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system", "battle", "monster", "wireless1", "wireless_mon", "wireless_tec"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -153,6 +153,42 @@ static void read_shop(MmData *d) {
     d->rate = rate ? (int)rate : 256;
 }
 
+/* The Arena's shop sells what monsters are trained with, at the usual shops' rate. */
+static void read_arena_shop(MmData *d) {
+    for (int i = 0; i < MM_TRAININGS; i++) d->stock[i] = (uint16_t)(MM_TRAINING + i);
+    uint32_t rate = rt_r8(SHOP_RATE) | (uint32_t)rt_r8(SHOP_RATE + 1) << 8;
+    d->rate = rate ? (int)rate : 256;
+}
+
+/* The Arena's monster: its record, and overlay 13's tables of the kinds (24 bytes each: +2 its sprite, +4 its palette, +6 its
+ * name, +10 its element), the techs (8 bytes: +2 the name, +4 the element) and the messages by state, from the ROM's file. */
+static void read_monster(MmMonster *m) {
+    enum { AT = 0x021216e0, KIND_TABLE = 0x02149628 - AT, TECH_TABLE = 0x02148d48 - AT, MESSAGES = 0x02145588 - AT, KINDS = 64, TECHS = 124 };
+    static uint8_t kinds[KINDS * 24], techs[TECHS * 8], messages[(MM_MONSTER_STATES - MM_AWAY) * 2];
+    static const uint8_t at[MM_TRAITS] = {0x18, 0x38, 0x20, 0x40, 0x28, 0x48, 0x30, 0x50}; /* as mm_arena.c has them */
+    static int have;
+    if (!have) {
+        uint32_t size = 0;
+        uint8_t *code = gfx_overlay(13, &size);
+        if (code && size >= KIND_TABLE + sizeof kinds) memcpy(kinds, code + KIND_TABLE, sizeof kinds), memcpy(techs, code + TECH_TABLE, sizeof techs), memcpy(messages, code + MESSAGES, sizeof messages), have = 1;
+        SDL_free(code);
+    }
+    const uint32_t r = MM_MONSTER_AT;
+    *m = (MmMonster){.state = rt_r8(r + 4), .fresh = mm_front.number == MM_ARENA && mm_front.mode, .kind = rt_r8(r) % KINDS, .element = rt_r8(r + 2)};
+    const uint8_t *k = kinds + m->kind * 24;
+    m->sprite = (int)gfx_le16(k + 2), m->palette = (int)gfx_le16(k + 4), m->name = (int)gfx_le16(k + 6);
+    int back = m->state > MM_AWAY && m->state < MM_MONSTER_STATES;
+    if (back || m->state == MM_AWAY) m->message = (int)gfx_le16(messages + 2 * (m->state - MM_AWAY));
+    m->item = (int)rt_r16(r + 0x58), m->found = (int)rt_r16(r + 0x60), m->eras = rt_r8(r + 0x5f);
+    m->wins_now = (int)rt_r16(r + 8), m->wins = SDL_min((int)rt_r16(r + 6) + m->wins_now, 999);
+    m->hp = (int16_t)rt_r16(r + 0x10), m->hp_was = back ? (int16_t)rt_r16(r + 0x12) : -1;
+    for (int i = 0; i < MM_TRAITS; i++) m->trait[i] = (int16_t)rt_r16(r + at[i]), m->was[i] = back ? (int16_t)rt_r16(r + at[i] + 2) : -1;
+    for (uint32_t i = 0; i < 3; i++) {
+        uint32_t t = rt_r8(r + 0x5a + i);
+        if (t && t < TECHS) m->tech[i].name = (int)gfx_le16(techs + 8 * t + 2), m->tech[i].element = techs[8 * t + 4];
+    }
+}
+
 const MmData *mm_snapshot(CPU *cpu) {
     prepare();
     static MmData d;
@@ -184,6 +220,8 @@ const MmData *mm_snapshot(CPU *cpu) {
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
     for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
     if (d.number == MM_SHOP) read_shop(&d);
+    if (d.number == MM_ARENA_SHOP) read_arena_shop(&d);
+    if (d.number == MM_ARENA || d.number == MM_ARENA_SHOP) read_monster(&d.monster);
     read_config(&d);
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);

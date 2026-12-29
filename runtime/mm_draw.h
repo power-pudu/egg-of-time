@@ -34,11 +34,12 @@ enum {
     MM_FACE = 0x100, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six, or MM_WEAK and the next: on its knees */, MM_WEAK = 6,
     MM_ICON = 0x200 /* + a cell of the game's menu icons */, MM_ELEMENT = 0x300 /* + fire, water, dark, light */,
     MM_HAND = 0x310, MM_BOSS = 0x311,
-    MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330,
+    MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330, MM_PAW,
     MM_ENTRY = 0x340 /* + the main menu's entry (its page number) */,
     MM_LOGO = 0x350 /* + a part of the title's: C, H, R, O, N, O, TRIGGER, the hands, the (R) */,
     MM_PENDULUM = 0x360, MM_COPYRIGHT, MM_LICENSED, MM_SQUARE_ENIX, MM_CREDIT,
     MM_START = 0x370 /* + the title's entry, as the game numbers them: New Game, Load Game, New Game +, Extras, Arena */,
+    MM_MONSTER = 0x380 /* + a monster of the Arena's kind; frame: of its step (mmd_monster) */,
 };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
@@ -78,6 +79,8 @@ void mmd_art_wave(int art, float x, float y, float k, float rise, float turn);
 void mmd_body(int c, float x, float y, float w, float h, int from_foot); /* a portrait cut about the face; from_foot: the whole figure */
 /* The Bestiary's picture of its entry k, 120 x 167: the last one asked for is kept. */
 enum { MM_BEASTS = 246 };
+/* The Arena's monster walking on the spot, its feet at y, up to three times its size within `most` units; its shadow. */
+void mmd_monster(const MmMonster *of, float cx, float y, float most);
 void mmd_beast(int k, float x, float y);
 int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */
 uint32_t mmd_design(int design, uint32_t *edge); /* a Window Design's panel and edge */

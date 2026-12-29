@@ -11,7 +11,7 @@
 /* The DS menu's page numbers (the byte at 0x0207321c). */
 enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_LOAD /* the title's files */, MM_DOORS,
        /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW,
-       MM_SHOP /* the game's number again */, MM_PAGES };
+       MM_SHOP /* the game's number again */, /* the Arena of the Ages: ours */ MM_ARENA, MM_ARENA_SHOP, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
@@ -27,7 +27,9 @@ typedef enum {
     MM_REQ_SAVE,     /* a: file */
     MM_REQ_LOAD,     /* a: file */
     MM_REQ_BUY,      /* a: item, b: how many */
-    MM_REQ_SELL      /* a: item, b: how many */
+    MM_REQ_SELL,     /* a: item, b: how many */
+    MM_REQ_TRAIN,    /* a: item, b: era */
+    MM_REQ_RELEASE
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 

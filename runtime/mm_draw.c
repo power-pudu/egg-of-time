@@ -420,6 +420,54 @@ static int beast_image(Image *m, int k) {
     return 1;
 }
 
+/* The Arena's monster (chara_trans/obj_cmu_mon_NN) in its second animation, its step to the front: a .NANR's, from 24 on:
+ * how many it has, 4 bytes on where they, their frames and the frames' cells are; 16 bytes each (its frames, 12 on the
+ * first), 8 a frame (its cell, 4 on how many 60ths it lasts). */
+enum { MONSTER_W = 72, MONSTER_H = 68, MONSTER_FOOT = 66, STEPS = 8 };
+static struct { int sprite, palette, n, total, cell[STEPS], lasts[STEPS], top, w; } monster = {.sprite = -1};
+static int monster_image(Image *m, int frame) {
+    char path[48], palette[40];
+    Image c;
+    int ox, oy;
+    SDL_snprintf(path, sizeof path, "Chara_Trans/obj_cmu_mon_%02d", monster.sprite), SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", monster.palette);
+    if (!cell_image_at(&c, path, palette, monster.cell[frame], 0, &ox, &oy)) return 0;
+    int ok = image(m, MONSTER_W, MONSTER_H);
+    for (int i = 0; ok && i < c.w * c.h; i++) {
+        int x = MONSTER_W / 2 + ox + i % c.w, y = MONSTER_FOOT + oy + i / c.w;
+        if (x >= 0 && x < MONSTER_W && y >= 0 && y < MONSTER_H) m->px[y * MONSTER_W + x] = c.px[i];
+    }
+    free(c.px);
+    return ok;
+}
+static void monster_read(int sprite, int palette) {
+    char path[48];
+    memset(&monster, 0, sizeof monster);
+    monster.sprite = sprite, monster.palette = palette;
+    SDL_snprintf(path, sizeof path, "Chara_Trans/obj_cmu_mon_%02d.NANR", sprite);
+    const GfxFile *f = gfx_find(path);
+    GfxBlob b = f ? gfx_open(f) : (GfxBlob){0};
+    if (b.data && b.size >= 40 && gfx_le16(b.data + 24) > 1) {
+        uint32_t of = 24 + gfx_le32(b.data + 28) + 16, frames, cells = 24 + gfx_le32(b.data + 36);
+        uint32_t n = of + 16 <= b.size ? gfx_le16(b.data + of) : 0;
+        frames = n ? 24 + gfx_le32(b.data + 32) + gfx_le32(b.data + of + 12) : 0;
+        for (uint32_t i = 0; i < n && i < STEPS && frames + 8 * i + 8 <= b.size; i++) {
+            uint32_t at = cells + gfx_le32(b.data + frames + 8 * i);
+            if (at + 2 > b.size) break;
+            monster.cell[i] = (int)gfx_le16(b.data + at), monster.lasts[i] = SDL_max((int)gfx_le16(b.data + frames + 8 * i + 4), 1);
+            monster.total += monster.lasts[i], monster.n++;
+        }
+    }
+    gfx_close(&b);
+    if (!monster.n) monster.n = monster.total = monster.lasts[0] = 1;
+    Image m = {0};
+    int x0 = MONSTER_W, x1 = 0;
+    monster.top = MONSTER_FOOT - 1;
+    if (monster_image(&m, 0))
+        for (int i = 0; i < MONSTER_W * MONSTER_H; i++) if (m.px[i]) monster.top = SDL_min(monster.top, i / MONSTER_W), x0 = SDL_min(x0, i % MONSTER_W), x1 = SDL_max(x1, i % MONSTER_W + 1);
+    monster.w = SDL_max(x1 - x0, 1);
+    free(m.px);
+}
+
 /* ---- our pictures ---- */
 
 /* W white, o grey, g darker, d dark; each gets a black line around. By MmStat, then the star. */
@@ -434,6 +482,8 @@ static const char *const small_art[] = {
     "....oo.WW|....oo.WW|..oooWWW.|.oooWWWW.|o.oW.WW.W|..oo.WW..|.oooWWWW.|.o..W..W.|oo.WW..WW",
     ".........|....W....|....W....|.WWWWWWW.|..WWWWW..|..WWWWW..|..WW.WW..|.........|.........",
 };
+/* The Arena's Trust: p pink. */
+static const char paw_art[] = "..pp.pp..|..pp.pp..|pp.....pp|pp.ppp.pp|...ppp...|..ppppp..|.ppppppp.|.ppppppp.|..pp.pp..";
 /* The Settings entry's cog, 28 x 28: finer than the other entries, or its teeth are lost. */
 static const char cog_art[] =
     "............WWoo............|...........WWWWoo...........|...........WWWWoo...........|.....oo....WWWWoo....oo.....|"
@@ -469,7 +519,7 @@ static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and
             char c = s[i / n * (n + 1) + i % n];
             if (c == '.') continue;
             uint32_t *p = &m->px[(i / n + line) * m->w + i % n + line];
-            if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : c == 'g' ? 0x5c646c : 0x181c22, 1);
+            if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : c == 'g' ? 0x5c646c : c == 'p' ? 0xffaabe : 0x181c22, 1);
             else for (int y = -line; y <= line; y++) for (int x = -line; x <= line; x++) p[y * m->w + x] = 0xff000000u;
         }
     return 1;
@@ -616,6 +666,8 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
     if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c], 9, 1);
+    if (art == MM_PAW) return small_image(m, paw_art, 9, 1);
+    if (art >= MM_MONSTER && art < MM_MONSTER + 64) return monster_image(m, frame);
     if (art == MM_STAR) return small_image(m, small_art[MM_STATS], 9, 1);
     if (art == MM_ENTRY + MM_SETTINGS) return *unit = 0.5f, small_image(m, cog_art, 28, 2);
     if (art >= MM_ENTRY && art < MM_ENTRY + 8) return small_image(m, entry_art[c], 14, 1);
@@ -1040,6 +1092,20 @@ void mmd_beast(int k, float x, float y) {
         kept = k;
     }
     draw(s, x, y, 0, 0, BEAST_W, BEAST_H, 1, 1, color_of(MM_WHITE, 1, alpha));
+}
+
+void mmd_monster(const MmMonster *of, float cx, float y, float most) {
+    if (monster.sprite != of->sprite || monster.palette != of->palette) monster_read(of->sprite, of->palette);
+    int k = SDL_clamp((int)(most / (float)(MONSTER_FOOT - monster.top)), 1, 3), i = 0;
+    int t = (int)((uint64_t)mmd.now * 60 / 1000 % (uint64_t)monster.total);
+    while (t >= monster.lasts[i]) t -= monster.lasts[i++];
+    float half = (float)(monster.w * k) / 2 + 1, a = mmd_alpha(0.45f);
+    for (int row = 0; row < 4 * k - 2; row++) { /* the shadow: an ellipse, a line at a time */
+        float up = ((float)row + 0.5f) / (float)(2 * k - 1) - 1, w = roundf(half * sqrtf(1 - up * up));
+        mmd_fill(cx - w, y - (float)(2 * k) + 1 + (float)row, 2 * w, 1, 0);
+    }
+    mmd_alpha(a);
+    mmd_art_scaled(MM_MONSTER + of->kind, i, cx - (float)(MONSTER_W / 2 * k), y - (float)(MONSTER_FOOT * k), (float)k);
 }
 
 /* ---- text ---- */

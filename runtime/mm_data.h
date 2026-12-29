@@ -24,6 +24,19 @@ typedef struct MmCardFile { /* of the game card */
     MmChar ch[MM_CHARACTERS]; /* level, HP and MP only */
     uint8_t names[8][16];
 } MmCardFile;
+/* The Arena of the Ages' monster. */
+#define MM_MONSTER_AT GAME_ADDR(0x020fd770u, 0x020fd790u)
+enum { MM_NO_MONSTER, MM_HOME, MM_AWAY, MM_CHANGED /* back, and what came of it: */, MM_BROUGHT = 11 /* an item */, MM_MONSTER_STATES = 14 };
+enum { MM_TRAINING = 0x4014 /* the items it is trained with */, MM_TRAININGS = 8, MM_ERAS = 5, MM_TRAITS = 8 };
+typedef struct MmMonster {
+    int state, fresh; /* fresh: just met; it can be neither trained nor released yet */
+    int kind, name, sprite, palette, element; /* name: a string of MMT_ARENA_MON; element: 4 none */
+    int message; /* a string of MMT_ARENA: what came of its training or its battle, 0 nothing */
+    int item, found, eras; /* found: what it brought; eras: a bit each it can go to */
+    int wins, wins_now;
+    int hp, hp_was, trait[MM_TRAITS], was[MM_TRAITS]; /* was: before that, -1 the same */
+    struct { int name, element; } tech[3]; /* name: of MMT_ARENA_TECH, 0 none */
+} MmMonster;
 typedef struct MmData {
     MmChar ch[MM_CHARACTERS];
     int place[9];     /* the character in each place (0 to 2 the party), -1 nobody */
@@ -36,6 +49,7 @@ typedef struct MmData {
     MmCardFile file[3]; /* as mm_game.c last read them */
     int last_file;
     uint16_t stock[MM_STOCK]; /* what the shop sells, a 0 after the last */
+    MmMonster monster;        /* in the Arena */
     int rate;                 /* its prices, in 256ths */
     int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu */
 } MmData;
@@ -52,7 +66,7 @@ int mm_texts_old(void); /* game thread: a Steam language was chosen since they w
 int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_BATTLE, MMT_FOE, MMT_FILES };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_BATTLE, MMT_FOE, MMT_ARENA, MMT_ARENA_MON, MMT_ARENA_TECH, MMT_FILES };
 enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */

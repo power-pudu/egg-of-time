@@ -8,6 +8,7 @@ enum { TAB = 0x100, GOODS = 0x1000 }; /* ui_touch: + which; an entry of the menu
 enum { TABS = 4 }; /* the Inventory's first */
 static const uint8_t tab_kind[TABS] = {MM_CONSUMABLE, MM_WEAPON, MM_HELM, MM_ARMOR};
 static int entry, tab, on, amount;
+static int entries(void) { return D->number == MM_ARENA_SHOP ? EQUIP : EQUIP + 1; } /* the Arena's has no Equip */
 static UiList list;
 static uint16_t goods[MM_BAG];
 
@@ -51,7 +52,7 @@ static void shop_key(uint32_t k) {
             if (most()) on = ON_AMOUNT, amount = 1, mm_sound(MM_SOUND_CURSOR);
             else ui_shake();
         }
-    } else if (has(k, KEY_UP | KEY_DOWN)) show((entry + (has(k, KEY_DOWN) ? 1 : 2)) % 3), mm_sound(MM_SOUND_CURSOR);
+    } else if (has(k, KEY_UP | KEY_DOWN)) show((entry + (has(k, KEY_DOWN) ? 1 : entries() - 1)) % entries()), mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_A | KEY_RIGHT)) {
         mm_sound(MM_SOUND_CURSOR);
         if (entry == EQUIP) ui_go(MM_EQUIPMENT);
@@ -129,7 +130,7 @@ static void shop_draw(void) {
     if (entry != EQUIP) ui_tabs(TAB, TABS, tab);
     mmd_page(1);
     float x = page_x(), y = TOP, mw = std ? 87 : 103, hand_x = x, hand_y = y + 8 + (float)entry * 32;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < entries(); i++) {
         float ey = y + (float)i * 32, ex = x + (i == entry ? 3 : 0);
         ui_touch(i, x - 10, ey - 2, mw + 14, 32);
         if (i == entry && on == ON_MENU) mmd_lit(ex, ey, mw, 28);
@@ -177,6 +178,7 @@ static void shop_draw(void) {
                 ui_bearers(item, px, y + 30, pw);
             }
         }
+        if (entries() == EQUIP && on != ON_AMOUNT && (!item || !tab)) ui_monster(px, y + (item ? 30 : 0), pw, 110, D->monster.item, 0);
         mmd_alpha(a);
     }
     if (on != ON_GOODS || list.n) mmd_cursor(hand_x - 13, hand_y);

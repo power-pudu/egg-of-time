@@ -1414,6 +1414,16 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   `0x02157664` (28 shops of 20 items), read from the ROM's file. A price is the item's, times the 256ths at
   `[[0x020708d4]] + 0x1cd` (0: as it is); selling gives half of the item's. At most 99 of an item, those worn counted.
   Equip opens the Equipment page, which goes back to the shop.
+- **The Arena of the Ages.** Its scenes are functions of their own that load overlay 13: the monster's page (main 0x0202f114)
+  and the shop (0x0202f154) are wrapped the same way (`arena_door`); the battles and the wireless rooms stay the game's.
+  The monster's record is at 0x020fd770: its kind, the element at +2, the state at +4 (0 none, 1 home, 2 away, then what
+  came of it), the HP at +0x10, eight values of 8 bytes from +0x18 (now; +2 what it was, once it is back), the item at
+  +0x58, three techs at +0x5a, the eras it can go to at +0x5f, an item it brought at +0x60. `0x0204ce5c` makes the first
+  monster and ends a training; it reads overlay 13's tables, so that overlay is loaded for this call alone, before the
+  menu waits, and a state saved in the menu has the field's overlay. `0x0204c750` starts a training, `0x0204c71c` releases,
+  `0x0204debc` forgets what changed as the page is left. The kinds', techs' and messages' tables are read from the ROM's
+  file; the monster is the second animation of `Chara_Trans/obj_cmu_mon_NN`. The shop is the shops' page without Equip,
+  with the eight training items, and the monster at the right.
 - **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
   ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
   out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
@@ -1426,7 +1436,7 @@ the save page, the shops and System Settings are the runtime's own. Name entry a
   wheel in the middle, their speeds from their teeth. A quarter of the ring and of the wheel is made and drawn four times.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
-- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
+- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_arena.c` the Arena, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
   Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam

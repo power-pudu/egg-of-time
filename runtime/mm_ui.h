@@ -16,7 +16,7 @@ typedef struct Page {
     uint32_t (*touch)(int id, float at); /* a tap on what it gave to ui_touch: its cursor goes there; the keys that then act */
     void (*drag)(int rows);              /* its list under a finger, down by so many rows */
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
@@ -73,6 +73,10 @@ void ui_bearers(int item, float x, float y, float w); /* that, and who can wear 
 void ui_tabs(int touch, int n, int on); /* the bar above's right end: L, the first n kinds of the Inventory, R; touch: + which */
 /* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
+
+/* The Arena's monster on its stage, `stage` tall, its name, HP and wins below (item: what it takes along, 0 nothing; hp: it
+ * will grow): how tall they are. */
+float ui_monster(float x, float y, float w, float stage, int item, int hp);
 
 /* Touch: what is drawn at a box, the last given on top. Acted on when let go there; UI_LIVE at once, and following the
  * finger (at: how far across it is, 0 to 1). A press that moves on a UI_LIST drags the page's list. */

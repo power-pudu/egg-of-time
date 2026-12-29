@@ -13,6 +13,8 @@
 #define TAKE_ITEM GAME_ADDR(0x0202c3bcu, 0x0202c3b8u)
 #define SPEND GAME_ADDR(0x0202c898u, 0x0202c894u)
 #define EARN GAME_ADDR(0x0202c874u, 0x0202c870u)
+#define TRAIN GAME_ADDR(0x0204c750u, 0x0204c780u)
+#define RELEASE GAME_ADDR(0x0204c71cu, 0x0204c74cu)
 #define SORT_ITEMS GAME_ADDR(0x0202c454u, 0x0202c450u)
 #define PREVIEW GAME_ADDR(0x0202b5e8u, 0x0202b5e4u)
 #define ADD_HP GAME_ADDR(0x0202b384u, 0x0202b380u)
@@ -53,9 +55,21 @@ static int equip(CPU *cpu, int c, int kind, int item) {
 static int trade(CPU *cpu, const MmData *d, int item, int n, int sell) {
     int there = sell && mmr_sellable(item);
     for (int i = 0; !sell && i < MM_STOCK && d->stock[i]; i++) there |= d->stock[i] == item;
-    if (d->number != MM_SHOP || !there || n < 1 || n > mmr_most(d, item, sell)) return 0;
+    if ((d->number != MM_SHOP && d->number != MM_ARENA_SHOP) || !there || n < 1 || n > mmr_most(d, item, sell)) return 0;
     rt_call_game(cpu, sell ? EARN : SPEND, STATE, (uint32_t)(n * mmr_cost(d, item, sell)), 0);
     call4(cpu, sell ? TAKE_ITEM : ADD_ITEM, STATE, (uint32_t)item, (uint32_t)n, 0);
+    return 1;
+}
+
+void mm_give_item(CPU *cpu, int item) { call4(cpu, ADD_ITEM, STATE, (uint32_t)item, 1, 0); }
+
+/* As overlay 13's training page does: the item goes with the monster, which is away from then on. */
+static int train(CPU *cpu, const MmData *d, int item, int era) {
+    if (d->number != MM_ARENA || d->monster.state == MM_AWAY || d->monster.fresh || item < MM_TRAINING || item >= MM_TRAINING + MM_TRAININGS ||
+        !count_of(item) || era < 0 || era >= MM_ERAS || !(d->monster.eras >> era & 1)) return 0;
+    rt_w16(MM_MONSTER_AT + 0x58, (uint16_t)item);
+    call4(cpu, TAKE_ITEM, STATE, (uint32_t)item, 1, 0);
+    rt_call_game(cpu, TRAIN, MM_MONSTER_AT, (uint32_t)era, 0);
     return 1;
 }
 
@@ -231,6 +245,11 @@ int mm_act(CPU *cpu, const MmReq *r) {
     case MM_REQ_SAVE: return r->a >= 0 && r->a < 3 && (d->can_save || d->number == MM_SAVE) ? save(cpu, r->a) : -43;
     case MM_REQ_LOAD: return d->number == MM_LOAD && r->a >= 0 && r->a < 3 ? load(cpu, r->a) : -28;
     case MM_REQ_BUY: case MM_REQ_SELL: return trade(cpu, d, r->a, r->b, r->kind == MM_REQ_SELL);
+    case MM_REQ_TRAIN: return train(cpu, d, r->a, r->b);
+    case MM_REQ_RELEASE:
+        if (d->number != MM_ARENA || d->monster.state == MM_AWAY || d->monster.fresh) return 0;
+        rt_call_game(cpu, RELEASE, MM_MONSTER_AT, 0, 0);
+        return 1;
     case MM_REQ_SWAP:
         if (d->place[r->a] < 0 || d->place[r->b] < 0 || d->fixed[r->a] || d->fixed[r->b]) return 0;
         rt_call_game(cpu, SET_PLACE, STATE, (uint32_t)r->a, (uint32_t)d->place[r->b]);
