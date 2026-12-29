@@ -46,14 +46,10 @@ enum { FULL = 0x200 /* 16ths of a line, each way */ };
 /* The game's texts, and in it the box's reader (code_hint.c) and the buffers. */
 #define TEXTS GAME_ADDR(0x02070908u, 0x02070928u)
 #define READER_FLAGS (TEXTS + 0x5a8) /* 1 busy, 2 a new page, 4 letter by letter, 0x400 waits at a page's end, 0x2000 done */
-#define READER (TEXTS + 0x510)
-enum { R_TEXT = 4, R_SIZE = 0x10, R_AT = 0x14, R_Y = 0x20, R_TOP = 0x24 }; /* its bytes, how many, the next; the line it is at and the first */
 #define BUFFER_USED (TEXTS + 0x64c)
 #define BUFFER_CHANGED(i) (TEXTS + 0x108 + 0x88 * (i))
 #define NEXT_PAGE GAME_ADDR(0x0203aef4u, 0x0203af1cu)
 #define NEXT_LETTERS GAME_ADDR(0x0203ae34u, 0x0203ae5cu)
-#define FONT_CODE GAME_ADDR(0x0203d4c8u, 0x0203d4f8u) /* a font's code of a character */
-#define FIRST_NAME rt_r32(GAME_ADDR(0x02038b5cu, 0x02038b7cu)) /* the reader's own: the code its others are told by */
 #define BUSY rt_r32(GAME_ADDR(0x020708d4u, 0x020708f4u))   /* +0x5e: a text is being shown */
 #define BUTTONS rt_r32(GAME_ADDR(0x020708d8u, 0x020708f8u)) /* +6: bit 7 hurries the text, bit 0 moves the box */
 #define TEXT_PUT GAME_ADDR(0x0203c0b8u, 0x0203c0e8u)
@@ -67,16 +63,19 @@ enum { MESSAGE_TEXT = 0x41 };
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 
 typedef struct Letter { uint16_t glyph; int16_t x, y, color; } Letter; /* x, y: in the DS box's pixels */
-enum { LETTERS = 256, LINE = 13 /* a line's height */, LINES_MAX = 4 };
+enum { LETTERS = 256, LINE = 13 /* a line's height */, LINES_ALL = 4 };
 typedef struct Text { int32_t modern, count; Letter letter[LETTERS]; } Text;
 static Text box, message; /* the game thread's */
-static int page_lines = 1; /* the box's page: how many lines it will have */
 static Text *reading; /* whose letters the game is drawing */
 
-typedef struct Shown { uint64_t frame; int lines, opening, middle, choice, design, count; Letter letter[LETTERS]; } Shown;
+typedef struct Shown { uint64_t frame; int opening, middle, choice, design, count; Letter letter[LETTERS]; } Shown;
 enum { BOX, MESSAGE, KINDS };
-static Shown shown[KINDS]; /* frame: when it was last to be seen, 0 never */
+static Shown shown[KINDS]; /* frame: when it was last set, 0: not to be seen */
 static SDL_SpinLock lock;
+/* Until the game takes it away or leaves the scene (a battle's overlay is 3). The game sets it each frame of its own, and
+ * those may come late (a graphics mod's pictures being read): it stays up meanwhile, for LATE frames at most. */
+enum { LATE = 60 };
+static int seen(int kind) { return shown[kind].frame && rt_frame_count - shown[kind].frame <= LATE && rt_overlay_resident(kind == BOX ? 0 : 3); }
 
 /* ---- game thread ---- */
 
@@ -88,7 +87,7 @@ int mm_dialog_letter(uint32_t glyph, int x, int y, int color) {
 
 int mm_dialog_top(void) {
     const Shown *b = &shown[BOX];
-    return box.modern && b->frame && rt_frame_count - b->frame < 2 ? b->middle - b->opening / 16 : SCREEN_H;
+    return box.modern && seen(BOX) ? b->middle - b->opening / 16 : SCREEN_H;
 }
 
 void mm_dialog_state(RtStateIO *s) {
@@ -105,10 +104,10 @@ void mm_dialog_state(RtStateIO *s) {
 static int modern_now(void) { return mm_modern() && !attract_running(); }
 
 /* The game's text t for the host thread, in the panel as set in s. */
-static void show(Shown *s, const Text *t, int lines, int opening, int middle, int choice) {
+static void show(Shown *s, const Text *t, int opening, int middle, int choice) {
     if (!mm_ready()) mm_refresh(); /* the font */
     SDL_LockSpinlock(&lock);
-    s->frame = rt_frame_count, s->lines = lines, s->opening = opening, s->middle = middle, s->choice = choice;
+    s->frame = rt_frame_count, s->opening = opening, s->middle = middle, s->choice = choice;
     s->design = rt_r8(DESIGN) & 7, s->count = t->count;
     memcpy(s->letter, t->letter, (size_t)t->count * sizeof *t->letter);
     SDL_UnlockSpinlock(&lock);
@@ -138,27 +137,6 @@ static void next_letters(CPU *cpu) {
     buffer_unchanged();
 }
 
-/* How many lines the page will have, for its text to stand in the box's middle from its first letter on: those it has,
- * and those still to come, read ahead up to the page's end. */
-static int count_lines(CPU *cpu) {
-    uint32_t flags = rt_r16(READER_FLAGS), top = rt_r16(READER + R_TOP), first = FIRST_NAME;
-    int lines = box.count ? (box.letter[box.count - 1].y - (int)top) / LINE + 1 : 1;
-    if (!(flags & 1) || flags & 0x402) return SDL_clamp(lines, 1, LINES_MAX); /* all there; or left as it is until the next */
-    rt_call_game(cpu, FONT_CODE, TEXTS + 0x8a4 + 4u * rt_r8(TEXTS + rt_r16(TEXTS + 0x64a) + 0x84c), '\n', 0);
-    uint32_t text = rt_r32(READER + R_TEXT), size = rt_r32(READER + R_SIZE), newline = R[0];
-    int line = (int)(rt_r16(READER + R_Y) - top) / LINE + 1, waiting = 0;
-    for (uint32_t i = rt_r32(READER + R_AT); i + 1 < size && lines < LINES_MAX;) { /* the last byte ends it */
-        uint32_t c = rt_r8(text + i++);
-        if (c >= 0xe0 && c < 0xf0) c = (c & 15) << 12 | (rt_r8(text + i) & 63) << 6 | (rt_r8(text + i + 1) & 63), i += 2;
-        else if (c >= 0x80 && c < 0xe0) c = (c & 31) << 6 | (rt_r8(text + i++) & 63);
-        if (c == first + 9 || c == first + 0x21 || c == first + 0x22) break; /* waits for a button, a new page, the end */
-        if (c == first + 0x1f || c == first + 0x20) waiting = c == first + 0x1f; /* a pause: its digits */
-        else if (c == newline) line++;
-        else if (!waiting && (c < first - 7 || c >= first) && c != first + 10) lines = SDL_max(lines, line); /* not a color, nor the indent */
-    }
-    return SDL_clamp(lines, 1, LINES_MAX);
-}
-
 static void update(CPU *cpu, uint32_t b) {
     int speed = (int16_t)rt_r16(b + SPEED);
     if (speed) {
@@ -175,7 +153,6 @@ static void update(CPU *cpu, uint32_t b) {
         next_letters(cpu);
         if (rt_r16(READER_FLAGS) & 0x2000) rt_w16(BUSY + 0x5e, 0);
     }
-    page_lines = count_lines(cpu);
     /* The room's registers, for the VBlank: the first line of the table it reads when nothing is to be seen. */
     uint32_t t = b + TABLES + TABLE_SIZE * (1 - rt_r32(b + TABLE)), c = CAMERA;
     int own = rt_r8(b + SCROLL_OWN) != 0;
@@ -201,8 +178,8 @@ void rt_ct_box_lines(CPU *cpu) {
     uint32_t b = R[0];
     if (box.modern && rt_r32(b + STATE)) {
         int choice = rt_r8(b + CHOOSING) == 2 && !(rt_r8(b + CHOICE) & 0x80) ? (int)rt_r8(b + CHOICE) : -1;
-        if (R[1]) show(&shown[BOX], &box, page_lines, SDL_clamp((int16_t)rt_r16(b + OPENING), 0, FULL), (int)rt_r32(b + MIDDLE), choice);
-        else shown[BOX].frame = 0;
+        if (R[1]) /* the game's frame is done; else it is late, and the box stays as it was */
+            show(&shown[BOX], &box, SDL_clamp((int16_t)rt_r16(b + OPENING), 0, FULL), (int)rt_r32(b + MIDDLE), choice);
         R[1] = 0;
     }
     rt_call_wrapped(cpu, "ov000", LINES);
@@ -241,7 +218,7 @@ void mm_message_unseen(CPU *cpu, const char *module, uint32_t addr) {
 
 RT_API void rt_ct_message_show(CPU *cpu);
 void rt_ct_message_show(CPU *cpu) {
-    if (message.modern && rt_r8(MESSAGE_UP)) show(&shown[MESSAGE], &message, 1, FULL, (int)rt_r8(R[0]) /* its first line */, -1);
+    if (message.modern && rt_r8(MESSAGE_UP)) show(&shown[MESSAGE], &message, FULL, (int)rt_r8(R[0]) /* its first line */, -1);
     else shown[MESSAGE].frame = 0;
     mm_message_unseen(cpu, "ov000", MESSAGE_SHOW);
 }
@@ -251,13 +228,12 @@ void rt_ct_message_window(CPU *cpu) { mm_message_unseen(cpu, "ov000", MESSAGE_WI
 
 /* ---- host thread ---- */
 
-static int seen(const Shown *s) { return s->frame && rt_frame_count - s->frame <= 2; }
-int mm_dialog_shown(void) { return (seen(&shown[BOX]) || seen(&shown[MESSAGE])) && mm_ready(); }
+int mm_dialog_shown(void) { return (seen(BOX) || seen(MESSAGE)) && mm_ready(); }
 
 static uint32_t code_of(const Letter *l) { return l->glyph < GFXFONT_EXTRA ? l->glyph : MMT_CHAR + (l->glyph >= 0xe000 ? l->glyph - 0xe000u : l->glyph); }
 
 /* A panel at the picture's top or bottom. The box's has room for the DS one's four lines of 240 pixels, and opens from
- * its middle line as that one does, its lines in the middle of its height; a message's for one, in the middle both ways. */
+ * its middle line as that one does, its text from the first of its lines on; a message's for one, in the middle both ways. */
 static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
     static Shown d;
     static int chosen = -1;
@@ -269,11 +245,12 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
     if (!mmd_begin(ren, area, d.design)) return;
     float k = SDL_max(1.5f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */
-    float w = COLUMNS * k + 32, h = (float)(kind == BOX ? LINES_MAX : 1) * LINE * k + 16, x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - 10 : 10;
+    int lines = kind == BOX ? LINES_ALL : 1;
+    float w = COLUMNS * k + 32, h = (float)lines * LINE * k + 16, x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - 10 : 10;
     float open = h * (float)d.opening / FULL;
     if (open >= 2) mmd_panel(x, y + (h - open) / 2, w, open);
     if (d.opening == FULL) {
-        float tx = x + 16, ty = y + h / 2 - ((float)(d.lines - 1) * LINE / 2 + mmd_text_middle()) * k;
+        float tx = x + 16, ty = y + h / 2 - ((float)(lines - 1) * LINE / 2 + mmd_text_middle()) * k;
         if (kind == MESSAGE && d.count) {
             const Letter *last = &d.letter[d.count - 1];
             left = d.letter[0].x;
@@ -295,5 +272,5 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind) {
 
 void mm_dialog_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     mm_data(); /* takes the texts just read, and with them the font */
-    for (int kind = 0; kind < KINDS; kind++) if (seen(&shown[kind])) draw(ren, area, kind);
+    for (int kind = 0; kind < KINDS; kind++) if (seen(kind)) draw(ren, area, kind);
 }
