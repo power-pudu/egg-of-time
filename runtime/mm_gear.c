@@ -335,7 +335,7 @@ static void bag_draw(void) {
             int c = D->place[i], on = using >= 0 && (u.all || i == using);
             if (c < 0) continue;
             float ty = y + 86 * (float)n++;
-            if (i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 35;
+            if (using >= 0 && i == (u.all ? 0 : using)) hand_x = px, hand_y = ty + 35;
             ui_touch(PLACE + i, px, ty, pw, 84);
             ui_target(c, px, ty, pw, 0, on, on && usable ? &u : NULL, 0);
         }
