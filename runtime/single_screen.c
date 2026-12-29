@@ -1820,17 +1820,18 @@ static void blit_bestiary_text(uint32_t *main, int dx, int dy, const uint32_t *b
 }
 
 /* Arena of the Ages, a monster's page (see the top). Top screen: title rows 0-23, name, wins and HP from x 100 in
- * rows 31-67 with the element at the right, the sprite left of them standing on row 96, a divider at row 102, the
- * stats rows 113-167. Bottom screen: buttons 144x40 at x 56, y 12 + 52 n (the cursor's frame their edge, the label
+ * rows 31-67 and, while it trains, "Gone for training." from row 73, with the element at the right, the sprite left of
+ * them standing on row 96, a divider at rows 102-103, five lines from row 113, 16 apart: the stats and the item it was sent
+ * with. Bottom screen: buttons 144x40 at x 56, y 12 + 52 n (the cursor's frame their edge, the label
  * in rows 17-23, 68 columns wide at most, centred), the help bar from row 168. Main screen: title, the info from
- * top row 27 at row 24 with the sprite's column (x 0-95) from 24 rows lower, the stats from the divider (top rows
- * 99-170) at row 72, the buttons 82x24 in one row at 144 (frame columns 6 and rows 6 each side kept, the label's
+ * top row 27 at row 24 with the sprite's column (x 0-95) from 14 rows lower, the divider at row 84, the five lines
+ * 11 apart under it, the buttons 82x24 in one row at 144 (frame columns 6 and rows 6 each side kept, the label's
  * middle between), the help bar. */
 #define ARENA_INFO_Y 27
 #define ARENA_SPRITE_W 96
-#define ARENA_SPRITE_DY 24
-#define ARENA_STATS_AT 72
-#define ARENA_STATS_Y 99
+#define ARENA_SPRITE_DY 14
+#define ARENA_STATS_AT 84
+#define ARENA_LINE_H 11
 #define ARENA_BUTTONS_Y 144
 #define ARENA_BUTTON_W 82
 #define ARENA_BUTTON_H 24
@@ -1839,9 +1840,11 @@ static void compose_arena(uint32_t *main, const uint32_t *top, const uint32_t *b
     cp(main, top, 24 * SCREEN_W * 4);
     cp(&main[24 * SCREEN_W], &top[ARENA_INFO_Y * SCREEN_W], (ARENA_STATS_AT - 24) * SCREEN_W * 4);
     blit(main, 0, 24, top, 0, ARENA_INFO_Y + ARENA_SPRITE_DY, ARENA_SPRITE_W, ARENA_STATS_AT - 24);
-    cp(&main[ARENA_STATS_AT * SCREEN_W], &top[ARENA_STATS_Y * SCREEN_W],
-           (ARENA_BUTTONS_Y - ARENA_STATS_AT) * SCREEN_W * 4);
-    cp(&main[ARENA_BUTTONS_Y * SCREEN_W], &top[168 * SCREEN_W], ARENA_BUTTON_H * SCREEN_W * 4); /* backdrop */
+    cp(&main[ARENA_STATS_AT * SCREEN_W], &top[102 * SCREEN_W], 2 * SCREEN_W * 4); /* the divider */
+    for (int n = 0, y = ARENA_STATS_AT + 2; n < 5; n++, y += ARENA_LINE_H) /* the last one down to the buttons */
+        cp(&main[y * SCREEN_W], &top[(111 + 16 * n) * SCREEN_W], (size_t)(n < 4 ? ARENA_LINE_H : ARENA_BUTTONS_Y - y) * SCREEN_W * 4);
+    for (int y = 0; y < ARENA_BUTTON_H; y++) /* the backdrop, from over the bottom screen's first button */
+        cp(&main[(ARENA_BUTTONS_Y + y) * SCREEN_W], &bottom[y % 8 * SCREEN_W], SCREEN_W * 4);
     cp(&main[168 * SCREEN_W], &bottom[168 * SCREEN_W], (SCREEN_H - 168) * SCREEN_W * 4);
     static const int sy[3] = {0, 13, 34}, h[3] = {6, 12, 6}; /* top frame, the label's rows, bottom frame */
     int mid = ARENA_BUTTON_W - 12, mid_x = 56 + (144 - mid) / 2;
