@@ -295,19 +295,20 @@ static void new_draw(void) {
     mmd_text(S(S_GAME_SETTINGS), tx, BAR_Y, 0, MM_WHITE);
     mmd_page(1);
     int styles = display_setting_count(SET_UI_STYLE);
+    float spare = mmd.touch ? mmd.ph - 288 : 0, sh = 28 + SDL_min(spare, 20), mid = (sh - 28) / 2; /* a taller screen, a taller row */
     float sx = x + SDL_min(w / 3, 160), sw = (x + w - sx + 4) / (float)styles; /* UI Style: one line, however many there are */
-    mmd_text(mm_words(ui_text("UI Style")), x + 1, y + 9, sx - x - 6, mml.dim);
+    mmd_text(mm_words(ui_text("UI Style")), x + 1, y + mid + 9, sx - x - 6, mml.dim);
     for (int v = 0; v < styles; v++) {
         int on = display_setting_get(SET_UI_STYLE) == v;
         float cx = sx + (float)v * sw;
-        ui_touch(STYLE << 4 | v, cx, y - 2, sw - 4, 32);
-        if (on && row == STYLE) mmd_lit(cx, y, sw - 4, 28);
-        else mmd_box(cx, y, sw - 4, 28, on ? mml.lit : mml.panel, mml.edge);
-        mmd_box(cx + pad, y + 10, 7, 7, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
-        mmd_text(mm_words(ui_text(display_setting_label(SET_UI_STYLE, v))), cx + pad + 12, y + 9, sw - pad - 18, on ? MM_WHITE : mml.dim);
+        ui_touch(STYLE << 4 | v, cx, y - 2, sw - 4, sh + 4);
+        if (on && row == STYLE) mmd_lit(cx, y, sw - 4, sh);
+        else mmd_box(cx, y, sw - 4, sh, on ? mml.lit : mml.panel, mml.edge);
+        mmd_box(cx + pad, y + mid + 10, 7, 7, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
+        mmd_text(mm_words(ui_text(display_setting_label(SET_UI_STYLE, v))), cx + pad + 12, y + mid + 9, sw - pad - 18, on ? MM_WHITE : mml.dim);
     }
     if (row == STYLE) hand_x = sx + (float)display_setting_get(SET_UI_STYLE) * sw, hand = y + 8;
-    y += 34;
+    y += sh + 6;
     for (int r = BATTLE; r <= MOVIES; r++) {
         int first = r == MOVIES ? S_MOVIES : S_BATTLE_MODE; /* its name, its two values, what they mean */
         float ch = mmd.touch && r == MOVIES ? 60 : 74;
