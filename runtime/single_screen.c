@@ -152,6 +152,8 @@
 #include "single_screen.h"
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
+#include "mm_game.h"
+#include "modern_menu.h"
 #include "movie.h"
 #include "system_menu.h"
 #include "ui_font.h"
@@ -415,13 +417,17 @@ int ss_classic_only(void) { return ss_main_alone() && (second_display_tv() || at
 int ss_classic_only(void) { return ss_main_alone() && (!vpad_enabled() || attract_running()); } /* EGG_VPAD=1: as on Android (tests) */
 #endif
 
-/* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone too): set each frame outside battle (overlay 3), so a Game Mode
- * chosen with both screens shown goes back to Classic once the layout shows the main screen alone again; the
- * battle it was started in keeps its interface. */
-static void hold_classic(void) {
+/* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone too), and with
+ * the modern menus, which do not list it on one screen, by what is played with: DS by touch (battle_ui.c's buttons),
+ * Classic by keys or gamepad (mm_battle.c's windows). Set each frame outside battle (overlay 3): a battle keeps the
+ * interface it was started in, and a Game Mode chosen with both screens shown goes back once the layout shows the main
+ * screen alone again. */
+static void hold_mode(void) {
     uint32_t cfg = rt_r32(CONFIG);
-    if (!ss_classic_only() || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
-    if (!(rt_r8(cfg + 2) & 0x80u)) rt_w8(cfg + 2, rt_r8(cfg + 2) | 0x80u);
+    int touch = !ss_classic_only();
+    if (!ss_main_alone() || (touch && !mm_modern()) || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
+    int classic = !touch || !vpad_touching();
+    if (rt_r8(cfg + 2) >> 7 != classic) mm_config_write(MM_CFG_MODE, classic);
 }
 
 /* The top screen shown alone on an Extras page with a picture (the Art Gallery's, the Dojo's: extras_full_shown):
@@ -457,7 +463,7 @@ uint32_t ss_movie_skip_keys(void) {
 
 uint32_t ss_game_keys(uint32_t keys) {
     static int seen = SCENE_OTHER;
-    hold_classic();
+    hold_mode();
     Scene sc = current();
     if (!ss_enabled()) sc.kind = SCENE_OTHER;
     static uint32_t movie_held; /* B that stopped a movie: the game's again once let go (not to play it anew) */
