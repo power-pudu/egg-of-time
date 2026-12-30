@@ -697,8 +697,10 @@ void mm_pages_toggle_finger(int down, float x, float y) {
     was = down;
 }
 int mm_pages_black(void) { return page == MM_LOGOS || page == MM_TITLE; }
-void mm_pages_above_finger(int down) {
-    static int was;
+void mm_pages_above_finger(int down, int fresh) {
+    static int was, held_over; /* a press begun before the menu opened (the tap that skipped the cutscene) is not its */
+    held_over = down && (fresh || held_over);
+    if (held_over) down = 0;
     if (was && !down && (page == MM_LOGOS || (page == MM_TITLE && title_waits()))) tapped = UI_KEYS | KEY_A;
     was = down;
 }
