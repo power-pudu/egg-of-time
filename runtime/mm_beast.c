@@ -54,7 +54,7 @@ static void beast_drag(int rows) {
 
 static int ends(uint32_t c) { return c == MMT_END || c == MMT_BREAK; }
 /* A copy that lasts: mm_text's are used again after eight. */
-static const uint32_t *kept(uint32_t *to, const uint32_t *t) {
+const uint32_t *ui_kept(uint32_t *to, const uint32_t *t) {
     int n = 0;
     while (n < MMT_CAP && t[n] != MMT_END) to[n] = t[n], n++;
     to[n] = MMT_END;
@@ -69,7 +69,7 @@ static int element_of(uint32_t c) {
 static int is_slash(uint32_t c) { return c == mm_letter('/') || c == GAME_ADDR(MMT_END, 0x79u); } /* the Japanese one */
 /* The letters from t to `end`: the elements as their icons, what follows a slash (a tech's effect) dimmed. Its width;
  * draws nothing when max_w is 0. */
-static float line(const uint32_t *t, const uint32_t *end, float x, float y, float max_w, uint32_t color) {
+float ui_marked(const uint32_t *t, const uint32_t *end, float x, float y, float max_w, uint32_t color) {
     uint32_t part[MMT_CAP + 1];
     float at = 0;
     while (t < end) {
@@ -93,9 +93,9 @@ static float locale(const uint32_t *t, int first, float x, float y, float w) {
     uint32_t minus = mm_letter('-'), space = mm_letter(' ');
     while (!ends(*end)) end++;
     for (const uint32_t *p = t; p + 1 < end && !dash; p++) if (*p == minus && p[1] == space && (p == t || p[-1] == space || t[0] == t[1])) dash = p;
-    if (!dash) return line(t, end, x, y, w, MM_WHITE);
-    float era = !first && t[0] == t[1] ? 0 : line(t, dash, x, y, w, mml.dim), pw = SDL_min(line(dash + 2, end, 0, 0, 0, 0), w - era - 4);
-    return line(dash + 2, end, x + w - pw, y, pw, MM_WHITE);
+    if (!dash) return ui_marked(t, end, x, y, w, MM_WHITE);
+    float era = !first && t[0] == t[1] ? 0 : ui_marked(t, dash, x, y, w, mml.dim), pw = SDL_min(ui_marked(dash + 2, end, 0, 0, 0, 0), w - era - 4);
+    return ui_marked(dash + 2, end, x + w - pw, y, pw, MM_WHITE);
 }
 
 typedef struct Row { const uint32_t *t, *end; int head, sub, dim; } Row;
@@ -106,7 +106,7 @@ static int tech_rows(Row *r, const uint32_t *text, float w) {
     static uint32_t title_kept[MMT_CAP + 1];
     const uint32_t minus = mm_letter('-'), space = mm_letter(' '), blank = GAME_ADDR(0x38u, 0x54u), blank2 = GAME_ADDR(0x70u, 0x25au);
     const uint32_t none = MMT_END, dot = GAME_ADDR(none, 0x68u), dot2 = GAME_ADDR(none, 0x27eu), wide = GAME_ADDR(none, 0x0du), counters = GAME_ADDR(none, 0xceu);
-    const uint32_t *title = kept(title_kept, Z(Z_TECHS)), *t = title;
+    const uint32_t *title = ui_kept(title_kept, Z(Z_TECHS)), *t = title;
     int n = 0, effect = 0;
     while (!ends(*t)) t++;
     r[n++] = (Row){title, t, 1, 0, 0};
@@ -120,7 +120,7 @@ static int tech_rows(Row *r, const uint32_t *text, float w) {
         while (s < e && (*s == minus || *s == space || *s == blank || *s == blank2 || *s == wide || *s == dot || *s == dot2)) s++;
         if (!rest) effect = 0;
         for (const uint32_t *p = s; p < e; p++) if (is_slash(*p)) cut = p, effect = 1;
-        if (rest || !cut || cut == s || line(s, e, 0, 0, 0, 0) <= w - 7) r[n++] = (Row){s, e, head, rest, rest && effect};
+        if (rest || !cut || cut == s || ui_marked(s, e, 0, 0, 0, 0) <= w - 7) r[n++] = (Row){s, e, head, rest, rest && effect};
         else r[n++] = (Row){s, cut, head, 0, 0}, r[n++] = (Row){cut, e, 0, 1, 1};
     }
     return n;
@@ -188,7 +188,7 @@ static void details(float bx, float y, float w, float foot, int std, int named) 
 
     /* its places: known before the panel's height is */
     static uint32_t where_kept[MMT_CAP + 1], techs_kept[MMT_CAP + 1];
-    const uint32_t *where = kept(where_kept, show ? mm_text(MMT_MON_SPOT, string_of(k)) : mm_words("???"));
+    const uint32_t *where = ui_kept(where_kept, show ? mm_text(MMT_MON_SPOT, string_of(k)) : mm_words("???"));
     int places = 1;
     for (const uint32_t *t = where; *t != MMT_END; t++) places += *t == MMT_BREAK;
     int tight = std || mmd.touch;
@@ -236,7 +236,7 @@ static void details(float bx, float y, float w, float foot, int std, int named) 
         mmd_text(Z(Z_TECHS), tx + 1 + pad, ty + 5, 0, mml.dim), mmd_text(mm_words("???"), tx + 8 + pad, ty + 18, 0, MM_WHITE);
     } else {
         Row rows[ROWS];
-        int n = tech_rows(rows, kept(techs_kept, mm_text(MMT_MON_TECH, string_of(k))), col), cut = 0;
+        int n = tech_rows(rows, ui_kept(techs_kept, mm_text(MMT_MON_TECH, string_of(k))), col), cut = 0;
         #define TALLEST(c) SDL_max(c, n - (c))
         for (int i = 1; i < n; i++) if (rows[i].head && (!cut || TALLEST(i) < TALLEST(cut))) cut = i;
         int room = SDL_max((int)((th - 8) / 13), 1);
@@ -245,7 +245,7 @@ static void details(float bx, float y, float w, float foot, int std, int named) 
         float step = SDL_min(13, (th - 7) / (float)TALLEST(cut));
         for (int i = 0; i < n; i++) {
             float rx = tx + 1 + pad + (i < cut ? 0 : col + 6), in = rows[i].head ? 0 : rows[i].sub ? 14 : 7;
-            line(rows[i].t, rows[i].end, rx + in, ty + 5 + (float)(i < cut ? i : i - cut) * step, col - in, rows[i].head || rows[i].dim ? mml.dim : MM_WHITE);
+            ui_marked(rows[i].t, rows[i].end, rx + in, ty + 5 + (float)(i < cut ? i : i - cut) * step, col - in, rows[i].head || rows[i].dim ? mml.dim : MM_WHITE);
         }
         #undef TALLEST
     }

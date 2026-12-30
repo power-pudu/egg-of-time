@@ -26,6 +26,8 @@ enum { HITS = 128 };
 static struct { int id; SDL_FRect r; } hit[HITS]; /* what the last picture has to touch */
 static int hits, tapped = -1;
 static float tapped_at;
+static struct { int down; float x, y; } finger; /* in the menu's pixels */
+static uint32_t held;
 
 void ui_touch(int id, float x, float y, float w, float h) {
     if (hits < HITS) hit[hits].id = id, hit[hits++].r = mmd_pixels(x, y, w, h);
@@ -66,6 +68,7 @@ void mm_pages_finger(int down, float x, float y, int fresh) {
         if (i >= 0) r = hit[i].r;
     }
     if (down) held_x = x, held_y = y; /* let go, there is no finger to ask where */
+    finger.down = down && !fresh, finger.x = held_x, finger.y = held_y;
     if (down && id >= 0 && id & UI_LIVE) tapped = id, tapped_at = r.w > 0 ? SDL_clamp((x - r.x) / r.w, 0, 1) : 0;
     else if (down && id == UI_BAR && bar) {
         float part = SDL_clamp((y - r.y) / r.h * 1.2f - 0.1f, 0, 1);
@@ -85,6 +88,8 @@ void mm_pages_finger(int down, float x, float y, int fresh) {
     if (!down && was && id >= 0 && !(id & UI_LIVE) && !moved && SDL_PointInRectFloat(&(SDL_FPoint){held_x, held_y}, &r)) tapped = id;
     was = down;
 }
+int ui_finger(float *x, float *y) { return *x = finger.x / mmd.scale - mmd.ox, *y = finger.y / mmd.scale - mmd.oy, finger.down; }
+uint32_t ui_held(void) { return held; }
 void mm_pages_back(void) { tapped = UI_KEYS | KEY_B; }
 void ui_list_drag(UiList *l, int fit, int rows) {
     pulled = l, pulled_fit = fit;
@@ -106,8 +111,9 @@ const uint32_t *ui_line(int p) {
 
 void ui_leave(void) { mm_sound(MM_SOUND_CURSOR), ui_go(-1); }
 void ui_ask(MmReq r) { waiting = mm_request(r); }
-void ui_old_page(int p) {
-    ui_ask((MmReq){MM_REQ_OLD_PAGE, p, 0, 0});
+void ui_old_page(int p) { ui_away((MmReq){MM_REQ_OLD_PAGE, p, 0, 0}); }
+void ui_away(MmReq r) {
+    ui_ask(r);
     if (!waiting) return;
     came_from = page;
     sysmenu_close(); /* or it would cover that page */
@@ -591,6 +597,8 @@ static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
     [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page, [MM_SHOP] = &shop_page, [MM_ARENA] = &arena_page, [MM_ARENA_SHOP] = &shop_page,
+    [MM_EXTRAS] = &extras_page, [MM_THEATER] = &theater_page, [MM_ART_GALLERY] = &art_page, [MM_MUSIC_BOX] = &music_page, [MM_DOJO] = &dojo_page, [MM_ITEMS] = &items_page,
+    [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page,
 };
 
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
@@ -627,8 +635,8 @@ void mm_pages_settings(void) {
     settings_page.open();
 }
 
-void mm_pages_frame(uint32_t pressed) {
-    D = mm_data();
+void mm_pages_frame(uint32_t pressed, uint32_t keys) {
+    D = mm_data(), held = keys;
     pressed = as_assigned(pressed);
     int tap = tapped;
     tapped = -1;
@@ -668,7 +676,8 @@ void mm_pages_frame(uint32_t pressed) {
 int mm_pages_above(uint32_t *key) {
     D = mm_data();
     if (!display_both_shown() || !pages[page]->above) return 0;
-    *key = pages[page]->above_key();
+    uint32_t of_page = pages[page]->above_key();
+    *key = SDL_crc32((uint32_t)page, &of_page, sizeof of_page);
     return 1;
 }
 static SDL_FPoint toggle; /* from here to the corner it is touched, wider than the button; 0 to 1 */
@@ -696,6 +705,7 @@ const uint32_t *mm_pages_name(void) {
     case MM_LOAD: return ui_entry_name(mm_data()->mode);
     case MM_SETTINGS: return mm_words(ui_text("System Settings"));
     case MM_SHOP: case MM_ARENA_SHOP: return mm_words(ui_text("Shop"));
+    case MM_EXTRAS: case MM_THEATER: case MM_ART_GALLERY: case MM_MUSIC_BOX: case MM_DOJO: case MM_ITEMS: case MM_ENDING_LOG: case MM_ATLAS: return mm_extras_name(page);
     case MM_ARENA: return mm_text(MMT_ARENA, 0x15);
     default: return title_text(page);
     }

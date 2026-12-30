@@ -167,7 +167,7 @@ The DS shows the game on two screens. Egg of Time shows it on one by default:
 - The boot logos, title screen, Game Settings and name entry are laid out on a single screen. Any button
   starts the game from the title screen.
 - New games use the game's own Classic battle mode, the one-screen layout of the original SNES game.
-- **Modern menus**: the game's menu, the Bestiary and System Settings in one new design for wide screens, with
+- **Modern menus**: the game's menu, the Bestiary, the Extras and System Settings in one new design for wide screens, with
   keyboard, controller, mouse and touch. It follows the game's Window Design colours. System Settings > General >
   UI Style brings the original menus back (DS); there, too, the clock can be stopped and the elements shown as kanji.
 - The two-screen layouts are still there (F2, or System Settings > Layout): stacked, side by side, or swapped (F3).

@@ -8,7 +8,7 @@
 #include "recomp.h"
 
 enum MmStat { MM_ATTACK, MM_DEFENSE, MM_MDEFENSE, MM_STRENGTH, MM_MAGIC, MM_STAMINA, MM_SPEED, MM_ACCURACY, MM_EVASION, MM_STATS };
-enum { MM_CHARACTERS = 7, MM_BAG = 347, MM_NOBODY = 0x80, MM_STOCK = 20, MM_MOST_GOLD = 9999999 };
+enum { MM_TRACKS = 69 /* the Music Box's */, MM_CHARACTERS = 7, MM_BAG = 347, MM_NOBODY = 0x80, MM_STOCK = 20, MM_MOST_GOLD = 9999999 };
 /* An item's id: its kind in the high nibble. A member's gear: by kind. */
 enum { MM_WEAPON, MM_ARMOR, MM_HELM, MM_ACCESSORY, MM_CONSUMABLE, MM_KEY_ITEM, MM_KINDS };
 #define MM_KIND(item) ((item) >> 12)
@@ -24,6 +24,8 @@ typedef struct MmCardFile { /* of the game card */
     MmChar ch[MM_CHARACTERS]; /* level, HP and MP only */
     uint8_t names[8][16];
 } MmCardFile;
+/* What has been found, a bit each, from this byte of MmData.found on. */
+enum { MM_FOUND_MOVIES = 0, MM_FOUND_ART = 2, MM_FOUND_MUSIC = 6, MM_FOUND_TECHS = 0xf, MM_FOUND_ITEMS = 0x1e, MM_FOUND_ENDINGS = 0x4a, MM_FOUND_ERAS = 0x4c, MM_FOUND_BYTES = 0x4d };
 /* The Arena of the Ages' monster. */
 #define MM_MONSTER_AT GAME_ADDR(0x020fd770u, 0x020fd790u)
 enum { MM_NO_MONSTER, MM_HOME, MM_AWAY, MM_CHANGED /* back, and what came of it: */, MM_BROUGHT = 11 /* an item */, MM_MONSTER_STATES = 14 };
@@ -46,6 +48,7 @@ typedef struct MmData {
     int gold, seconds, location, can_save, number, forced; /* number: the menu the game asked for; forced: a story's party change */
     int design, language, era, area; /* era: a string of the menu's texts, area: of the map's; -1 none */
     uint8_t techs[40], config[16], seen[38]; /* seen: a bit a monster, those met */
+    uint8_t found[MM_FOUND_BYTES], met; /* what the Extras show (MM_FOUND_*); met: the members, from the top bit */
     MmCardFile file[3]; /* as mm_game.c last read them */
     int last_file;
     uint16_t stock[MM_STOCK]; /* what the shop sells, a 0 after the last */
@@ -67,7 +70,8 @@ int mm_texts_old(void); /* game thread: a Steam language was chosen since they w
 int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */
-enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_BATTLE, MMT_FOE, MMT_ARENA, MMT_ARENA_MON, MMT_ARENA_TECH, MMT_FILES };
+enum MmFile { MMT_MENU, MMT_MAP, MMT_ITEM, MMT_ITEM_MES, MMT_ITEM_SUB, MMT_ITEM_MES2, MMT_TECH, MMT_TECH_MES, MMT_MON, MMT_MON_SPOT, MMT_MON_TECH, MMT_START, MMT_CHAPTER, MMT_ZUKAN, MMT_SYSTEM, MMT_BATTLE, MMT_FOE, MMT_ARENA, MMT_ARENA_MON, MMT_ARENA_TECH,
+               MMT_EXTRA, MMT_EXTRA_ENDING, MMT_EXTRA_ART, MMT_EXTRA_ITEM, MMT_EXTRA_FROM, MMT_BGM, MMT_FILES };
 enum { MMT_CAP = 256 }; /* the longest string of these files has 233 */
 /* A letter: a glyph of the big font, MMT_CHAR + a character it lacks, or a control code of the game's text
  * (MMT_BREAK a line break). 0 is a letter of the font: MMT_END ends a text. */
@@ -82,6 +86,7 @@ const uint32_t *mm_words(const char *utf8); /* the same for the port's own words
 uint32_t mm_letter(uint32_t c);             /* a character's */
 const uint32_t *mm_char_name(int c);
 const uint32_t *mm_file_name(int file, int c); /* as the file calls them */
+int mm_item_string(int item); /* its string in those files: all the items in one row */
 const uint32_t *mm_item_name(int item);
 const uint32_t *mm_item_line(int item);     /* the footer's */
 const uint32_t *mm_tech_name(int id);       /* a space after the star of the magic ones */

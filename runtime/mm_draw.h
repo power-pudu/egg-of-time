@@ -42,8 +42,11 @@ enum {
     MM_LOGO = 0x350 /* + a part of the title's: C, H, R, O, N, O, TRIGGER, the hands, the (R) */,
     MM_PENDULUM = 0x360, MM_COPYRIGHT, MM_LICENSED, MM_SQUARE_ENIX, MM_CREDIT,
     MM_START = 0x370 /* + the title's entry, as the game numbers them: New Game, Load Game, New Game +, Extras, Arena */,
+    MM_EXTRA = 0x378 /* + the Extras' that have none of the above: Art Gallery, Music Box, Ending Log, Treasure Atlas */,
+    MM_MARK = 0x3c0 /* + one of the Treasure Atlas' marks */,
     MM_MONSTER = 0x380 /* + a monster of the Arena's kind; frame: of its step (mmd_monster) */,
 };
+enum { MM_MARK_WAY, MM_MARK_TREASURE /* and three more, one after the other */, MM_MARK_PLACE = 5, MM_MARK_CHOSEN };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
 
@@ -88,6 +91,11 @@ enum { MM_BEASTS = 246 };
 /* The Arena's monster walking on the spot, its feet at y, up to three times its size within `most` units; its shadow. */
 void mmd_monster(const MmMonster *of, float cx, float y, float most);
 void mmd_beast(int k, float x, float y);
+/* One of the game's own pictures, too large for the texture the rest is in: its files (its tiles, the screen they make up,
+ * or none: `row` tiles a row, one after the other; its colours) and which part of it. The last one of each slot is kept. */
+typedef struct MmPicture { char tiles[56], screen[56], colors[56]; int x, y, w, h, row; } MmPicture;
+enum { MM_PICTURES = 2 };
+void mmd_picture(int slot, const MmPicture *p, float x, float y, float k);
 int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */
 uint32_t mmd_design(int design, uint32_t *edge, uint32_t *lit); /* a Window Design's panel, edge and chosen panel */
 SDL_FColor mmd_color(uint32_t rgb, float a); /* with the Color setting, not premultiplied */

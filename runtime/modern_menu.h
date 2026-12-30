@@ -11,12 +11,15 @@
 /* The DS menu's page numbers (the byte at 0x0207321c). */
 enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_LOAD /* the title's files */, MM_DOORS,
        /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW,
-       MM_SHOP /* the game's number again */, /* the Arena of the Ages: ours */ MM_ARENA, MM_ARENA_SHOP, MM_PAGES };
+       MM_SHOP /* the game's number again */, /* the Arena of the Ages: ours */ MM_ARENA, MM_ARENA_SHOP,
+       /* the title's Extras, with the Bestiary: ours */ MM_EXTRAS, MM_THEATER, MM_ART_GALLERY, MM_MUSIC_BOX, MM_DOJO, MM_ITEMS, MM_ENDING_LOG, MM_ATLAS, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
     MM_REQ_CLOSE,    /* back to the game; the title: a the front end's next state, b the entry; New Game: a begin, b bit 0 Wait, bit 1 no movies */
     MM_REQ_OLD_PAGE, /* a: the DS menu's page, until it is left */
+    MM_REQ_MOVIE,    /* a: the Theater's row */
+    MM_REQ_MUSIC,    /* a: the game's number for it, 0 none, -1 the Extras' own */
     /* mm_game.c's */
     MM_REQ_EQUIP,    /* a: character, b: kind, c: item */
     MM_REQ_ITEM,     /* a: item, b: place */
@@ -46,6 +49,7 @@ void mm_finger(int down, float x, float y); /* each frame, before mm_input: the 
 int mm_back(void); /* the phone's Back, as B; 0 when it is not for the menu */
 uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
+int mm_music(void);                /* the number of the music that plays, 0 none (in the Extras) */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
 enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0x55 };

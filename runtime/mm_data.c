@@ -35,7 +35,8 @@
 #define CODE_NONE GAME_ADDR(0x3eu, 0x63u) /* the item names' icon */
 
 static const char *const FILES[MMT_FILES] = {"menu", "map", "item", "item_mes", "item_sub", "item_mes2", "tech", "tec_mes",
-                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system", "battle", "monster", "wireless1", "wireless_mon", "wireless_tec"};
+                                             "ex_mon", "ex_monspot", "ex_montec", "start", "ev_title", "zukan", "system", "battle", "monster", "wireless1", "wireless_mon", "wireless_tec",
+                                             "extra", "ex_ending", "ex_illust", "ex_item", "ex_itemget", "bgm"};
 typedef struct Texts {
     uint8_t *file[MMT_FILES];
     uint32_t size[MMT_FILES];
@@ -223,6 +224,8 @@ const MmData *mm_snapshot(CPU *cpu) {
     d.number = mm_front.number, d.mode = mm_front.mode, d.level = mm_front.level, d.again = mm_front.again, d.forced = !rt_r8(FORCED);
     for (uint32_t i = 0; i < sizeof d.techs; i++) d.techs[i] = (uint8_t)rt_r8(STATE + 0x109f + i);
     for (uint32_t i = 0; i < sizeof d.seen; i++) d.seen[i] = (uint8_t)rt_r8(STATE + 0x24d3 + i);
+    for (uint32_t i = 0; i < sizeof d.found; i++) d.found[i] = (uint8_t)rt_r8(STATE + 0x2486 + i);
+    d.met = (uint8_t)rt_r8(STATE + 0x1171), d.rate = 256;
     if (d.number == MM_SHOP) read_shop(&d);
     if (d.number == MM_ARENA_SHOP) read_arena_shop(&d);
     if (d.number == MM_ARENA || d.number == MM_ARENA_SHOP) read_monster(&d.monster);
@@ -256,10 +259,10 @@ int mm_ready(void) { return SDL_GetAtomicInt(&ready); }
 const GfxFont *mm_font(void) { return &font; }
 
 /* The buffers mm_text and mm_words hand out in turn. */
+static unsigned next_buffer;
 static uint32_t *buffer(void) {
     static uint32_t ring[8][MMT_CAP + 1];
-    static int at;
-    return ring[at++ & 7];
+    return ring[next_buffer++ & 7];
 }
 
 static uint32_t letter_of(uint32_t c) {
@@ -302,6 +305,7 @@ static int codes_of(const uint8_t *s, uint32_t *t, int cap) {
         uint32_t k = 0;
         while (k < at && row[k] != MMT_END) k++;
         t[n++] = row[k] != MMT_END ? row[k] : letter_of('?');
+        next_buffer--; /* the row's again: a text with two names would come back round to its own */
     }
     return n;
 }
@@ -367,9 +371,9 @@ const uint32_t *mm_menu_text(int s) {
     return mm_text(MMT_MENU, s);
 }
 
-static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)MM_KIND(item)) + (item & 0xfff); }
-const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
-const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
+int mm_item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t)MM_KIND(item)) + (item & 0xfff); }
+const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, mm_item_string(item)); }
+const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, mm_item_string(item)); }
 
 static int starred(const uint32_t *name) {
     enum { CURE = 12 }; /* magic in every language: its first letter is the star */
@@ -391,7 +395,7 @@ const uint32_t *mm_tech_name(int id) {
     return t;
 }
 
-const uint32_t *mm_item_effect(int item) { return mm_text(MMT_ITEM_SUB, item_string(item)); }
+const uint32_t *mm_item_effect(int item) { return mm_text(MMT_ITEM_SUB, mm_item_string(item)); }
 
 const uint32_t *mm_letters(const uint32_t *t) {
     uint32_t *out = buffer(), space = letter_of(' ');

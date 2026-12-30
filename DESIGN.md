@@ -1452,8 +1452,16 @@ the save page, the shops, the age selector and System Settings are the runtime's
   `video.c` draws the map alone (204 x 140 pixels), and nothing for a question's answers and in Classic battles, where the page has the
   party and the enemies; `display.c` does not upload it. The page is drawn into a texture again only when its numbers or the map's pixels
   change, and sent to a second display only then. A touch is turned into one where the DS has that button (`mm_touch_point`), so
-  what it does, and its sound, is the game's; anywhere else is the map, to walk by touch. The DS mode's battle commands, the name entry and the
-  Extras keep the DS screen. A member touched opens Equipment on them (0x020708dc's +0x15).
+  what it does, and its sound, is the game's; anywhere else is the map, to walk by touch. The DS mode's battle commands and the name entry
+  keep the DS screen. A member touched opens Equipment on them (0x020708dc's +0x15).
+- **The Extras** (`mm_extras.c`). Main 0x0204baa8 (JP 0x0204bad8) is the whole of the Extras, loop and all, so its wrapper
+  (`rt_ct_extras_door`) stays in its place until the player leaves, and none of overlay 9 runs: its tables are read from the ROM's file, the
+  same addresses in both games. What is found is the game's own record (0x2486 of its state; movies, art, music, techs, items, endings, eras). The
+  game marks a track or a movie as found when it plays one, so that record is kept and put back around those. Movies are played by the game
+  (overlay 17's 0x0219a8d8 takes the Theater's row), music by its sound engine. The pictures are read from `menu/Extra`, two textures for each screen
+  (`mmd_picture`). A map's record has its size, how wide its picture's data is (in 16 tiles; it can be wider than the map), its treasures
+  and its ways out. With both screens shown the lists are on the touch screen and the pictures on the other; the Atlas has the room
+  below, to drag, and its map above.
 - **The age selector** (`mm_ages.c`), with the main screen shown alone, over the whole window. The scene runs as ever; `video.c` draws only two
   pictures of it, both of the bottom screen, and nothing of the top one: the bottom screen's swirl without its sprites and 3D layer, with the widescreen margins (`Engine.ages`), its ring (the two sprites
   at x 88). The maps are read from the game's files (`menu/bg/minimap_W-*`; which of its fifteen the story shows: `map_of`), and one turns into the
@@ -1492,7 +1500,7 @@ the save page, the shops, the age selector and System Settings are the runtime's
   wheel in the middle, their speeds from their teeth. A quarter of the ring and of the wheel is made and drawn four times.
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
-- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_arena.c` the Arena, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_save.c`
+- **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_arena.c` the Arena, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_extras.c` the Extras, `mm_save.c`
   Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam

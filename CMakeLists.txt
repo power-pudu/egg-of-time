@@ -178,6 +178,7 @@ set(RUNTIME_SOURCES
     runtime/mm_save.c
     runtime/mm_title.c
     runtime/mm_beast.c
+    runtime/mm_extras.c
     runtime/mm_settings.c
     runtime/mm_rules.c
     runtime/mm_pages.c

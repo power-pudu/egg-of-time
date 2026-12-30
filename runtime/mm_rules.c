@@ -133,12 +133,12 @@ MmTech mmr_tech(const MmData *d, int id) {
         }
         t.known = id <= 101 ? d->techs[7 + (id - 57) / 3] >> (7 - (id - 57) % 3) & 1 : d->techs[0x16 + id - 102] >> 7;
     }
-    for (int k = 0; k < t.n; k++) t.cost[k] = t8(0x02060ef4 + (uint32_t)(t8(r + 5 + (uint32_t)k) & 0x7f));
+    for (int k = 0; k < t.n; k++) t.part[k] = t8(r + 5 + (uint32_t)k) & 0x7f, t.cost[k] = t8(0x02060ef4 + (uint32_t)t.part[k]);
     for (int a = 0; a < t.n; a++) /* by character, their costs with them */
         for (int b = a + 1; b < t.n; b++)
             if (t.users[a] > t.users[b]) {
-                int u = t.users[a], c = t.cost[a];
-                t.users[a] = t.users[b], t.cost[a] = t.cost[b], t.users[b] = u, t.cost[b] = c;
+                int u = t.users[a], c = t.cost[a], p = t.part[a];
+                t.users[a] = t.users[b], t.cost[a] = t.cost[b], t.part[a] = t.part[b], t.users[b] = u, t.cost[b] = c, t.part[b] = p;
             }
     for (int k = 0; k < t.n; k++) { /* the Studs and the Champion's Badge */
         int a = d->ch[t.users[k]].gear[MM_ACCESSORY];

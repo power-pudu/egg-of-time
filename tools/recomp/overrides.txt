@@ -53,6 +53,7 @@ ov011 0213ff80 rt_ct_race_draw wrap
 main 0202edf8 rt_ct_menu_door wrap jp=0202ee04
 main 0202f114 rt_ct_arena_door wrap jp=0202f120
 main 0202f154 rt_ct_arena_shop_door wrap jp=0202f160
+main 0204baa8 rt_ct_extras_door wrap jp=0204bad8
 # The front end's scenes run in this one: the logos, title and New Game settings as modern pages instead
 # (runtime/modern_menu.c).
 main 0202514c rt_ct_scene_run wrap

@@ -32,12 +32,19 @@
 #define ARENA_SHOP GAME_ADDR(0x0202f154u, 0x0202f160u)
 #define OVERLAY_IN GAME_ADDR(0x0202ecc8u, 0x0202ecd4u)   /* loads overlay r1 in the place of another, kept at r0 */
 #define OVERLAY_BACK GAME_ADDR(0x0202ecf4u, 0x0202ed00u) /* that one again */
+#define EXTRAS GAME_ADDR(0x0204baa8u, 0x0204bad8u)
+#define THEATER_PLAY 0x0219a8d8u /* overlay 17's */
+#define MUSIC_NOW GAME_ADDR(0x02044578u, 0x020445a8u)
+#define SOUND_COMMAND GAME_ADDR(0x02044528u, 0x02044558u)
+#define STATE GAME_ADDR(0x02072088u, 0x020720a8u)
+#define FOUND (STATE + 0x2486) /* MmData.found, then the monsters met */
 #define MONSTER_COMES GAME_ADDR(0x0204ce5cu, 0x0204ce8cu) /* makes the first one (1), or ends its training */
 #define MONSTER_KNOWN GAME_ADDR(0x0204debcu, 0x0204deecu) /* at home, what changed forgotten */
 #define MONSTER_ERAS GAME_ADDR(0x0204def0u, 0x0204df20u)
 
 static SDL_AtomicInt is_open, sound_asked; /* is_open: how many were opened, 0 while none is; sound_asked: 1 + a sound */
 static int opened;
+static SDL_AtomicInt music; /* mm_music's */
 static SDL_AtomicInt holding; /* between two scenes, neither the DS's: HOLD_* */
 enum { HOLD_NO, HOLD_PAGE /* the last page's picture */, HOLD_BLACK };
 static uint32_t door; /* where the open one was gone into */
@@ -49,6 +56,7 @@ static uint32_t held; /* keys down since before the menu opened or closed: not p
 static uint32_t prev_keys;
 static int seen_open; /* 2 Settings alone, from 3 on a menu */
 
+int mm_music(void) { return SDL_GetAtomicInt(&music); }
 int mm_is_open(void) { return SDL_GetAtomicInt(&is_open); }
 uint32_t rt_menu_door(void) { return door; }
 void mm_reset(void) {
@@ -79,6 +87,85 @@ static void old_menu(CPU *cpu, const Entry *e, int number) {
     rt_ret_push(cpu, e->lr); /* it returns here, even in a thread loaded from a state, whose callers are not on the stack */
     rt_call_wrapped(cpu, "main", DOOR);
     rt_ret_pop(cpu);
+}
+
+#define MUSIC_NEW GAME_ADDR(0x02044494u, 0x020444c4u)
+#define MUSIC_PLAY GAME_ADDR(0x020445acu, 0x020445dcu)
+#define MUSIC_STOP GAME_ADDR(0x020445dcu, 0x0204460cu)
+
+/* ---- the Extras ---- */
+
+/* The game notes the music and the movies it plays as heard and seen: not those the Extras play by themselves. */
+enum { NOTED = 0x7d };
+static void keep_noted(uint8_t *noted) { for (uint32_t i = 0; i < NOTED; i++) noted[i] = (uint8_t)rt_r8(FOUND + i); }
+static void put_noted(const uint8_t *noted) { for (uint32_t i = 0; i < NOTED; i++) rt_w8(FOUND + i, noted[i]); }
+
+/* As the DS menu does (main 0x0204bbbc). */
+static void play_movie(CPU *cpu, int row) {
+    uint8_t noted[NOTED];
+    keep_noted(noted);
+    uint32_t was = rt_call_game(cpu, MUSIC_NOW, 0, 0, 0);
+    rt_call_game(cpu, SOUND_COMMAND, 0x1400ff00u, 0, 0), rt_call_game(cpu, SOUND_COMMAND, 0xf0000000u, 0, 0);
+    R[13] -= 16;
+    rt_call_game(cpu, OVERLAY_IN, R[13] + 4, 8, 0), rt_call_game(cpu, OVERLAY_IN, R[13], 17, 0);
+    rt_call_game(cpu, THEATER_PLAY, (uint32_t)row, 0, 0);
+    rt_call_game(cpu, OVERLAY_BACK, R[13], 0, 0), rt_call_game(cpu, OVERLAY_BACK, R[13] + 4, 0, 0);
+    R[13] += 16;
+    rt_call_game(cpu, SOUND_COMMAND, (was << 16) + 0x1100ff00u, 0, 0);
+    put_noted(noted);
+}
+
+static void play_music(CPU *cpu, int number) {
+    enum { FIRST = 0x5d, SOME = 3 }; /* the Extras' own */
+    uint8_t noted[NOTED];
+    keep_noted(noted);
+    if (number <= 0) rt_call_game(cpu, MUSIC_STOP, 0, 0, 0);
+    if (number < 0) rt_call_game(cpu, MUSIC_NEW, 0, 0, 0), number = FIRST + SDL_rand(SOME);
+    if (number) rt_call_game(cpu, MUSIC_PLAY, (uint32_t)number, 0, 0);
+    put_noted(noted);
+}
+
+static int item_found(int item) { int i = mm_item_string(item); return rt_r8(FOUND + MM_FOUND_ITEMS + (uint32_t)i / 8) >> (i & 7) & 1; }
+static int found(int from, int i) { return rt_r8(FOUND + (uint32_t)(from + i / 8)) >> (i & 7) & 1; }
+static void find(int from, int i) { uint32_t at = FOUND + (uint32_t)(from + i / 8); rt_w8(at, (uint8_t)(rt_r8(at) | 1 << (i & 7))); }
+static int hundredths(int from, int n, int of) {
+    int k = 0;
+    for (int i = 0; i < n; i++) k += found(from, i);
+    return k * 100 / of;
+}
+
+/* What the game gives as one goes into its Extras (overlay 9's 0x021232e4): eras of the Treasure Atlas for certain monsters
+ * and items, illustrations for how much has been found, Ayla's fists, the techs of the Rocks. */
+static void give_extras(void) {
+    enum { BEASTS_AT = MM_FOUND_BYTES, ITEMS = 347, REAL_ITEMS = 259, FISTS = 0x44 };
+    #define MET(m) found(BEASTS_AT, m)
+    if (MET(154) && MET(188)) find(MM_FOUND_ERAS, 0);
+    if (MET(250) || found(MM_FOUND_ART, 6)) find(MM_FOUND_ERAS, 1), find(MM_FOUND_ART, 6);
+    if (MET(168) && MET(58) && MET(189) && item_found(0x42)) find(MM_FOUND_ERAS, 2);
+    if (item_found(0x55) && item_found(0x3016)) find(MM_FOUND_ERAS, 3);
+    if (MET(190) && item_found(0x3026)) find(MM_FOUND_ERAS, 4);
+    if (MET(239)) find(MM_FOUND_ERAS, 5);
+    if (MET(176)) find(MM_FOUND_ERAS, 6);
+    if (MET(296)) find(MM_FOUND_ERAS, 7);
+    if (found(MM_FOUND_ENDINGS, 0)) find(MM_FOUND_MOVIES, 1);
+    if (found(MM_FOUND_ENDINGS, 12)) find(MM_FOUND_MOVIES, 2);
+    int fists = (int)rt_r16(STATE + 0x8be + 5 * 0x60) - FISTS;
+    if (rt_r8(STATE + 0x1171) & 4 && fists >= 0 && fists < 5) for (int i = 0; i <= fists; i++) find(MM_FOUND_ITEMS, mm_item_string(FISTS + i));
+    int items = hundredths(MM_FOUND_ITEMS, ITEMS, REAL_ITEMS), beasts = 0;
+    if (items >= 30 && found(MM_FOUND_MOVIES, 7)) find(MM_FOUND_ART, 10);
+    if (items >= 60 && found(MM_FOUND_MOVIES, 8)) find(MM_FOUND_ART, 14);
+    for (int i = 0; i < 5; i++) if (item_found(0x301a + i)) find(MM_FOUND_TECHS, 0x6f + i);
+    for (int k = 0; k < MM_BEASTS; k++) beasts += mmd_beast_part(k, 2) >= 0 && MET(mmd_beast_part(k, 2));
+    beasts = beasts * 100 / MM_BEASTS;
+    if (beasts >= 30 && found(MM_FOUND_MOVIES, 4)) find(MM_FOUND_ART, 8);
+    if (beasts >= 60) find(MM_FOUND_ART, 12);
+    int techs = hundredths(MM_FOUND_TECHS, MM_TECHS_COUNT, MM_TECHS_COUNT), tracks = hundredths(MM_FOUND_MUSIC, MM_TRACKS, MM_TRACKS);
+    if (techs >= 30) find(MM_FOUND_ART, 9);
+    if (techs >= 60) find(MM_FOUND_ART, 13);
+    if (tracks >= 30) find(MM_FOUND_ART, 7);
+    if (tracks >= 60) find(MM_FOUND_ART, 11);
+    find(MM_FOUND_MOVIES, 0);
+    #undef MET
 }
 
 static MmReq take_request(void) {
@@ -129,6 +216,14 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
         switch (r.kind) {
         case MM_REQ_NONE: break;
         case MM_REQ_CLOSE: open = 0, done(1); break;
+        case MM_REQ_MUSIC: play_music(cpu, r.a), done(1); break;
+        case MM_REQ_MOVIE:
+            SDL_SetAtomicInt(&is_open, 0);
+            play_movie(cpu, r.a);
+            play_music(cpu, -1);
+            done(1);
+            show();
+            break;
         case MM_REQ_OLD_PAGE:
             SDL_SetAtomicInt(&is_open, 0);
             old_menu(cpu, entry, r.a);
@@ -145,10 +240,11 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
         }
         }
         if (open && result && !mm_modern() && !sysmenu_is_open()) open = 0;
+        if (number == MM_EXTRAS) SDL_SetAtomicInt(&music, (int)rt_call_game(cpu, MUSIC_NOW, 0, 0, 0));
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
-    if (number >= MM_LOAD && number < MM_SHOP) SDL_SetAtomicInt(&holding, HOLD_PAGE);
+    if ((number >= MM_LOAD && number < MM_SHOP) || number == MM_EXTRAS) SDL_SetAtomicInt(&holding, HOLD_PAGE);
     SDL_SetAtomicInt(&is_open, 0);
     put_back(cpu, entry);
     return r;
@@ -199,12 +295,26 @@ void rt_ct_arena_door(CPU *cpu) { arena_door(cpu, ARENA, MM_ARENA); }
 RT_API void rt_ct_arena_shop_door(CPU *cpu);
 void rt_ct_arena_shop_door(CPU *cpu) { arena_door(cpu, ARENA_SHOP, MM_ARENA_SHOP); }
 
+/* The title's Extras: the whole of them is one function, which loads overlay 9 or, for a movie, 8 and 17. */
+RT_API void rt_ct_extras_door(CPU *cpu);
+void rt_ct_extras_door(CPU *cpu) {
+    if (cpu->resume_pc || !mm_modern()) {
+        rt_call_wrapped(cpu, "main", EXTRAS);
+        return;
+    }
+    Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
+    mm_front = (struct MmFront){.number = MM_EXTRAS};
+    give_extras();
+    play_music(cpu, -1);
+    wait(cpu, &entry, EXTRAS, 0);
+    rt_call_game(cpu, MUSIC_STOP, 0, 0, 0), rt_call_game(cpu, SOUND_FRAME, 0, 0, 0);
+    put_back(cpu, &entry);
+    RT_RETURN(R[14]);
+}
+
 /* ---- the front end's scenes: the logos, the title and New Game's settings ---- */
 
 #define TITLE_LANGUAGE GAME_ADDR(0x02127768u, 0x02127640u) /* overlay 7's: the console's language to the game */
-#define MUSIC_NEW GAME_ADDR(0x02044494u, 0x020444c4u)
-#define MUSIC_PLAY GAME_ADDR(0x020445acu, 0x020445dcu)
-#define MUSIC_STOP GAME_ADDR(0x020445dcu, 0x0204460cu)
 #define FRONT GAME_ADDR(0x02073088u, 0x020730a8u)
 #define SAVED GAME_ADDR(0x02076088u, 0x020760a8u)
 #define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
@@ -321,7 +431,7 @@ uint32_t mm_input(uint32_t keys) {
     uint32_t again = keys & repeat_key;
     if (!again) repeat_key = 0;
     else if ((int32_t)(now - repeat_at) >= 0) pressed |= again, repeat_at = now + 70;
-    mm_pages_frame(pressed);
+    mm_pages_frame(pressed, keys);
     return 0;
 }
 

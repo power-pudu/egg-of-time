@@ -20,7 +20,8 @@ typedef struct Page {
     void (*above)(void);
     uint32_t (*above_key)(void);
 } Page;
-extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page;
+extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page,
+                  extras_page, theater_page, art_page, music_page, dojo_page, items_page, endings_page, atlas_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { FACE_W = 48, FACE_H = 43 };
@@ -54,6 +55,9 @@ void ui_go(int page);        /* to another one; -1 out of this one */
 void ui_close(int a, int b); /* out of them all: what the game does next (MM_REQ_CLOSE) */
 void ui_ask(MmReq r);        /* a request; the keys wait for its answer */
 void ui_old_page(int page);  /* the game's own page, then back to this one */
+void ui_away(MmReq r);       /* a request that closes the menu for a while: then back to this page */
+uint32_t ui_held(void);      /* the keys down */
+int ui_finger(float *x, float *y); /* one is down, and where in the page; let go, where it was */
 void ui_shake(void);         /* refused: its sound, and what is chosen shakes */
 float ui_shaken(void);       /* what to add to its x */
 void ui_flash(void);         /* done: what is chosen flashes */
@@ -85,6 +89,8 @@ void ui_reserve(int c, float x, float y, float w);
 void ui_item_icon(int item, int c, float cx, float cy); /* c: whose weapon, -1 its first bearer's */
 void ui_piece(int item, float x, float y, float w); /* its name, power and effects, 38 tall */
 void ui_bearers(int item, float x, float y, float w); /* that, and who can wear it: what it would do to its first stat */
+float ui_marked(const uint32_t *t, const uint32_t *end, float x, float y, float max_w, uint32_t color); /* letters up to `end`, the elements' marks as their icons, what follows a slash dimmed; the width. max_w 0: only that */
+const uint32_t *ui_kept(uint32_t *to, const uint32_t *t); /* a copy that lasts: mm_text's are used again after eight; to: MMT_CAP + 1 */
 void ui_tabs(int touch, int n, int on); /* the bar above's right end: L, the first n kinds of the Inventory, R; touch: + which */
 /* A member as an item or a tech would leave them (use NULL: as they are; pays: MP). */
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays);
@@ -103,6 +109,8 @@ void ui_list_drag(UiList *l, int fit, int rows);
 /* A box over everything, dimmed: n texts, a line of one below the other (-1: only the first line of the one), and Yes and
  * No, yes chosen or not (-1: without them). lead: the first line is the question, those after it dim (else the first is). */
 void ui_question(const uint32_t *const *text, int n, int yes, int lead);
+
+const uint32_t *mm_extras_name(int page); /* the Extras' (mm_extras.c) */
 
 /* Settings (mm_settings.c). */
 int mm_settings_asks(uint32_t pressed); /* a question is open: it has the keys */

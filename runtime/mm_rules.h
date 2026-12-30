@@ -22,7 +22,7 @@ int mmr_helps(const MmChar *m, const MmUse *u);        /* it would change someth
 
 enum { MM_TECHS_COUNT = 116 }; /* 1 to 56 single (8 a character), to 101 dual, to 116 triple */
 typedef struct MmTech {
-    int id, users[3], n, cost[3];
+    int id, users[3], n, cost[3], part[3]; /* part: the tech each does in it */
     int element; /* fire, water, dark, light; -1 */
     int kind;    /* else the MmStat whose icon it has */
     int known, heal, all;
