@@ -11,6 +11,7 @@ uint32_t mm_letter_code(const MmLetter *l); /* as mm_data.h has them */
 
 /* Game thread. */
 int mm_dialog_letter(uint32_t glyph, int x, int y, int color); /* 1: a letter of the box, kept here and not to be drawn */
+void mm_dialog_line(int line, uint32_t *out, int cap); /* the letters of one of the box's lines */
 int mm_dialog_top(void); /* the box's first line on the DS screen; SCREEN_H: there is none, or it is the DS one */
 void mm_message_unseen(CPU *cpu, const char *module, uint32_t addr); /* a wrapped function's call, told that no battle message is up if it is modern */
 void mm_dialog_state(RtStateIO *s);

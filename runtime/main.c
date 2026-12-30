@@ -30,6 +30,7 @@
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_battle.h"
+#include "mm_touch.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
 #include "movie.h"
@@ -852,6 +853,7 @@ int main(int argc, char **argv) {
                 touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
             }
         }
+        if (touching && display_touch_page()) touching = mm_touch_point(tx_, ty_, &tx_, &ty_);
         if (mm_ages_shown() && !mm_is_open() && !mm_covers()) {
             float px = 0, py = 0;
             int on = display_modern_finger(mx, my, down, &px, &py);

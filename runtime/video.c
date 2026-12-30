@@ -10,6 +10,7 @@
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_dialog.h"
+#include "mm_touch.h"
 #include "modern_menu.h"
 #include "rt.h"
 #include "single_screen.h"
@@ -250,6 +251,7 @@ typedef struct Engine {
 
 static Engine engines[2];
 static int ages_page; /* this frame is the modern age selector's (mm_ages.h) */
+static int touch_page, present_touch_page, shown_touch_page; /* and this one's bottom screen a modern one (mm_touch.h) */
 static SDL_AtomicInt track_bottom; /* video_set_track_bottom */
 static SDL_AtomicInt bottom_hidden; /* video_set_bottom_shown(0) */
 static VideoBottomTop bottom_top, present_bottom_top, shown_bottom_top; /* being drawn, finished, copied by the host */
@@ -2983,6 +2985,11 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
  * reading a frame late. */
 static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
     static int odd; /* the battle UI's frames, alternating */
+    if (touch_page) {
+        *y0 = SS_MAP_Y, *y1 = touch_page == MM_TOUCH_MAP ? SS_MAP_Y + SS_MAP_H - 1 : -1;
+        *x0 = SS_MAP_X, *x1 = SS_MAP_X + SS_MAP_W;
+        return;
+    }
     if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
     if (ss_battle_ui_wanted()) { /* the battle UI reads it: every other frame (its menu at 30 fps), the J7 at 40+ */
         if ((odd ^= 1)) *y0 = SCREEN_H, *y1 = -1;
@@ -3034,7 +3041,7 @@ static void engine_frame_start(Engine *e) {
         e->view_x = e->view_y = e->view_bgs = e->obj_dx = e->obj_dy = 0;
         SDL_memset(e->bg_dx, 0, sizeof e->bg_dx), SDL_memset(e->bg_dy, 0, sizeof e->bg_dy), SDL_memset(e->drift_dy, 0, sizeof e->drift_dy);
         e->box_top = SCREEN_H;
-        e->track_top = e->id == a_top && SDL_GetAtomicInt(&track_bottom);
+        e->track_top = e->id == a_top && (touch_page ? touch_page == MM_TOUCH_MAP : SDL_GetAtomicInt(&track_bottom));
         e->panel_ui = e->track_top && panel_has_ui(e);
         e->draw_y0 = -e->rows, e->draw_y1 = SCREEN_H - 1 + e->rows; /* the zoom out's rows above and below too */
         e->draw_x0 = -e->margin, e->draw_x1 = SCREEN_W + e->margin;
@@ -5368,7 +5375,7 @@ void video_render_line(int line) {
     if (line == 0) sampler_start();
     if (line == 0) hd_on = gfxmod_hd_scale() > 0;
     static int top_alone, top_rows; /* the modern Arena battle: only so many lines of the top screen */
-    if (line == 0) top_alone = mm_arena_battle_rows(&top_rows), ages_page = mm_ages_on();
+    if (line == 0) top_alone = mm_arena_battle_rows(&top_rows), ages_page = mm_ages_on(), touch_page = !ages_page && !SDL_GetAtomicInt(&bottom_hidden) ? mm_touch_page() : MM_TOUCH_NONE;
     if (line && top_alone) {
         if (line < top_rows) draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1 ? 0 : 1], line);
         return;
@@ -5397,6 +5404,7 @@ void video_set_track_bottom(int on) { SDL_SetAtomicInt(&track_bottom, on); }
 void video_set_bottom_shown(int on) { SDL_SetAtomicInt(&bottom_hidden, !on); }
 
 const VideoBottomTop *video_bottom_top(void) { return &shown_bottom_top; }
+int video_touch_page(void) { return shown_touch_page; }
 
 int video_box_top(void) { return SDL_min(engines[(io_get16(0x304) >> 15) & 1 ? 0 : 1].box_top, mm_dialog_top()); }
 
@@ -5581,6 +5589,9 @@ void video_end_frame(void) {
         memcpy(present_palette + 1024, ss_letter_palette(), 256 * sizeof *present_palette);
         hd_stamp++;
     }
+    uint16_t bright = reg16(eb, 0x6C), layers = (uint16_t)(reg32(eb, 0) >> 8 & 0x1F);
+    if (touch_page || present_touch_page) mm_touch_frame(touch_page, touch_page == MM_TOUCH_MAP && !layers ? 0 : bright >> 14 == 2 ? 16 - SDL_min(bright & 31, 16) : 16);
+    present_touch_page = touch_page;
     present_bottom_top_on = eb->track_top;
     if (eb->track_top) {
         for (int i = 0; i < 256; i++) bottom_top.palette[i] = pal16(eb->pal + (uint32_t)i * 2) & 0x7FFF;
@@ -5606,6 +5617,7 @@ int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_
     memcpy(main, present_main, (size_t)w * h * 4);
     *ui_on = present_ui_on;
     if (present_ui_on) memcpy(ui, present_ui, (size_t)w * present_ui_h * 4);
+    shown_touch_page = present_touch_page;
     if (present_bottom_top_on) shown_bottom_top = present_bottom_top;
     *party_on = present_party_on;
     if (present_party_on) memcpy(party, present_party, (size_t)w * h * 4);

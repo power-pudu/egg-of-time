@@ -1444,6 +1444,15 @@ the save page, the shops, the age selector and System Settings are the runtime's
   Equip opens the Equipment page, which goes back to the shop.
 - **The Arena of the Ages.** Its scenes are functions of their own that load overlay 13: the monster's page (main 0x0202f114)
   and the shop (0x0202f154) are wrapped the same way (`arena_door`); the wireless rooms stay the game's.
+- **The bottom screen in play** (`mm_touch.c`), wherever it is shown. On the field and the world map it is an object of overlay 16 (`cFieldMenu`,
+  `cWorldMenu`) that goes on as ever; its routine of each frame is wrapped (0x02198698, 0x0219c588) to read what it shows: its state (+0x2e78: 0 all,
+  1 the map alone, 2 and 3 its panels coming in and going out over +0x2e7a frames, 4 going out for a question, 5 its answers), what is held
+  (+0x3100) and whether Save is greyed. The routine that places its sprites (0x0219ae00) places only the map's three markers. Of that screen
+  `video.c` draws the map alone (204 x 140 pixels), and nothing for a question's answers and in Classic battles, where the page has the
+  party and the enemies; `display.c` does not upload it. The page is drawn into a texture again only when its numbers or the map's pixels
+  change, and sent to a second display only then. A touch is turned into one where the DS has that button (`mm_touch_point`), so
+  what it does, and its sound, is the game's; anywhere else is the map, to walk by touch. The DS mode's battle commands, the name entry and the
+  Extras keep the DS screen. A member touched opens Equipment on them (0x020708dc's +0x15).
 - **The age selector** (`mm_ages.c`), with the main screen shown alone, over the whole window. The scene runs as ever; `video.c` draws only two
   pictures of it, both of the bottom screen, and nothing of the top one: the bottom screen's swirl without its sprites and 3D layer, with the widescreen margins (`Engine.ages`), its ring (the two sprites
   at x 88). The maps are read from the game's files (`menu/bg/minimap_W-*`; which of its fifteen the story shows: `map_of`), and one turns into the

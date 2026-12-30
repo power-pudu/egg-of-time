@@ -87,6 +87,22 @@ int mm_dialog_letter(uint32_t glyph, int x, int y, int color) {
     return 1;
 }
 
+static int blank(uint32_t code) {
+    const GfxFont *f = mm_font();
+    const uint8_t *glyph = f->data ? gfx_font_glyph(f, (int)code) : NULL;
+    for (int i = 0; glyph && i < 16 * f->height; i++)
+        if (gfx_font_px(f, glyph, i % 16, i / 16)) return 0;
+    return glyph != NULL;
+}
+void mm_dialog_line(int line, uint32_t *out, int cap) {
+    enum { FIRST = 9 /* the first line's y */ };
+    int n = 0;
+    for (int i = 0; i < box.count && n < cap - 1; i++)
+        if ((box.letter[i].y - FIRST + LINE / 2) / LINE == line && (n || !blank(mm_letter_code(&box.letter[i])))) /* without the room for the hand */
+            out[n++] = mm_letter_code(&box.letter[i]);
+    out[n] = MMT_END;
+}
+
 int mm_dialog_top(void) {
     const Shown *b = &shown[BOX];
     return box.modern && seen(BOX) ? b->middle - b->opening / 16 : SCREEN_H;

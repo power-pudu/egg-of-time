@@ -61,6 +61,7 @@
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_dialog.h"
+#include "mm_touch.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
@@ -747,9 +748,15 @@ static SDL_FRect dest_rect(const View *v) {
 }
 
 /* The window clear of a phone's camera; in Portrait a screen's place alone. */
+static SDL_Rect screen_area(int screen);
 static SDL_Rect modern_area(int screen) {
+    int x, y;
+    return view_layout(&primary) == LAYOUT_PORTRAIT && screen_slot(&primary, screen, &x, &y) ? screen_area(screen) : output_area(primary.ren);
+}
+/* A screen's place in the main window, empty where it is not shown there. */
+static SDL_Rect screen_area(int screen) {
     int cw, ch, x, y;
-    if (view_layout(&primary) != LAYOUT_PORTRAIT || !screen_slot(&primary, screen, &x, &y)) return output_area(primary.ren);
+    if (!screen_slot(&primary, screen, &x, &y)) return (SDL_Rect){0, 0, 0, 0};
     content_size(&primary, &cw, &ch);
     SDL_FRect d = dest_rect(&primary);
     float k = d.w / (float)cw;
@@ -1364,6 +1371,8 @@ static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
     draw_tex(v, 6, (SDL_FRect){0, 0, (float)bui_w, (float)bui_h}, (SDL_FRect){(float)x * n, (float)y * n, (float)cw * n, (float)ch * n});
 }
 
+static int touch_on; /* this frame has the modern bottom screen (draw_touch) */
+
 /* Draws the view's shown screens into its internal target, then the target into its window (through the shader
  * if one is chosen: then the target is the native size). */
 static void draw_screens(View *v) {
@@ -1382,7 +1391,7 @@ static void draw_screens(View *v) {
     int screens[2], nshown = 0;
     for (int screen = 0; screen < 2; screen++) {
         int x, y;
-        if (!screen_slot(v, screen, &x, &y)) continue;
+        if (!screen_slot(v, screen, &x, &y) || (screen && touch_on)) continue;
         int tex = screen == 0 && main_shown(v) ? 2 : screen; /* the main screen alone */
         if (tex != 2 || !main_guard) {
             int w = screen_width(tex), h = screen_height(tex);
@@ -1449,7 +1458,7 @@ typedef void ModernDraw(SDL_Renderer *, const SDL_Rect *);
 static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, ModernDraw *draw) {
     SDL_Texture *out = SDL_GetRenderTarget(ren);
     int shader = view_shader(&primary), lcd = !shader && SETTING(SET_FILTER) == FILTER_LCD;
-    float unit = area->h > 0 ? mmd_unit((float)area->w, (float)area->h, draw != mm_dialog_draw && draw != mm_cover_draw && !attract_shown()) : 0;
+    float unit = area->h > 0 ? mmd_unit((float)area->w, (float)area->h, draw != mm_dialog_draw && draw != mm_cover_draw && draw != mm_touch_draw && !attract_shown()) : 0;
     modern_k = 1;
     if ((shader || lcd) && unit > 0) {
         int n = shader ? 2 : SDL_clamp((int)SDL_ceilf(unit - 0.01f), 1, RES_MAX);
@@ -1492,7 +1501,8 @@ static int menu_split(void) { return !attract_shown() && (view_layout(&primary) 
 /* System Settings alone may be on the other one instead, and its cover here. */
 static int menu_moved(void) { return SETTING(SET_MENU_SCREEN) && mm_covers() && !sysmenu_asking_load(); }
 static int menu_away(void) { return menu_split() && screen_elsewhere() && view_swapped(&primary) == menu_moved(); }
-static int cover_sent; /* the other window or display has the cover */
+enum { SENT_NONE, SENT_COVER, SENT_TOUCH };
+static int sent_is; /* what the other window or display has, but for a menu */
 
 /* What was drawn into a target, to the other window or display. */
 static void send_target(SDL_Renderer *ren, SDL_Texture *t) {
@@ -1522,30 +1532,55 @@ static SDL_Rect sent_area(void) {
     return (SDL_Rect){0, 0, AWAY_W * n, AWAY_H * n};
 }
 
+/* What the pictures kept below look like: the settings, and `of`. */
+static uint32_t looks_key(uint32_t of, SDL_Rect at) {
+    static const int looks[] = {SET_FILTER, SET_COLOR, SET_SHADER, SET_FONT_BIG, SET_MODS, SET_LANGUAGE, SET_UI_OPACITY};
+    uint32_t key[2 + SDL_arraysize(looks)] = {of, (uint32_t)(at.w << 16 ^ at.h)};
+    for (size_t i = 0; i < SDL_arraysize(looks); i++) key[2 + i] = (uint32_t)SETTING(looks[i]);
+    return SDL_crc32(1, key, sizeof key);
+}
+
+/* A picture kept in t and drawn again only when it changed, at its place in the window or (there) sent to the other one. */
+static void draw_kept(SDL_Renderer *ren, SDL_Texture **t, SDL_Rect at, int there, int changed, ModernDraw *draw) {
+    int made = changed || !*t || (*t)->w != at.w || (*t)->h != at.h || (there && (sent_is != there || reupload_second));
+    if (!sized_target(ren, t, at.w, at.h)) return;
+    if (made) {
+        SDL_SetRenderTarget(ren, *t);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        MmStage menus = mmd; /* the finger is still on the menu's */
+        float k = modern_k;
+        mmd_other(1); /* its scale is another: the menu's pictures are not to be made again for it */
+        draw_modern(ren, &(SDL_Rect){0, 0, at.w, at.h}, draw);
+        mmd_other(0);
+        mmd = menus, modern_k = k;
+        SDL_SetRenderTarget(ren, NULL);
+        if (there) send_target(ren, *t), sent_is = there, reupload_second = 0;
+    }
+    if (!there) SDL_RenderTexture(ren, *t, NULL, &(SDL_FRect){(float)at.x, (float)at.y, (float)at.w, (float)at.h});
+}
+
 static void draw_cover(SDL_Renderer *ren) {
     static uint32_t was;
     int there = screen_elsewhere() && !menu_away();
     SDL_Rect at = !there ? modern_area(menu_moved()) : secondary.win ? output_area(secondary.ren) : sent_area();
     if (at.w <= 0 || at.h <= 0) return;
-    static const int looks[] = {SET_FILTER, SET_COLOR, SET_SHADER, SET_FONT_BIG, SET_MODS, SET_LANGUAGE, SET_UI_OPACITY};
-    uint32_t key[2 + SDL_arraysize(looks)] = {mm_cover_key(), (uint32_t)(at.w << 16 ^ at.h)};
-    for (size_t i = 0; i < SDL_arraysize(looks); i++) key[2 + i] = (uint32_t)SETTING(looks[i]);
-    uint32_t is = SDL_crc32(1, key, sizeof key);
-    int made = !cover || cover->w != at.w || cover->h != at.h || is != was || (there && (!cover_sent || reupload_second));
-    if (!sized_target(ren, &cover, at.w, at.h)) return;
-    if (made) {
-        SDL_SetRenderTarget(ren, cover);
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-        MmStage menus = mmd; /* the finger is still on the menu's */
-        float k = modern_k;
-        draw_modern(ren, &(SDL_Rect){0, 0, at.w, at.h}, mm_cover_draw);
-        mmd = menus, modern_k = k;
-        SDL_SetRenderTarget(ren, NULL);
-        was = is;
-        if (there) send_target(ren, cover), cover_sent = 1, reupload_second = 0;
-    }
-    if (!there) SDL_RenderTexture(ren, cover, NULL, &(SDL_FRect){(float)at.x, (float)at.y, (float)at.w, (float)at.h});
+    uint32_t is = looks_key(mm_cover_key(), at);
+    draw_kept(ren, &cover, at, there ? SENT_COVER : SENT_NONE, is != was, mm_cover_draw);
+    was = is;
+}
+
+/* The bottom screen in play (mm_touch.c). */
+static int touch_away(void) { return screen_elsewhere() && !view_swapped(&primary); } /* not in SDL's window */
+static void draw_touch(SDL_Renderer *ren, int new_frame) {
+    static SDL_Texture *page;
+    static uint32_t was;
+    int there = touch_away(), changed = new_frame && mm_touch_changed(&video_bottom_top()->rgba[0][0]);
+    SDL_Rect at = there ? sent_area() : screen_area(1);
+    if (at.w <= 0 || at.h <= 0) return;
+    uint32_t is = looks_key(0, at);
+    draw_kept(ren, &page, at, there ? SENT_TOUCH : SENT_NONE, changed || is != was, mm_touch_draw);
+    was = is;
 }
 
 /* A menu, with its cover (covered) or over the game's other screen. */
@@ -1567,7 +1602,7 @@ static void draw_menu(SDL_Renderer *ren, ModernDraw *draw, int covered) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     draw_modern(ren, &all, draw);
-    send_target(ren, away), cover_sent = 0;
+    send_target(ren, away), sent_is = SENT_NONE;
 }
 
 void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit) {
@@ -1945,7 +1980,11 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     static int menu_was_there;
     if (menu_was_there && !menu_there) reupload = reupload_second = 1;
     menu_was_there = menu_there;
-    if (!menu_there) cover_sent = 0;
+    static int touch_was;
+    touch_on = !modern && !arena && !ages && !menu_there && display_touch_page();
+    if (touch_was && !touch_on) reupload = reupload_second = 1;
+    touch_was = touch_on;
+    if (!menu_there && !(touch_on && touch_away())) sent_is = SENT_NONE;
     static int arena_was; /* the other pictures are to be sent after it */
     if (ages) arena_was = 1;
     if (arena && (new_frame || reupload || !arena_was)) {
@@ -1955,7 +1994,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload = 0, arena_was = 1;
     } else if (!arena && !ages && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
         hd_frame = hd;
-        if (bottom_away && !menu_there) submit_second(screens[1]);
+        if (bottom_away && !menu_there && !touch_on) submit_second(screens[1]);
         int shown[3] = {0};
         View *at[3] = {&primary, &primary, &primary}; /* the window each screen is uploaded to */
         View *views[2] = {&primary, &secondary};
@@ -1963,7 +2002,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
             for (int screen = 0, x, y; screen < 2; screen++) {
                 if (!screen_slot(views[i], screen, &x, &y)) continue;
                 int tex = screen == 0 && main_shown(views[i]) ? 2 : screen;
-                shown[tex] = 1;
+                shown[tex] = !(screen && touch_on);
                 at[tex] = views[i];
             }
         }
@@ -1984,6 +2023,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     else if (!movie) {
         SDL_Rect area = modern_area(0);
         draw_screens(&primary);
+        if (touch_on) draw_touch(ren, new_frame);
         attract_wipe(ren, &area);
         if (asks) draw_menu(ren, mm_draw, 0);
     }
@@ -2007,6 +2047,9 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         if (menu_there && sent) {
             SDL_FRect at = dest_rect(&secondary);
             SDL_RenderTexture(secondary.ren, sent, NULL, menu_away() ? &at : NULL);
+        } else if (touch_on && touch_away() && sent) {
+            SDL_FRect at = dest_rect(&secondary);
+            SDL_RenderTexture(secondary.ren, sent, NULL, &at);
         } else if (!modern && !arena && !ages) draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
@@ -2071,6 +2114,7 @@ int display_setting_get(int id) {
 int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
+int display_touch_page(void) { return video_touch_page() && mm_ready() && !attract_shown(); }
 int display_both_shown(void) { return SDL_GetAtomicInt(&both_shown); }
 
 int display_second_display(void) { return second_display_on(); }

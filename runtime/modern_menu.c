@@ -25,6 +25,7 @@
 #define WAIT_VBLANK 0x02008fa4u /* OS_WaitVBlankIntr */
 #define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
 #define SOUND_FRAME GAME_ADDR(0x02043770u, 0x020437a0u) /* what the game's loops call each frame: it sends the sounds asked for */
+#define MENU_KEEPS GAME_ADDR(0x020708dcu, 0x020708fcu)
 #define MENU_NUMBER GAME_ADDR(0x0207321cu, 0x0207323cu) /* the menu the game asks for; 0xb: name entry, MM_SHOP, 0xd: ages */
 
 #define ARENA GAME_ADDR(0x0202f114u, 0x0202f120u) /* the monster's page */
@@ -163,6 +164,7 @@ void rt_ct_menu_door(CPU *cpu) {
     Entry entry = {{R[0], R[1], R[2], R[3]}, R[12], R[14]};
     mm_front = (struct MmFront){.number = number};
     if (number == MM_LOAD) mm_front.mode = (int)rt_r8(R[13] + 0x31); /* the front end keeps the title's entry there */
+    if (number == MM_EQUIPMENT) mm_front.mode = (int)rt_r8(rt_r32(MENU_KEEPS) + 0x15), rt_w8(rt_r32(MENU_KEEPS) + 0x15, 0); /* whose: the party member touched on the bottom screen */
     wait(cpu, &entry, DOOR, 0);
     RT_RETURN(R[14]); /* loaded from a state, the caller has to be gone into again */
 }
@@ -344,7 +346,6 @@ void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     const MmData *d = mm_data();
     const uint32_t *t = cover_name();
     uint32_t key;
-    mmd_other(1); /* its scale is another: the menu's pictures are not to be made again for it */
     if (t && mmd_begin(ren, area, d->design, 0)) {
         mmd_backdrop();
         mmd_clock((uint32_t)d->seconds, 0);
@@ -356,7 +357,6 @@ void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
         }
         mmd_end();
     }
-    mmd_other(0);
 }
 
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {

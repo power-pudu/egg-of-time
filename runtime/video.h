@@ -81,6 +81,7 @@ void video_set_track_bottom(int on);
  * it that the main screen and the minimap read (any thread). */
 void video_set_bottom_shown(int on);
 const VideoBottomTop *video_bottom_top(void);
+int video_touch_page(void); /* the copied frame has the modern bottom screen (mm_touch.h): of the DS one only the map is drawn. Host thread. */
 /* Latest finished frame (ABGR8888): top screen, bottom screen (256x192 each), and the main screen of single
  * screen mode (single_screen.c; the top screen when that is off), *main_h rows (192, more when zoomed out) of the
  * returned width (up to VIDEO_LINE_MAX). Copies under a lock. */

@@ -80,7 +80,17 @@ static int up; /* game thread */
 static int modern_now(void) { return mm_modern() && !attract_running(); }
 int mm_battle_modern(void) { return up && rt_overlay_resident(3) && rt_overlay_resident(14); }
 static SDL_AtomicInt wanted;
-void mm_battle_reset(void) { up = 0, shown.frame = 0, SDL_SetAtomicInt(&wanted, 0); }
+static int taken; /* shown is of this battle, though its windows may be gone */
+int mm_battle_page(int who[PLACES][5], int foe[FOES]) {
+    if (!who) taken = 0;
+    for (int i = 0; taken && i < PLACES; i++) {
+        const Member *m = &shown.m[i];
+        const int is[5] = {m->there ? m->c : -1, m->hp, m->hp_max, m->mp, m->mp_max};
+        memcpy(who[i], is, sizeof is), foe[i] = shown.foe[i];
+    }
+    return taken;
+}
+void mm_battle_reset(void) { up = taken = 0, shown.frame = 0, SDL_SetAtomicInt(&wanted, 0); }
 
 static Row tech_of(uint32_t r) {
     Row row = {.id = rt_r8(r), .off = rt_r8(r + 2) >> 7};
@@ -263,7 +273,7 @@ static void take(void) {
         } else if (w.list) read_list(&w, b, place, w.list);
     }
     SDL_LockSpinlock(&lock);
-    shown = w;
+    shown = w, taken = 1;
     SDL_UnlockSpinlock(&lock);
 }
 

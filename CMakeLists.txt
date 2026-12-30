@@ -173,6 +173,7 @@ set(RUNTIME_SOURCES
     runtime/mm_dialog.c
     runtime/mm_pad.c
     runtime/mm_ages.c
+    runtime/mm_touch.c
     runtime/mm_party.c
     runtime/mm_save.c
     runtime/mm_title.c

@@ -1049,6 +1049,7 @@ static const Text texts[] = {
     {"Cancel/Toggle Run", "Annuler/Allure", "キャンセル/走る", "Zurück/Laufen", "Annulla/Corri", "Cancelar/Correr", "취소/달리기", "取消/跑步", "取消/跑步"},
     {"Main Menu", "Menu principal", "メインメニュー", "Hauptmenü", "Menu principale", "Menú principal", "메인 메뉴", "主菜单", "主選單"},
     {"Current Era:", "Époque actuelle :", "現在の時代：", "Aktuelle Ära:", "Era attuale:", "Era actual:", "현재 시대:", "当前时代：", "目前時代："},
+    {"Enemies", "Ennemis", "敵", "Gegner", "Nemici", "Enemigos", "적", "敌人", "敵人"},
     {"Era Selection", "Choix de l'époque", "時代選択", "Wahl der Ära", "Scelta dell'era", "Selección de era", "시대 선택", "选择时代", "選擇時代"},
     {"Shop", "Boutique", "お店", "Laden", "Negozio", "Tienda", "상점", "商店", "商店"},
     {"Toggle", "Basculer", "切り替え", "Wechseln", "Cambia", "Cambiar", "전환", "切换", "切換"},

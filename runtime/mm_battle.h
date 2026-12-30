@@ -8,6 +8,7 @@
 
 /* Game thread. */
 int mm_battle_modern(void); /* the game is in a battle whose windows are drawn here */
+int mm_battle_page(int who[3][5], int foe[3]); /* for the bottom screen: who is in each place (-1 nobody), HP, most HP, MP, most MP; the enemies' names, -1 none. 0: not known yet. NULL: this battle is over */
 void mm_battle_reset(void); /* a state was loaded */
 void mm_battle_vblank(void); /* takes a tap further (mm_battle_finger) */
 uint32_t mm_battle_keys(uint32_t keys); /* with those the taps press */

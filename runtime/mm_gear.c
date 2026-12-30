@@ -65,7 +65,10 @@ static uint16_t pieces[MM_BAG];
 
 static void look(void) { bag = (UiList){.n = mmr_wearable(D, who, slot_kind[slot], pieces, MM_BAG)}; }
 static void equip_open(void) {
-    who = D->place[0] >= 0 ? D->place[0] : 0, slot = picking = 0;
+    int at = D->number == MM_EQUIPMENT ? D->mode : 0, n = 0;
+    who = 0, slot = picking = 0;
+    for (int i = 0; i < 3; i++)
+        if (D->place[i] >= 0 && n++ <= at) who = D->place[i];
     look();
 }
 static void equip_key(uint32_t k) {
