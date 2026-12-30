@@ -37,6 +37,7 @@
 #define LISTS_BUILD 0x02153eecu
 #define TEXTS GAME_ADDR(0x02070908u, 0x02070928u)
 #define LAYER_SHOW GAME_ADDR(0x0203d2d8u, 0x0203d308u)
+#define SOUND_EFFECT GAME_ADDR(0x020445f0u, 0x02044620u)
 #define TEXT_CLEAR GAME_ADDR(0x0203cdb4u, 0x0203cde4u)
 #define SPRITE_SHOW GAME_ADDR(0x02034380u, 0x0203438cu)
 #define SCENE_SPRITE_SHOW GAME_ADDR(0x0210ac20u, 0x0210ac40u)
@@ -157,7 +158,8 @@ static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
  * the game takes none while a monster acts. */
 enum { TOUCH_NONE, TOUCH_CARD, TOUCH_COMMAND, TOUCH_ROW, TOUCH_TARGET, TOUCH_BACK, TOUCH_RUN, TOUCH_AUTO };
 /* wanted (by the host thread): TOUCH_* | what << 8 */
-static uint32_t press;       /* the game thread's */
+static uint32_t press; /* the game thread's, as the next one */
+static int moved;      /* the hand went to another target: its sound is to be played */
 
 /* The key that takes the tap one step further, 0: it is done. */
 static uint32_t tap_key(int kind, int what, int *depth) {
@@ -190,7 +192,7 @@ static uint32_t tap_key(int kind, int what, int *depth) {
         for (uint32_t i = 0; i < FIGHTERS; i++) {
             if (rt_r8(b + 0x15bd + i) != ((uint32_t)what & 15)) continue;
             if (sure) return KEY_A;
-            rt_w8(b + 0x1513, (uint8_t)i);
+            rt_w8(b + 0x1513, (uint8_t)i), moved = 1;
             if (rt_r8(b + 0x1910) & NOBODY) rt_w8(b + 0x190f, (uint8_t)(what & 15));
         }
         return 0;
@@ -265,6 +267,13 @@ static void take(void) {
     SDL_UnlockSpinlock(&lock);
 }
 
+/* The game marks all the enemies' places as gone, the empty ones too, right before it says so. */
+static int escaped(void) {
+    for (uint32_t i = PLACES; i < FIGHTERS; i++)
+        if (!(rt_r8(BATTLE + 0x80 * i + 0x1d) & 0x80)) return 0;
+    return 1;
+}
+
 static uint32_t scene(CPU *cpu) { return rt_call_game(cpu, SCENE, 0, 0, 0); }
 
 /* The style was changed in the middle of a battle, or a state saved with the other one loaded. */
@@ -301,7 +310,7 @@ void rt_ct_battle_windows(CPU *cpu) {
     if (state == GOING && step != GONE && !(sign & 0xff00)) step = GONE;
     rt_w8(o + WINDOWS_STATE, (uint8_t)state), rt_w32(o + WINDOWS_STEP, step);
     int was = up;
-    up = state < COMING || (state == GOING && step != GONE);
+    up = (state < COMING || (state == GOING && step != GONE)) && !escaped();
     if (up && !was) mm_refresh();
     if (up) take();
     else shown.frame = 0;
@@ -332,6 +341,7 @@ static void in_one_column(CPU *cpu, uint32_t addr) {
 RT_API void rt_ct_battle_menu_frame(CPU *cpu);
 void rt_ct_battle_menu_frame(CPU *cpu) {
     in_one_column(cpu, MENU_FRAME);
+    if (moved) moved = 0, rt_call_game(cpu, SOUND_EFFECT, MM_SOUND_CURSOR, 0, 0);
     if (mm_battle_modern() && !rt_r8(BATTLE + 0x1509)) items_in_a_row(BATTLE); /* not while aiming: the item is known by its place */
 }
 RT_API void rt_ct_battle_menu_state(CPU *cpu);

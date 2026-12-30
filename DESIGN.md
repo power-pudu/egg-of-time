@@ -1471,7 +1471,7 @@ the save page, the shops, the age selector and System Settings are the runtime's
   Game Mode at Classic outside battles, so no bottom screen is drawn. Played by touch (`ss_battle_touch`) the same memory is drawn as buttons instead (`touch_draw`): the party's cards, the
   commands, a list the finger scrolls, the fighters who can be aimed at (`BATTLE + 0x15bd`, eleven places; the chosen one's place at `+0x1513`), Run (L and R held) and Auto. The host thread queues a tap
   (`mm_battle_finger`); at VBlank the game thread writes the menu's cursor and presses the key, again if nothing came of it, as the game takes none while a monster acts. The key
-  comes three frames after the cursor: the game copies the chosen tech or item once a frame, and aims by that copy. A tap on a target aims at it, on the one aimed at confirms. The first key or gamepad button brings the windows back. Its update (`0x0219a780`) and its
+  comes three frames after the cursor: the game copies the chosen tech or item once a frame, and aims by that copy. A tap on a target aims at it, on the one aimed at confirms. The first key or gamepad button brings the windows back. The windows go at the moment of an escape (`escaped`: all eight enemies' places marked gone). Its update (`0x0219a780`) and its
   show routine (`0x0219ad38`) are not run with modern windows: nothing is drawn into tiles, no sprite is placed. Overlay 3's menu, keys
   and choices go on as they were, and each game frame a copy of what is chosen, by whom and on whom is taken from the battle's memory
   for the display to draw. `0x0214433c`, which marks the usable techs, does all of them and not only the three in view; the
