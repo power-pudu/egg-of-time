@@ -291,6 +291,7 @@ int mm_result(int *value) {
     return got;
 }
 
+void mm_want_letters(void) { if (!mm_ready()) SDL_SetAtomicInt(&state_asked, 1); }
 void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
 
 static int has_input(void) { return mm_is_open() ? 2 + mm_is_open() : mm_covers() ? 2 : 0; }

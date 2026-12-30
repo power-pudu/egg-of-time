@@ -513,16 +513,21 @@ static const char *const start_art[] = {
     "WWWWWWWWWWWWWo|WgWgWgWgWgWgWo|WWWWWWWWWWWWWo|WgggggggggggWo|WgggWWggggggWo|WgggWWWWggggWo|WgggWWWWWWggWo|WgggWWWWggggWo|WgggWWggggggWo|WgggggggggggWo|WWWWWWWWWWWWWo|WgWgWgWgWgWgWo|WWWWWWWWWWWWWo|oooooooooooooo",
     "WWo........WWo|WWWo......WWWo|.WWWo....WWWo.|..WWWo..WWWo..|...WWWoWWWo...|....WWWWWo....|.....WWWo.....|....WWWWWo....|.oo.WWoWWWooo.|.oWWWo.oWWWoo.|..WWo...oWWo..|.WWWWo..WWWWo.|WWooWo..WooWWo|Wo...........o",
 };
-static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and a black line so wide around it */
-    if (!s || !image(m, n + 2 * line, n + 2 * line)) return 0;
+/* One of them, w wide, put at (x, y) with a black line so wide around it; step 2: every other pixel of it. */
+static void stamp(Image *m, const char *s, int w, int x0, int y0, int line, int step) {
+    int h = (int)(strlen(s) + 1) / (w + 1) / step, n = w / step;
     for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < n * n; i++) {
-            char c = s[i / n * (n + 1) + i % n];
+        for (int i = 0; i < n * h; i++) {
+            char c = s[i / n * step * (w + 1) + i % n * step];
             if (c == '.') continue;
-            uint32_t *p = &m->px[(i / n + line) * m->w + i % n + line];
+            uint32_t *p = &m->px[(i / n + y0) * m->w + i % n + x0];
             if (pass) *p = pack(c == 'W' ? 0xffffff : c == 'o' ? 0x9ca4ac : c == 'g' ? 0x5c646c : c == 'p' ? 0xffaabe : 0x181c22, 1);
             else for (int y = -line; y <= line; y++) for (int x = -line; x <= line; x++) p[y * m->w + x] = 0xff000000u;
         }
+}
+static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and the line */
+    if (!s || !image(m, n + 2 * line, n + 2 * line)) return 0;
+    stamp(m, s, n, line, line, line, 1);
     return 1;
 }
 
@@ -757,17 +762,10 @@ static Sprite *sprite(uint32_t key, int art, int frame) {
     return s;
 }
 
-/* Letter c: white with its black shadow, or (flat) without. */
-static Sprite *letter(uint32_t c, int flat, int big) {
-    uint32_t key = (uint32_t)KEY_LETTER | (flat ? KEY_FLAT : 0) | c;
-    int hd = gfxfont_menu_hd();
-    if (big && hd) key |= KEY_BIG;
-    Sprite *s = find(key);
-    if (s || full) return s;
+/* Letter c, k times as fine, in 16k x the font's height k: 3 its shadow. Returns how far on the next one is. */
+static int letter_pixels(uint32_t c, int k, uint8_t *px) {
     const GfxFont *font = mm_font();
-    int k = hd ? SDL_clamp((int)ceilf(made_scale * (big ? 2 : 1) - 0.05f), 1, 8) : 1, adv = 0, w = 16 * k, h = font->height * k;
-    uint8_t *px = calloc((size_t)(w * h), 1);
-    if (!px) return NULL;
+    int adv = 0, w = 16 * k, h = font->height * k;
     if (c >= MMT_CODE) {
     } else if (!gfxfont_menu_glyph(font, c < MMT_CHAR ? (int)c : -1, c < MMT_CHAR ? 0 : c - MMT_CHAR, k, px, &adv) && c >= MMT_CHAR && c < MMT_BREAK) {
         static uint32_t screen[256 * 192]; /* the System Settings' letters have it */
@@ -784,6 +782,21 @@ static Sprite *letter(uint32_t c, int flat, int big) {
                 #undef AT
             }
     }
+    return adv;
+}
+
+/* Letter c: white with its black shadow, or (flat) without. */
+static Sprite *letter(uint32_t c, int flat, int big) {
+    uint32_t key = (uint32_t)KEY_LETTER | (flat ? KEY_FLAT : 0) | c;
+    int hd = gfxfont_menu_hd();
+    if (big && hd) key |= KEY_BIG;
+    Sprite *s = find(key);
+    if (s || full) return s;
+    const GfxFont *font = mm_font();
+    int k = hd ? SDL_clamp((int)ceilf(made_scale * (big ? 2 : 1) - 0.05f), 1, 8) : 1, adv = 0, w = 16 * k, h = font->height * k;
+    uint8_t *px = calloc((size_t)(w * h), 1);
+    if (!px) return NULL;
+    adv = letter_pixels(c, k, px);
     int used_w = 0;
     for (int i = 0; i < w * h; i++) if (px[i] && !(flat && px[i] == 3)) used_w = SDL_max(used_w, i % w + 1);
     Image m = {0};
@@ -795,6 +808,55 @@ static Sprite *letter(uint32_t c, int flat, int big) {
     s = place(key, m.px ? &m : NULL, k == 1);
     if (s) s->unit = 1.0f / (float)k, s->adv = (int16_t)adv;
     free(m.px), free(px);
+    return s;
+}
+
+/* ---- the virtual gamepad's faces (mm_pad.c), as pictures of their own ---- */
+
+static SDL_Surface *surface_of(const Image *m) {
+    SDL_Surface *s = SDL_CreateSurface(m->w, m->h, SDL_PIXELFORMAT_ABGR8888);
+    for (int y = 0; s && y < m->h; y++) memcpy((uint8_t *)s->pixels + y * s->pitch, m->px + y * m->w, (size_t)m->w * 4);
+    return s;
+}
+
+SDL_Surface *mmd_word_image(const char *word, int k) {
+    int h = mm_font()->height * k, at = 0, x1 = 0, y0 = h, y1 = 0;
+    const uint32_t *t = mm_words(word);
+    Image m = {0};
+    uint8_t *px = malloc((size_t)(16 * k * h));
+    if (px && image(&m, 16 * k * (int)strlen(word), h))
+        for (; *t != MMT_END && at + 16 * k <= m.w; t++) {
+            memset(px, 0, (size_t)(16 * k * h));
+            int adv = letter_pixels(*t, k, px);
+            for (int i = 0; i < 16 * k * h; i++) {
+                int x = at + i % (16 * k), y = i / (16 * k);
+                if (!px[i]) continue;
+                m.px[y * m.w + x] = px[i] == 3 ? 0xff000000u : 0xffffffffu;
+                if (px[i] != 3) x1 = SDL_max(x1, x + 1), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y + 1);
+            }
+            at += adv * k;
+        }
+    SDL_Surface *all = x1 ? surface_of(&m) : NULL, *s = NULL;
+    if (all) { /* cut to its letters: they are what is centred */
+        SDL_Rect r = {0, y0, SDL_min(x1 + k, m.w), SDL_min(y1 + k, h) - y0};
+        if ((s = SDL_CreateSurface(r.w, r.h, SDL_PIXELFORMAT_ABGR8888)) != NULL) SDL_SetSurfaceBlendMode(all, SDL_BLENDMODE_NONE), SDL_BlitSurface(all, &r, s, NULL);
+        SDL_DestroySurface(all);
+    }
+    free(px), free(m.px);
+    return s;
+}
+
+SDL_Surface *mmd_pad_icon(int i) {
+    static const char down[] = "..WWW..|..WWW..|..WWW..|WWWWWWW|.WWWWW.|..WWW..|...W...", up[] = "...W...|..WWW..|.WWWWW.|WWWWWWW|..WWW..|..WWW..|..WWW..";
+    static const char fast[] = "WW....WW....|WWWo..WWWo..|WWWWo.WWWWo.|WWWWWoWWWWWo|WWWWWWWWWWWW|WWWWWoWWWWWo|WWWWo.WWWWo.|WWWo..WWWo..|WW....WW....";
+    enum { SAVE, LOAD, MENU, FAST };
+    Image m = {0};
+    if (!image(&m, i <= LOAD ? 25 : i == MENU ? 16 : 14, i == FAST ? 11 : 16)) return NULL;
+    if (i <= LOAD) stamp(&m, entry_art[MM_SAVE], 14, 1, 1, 1, 1), stamp(&m, i == SAVE ? down : up, 7, 17, 5, 1, 1);
+    else if (i == MENU) stamp(&m, cog_art, 28, 1, 1, 1, 2);
+    else stamp(&m, fast, 12, 1, 1, 1, 1);
+    SDL_Surface *s = surface_of(&m);
+    free(m.px);
     return s;
 }
 
@@ -857,7 +919,11 @@ static const uint32_t looks[8][6] = {
         {0x2b2b59, 0x080a23, 0x0f0a3e, 0x1d146d, 0x353ea0, 0x8c9cc6}, {0x383038, 0x0a020a, 0x312e2e, 0x514d4b, 0x696866, 0x9c948c},
         {0x26330b, 0x0a0a00, 0x13290d, 0x27461d, 0x356430, 0xcead7b}, {0x5f4417, 0x2b1205, 0x46320f, 0x694f1d, 0x87652a, 0xcead52},
         {0x2e2b44, 0x000212, 0x16151f, 0x2d2938, 0x4c436a, 0xb5b5b5}, {0x762e24, 0x360808, 0x4a120b, 0x7d2b22, 0xa8322e, 0xe39a58}};
-uint32_t mmd_design(int design, uint32_t *edge) { return *edge = looks[design][5], looks[design][2]; }
+uint32_t mmd_design(int design, uint32_t *edge, uint32_t *lit) { return *edge = looks[design][5], *lit = looks[design][4], looks[design][2]; }
+SDL_FColor mmd_color(uint32_t rgb, float a) {
+    SDL_FColor c = color_of(rgb, 1, 1);
+    return c.a = a, c;
+}
 static void set_look(int design) {
     const uint32_t *l = looks[design];
     mml = (MmLook){l[0], l[1], l[3], l[2], l[4], l[5], mix(l[5], 0.35f, 0xffffff), mix(l[5], 0.28f, l[1]), mix(l[5], 0.42f, l[1]), mix(l[5], 0.85f, l[1]),

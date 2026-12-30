@@ -66,6 +66,17 @@ int ss_pad_wanted(void) { return 1; }
 int ss_battle_ui_wanted(void) { return 0; }
 int sysmenu_is_open(void) { return 0; }
 int mm_is_open(void) { return 0; }
+static int modern; /* the modern menus' pad: its extra buttons have other sizes */
+int mm_modern(void) { return modern; }
+void mm_want_letters(void) {}
+int mm_ages_shown(void) { return 0; }
+int mm_arena_battle_shown(void) { return 0; }
+int ss_battle_touch(void) { return 0; }
+int attract_running(void) { return 0; }
+void mm_pad_begin(SDL_Renderer *ren, float scale, float opacity) { (void)ren, (void)scale, (void)opacity; }
+void mm_pad_shape(SDL_FRect r, int shape, int lit) { (void)r, (void)shape, (void)lit; }
+void mm_pad_face(int b, SDL_FRect r, int k) { (void)b, (void)r, (void)k; }
+void mm_pad_drop(void) {}
 int ui_text_width(const char *s) { return 6 * (int)SDL_strlen(s); }
 void ui_draw_text_flat(uint32_t *screen, const char *s, int x, int y, uint32_t color) { (void)screen, (void)s, (void)x, (void)y, (void)color; }
 
@@ -217,11 +228,14 @@ int main(void) {
     expect_portrait_integer();
     expect_aspect();
     expect_point();
-    expect_strip_inside();
-    expect_strip_no_overlap();
-    expect_biggest_pad_fits();
-    expect_battle_extras();
-    expect_strip_short();
+    for (modern = 0; modern < 2; modern++) {
+        expect_strip_inside();
+        expect_strip_no_overlap();
+        expect_biggest_pad_fits();
+        expect_battle_extras();
+        expect_strip_short();
+    }
+    modern = 0;
     expect_landscape_unchanged();
     expect_second_display_off();
     expect_second_touch_maps();

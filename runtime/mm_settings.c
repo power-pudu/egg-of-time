@@ -367,7 +367,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
     case K_DESIGN: {
         float w = mmd.std ? 26 : 45;
         for (int k = 7; k >= 0; k--) {
-            uint32_t edge, fill = mmd_design(k, &edge);
+            uint32_t edge, lit, fill = mmd_design(k, &edge, &lit);
             char s[2] = {(char)('1' + k), 0};
             r -= w;
             ui_touch(PART(ON_VALUE, k, i), r - gap / 2, y, w + gap, TALL_H);

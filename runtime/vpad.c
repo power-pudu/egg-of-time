@@ -7,6 +7,7 @@
  *   - bottom right: A, B, X and Y as the DS has them (A right, B bottom, X top, Y left), L and R above them;
  *   - bottom centre: SELECT and START; top centre: the extra buttons turned on in System Settings (Quick save, Quick
  *     load, System Settings, Fast forward), host actions rather than DS keys.
+ * With the modern menus the buttons are in their style (mm_pad.c), icons on the extra ones.
  * Sizes follow the display's content scale (Android: dp), a button about 9 mm across on any phone. Every finger is its
  * own (multi-touch): one steers while another presses. A finger keeps what it landed on until it lifts. A key or
  * gamepad press hides the pad until the screen is touched again.
@@ -20,6 +21,7 @@
 #include "second_display.h"
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
+#include "mm_pad.h"
 #include "modern_menu.h"
 #include "single_screen.h"
 #include "system_menu.h"
@@ -73,6 +75,10 @@ static int shown(void) {
 /* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
 static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }
 
+/* An extra button's size: with the modern menus an icon's, not a word's. */
+static float extra_w(float u) { return (mm_modern() ? 0.92f : 1.3f) * u; }
+static float extra_h(float u) { return (mm_modern() ? 0.65f : 0.55f) * u; }
+
 #define STRIP_NEED 4.8f /* units: the pad's height in Portrait's strip (L/R over A/B/X/Y) */
 
 void vpad_lay_out(float w, float h, float u, float strip_y) {
@@ -90,10 +96,10 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
         shapes[B_START] = (Shape){mid + 0.75f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
         int n = 0;
         for (int b = B_SAVE; b < B_COUNT; b++) n += extra_on(b);
-        float room = w - 2 * (2.1f * u + 0.15f * u), step = n ? SDL_min(1.45f * u, room / (float)n) : 0; /* between L and R */
+        float room = w - 2 * (2.1f * u + 0.15f * u), step = n ? SDL_min(extra_w(u) + 0.15f * u, room / (float)n) : 0; /* between L and R */
         for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
             int on = extra_on(b);
-            shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, SDL_min(0.55f * u, step - 0.15f * u), on}; /* never taller than wide (big buttons: little room) */
+            shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, top, step - 0.15f * u, SDL_min(extra_h(u), step - 0.15f * u), on}; /* never taller than wide (big buttons: little room) */
             k += on;
         }
         return;
@@ -109,9 +115,10 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
     shapes[B_START] = (Shape){w / 2 + 0.8f * u, h - 0.45f * u, 1.3f * u, 0.55f * u, 1};
     int n = 0;
     for (int b = B_SAVE; b < B_COUNT; b++) n += extra_on(b);
+    float step = n ? SDL_min(extra_w(u) + 0.15f * u, (w - 2 * (2.1f * u + 0.15f * u)) / (float)n) : 0; /* between L and R */
     for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
         int on = extra_on(b);
-        shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * 1.45f * u, 0.45f * u, 1.3f * u, 0.55f * u, on};
+        shapes[b] = (Shape){w / 2 + ((float)k - (float)(n - 1) / 2) * step, 0.175f * u + extra_h(u) / 2, step - 0.15f * u, SDL_min(extra_h(u), step - 0.15f * u), on};
         k += on;
     }
 }
@@ -121,7 +128,7 @@ void vpad_lay_out_battle(float w, float h, float u) {
     for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0;
     for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
         if (b == B_MENU || !extra_on(b)) continue;
-        shapes[b] = (Shape){w - 0.3f * u - 0.65f * u, 0.3f * u + 0.275f * u + (float)k * 0.7f * u, 1.3f * u, 0.55f * u, 1};
+        shapes[b] = (Shape){w - 0.3f * u - extra_w(u) / 2, 0.3f * u + extra_h(u) / 2 + (float)k * (extra_h(u) + (mm_modern() ? 0.08f : 0.15f) * u), extra_w(u), extra_h(u), 1};
         k++;
     }
 }
@@ -276,6 +283,25 @@ static void fill(SDL_Renderer *ren, const Shape *s, float grow, SDL_FColor c) {
     SDL_RenderGeometry(ren, NULL, v, n, idx, m);
 }
 
+/* In the modern menus' style. */
+static void draw_modern(SDL_Renderer *ren) {
+    float o = display_pad_opacity();
+    mm_want_letters();
+    mm_pad_begin(ren, SDL_min(out_w, out_h) / 288, o);
+    for (int b = 0; b < B_COUNT; b++) {
+        SDL_FRect r;
+        if (!vpad_shape(b, &r)) continue;
+        mm_pad_shape(r, b == B_L ? MM_PAD_LEFT : b == B_R ? MM_PAD_RIGHT : b < B_L ? MM_PAD_ROUND : MM_PAD_BOX, held(b));
+        mm_pad_face(b, r, SDL_max((int)((b < B_SELECT ? 0.047f : 0.0235f) * unit), 1)); /* the menus' letters by touch, twice the size on the large ones */
+    }
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) {
+        if (fingers[i].role != ROLE_STICK) continue;
+        float r = stick_radius(), dx = fingers[i].x - stick_x, dy = fingers[i].y - stick_y, d = SDL_max(SDL_sqrtf(dx * dx + dy * dy), r);
+        mm_pad_shape((SDL_FRect){stick_x - r, stick_y - r, 2 * r, 2 * r}, MM_PAD_ROUND, 0);
+        mm_pad_shape((SDL_FRect){stick_x + dx * r / d - unit / 2, stick_y + dy * r / d - unit / 2, unit, unit}, MM_PAD_ROUND, 1);
+    }
+}
+
 static SDL_Texture *label_tex; /* the labels, one a row (ui_font), white on clear */
 static SDL_Renderer *label_ren; /* the renderer it was made for (TV mode: the phone's) */
 static int label_w[B_COUNT];
@@ -307,6 +333,10 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     else vpad_lay_out(out_w, out_h, unit, strip_y);
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
+        return;
+    }
+    if (mm_modern()) {
+        draw_modern(ren);
         return;
     }
     if (label_tex && label_ren != ren) SDL_DestroyTexture(label_tex), label_tex = NULL;
@@ -350,7 +380,7 @@ void vpad_phone_frame(void) {
     if (!second_display_tv() || sw <= 0 || sh <= 0) {
         if (soft) {
             if (label_ren == soft) SDL_DestroyTexture(label_tex), label_tex = NULL, label_ren = NULL;
-            SDL_DestroyRenderer(soft), soft = NULL;
+            mm_pad_drop(), SDL_DestroyRenderer(soft), soft = NULL;
             SDL_DestroySurface(canvas), canvas = NULL;
             SDL_free(last), last = NULL;
         }
@@ -359,7 +389,7 @@ void vpad_phone_frame(void) {
     int w = sw / 2, h = sh / 2;
     if (canvas && (canvas->w != w || canvas->h != h)) {
         if (label_ren == soft) SDL_DestroyTexture(label_tex), label_tex = NULL, label_ren = NULL;
-        SDL_DestroyRenderer(soft), soft = NULL;
+        mm_pad_drop(), SDL_DestroyRenderer(soft), soft = NULL;
         SDL_DestroySurface(canvas), canvas = NULL;
         SDL_free(last), last = NULL;
     }
@@ -368,7 +398,7 @@ void vpad_phone_frame(void) {
         soft = canvas ? SDL_CreateSoftwareRenderer(canvas) : NULL;
         last = SDL_calloc((size_t)w * h, 4);
         if (!soft || !last) {
-            SDL_DestroyRenderer(soft), soft = NULL;
+            mm_pad_drop(), SDL_DestroyRenderer(soft), soft = NULL;
             SDL_DestroySurface(canvas), canvas = NULL;
             SDL_free(last), last = NULL;
             return;

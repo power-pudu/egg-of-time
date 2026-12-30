@@ -88,7 +88,12 @@ enum { MM_BEASTS = 246 };
 void mmd_monster(const MmMonster *of, float cx, float y, float most);
 void mmd_beast(int k, float x, float y);
 int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */
-uint32_t mmd_design(int design, uint32_t *edge); /* a Window Design's panel and edge */
+uint32_t mmd_design(int design, uint32_t *edge, uint32_t *lit); /* a Window Design's panel, edge and chosen panel */
+SDL_FColor mmd_color(uint32_t rgb, float a); /* with the Color setting, not premultiplied */
+/* White with a black shadow or line, in a surface of its own: a word in the menus' letters, k times as fine; the touch
+ * gamepad's icons (Quick save, Quick load, System Settings, Fast forward). NULL: none. */
+SDL_Surface *mmd_word_image(const char *word, int k);
+SDL_Surface *mmd_pad_icon(int i);
 void mmd_badge(const uint32_t *px, int size, int grey, float x, float y); /* an achievement's: ABGR8888, size square */
 void mmd_tint(uint32_t color, float dim); /* the pictures' colour after this (0xffffff, 1: their own) */
 
