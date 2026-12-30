@@ -412,12 +412,12 @@ int ss_enabled(void) { return EGG_SINGLE_SCREEN && !SDL_GetAtomicInt(&turned_off
 void ss_set_enabled(int on) { SDL_SetAtomicInt(&turned_off, !on); }
 int ss_main_alone(void) { return ss_enabled() && display_main_only(); }
 #ifdef __ANDROID__
-int ss_classic_only(void) { return ss_main_alone() && (second_display_tv() || attract_running()); } /* TV mode: no touch there, as on the PC */
+int ss_classic_only(void) { return attract_running() || (ss_main_alone() && second_display_tv()); } /* TV mode: no touch there, as on the PC */
 #else
-int ss_classic_only(void) { return ss_main_alone() && (!vpad_enabled() || attract_running()); } /* EGG_VPAD=1: as on Android (tests) */
+int ss_classic_only(void) { return attract_running() || (ss_main_alone() && !vpad_enabled()); } /* EGG_VPAD=1: as on Android (tests) */
 #endif
 
-/* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone too), and with
+/* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone and with both screens shown too), and with
  * the modern menus, which do not list it on one screen: mm_battle.c draws its windows, or its buttons by touch. Set each frame outside battle (overlay 3): a battle keeps the
  * interface it was started in, and a Game Mode chosen with both screens shown goes back once the layout shows the main
  * screen alone again. */
@@ -425,7 +425,7 @@ static void hold_mode(void) {
     uint32_t cfg = rt_r32(CONFIG);
     static int was_modern;
     int touch = !ss_classic_only(), modern = mm_modern();
-    if (!ss_main_alone() || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
+    if (!(ss_main_alone() || attract_running()) || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
     int classic = !touch || modern, back = was_modern && !classic; /* the DS menus chosen: its touch menu again */
     was_modern = modern;
     if (!classic && !back) return;

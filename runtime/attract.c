@@ -224,6 +224,7 @@ void rt_ct_scene_next(CPU *cpu) {
     for (next_wipe = 0; WIPES[next_wipe].at < now_at();) next_wipe++;
     opening = 0, SDL_SetAtomicInt(&frozen, 0), SDL_SetAtomicInt(&lit, 0);
     SDL_SetAtomicInt(&wipe, WIPES[next_wipe].how & OFF_IT ? -1 : 0);
+    if (!mm_ready()) mm_refresh(); /* the other screen's page, with the DS's menus on too */
     rt_log("attract: start");
 }
 

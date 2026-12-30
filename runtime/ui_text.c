@@ -1063,6 +1063,7 @@ static const Text texts[] = {
     {"Current Era:", "Époque actuelle :", "現在の時代：", "Aktuelle Ära:", "Era attuale:", "Era actual:", "현재 시대:", "当前时代：", "目前時代："},
     {"Enemies", "Ennemis", "敵", "Gegner", "Nemici", "Enemigos", "적", "敌人", "敵人"},
     {"Era Selection", "Choix de l'époque", "時代選択", "Wahl der Ära", "Scelta dell'era", "Selección de era", "시대 선택", "选择时代", "選擇時代"},
+    {"Playing demo mode", "Mode démo en cours", "デモを 再生中", "Demomodus läuft", "Modalità demo in corso", "Reproduciendo el modo demo", "데모 재생 중", "正在播放演示", "正在播放示範"},
     {"Shop", "Boutique", "お店", "Laden", "Negozio", "Tienda", "상점", "商店", "商店"},
     {"Toggle", "Basculer", "切り替え", "Wechseln", "Cambia", "Cambiar", "전환", "切换", "切換"},
     {"Warp", "Changer de lieu", "移動", "Ortswechsel", "Cambia luogo", "Cambiar de lugar", "이동", "移动", "移動"},

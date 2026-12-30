@@ -756,9 +756,14 @@ static SDL_FRect dest_rect(const View *v) {
 
 /* The window clear of a phone's camera; in Portrait a screen's place alone. */
 static SDL_Rect screen_area(int screen);
+/* A page for each screen in the main window: Portrait's menus, and the title demo in every layout with both. */
+static int both_here(void) {
+    int x, y;
+    return view_layout(&primary) == LAYOUT_PORTRAIT || (attract_running() && screen_slot(&primary, 0, &x, &y) && screen_slot(&primary, 1, &x, &y));
+}
 static SDL_Rect modern_area(int screen) {
     int x, y;
-    return view_layout(&primary) == LAYOUT_PORTRAIT && screen_slot(&primary, screen, &x, &y) ? screen_area(screen) : output_area(primary.ren);
+    return both_here() && screen_slot(&primary, screen, &x, &y) ? screen_area(screen) : output_area(primary.ren);
 }
 /* A screen's place in the main window, empty where it is not shown there. */
 static SDL_Rect screen_area(int screen) {
@@ -1379,6 +1384,7 @@ static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
 }
 
 static int touch_on; /* this frame has the modern bottom screen (draw_touch) */
+static int demo_on;  /* this frame is the title demo's, with a page in place of the bottom screen (draw_cover) */
 
 /* Draws the view's shown screens into its internal target, then the target into its window (through the shader
  * if one is chosen: then the target is the native size). */
@@ -1398,7 +1404,7 @@ static void draw_screens(View *v) {
     int screens[2], nshown = 0;
     for (int screen = 0; screen < 2; screen++) {
         int x, y;
-        if (!screen_slot(v, screen, &x, &y) || (screen && touch_on)) continue;
+        if (!screen_slot(v, screen, &x, &y) || (screen && (touch_on || demo_on))) continue;
         int tex = screen == 0 && main_shown(v) ? 2 : screen; /* the main screen alone */
         if (tex != 2 || !main_guard) {
             int w = screen_width(tex), h = screen_height(tex);
@@ -1504,9 +1510,9 @@ enum { AWAY_W = 480, AWAY_H = 360, /* a page's units */
 #endif
 };
 static SDL_Texture *cover, *away, *sent; /* sent: the second window's, of its own renderer */
-static int menu_split(void) { return !attract_shown() && (view_layout(&primary) == LAYOUT_PORTRAIT || screen_elsewhere()); }
-/* System Settings alone may be on the other one instead, and its cover here. */
-static int menu_moved(void) { return SETTING(SET_MENU_SCREEN) && mm_covers() && !sysmenu_asking_load(); }
+static int menu_split(void) { return both_here() || screen_elsewhere(); }
+/* System Settings alone may be on the other one instead, and its cover here; the title demo always is. */
+static int menu_moved(void) { return attract_running() || (SETTING(SET_MENU_SCREEN) && mm_covers() && !sysmenu_asking_load()); }
 static int menu_away(void) { return menu_split() && screen_elsewhere() && view_swapped(&primary) == menu_moved(); }
 enum { SENT_NONE, SENT_COVER, SENT_TOUCH };
 static int sent_is; /* what the other window or display has, but for a menu */
@@ -1783,7 +1789,7 @@ static int open_second(void) {
     if (!r.w || !on_a_display(&r)) default_second_place(&r);
     secondary.win = SDL_CreateWindow("Egg of Time - Second screen", r.w, r.h,
                                      SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
-    if (!secondary.win || !(secondary.ren = SDL_CreateRenderer(secondary.win, NULL)) || !create_textures(&secondary, 2)) {
+    if (!secondary.win || !(secondary.ren = SDL_CreateRenderer(secondary.win, NULL)) || !create_textures(&secondary, 3)) { /* the main one too: swapped, it is there */
         fprintf(stderr, "Second screen window: %s\n", SDL_GetError());
         close_second();
         return 0;
@@ -1963,11 +1969,12 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     video_set_fill_sides(SETTING(SET_FILL));
     video_set_frameskip(SETTING(SET_FRAMESKIP));
     video_set_steam_edges(SETTING(SET_STEAM));
-    video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary));
+    video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary) && !attract_running());
     int bottom_seen = 0, sx, sy;
     for (int i = 0; i < 2; i++) bottom_seen |= screen_slot(i ? &secondary : &primary, 1, &sx, &sy);
     bottom_seen |= second_display_follow();
-    video_set_bottom_shown(bottom_seen);
+    demo_on = bottom_seen && attract_running(); /* none of the bottom screen is drawn for it */
+    video_set_bottom_shown(bottom_seen && !demo_on);
     video_set_camera_smoothing(asked_guard != 0);
     video_set_ui_edges(ui_tall());
     main_w = width;
@@ -1983,14 +1990,14 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
     int ages = !modern && mm_ages_shown(); /* it has pictures of its own */
     int asks = !modern && mm_covers(); /* Quick load's question, over the game */
-    int menu_there = menu_split() && screen_elsewhere() && (modern || arena || ages || (asks && menu_away())); /* the second window or display has a menu or its cover */
+    int menu_there = menu_split() && screen_elsewhere() && (modern || arena || ages || (demo_on && !menu_away()) || (asks && menu_away())); /* the second window or display has a menu or its cover */
     static int menu_was_there;
     if (menu_was_there && !menu_there) reupload = reupload_second = 1;
     menu_was_there = menu_there;
     static int touch_was;
     touch_on = !modern && !arena && !ages && !menu_there && display_touch_page();
-    if (touch_was && !touch_on) reupload = reupload_second = 1;
-    touch_was = touch_on;
+    if (touch_was && !touch_on && !demo_on) reupload = reupload_second = 1;
+    touch_was = touch_on || demo_on;
     if (!menu_there && !(touch_on && touch_away())) sent_is = SENT_NONE;
     static int arena_was; /* the other pictures are to be sent after it */
     if (ages) arena_was = 1;
@@ -2009,7 +2016,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
             for (int screen = 0, x, y; screen < 2; screen++) {
                 if (!screen_slot(views[i], screen, &x, &y)) continue;
                 int tex = screen == 0 && main_shown(views[i]) ? 2 : screen;
-                shown[tex] = !(screen && touch_on);
+                shown[tex] = !(screen && (touch_on || demo_on));
                 at[tex] = views[i];
             }
         }
@@ -2031,7 +2038,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         SDL_Rect area = modern_area(0);
         draw_screens(&primary);
         if (touch_on) draw_touch(ren, new_frame);
-        attract_wipe(ren, &area);
+        if (demo_on) draw_cover(ren);
+        if (screen_slot(&primary, 0, &sx, &sy)) attract_wipe(ren, &area);
         if (asks) draw_menu(ren, mm_draw, 0);
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */

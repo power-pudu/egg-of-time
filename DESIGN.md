@@ -697,7 +697,9 @@ original bytes, and caches the result per region until the region is written.
   most every 15 ms and sent (`send_target`: `second_display_submit`, or a texture of the second window's renderer): the
   menus' textures belong to the main renderer. `display_modern_finger` finds the finger on whichever has the menu. A
   touch on another display gives the menus their touch look without bringing up the pad (`vpad_touched_away`). The
-  boot's attract scenes stay on the main screen; TV mode, Stacked and Side by side keep menus over the whole window.
+  title demo's scenes and staff credits stay on the main screen, and the bottom screen, not drawn meanwhile, has the
+  cover with "Playing demo mode", whatever the UI Style (`demo_on`; in Stacked and Side by side too, `both_here`); its
+  battles are in Classic, whose windows are on the main screen (`hold_mode`), and no layout shows the minimap. TV mode, Stacked and Side by side keep menus over the whole window.
   A page may have its own picture there instead (`Page.above`, drawn again only when its `above_key` changes): the Main
   Menu's has the party, the time and the gold, its touch screen the entries alone, two a row; the Bestiary's has all
   about the enemy, its touch screen the list, with a wide bar to drag. That screen has a scale of its own, so its

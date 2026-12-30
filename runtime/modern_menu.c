@@ -436,12 +436,13 @@ uint32_t mm_input(uint32_t keys) {
 }
 
 static const uint32_t *cover_name(void) {
+    if (mm_ready() && attract_running()) return mm_words(ui_text("Playing demo mode"));
     if (!mm_ready() || (held_black() && !mm_covers())) return NULL;
     if (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding)) return mm_pages_name();
     return mm_ages_shown() ? mm_words(ui_text("Era Selection")) : mm_text(MMT_ARENA, 0x15);
 }
 /* The open page's own for that screen; else its name. */
-static int cover_page(uint32_t *key) { return mm_ready() && (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding) == HOLD_PAGE) && mm_pages_above(key); }
+static int cover_page(uint32_t *key) { return mm_ready() && !attract_running() && (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding) == HOLD_PAGE) && mm_pages_above(key); }
 uint32_t mm_cover_key(void) {
     const MmData *d = mm_data();
     uint32_t page;
