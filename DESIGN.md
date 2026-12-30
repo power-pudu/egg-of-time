@@ -700,6 +700,10 @@ original bytes, and caches the result per region until the region is written.
   title demo's scenes and staff credits stay on the main screen, and the bottom screen, not drawn meanwhile, has the
   cover with "Playing demo mode", whatever the UI Style (`demo_on`; in Stacked and Side by side too, `both_here`); its
   battles are in Classic, whose windows are on the main screen (`hold_mode`), and no layout shows the minimap. TV mode, Stacked and Side by side keep menus over the whole window.
+  The logos and the title are such pictures too, over black (`mm_pages_black`), drawn each frame while they move; the
+  touch screen has the title's menu alone (`title_buttons`), and a tap on either goes on. Cutscenes are on the main
+  screen (`draw_movie`), also where that is the second window; with the modern menus the other is black meanwhile
+  (`movie_on`).
   A page may have its own picture there instead (`Page.above`, drawn again only when its `above_key` changes): the Main
   Menu's has the party, the time and the gold, its touch screen the entries alone, two a row; the Bestiary's has all
   about the enemy, its touch screen the list, with a wide bar to drag. That screen has a scale of its own, so its

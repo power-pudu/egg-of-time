@@ -8,8 +8,8 @@
 #include "sdat.h"
 #include "sound.h"
 
-int movie_draw(SDL_Renderer *ren) {
-    (void)ren;
+int movie_draw(SDL_Renderer *ren, const SDL_Rect *area) {
+    (void)ren, (void)area;
     return 0;
 }
 /* The game's movie players (overrides.txt): the originals, marked as playing (movie_running). */

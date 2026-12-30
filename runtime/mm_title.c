@@ -1,10 +1,12 @@
 /* The modern menus' boot and title (mm_ui.h): the logos a pendulum uncovers, the title forming as the classic one does,
- * its menu, and New Game's settings. What moves is a function of the time, so it is as smooth as the window is. */
+ * its menu, and New Game's settings. What moves is a function of the time, so it is as smooth as the window is. With both
+ * screens shown the logos and the title are on the main one (Page.above), and the touch screen has the menu alone. */
 #include "mm_ui.h"
 
 #include <math.h>
 
 #include "attract.h"
+#include "display.h"
 #include "sound.h"
 #include "system_menu.h"
 #include "ui_text.h"
@@ -29,11 +31,11 @@ static float width(void) { return mmd.pw; }
 
 static void logos_open(void) { begin(), gone = 0; }
 static void logos_key(uint32_t k) { (void)k, leave(0, 0); }
-static void logos_draw(void) {
+static uint32_t moves(void) { static uint32_t n; return ++n; } /* an above_key: it is drawn each frame */
+static void logos_show(void) {
     mmd_stage(0);
     enum { SWING_MS = 1500, TOP_Y = -371, LONG = 626, LOGOS = 3 };
     static const struct { int art; float y; } logo[LOGOS] = {{MM_LICENSED, 168}, {MM_SQUARE_ENIX, 162}, {MM_CREDIT, 162}};
-    ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     if (gone) return;
     tick();
     int n = (int)(shown_ms / SWING_MS), right = n % 2;
@@ -51,7 +53,12 @@ static void logos_draw(void) {
     }
     mmd_art_turned(MM_PENDULUM, c, TOP_Y, 29.5f, 0, 2, turn);
 }
-const Page logos_page = {logos_open, logos_key, logos_draw, NULL, NULL, NULL, NULL, NULL};
+static void logos_draw(void) {
+    ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
+    if (!display_both_shown()) logos_show();
+}
+static uint32_t logos_above_key(void) { return gone ? 0 : moves(); }
+const Page logos_page = {logos_open, logos_key, logos_draw, NULL, NULL, NULL, logos_show, logos_above_key};
 
 /* ---- the title ---- */
 
@@ -102,13 +109,13 @@ static void title_key(uint32_t k) {
         to(MENU), mm_sound(MM_SOUND_CURSOR);
         return;
     }
-    int row = mmd.std ? 2 : 1, was = cur;
+    int two = mmd.std || display_both_shown(), row = two ? 2 : 1, was = cur;
     if (has(k, KEY_A)) enter_ms = mmd.now | 1, mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_B)) to(FORMED), mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_Y)) mm_sound(MM_SOUND_CURSOR), attract_ask(), leave(TO_MOVIE, 0);
     else if (has(k, KEY_SELECT)) mm_sound(MM_SOUND_CURSOR), ui_go(MM_SETTINGS);
     else if (has(k, KEY_UP | KEY_DOWN)) cur = (cur + (has(k, KEY_DOWN) ? row : entries - row)) % entries;
-    else if (mmd.std && has(k, KEY_LEFT | KEY_RIGHT)) cur = SDL_min(cur ^ 1, entries - 1);
+    else if (two && has(k, KEY_LEFT | KEY_RIGHT)) cur = SDL_min(cur ^ 1, entries - 1);
     if (cur != was) mm_sound(MM_SOUND_CURSOR);
 }
 static uint32_t title_touch(int id, float across) {
@@ -166,29 +173,69 @@ static void title_menu(void) {
     entry_line(entry[cur], ui_foot_key("Y", mm_words(ui_text("Play Demo")), ui_foot_key("A", T(T_ACCEPT), ui_foot(), 0), 0));
 }
 
-static void title_draw(void) {
-    int std = mmd.std;
-    int touch = mmd.touch;
+/* Alone on the touch screen: two a row, as large as three rows leave them. */
+static void title_buttons(void) {
+    int flash = enter_ms && mmd.now - enter_ms < ENTER_MS / 2;
+    mmd_backdrop(), mmd_clock((uint32_t)D->seconds, 1);
+    mmd_page(1);
+    float y0 = 16, w = (page_w() - 14) / 2, step = ((mmd.touch ? mmd.ph : 360) - (float)FOOT_H - 2 * y0 + 12) / 3, h = step - 12;
+    for (int i = 0; i < entries; i++) {
+        float x = page_x() + (float)(i % 2) * (w + 14), y = y0 + (float)(i / 2) * step;
+        ui_touch(i, x - 6, y - 5, w + 12, h + 10);
+        if (i == cur) mmd_lit(x, y, w, h);
+        else mmd_panel(x, y, w, h);
+        if (i == cur && flash) mmd_fill(x + 1, y + 1, w - 2, h - 2, MM_WHITE);
+        mmd_art_scaled(entry[i] == SETTINGS_ENTRY ? MM_ENTRY + MM_SETTINGS : MM_START + entry[i], 0, x + 14, y + (h - 32) / 2, 2);
+        ui_name(ui_entry_name(entry[i]), x + 58, y, h, w - 64, 1, MM_WHITE);
+        if (i == cur) mmd_cursor(x - 14, y + (h - 14) / 2);
+    }
+    entry_line(entry[cur], ui_foot_key("Y", mm_words(ui_text("Play Demo")), ui_foot_key("A", T(T_ACCEPT), ui_foot(), 0), 0));
+}
+
+int title_waits(void) { return phase != MENU; }
+static const uint32_t *start_text(void) {
+#ifdef __ANDROID__
+    return S(S_TOUCH);
+#else
+    return mm_words(ui_text("Press any button"));
+#endif
+}
+/* The title forms: how far, in its times. */
+static float forms(void) {
+    if (!gone && phase == FORMING) keep_time();
+    float f = phase == FORMING ? FIRST_TICK + shown_ms * 0.03f : FORMED_AT;
+    if (phase == FORMING && f >= FORMED_AT) to(FORMED);
+    return f;
+}
+static void title_above(void) {
     mmd_stage(0);
+    float W = width(), f = forms();
+    mmd_page(1);
+    if (phase != FORMING || in_time >= 0) logo(f, (W - 250 * 1.6f) / 2, 13, mmd.w - mmd.ox);
+    if (phase != FORMING) mmd_art(MM_COPYRIGHT, 0, roundf((W - mmd_art_width(MM_COPYRIGHT)) / 2) - (mmd.std ? 30 : 0), 316);
+}
+static uint32_t title_above_key(void) { return phase == FORMING && !gone ? moves() : 0; }
+
+static void title_draw(void) {
+    int std = mmd.std, both = display_both_shown();
+    int touch = mmd.touch;
+    if (!both) mmd_stage(0);
     float W = width(), x0 = (W - 236 * 1.6f) / 2, x1 = std ? x0 : 186;
     if (phase != MENU) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     if (mmd.now - frame_ms > 1000) idle_from = mmd.now; /* it was not shown */
-    if (!gone && phase == FORMING) keep_time();
-    else if (!gone) tick();
-    float f = phase == FORMING ? FIRST_TICK + shown_ms * 0.03f : FORMED_AT;
-    if (phase == FORMING && f >= FORMED_AT) to(FORMED);
+    if (!gone && phase != FORMING) tick();
+    float f = both ? 0 : forms();
     mmd_page(1);
-    if (phase != FORMING || in_time >= 0) logo(f, x0 + (phase == MENU ? (x1 - x0) * ease(shown_ms / 220) : 0) - 7 * 1.6f, 13, mmd.w - mmd.ox);
+    const uint32_t *t = start_text();
+    int lit = fmodf(shown_ms, 1400) < 700;
+    if (!both && (phase != FORMING || in_time >= 0)) logo(f, x0 + (phase == MENU ? (x1 - x0) * ease(shown_ms / 220) : 0) - 7 * 1.6f, 13, mmd.w - mmd.ox);
     float cw = mmd_art_width(MM_COPYRIGHT);
-    if (phase == FORMED) {
-#ifdef __ANDROID__
-        const uint32_t *t = S(S_TOUCH);
-#else
-        const uint32_t *t = mm_words(ui_text("Press any button"));
-#endif
+    if (both && phase == MENU) title_buttons();
+    else if (both && phase == FORMED && lit) mmd_text_big(t, (W - 2 * mmd_text_width(t)) / 2, mmd.ph / 2 - 2 * mmd_text_middle(), MM_WHITE);
+    else if (!both && phase == FORMED) {
         mmd_art(MM_COPYRIGHT, 0, roundf((W - cw) / 2) - (std ? 30 : 0), 316);
-        if (fmodf(shown_ms, 1400) < 700) mmd_text(t, (W - mmd_text_width(t)) / 2, 290, 0, MM_WHITE);
-    } else if (phase == MENU) {
+        if (lit) mmd_text(t, (W - mmd_text_width(t)) / 2, 290, 0, MM_WHITE);
+    } else if (!both && phase == MENU) {
         if (!std) mmd_art(MM_COPYRIGHT, 0, 186, touch ? 286 : 298);
         mmd_stage(touch), title_menu();
     }
@@ -201,7 +248,7 @@ static void title_draw(void) {
         else leave(e == NEW_GAME ? TO_SETTINGS : TO_FILES, e);
     } else if (!enter_ms && (int32_t)(mmd.now - idle_from) >= IDLE_MS) leave(TO_MOVIE, 0); /* the intro again, as the game does */
 }
-const Page title_page = {title_open, title_key, title_draw, NULL, title_touch, NULL, NULL, NULL};
+const Page title_page = {title_open, title_key, title_draw, NULL, title_touch, NULL, title_above, title_above_key};
 
 /* ---- New Game: the game's own two settings, and what each means ---- */
 

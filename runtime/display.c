@@ -1385,6 +1385,7 @@ static void draw_battle_ui(const View *v, int x, int y, int n, int cw, int ch) {
 
 static int touch_on; /* this frame has the modern bottom screen (draw_touch) */
 static int demo_on;  /* this frame is the title demo's, with a page in place of the bottom screen (draw_cover) */
+static int movie_on; /* a cutscene plays with the modern menus on: nothing of the DS's beside it */
 
 /* Draws the view's shown screens into its internal target, then the target into its window (through the shader
  * if one is chosen: then the target is the native size). */
@@ -1404,7 +1405,7 @@ static void draw_screens(View *v) {
     int screens[2], nshown = 0;
     for (int screen = 0; screen < 2; screen++) {
         int x, y;
-        if (!screen_slot(v, screen, &x, &y) || (screen && (touch_on || demo_on))) continue;
+        if (!screen_slot(v, screen, &x, &y) || (screen && (touch_on || demo_on || movie_on))) continue;
         int tex = screen == 0 && main_shown(v) ? 2 : screen; /* the main screen alone */
         if (tex != 2 || !main_guard) {
             int w = screen_width(tex), h = screen_height(tex);
@@ -1584,6 +1585,24 @@ static void draw_cover(SDL_Renderer *ren) {
 }
 
 /* The bottom screen in play (mm_touch.c). */
+/* A cutscene is on the main screen, wherever that is: sent there if it is the second window's. */
+static int movie_away(void) { return secondary.win && view_swapped(&primary) && movie_running(); }
+static int draw_movie(SDL_Renderer *ren) {
+    static SDL_Texture *whole;
+    static int was;
+    int away = movie_away();
+    SDL_Rect at = away ? output_area(secondary.ren) : view_layout(&primary) == LAYOUT_PORTRAIT ? screen_area(0) : output_area(ren);
+    if (!away) return was = 0, movie_draw(ren, &at);
+    if (!sized_target(ren, &whole, at.w, at.h)) return 0;
+    SDL_SetRenderTarget(ren, whole);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    int plays = movie_draw(ren, &at);
+    SDL_SetRenderTarget(ren, NULL);
+    if (plays == 2 || (plays && !was)) send_target(ren, whole), sent_is = SENT_NONE;
+    return was = plays;
+}
+
 static int touch_away(void) { return screen_elsewhere() && !view_swapped(&primary); } /* not in SDL's window */
 static void draw_touch(SDL_Renderer *ren, int new_frame) {
     static SDL_Texture *page;
@@ -1986,6 +2005,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
     SDL_SetAtomicInt(&both_shown, view_layout(&primary) == LAYOUT_PORTRAIT || screen_elsewhere());
+    movie_on = mm_modern() && movie_running();
     int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
     int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
     int ages = !modern && mm_ages_shown(); /* it has pictures of its own */
@@ -2007,8 +2027,9 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         hd_frame = NULL;
         reupload = 0, arena_was = 1;
     } else if (!arena && !ages && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
+        static const uint32_t nothing[SCREEN_W * SCREEN_H];
         hd_frame = hd;
-        if (bottom_away && !menu_there && !touch_on) submit_second(screens[1]);
+        if (bottom_away && !menu_there && !touch_on) submit_second(movie_on ? nothing : screens[1]);
         int shown[3] = {0};
         View *at[3] = {&primary, &primary, &primary}; /* the window each screen is uploaded to */
         View *views[2] = {&primary, &secondary};
@@ -2016,7 +2037,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
             for (int screen = 0, x, y; screen < 2; screen++) {
                 if (!screen_slot(views[i], screen, &x, &y)) continue;
                 int tex = screen == 0 && main_shown(views[i]) ? 2 : screen;
-                shown[tex] = !(screen && (touch_on || demo_on));
+                shown[tex] = !(screen && (touch_on || demo_on || movie_on));
                 at[tex] = views[i];
             }
         }
@@ -2032,9 +2053,9 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_Renderer *ren = primary.ren;
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
+    int movie = draw_movie(ren), movie_there = movie && movie_away(); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
     if (!movie && (modern || arena || ages)) draw_menu(ren, modern ? mm_draw : ages ? mm_ages_draw : mm_arena_battle_draw, 1);
-    else if (!movie) {
+    else if (!movie || (movie_there && !modern && !arena && !ages)) {
         SDL_Rect area = modern_area(0);
         draw_screens(&primary);
         if (touch_on) draw_touch(ren, new_frame);
@@ -2059,7 +2080,8 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        if (menu_there && sent) {
+        if (movie_there && sent) SDL_RenderTexture(secondary.ren, sent, NULL, NULL);
+        else if (menu_there && sent) {
             SDL_FRect at = dest_rect(&secondary);
             SDL_RenderTexture(secondary.ren, sent, NULL, menu_away() ? &at : NULL);
         } else if (touch_on && touch_away() && sent) {

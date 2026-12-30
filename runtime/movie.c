@@ -88,7 +88,7 @@ static SDL_Colorspace colorspace(const AVFrame *f) {
     }
 }
 
-int movie_draw(SDL_Renderer *ren) {
+int movie_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static SDL_Texture *tex;
     static int tex_w, tex_h, tex_fmt, tex_cs;
     static uint64_t shown;
@@ -134,17 +134,12 @@ int movie_draw(SDL_Renderer *ren) {
         aspect = (float)f->width / f->height * (sar.num > 0 && sar.den > 0 ? (float)av_q2d(sar) : 1.0f);
         av_frame_unref(f);
     }
-    if (!started) { /* none of this movie's frames yet: not the last one of the movie before */
-        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-        SDL_RenderClear(ren);
-    } else if (tex) {
-        int ow, oh;
-        SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
-        float w = (float)ow, h = w / aspect;
-        if (h > oh) { h = (float)oh; w = h * aspect; }
-        SDL_RenderTexture(ren, tex, NULL, &(SDL_FRect){(ow - w) / 2, (oh - h) / 2, w, h});
+    if (started && tex) { /* before: none of this movie's frames yet, not the last one of the movie before */
+        float w = (float)area->w, h = w / aspect;
+        if (h > (float)area->h) h = (float)area->h, w = h * aspect;
+        SDL_RenderTexture(ren, tex, NULL, &(SDL_FRect){(float)area->x + ((float)area->w - w) / 2, (float)area->y + ((float)area->h - h) / 2, w, h});
     }
-    return 1;
+    return 1 + fresh;
 }
 
 /* ---- decoding (game thread) ---- */

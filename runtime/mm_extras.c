@@ -53,8 +53,7 @@ static void logo(float cx, float y, float k) {
     for (int i = 0; i < 9; i++) mmd_art_scaled(MM_LOGO + order[i], 0, cx + ((float)at[order[i]][0] - 125) * k, y + (float)at[order[i]][1] * k, k);
 }
 
-/* A name in w: large where that is asked for and it fits. */
-static void name_in(const uint32_t *t, float x, float y, float h, float w, int big, uint32_t color) {
+void ui_name(const uint32_t *t, float x, float y, float h, float w, int big, uint32_t color) {
     if (big && 2 * mmd_text_width(t) <= w) {
         mmd_text_big(t, x, roundf(y + h / 2 - 2 * mmd_text_middle()), color);
         return;
@@ -67,7 +66,7 @@ static void name_in(const uint32_t *t, float x, float y, float h, float w, int b
         if (kept[at] != MMT_END) {
             kept[at] = MMT_END;
             if (2 * SDL_max(mmd_text_width(kept), mmd_text_width(kept + at + 1)) <= w) {
-                name_in(kept, x, y + h / 2 - 22, 22, w, 1, color), mmd_text_big(kept + at + 1, x, roundf(y + h / 2 + 11 - 2 * mmd_text_middle()), color);
+                ui_name(kept, x, y + h / 2 - 22, 22, w, 1, color), mmd_text_big(kept + at + 1, x, roundf(y + h / 2 + 11 - 2 * mmd_text_middle()), color);
                 return;
             }
         }
@@ -95,7 +94,7 @@ static void buttons_draw(const Buttons *b) {
         else mmd_panel(x, y, w, h);
         float a = mmd_alpha(b->open(i) ? 1 : 0.4f);
         if (art) mmd_art_scaled(art, 0, x + (two ? 14 : 8), y + (h - 16 * k) / 2, k), tx = x + (two ? 58 : 31);
-        name_in(b->open(i) ? b->name(i) : unknown(), tx, y, h, x + w - tx - 6, two, MM_WHITE);
+        ui_name(b->open(i) ? b->name(i) : unknown(), tx, y, h, x + w - tx - 6, two, MM_WHITE);
         mmd_alpha(a);
         if (on) mmd_cursor(x - 14 - (float)!two * 2, y + (h - 14) / 2);
     }
@@ -127,7 +126,7 @@ static void things_draw(UiList *l, const Things *t, float w) {
         }
         if (seen && t->before) nx += t->before(i, nx, middle);
         if (seen && t->after) end -= t->after(i, end, middle);
-        name_in(seen ? t->name(i) : unknown(), nx, ry, (float)ROW_H, end - nx, big, seen ? MM_WHITE : mml.dim);
+        ui_name(seen ? t->name(i) : unknown(), nx, ry, (float)ROW_H, end - nx, big, seen ? MM_WHITE : mml.dim);
         mmd_alpha(a);
     }
     ui_list_end(l, x, y, w, FIT);
@@ -342,7 +341,7 @@ static void music_details(float x, float y, float w, float h) {
     SDL_snprintf(s, sizeof s, "%03d", i + 1);
     float n = mmd_text(X(X_TRACK), x + 12, py + 10, 0, mml.dim);
     mmd_text(mm_words(s), x + 18 + n, py + 10, 0, MM_WHITE);
-    name_in(seen ? track_name(i) : unknown(), x + 12, py + 26, 20, w - 24, 1, MM_WHITE);
+    ui_name(seen ? track_name(i) : unknown(), x + 12, py + 26, 20, w - 24, 1, MM_WHITE);
     mmd_fill(x + 1, py + 52, w - 2, 1, mml.edge);
     float a = mmd_alpha(seen ? 1 : 0.4f);
     if (on) mmd_fill(x + 13, py + 60, 10, 10, MARK_COLOR);

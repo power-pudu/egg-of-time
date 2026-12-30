@@ -110,6 +110,9 @@ void ui_list_drag(UiList *l, int fit, int rows);
  * No, yes chosen or not (-1: without them). lead: the first line is the question, those after it dim (else the first is). */
 void ui_question(const uint32_t *const *text, int n, int yes, int lead);
 
+/* A name in w, in the middle of h: large where that is asked for and it fits, on two lines if need be. */
+void ui_name(const uint32_t *t, float x, float y, float h, float w, int big, uint32_t color);
+int title_waits(void); /* the title without its menu yet: any key brings it */
 const uint32_t *mm_extras_name(int page); /* the Extras' (mm_extras.c) */
 
 /* Settings (mm_settings.c). */

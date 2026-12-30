@@ -696,6 +696,12 @@ void mm_pages_toggle_finger(int down, float x, float y) {
     else if (was && from && over) tapped = UI_KEYS | KEY_Y;
     was = down;
 }
+int mm_pages_black(void) { return page == MM_LOGOS || page == MM_TITLE; }
+void mm_pages_above_finger(int down) {
+    static int was;
+    if (was && !down && (page == MM_LOGOS || (page == MM_TITLE && title_waits()))) tapped = UI_KEYS | KEY_A;
+    was = down;
+}
 void mm_pages_above_draw(const MmData *d) { D = d, pages[page]->above(); }
 
 const uint32_t *mm_pages_name(void) {
@@ -713,7 +719,7 @@ const uint32_t *mm_pages_name(void) {
 
 void mm_pages_draw(const MmData *d) {
     D = d, hits = 0;
-    if (page == MM_LOGOS || page == MM_TITLE) mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    if (mm_pages_black()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else {
         mmd_backdrop();
         mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
