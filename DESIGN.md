@@ -95,9 +95,13 @@ original bytes, and caches the result per region until the region is written.
   phone where reading the clock is a system call (the J7: 1.3 us, a thousand times a frame), the side thread
   publishes the time as it waits and the scheduler reads that (`strips_ticks_ns`), falling back to the clock when it
   stops moving. While no window shows the bottom screen and the main screen is the top one's (the field, the world
-  map, a battle), the bottom engine draws only the rows something reads (`bottom_rows`): the map panel's, for the
-  minimap and `map_panel_shown`, and of those only the panel's columns, or none in a battle; the others keep the last pixels drawn, their affine BGs moved
-  on. The J7 draws the field 9% faster and a battle 28%.
+  map, a battle), the bottom engine draws no row at all (`bottom_rows`): they keep the last pixels drawn, their affine
+  BGs moved on, and the side thread that draws them is not woken, line by line, for nothing. The map of the
+  touch screen, for the minimap and the modern touch screen, is drawn alone (`map_draw`): its panel's text BGs and
+  sprites, and only when their registers, entries, tiles, colours or places have changed (some 40 to 70 us a frame
+  to know, on a PC). Its picture is prepared for the window (colours, `minimap_cutout`, upload) only then too. On
+  the world map at 120 fps this halved the process's CPU time (some 2,700 to 1,350 million cycles a second), most of
+  it the side thread's; so it did in a battle.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
   the layout's native size (Auto: the next integer multiple of the size on screen; up to 11x = 2112 rows, the
@@ -655,9 +659,9 @@ original bytes, and caches the result per region until the region is written.
   smoothing and the map must not, and with enough internal resolution no pixel of the map is lost (nearest at a whole
   multiple of its pixels, else linear). Minimap background (Shadow by default) keeps the map's parchment, or (Shadow) puts the map alone on a black
   rounded square at 55% around its pixels, 6 of the panel's pixels beyond them (`minimap_shadow`); Off and Shadow:
-  `runtime/minimap.c` cuts it out with what the renderer says is on top at each pixel (`video_bottom_top`): the game has
+  `runtime/minimap.c` cuts it out with what is at each pixel of the map (`video_bottom_top`, drawn by `map_draw`): the game has
   the parchment baked into BG3, so it goes by BG1 and by BG3's pixels in the plain parchment's colour (`minimap_000`). `ss_compose` decides whether it may show: the field or world map, no battle
-  (ov003) and the panel on the bottom screen (by its pixels); the display also needs its rows free of the text box
+  (ov003) and the panel there (by the map's pixels, `video_map_drawn`); the display also needs its rows free of the text box
   (`video_box_top`). The display takes the panel from `video_bottom_top`, not from the bottom screen: while a choice's
   buttons cover the panel (a sprite wider or taller than 16 within it, `panel_has_ui`) the game also takes the player's
   marker away, so the renderer gives BG1 and BG3 alone with the marker as it last was. HD art does not apply to it.

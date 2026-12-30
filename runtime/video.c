@@ -188,13 +188,9 @@ typedef struct Engine {
     int party;      /* camera smoothing: this frame has sprites that move with the camera (party layer) */
     int sliding;    /* camera smoothing: the display may slide this frame (the camera moved within VIDEO_GLIDE_FRAMES) */
     int box_top;    /* the first line of the field's text box this frame (see box_bg; SCREEN_H: no box) */
-    int track_top;  /* this frame's top layers go to bottom_top (the bottom screen, video_set_track_bottom) */
-    int draw_y0, draw_y1; /* the rows drawn this frame: all, the zoom out's beyond the screen included, but on the
-                           * bottom screen while no one sees all of it (bottom_rows); the others keep the last frame's
-                           * pixels */
-    int draw_x0, draw_x1; /* the screen columns its text BGs are fetched and its layers mixed in on those rows, x1 past
-                           * the last: all, margins included, but the map panel's (bottom_rows) */
-    int panel_ui;   /* this frame's bottom_top leaves out what covers the map panel (panel_has_ui) */
+    int map;        /* this frame's map panel is drawn alone, into bottom_top (map_draw) */
+    int draw_y0, draw_y1; /* the rows drawn this frame: all, the zoom out's beyond the screen included, or none of the
+                           * bottom screen while no one sees it (bottom_rows): they keep the last frame's pixels */
     int still_bgs;  /* camera smoothing: BGs that hold still on screen while the room slides (ws_picture_bgs, the
                      * prison bridge's sky): their pixels, and the backdrop's, go to the still layer when on top */
     int clouds;     /* camera smoothing on the world map: its drifting clouds (BG0, ws_world_clouds) go to the still
@@ -252,13 +248,12 @@ typedef struct Engine {
 static Engine engines[2];
 static int ages_page; /* this frame is the modern age selector's (mm_ages.h) */
 static int touch_page, present_touch_page, shown_touch_page; /* and this one's bottom screen a modern one (mm_touch.h) */
-static SDL_AtomicInt track_bottom; /* video_set_track_bottom */
+static SDL_AtomicInt map_wanted; /* video_set_map */
 static SDL_AtomicInt bottom_hidden; /* video_set_bottom_shown(0) */
 static VideoBottomTop bottom_top, present_bottom_top, shown_bottom_top; /* being drawn, finished, copied by the host */
-static int present_bottom_top_on;
 static uint16_t marker_now[SCREEN_H][SCREEN_W], marker_held[SCREEN_H][SCREEN_W]; /* the map panel's sprites (OPAQUE set where there is one) */
 static uint16_t marker_left[SCREEN_H][SCREEN_W]; /* marker_held as the previous map left it */
-static int marker_seen, marker_gap; /* the map panel had a sprite this frame; frames since it had any */
+static int marker_gap; /* frames since the map panel had a sprite */
 static uint32_t marker_map; /* the map marker_held was seen on (panel_map) */
 #define SIDE_COLS 8 /* the screen columns at each side whose layers may repeat into the margins (repeat_bgs) */
 static SDL_AtomicInt wide_margin; /* requested by the display (video_set_wide_margin) */
@@ -604,8 +599,6 @@ static void bg_batch_run(const Engine *e) {
 /* Text BG bg's line y in columns x0..x1-1 (screen columns; out and hd by buffer column), in chunks (strips.h). */
 static void bg_text_cols(const Engine *e, int bg, int y, uint32_t dispcnt, uint16_t cnt, uint32_t hofs, uint32_t vofs,
                          int x0, int x1, uint16_t *out, HdLine *hd) {
-    x0 = SDL_max(x0, e->draw_x0), x1 = SDL_min(x1, e->draw_x1);
-    if (x0 >= x1) return;
     BgColsJob j = {e, bg, y, dispcnt, hofs, vofs, cnt, out, hd};
     BgBatch *q = &bg_batches[e->id];
     if (q->on && q->n < BG_BATCH_MAX) {
@@ -1389,7 +1382,7 @@ static uint32_t panel_map(const Engine *e, uint32_t dispcnt) {
     return h;
 }
 
-/* Whether bottom_top leaves out what covers the bottom screen's map panel. Buttons cover it (a choice in the text
+/* Whether something covers the bottom screen's map panel, to be left out of the map (map_draw). Buttons cover it (a choice in the text
  * box): sprites bigger than any marker on the map, within the panel, in pieces, so the whole frame's sprites go. The
  * icons beside the panel are as big and their boxes reach into it, with nothing drawn there. The game takes the
  * player's marker away meanwhile, a few frames longer than the buttons are there. */
@@ -2976,31 +2969,24 @@ static inline uint32_t master_bright(uint32_t p, int f, int mmode) {
     return (p & 0xFF000000u) | b << 16 | g << 8 | r; /* its alpha kept: the world map's clouds are translucent */
 }
 
-/* The bottom screen's rows read this frame, where no window shows it (video_set_bottom_shown) and the main screen
- * is the top one's (the scenes ss_compose copies the wide top screen for): the map panel's, which ss_compose looks
- * at and the minimap shows (one screen, on the field and the world map, out of battle), else none; of those rows,
- * the panel's columns (map_panel_shown's points above and below it are within them). Drawn whole: the age
- * selector's second picture of it (sel_shift). Skipping the rest, a phone draws the field 9% faster, a battle 28%
- * (the J7); the panel's columns alone, the field 6% more. A scene changing within a frame shows the rows it starts
- * reading a frame late. */
-static void bottom_rows(const Engine *e, int *y0, int *y1, int *x0, int *x1) {
+/* Out on the field or the world map, not in a battle: where the bottom screen has the map. */
+static int map_scene(void) { return (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */; }
+
+/* The bottom screen's rows read this frame: none where no window shows it (video_set_bottom_shown) and the main screen
+ * is the top one's (the scenes ss_compose copies the wide top screen for); the minimap is drawn alone (map_draw).
+ * Drawn whole: the age selector's second picture of it (sel_shift). Skipping them, a phone draws the field 9% faster,
+ * a battle 28% (the J7). */
+static void bottom_rows(const Engine *e, int *y0, int *y1) {
     static int odd; /* the battle UI's frames, alternating */
-    if (touch_page) {
-        *y0 = SS_MAP_Y, *y1 = touch_page == MM_TOUCH_MAP ? SS_MAP_Y + SS_MAP_H - 1 : -1;
-        *x0 = SS_MAP_X, *x1 = SS_MAP_X + SS_MAP_W;
-        return;
+    if (!touch_page) {
+        if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
+        if (ss_battle_ui_wanted()) { /* the battle UI reads it: every other frame (its menu at 30 fps), the J7 at 40+ */
+            if (odd ^= 1) *y0 = SCREEN_H, *y1 = -1;
+            return;
+        }
+        if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride() && !ss_in_lavos_fall()) return;
     }
-    if (!SDL_GetAtomicInt(&bottom_hidden) || e->sel_shift) return;
-    if (ss_battle_ui_wanted()) { /* the battle UI reads it: every other frame (its menu at 30 fps), the J7 at 40+ */
-        if ((odd ^= 1)) *y0 = SCREEN_H, *y1 = -1;
-        return;
-    }
-    if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride() && !ss_in_lavos_fall()) return;
-    if (ss_enabled() && (ss_in_field() || ss_in_overworld()) && !rt_overlay_resident(3) /* a battle */)
-        *y0 = SS_MAP_Y - 1, *y1 = SS_MAP_Y + SS_MAP_H, /* map_panel_shown's rows above and below it */
-        *x0 = SS_MAP_X, *x1 = SS_MAP_X + SS_MAP_W;
-    else
-        *y0 = SCREEN_H, *y1 = -1;
+    *y0 = SCREEN_H, *y1 = -1;
 }
 
 /* What holds for a whole frame, before its first row. */
@@ -3041,12 +3027,9 @@ static void engine_frame_start(Engine *e) {
         e->view_x = e->view_y = e->view_bgs = e->obj_dx = e->obj_dy = 0;
         SDL_memset(e->bg_dx, 0, sizeof e->bg_dx), SDL_memset(e->bg_dy, 0, sizeof e->bg_dy), SDL_memset(e->drift_dy, 0, sizeof e->drift_dy);
         e->box_top = SCREEN_H;
-        e->track_top = e->id == a_top && (touch_page ? touch_page == MM_TOUCH_MAP : SDL_GetAtomicInt(&track_bottom));
-        e->panel_ui = e->track_top && panel_has_ui(e);
+        e->map = e->id == a_top && (touch_page ? touch_page == MM_TOUCH_MAP : SDL_GetAtomicInt(&map_wanted) && map_scene());
         e->draw_y0 = -e->rows, e->draw_y1 = SCREEN_H - 1 + e->rows; /* the zoom out's rows above and below too */
-        e->draw_x0 = -e->margin, e->draw_x1 = SCREEN_W + e->margin;
-        if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1, &e->draw_x0, &e->draw_x1);
-        if (e->track_top) marker_seen = 0;
+        if (e->id == a_top) bottom_rows(e, &e->draw_y0, &e->draw_y1);
         int remapped = 0; /* the BGs on another map or tiles than the last frame's (priority aside) */
         for (int bg = 0; bg < 4; bg++) {
             if ((e->frame_bg[bg][0] ^ reg16(e, 0x08 + 2 * bg)) & ~3) remapped |= 1 << bg;
@@ -3680,7 +3663,6 @@ typedef struct MixAcc {
     uint8_t shown;      /* Engine.shown_now's bits */
     uint8_t void_now;   /* Engine.void_now's bits, as from the strip's first side pixel */
     uint32_t void_col;  /* that pixel's colour */
-    int marker_seen;
 } MixAcc;
 
 typedef struct MixCtx {
@@ -3722,7 +3704,6 @@ typedef struct MixCtx {
     VideoHd *hd;
     const uint8_t *a3d;
     uint32_t *dst;
-    const int *enabled;
     const int *evas;
     const int *evbs;
     const int *effects;
@@ -3788,7 +3769,6 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
     VideoHd *hd = c->hd;
     const uint8_t *a3d = c->a3d;
     uint32_t *dst = c->dst;
-    const int *enabled = c->enabled;
     const int *evas = c->evas;
     const int *evbs = c->evbs;
     const int *effects = c->effects;
@@ -3918,29 +3898,6 @@ static void mix_strip(void *ctx, int worker, int chunk, int x0, int x1) {
             for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
         int gap = edge_gap(e, edge, x, y, layer[0], col[0]);
         uint16_t c = col[0];
-        if (e->track_top && !pass && x - m == wx) {
-            int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
-            uint16_t top_col = col[0];
-            int under_l = top == 4 ? layer[1] : top;
-            uint16_t under_c = top == 4 ? col[1] : top_col;
-            if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
-                top = 5, top_col = backdrop;
-                for (int p = 0; p < 4 && top == 5; p++) {
-                    for (int bg = 1; bg < 4 && top == 5; bg += 2) {
-                        if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
-                    }
-                }
-                under_l = top, under_c = top_col;
-                if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
-            } else if (on_panel) {
-                marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
-                acc->marker_seen |= top == 4;
-            }
-            bottom_top.color[y][wx] = top_col & 0x7FFF;
-            bottom_top.layer[y][wx] = (uint8_t)top;
-            bottom_top.under_color[y][wx] = under_c & 0x7FFF;
-            bottom_top.under_layer[y][wx] = (uint8_t)under_l;
-        }
         int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
         int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
         int weight = 16;    /* the top layer's share, and the colour added (HD sources) */
@@ -4057,18 +4014,6 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
      * screen's top, and inside one coming down from line 10, a piece of it at the view's top, cut off from it. */
     if (e->line_period) wy = SDL_clamp(vy, 0, SCREEN_H - 1);
     int shifted = wy != ly && win_ext_on;
-    if (e->track_top && y == SS_MAP_Y) {
-        /* The marker as it last was belongs to its map: entering a house, the world map's pins and marker are gone
-         * from the room's map, which the game shows a few frames without sprites. Read at the panel's first line,
-         * the map as this frame shows it (the game writes it during VBlank, after the frame's start). For a frame or
-         * two the new map still has the old one's sprites (the pins, on the room's map, black): those are not held. */
-        uint32_t map = panel_map(e, dispcnt);
-        if (map != marker_map) {
-            memcpy(marker_left, marker_held, sizeof marker_left);
-            memset(marker_held, 0, sizeof marker_held);
-            marker_map = map;
-        }
-    }
     if (on_screen) for (int i = 0; i < 2; i++) if (e->ref_reload[i]) reload_ref(e, i);
     VideoHd *hd_row = hd_on ? &hd_frame[e->id][FROW(e, y)] : NULL;
     if (hd_row) memset(hd_row, 0, (size_t)width * sizeof *hd_row);
@@ -4370,8 +4315,8 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         int line_side = (!pass && box) || !on_screen;
         int still_box = pass == 2 || !e->rows ? box : 0; /* the box's BGs whose pixels are still (see still below) */
         MixAcc acc[STRIPS_CHUNKS_MAX] = {{0}};
-        MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .wy = wy, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .enabled = enabled, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
-        int mx0 = e->draw_x0 + m, mx1 = e->draw_x1 + m;
+        MixCtx mc = {.edge = m ? steam_edge : NULL, .e = e, .m = m, .y = y, .pass = pass, .line_side = line_side, .still_box = still_box, .box = box, .ui_own = ui_own, .win0 = win0, .win1 = win1, .winobj = winobj, .ring_row = ring_row, .ring_n = ring_n, .ray_row = ray_row, .vy = vy, .in_w0y = in_w0y, .in_w1y = in_w1y, .objs = objs, .is3d = is3d, .evy = evy, .margin_kept = margin_kept, .wy = wy, .own_bgs = own_bgs, .w0v = w0v, .w1v = w1v, .winin = winin, .winout = winout, .w0h = w0h, .w1h = w1h, .ui_h = ui_h, .backdrop = backdrop, .o = o, .ext0 = ext0, .ext1 = ext1, .hd = hd, .a3d = a3d, .dst = dst, .evas = evas, .evbs = evbs, .effects = effects, .prio = prio, .bld = bld, .order = order, .order_prio = order_prio, .orders = orders, .ring_sp = ring_sp, .ray_sp = ray_sp, .src = src, .bgline = bgline, .under = under, .bghd = bghd, .acc = acc};
+        int mx0 = 0, mx1 = width;
         /* The party layer is transparent but where a party sprite shows (with no text box's still pixels on it): the
          * columns from the line's first party pixel to its last are mixed, the rest cleared. Mixed whole, the glide
          * (camera smoothing) mixed every line twice: flying the Epoch diagonally, the game dropped to 55 fps. */
@@ -4385,7 +4330,6 @@ static void render_engine_line(Engine *e, int y, uint32_t *out) {
         if (mx0 < mx1) strips_run(e->id, mix_strip, &mc, mx0, mx1);
         for (int k = 0; k < STRIPS_CHUNKS_MAX; k++) { /* in column order, as one thread adds them up */
             e->shown_now |= acc[k].shown;
-            if (acc[k].marker_seen) marker_seen = 1; /* written only so: the other engine may be drawing (video_render_line) */
             if (!acc[k].void_now) continue;
             if (!e->void_now) e->void_now_col = acc[k].void_col;
             e->void_now |= (uint8_t)(1 | (acc[k].void_col != e->void_now_col) << 1 | (acc[k].void_now & 2));
@@ -4443,16 +4387,6 @@ advance:
             if (p) ui_placed[y * VIDEO_LINE_MAX + x] = master_bright(p, f, mmode);
         }
     }
-    if (e->track_top) {
-        for (int x = 0; x < SCREEN_W; x++) {
-            uint32_t p = out[x + m];
-            if (e->panel_ui) {
-                p = to_rgba(bottom_top.color[y][x]);
-                if (f && (mmode == 1 || mmode == 2)) p = master_bright(p, f, mmode);
-            }
-            bottom_top.rgba[y][x] = p;
-        }
-    }
 }
 
 /* Reference for EGG_RENDER_CHECK (removed once the speed-up is done). */
@@ -4476,18 +4410,6 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
      * screen's top, and inside one coming down from line 10, a piece of it at the view's top, cut off from it. */
     if (e->line_period) wy = SDL_clamp(vy, 0, SCREEN_H - 1);
     int shifted = wy != ly && win_ext_on;
-    if (e->track_top && y == SS_MAP_Y) {
-        /* The marker as it last was belongs to its map: entering a house, the world map's pins and marker are gone
-         * from the room's map, which the game shows a few frames without sprites. Read at the panel's first line,
-         * the map as this frame shows it (the game writes it during VBlank, after the frame's start). For a frame or
-         * two the new map still has the old one's sprites (the pins, on the room's map, black): those are not held. */
-        uint32_t map = panel_map(e, dispcnt);
-        if (map != marker_map) {
-            memcpy(marker_left, marker_held, sizeof marker_left);
-            memset(marker_held, 0, sizeof marker_held);
-            marker_map = map;
-        }
-    }
     if (on_screen) for (int i = 0; i < 2; i++) if (e->ref_reload[i]) reload_ref(e, i);
     VideoHd *hd_row = hd_on ? &hd_frame[e->id][FROW(e, y)] : NULL;
     if (hd_row) memset(hd_row, 0, (size_t)width * sizeof *hd_row);
@@ -4865,29 +4787,6 @@ static void render_engine_line_ref(Engine *e, int y, uint32_t *out) {
                 for (int k = 0; k < 3; k++) if (layer[k] == 5) col[k] = e->open_backdrop;
             int gap = edge_gap(e, m ? steam_edge : NULL, x, y, layer[0], col[0]);
             uint16_t c = col[0];
-            if (e->track_top && !pass && x - m == wx) {
-                int top = layer[0], on_panel = wx >= SS_MAP_X && wx < SS_MAP_X + SS_MAP_W && y >= SS_MAP_Y && y < SS_MAP_Y + SS_MAP_H;
-                uint16_t top_col = col[0];
-                int under_l = top == 4 ? layer[1] : top;
-                uint16_t under_c = top == 4 ? col[1] : top_col;
-                if (e->panel_ui) { /* the map's layers under the buttons, with the marker as it last was */
-                    top = 5, top_col = backdrop;
-                    for (int p = 0; p < 4 && top == 5; p++) {
-                        for (int bg = 1; bg < 4 && top == 5; bg += 2) {
-                            if (enabled[bg] && pr[bg] == p && (ctl & (1u << bg)) && (src[bg][x] & OPAQUE)) top = bg, top_col = src[bg][x];
-                        }
-                    }
-                    under_l = top, under_c = top_col;
-                    if (on_panel && (marker_held[y][wx] & OPAQUE)) top = 4, top_col = marker_held[y][wx];
-                } else if (on_panel) {
-                    marker_now[y][wx] = top == 4 ? top_col | OPAQUE : 0;
-                    marker_seen |= top == 4;
-                }
-                bottom_top.color[y][wx] = top_col & 0x7FFF;
-                bottom_top.layer[y][wx] = (uint8_t)top;
-                bottom_top.under_color[y][wx] = under_c & 0x7FFF;
-                bottom_top.under_layer[y][wx] = (uint8_t)under_l;
-            }
             int first = (bldcnt >> layer[0]) & 1, second = (bldcnt >> (8 + layer[1])) & 1;
             int sprite_shows = layer[0] == 4; /* the sprite on top, or seen through a translucent layer on top */
             int weight = 16;    /* the top layer's share, and the colour added (HD sources) */
@@ -5030,24 +4929,13 @@ advance:
             if (p) ui_placed[y * VIDEO_LINE_MAX + x] = master_bright(p, f, mmode);
         }
     }
-    if (e->track_top) {
-        for (int x = 0; x < SCREEN_W; x++) {
-            uint32_t p = out[x + m];
-            if (e->panel_ui) {
-                p = to_rgba(bottom_top.color[y][x]);
-                if (f && (mmode == 1 || mmode == 2)) p = master_bright(p, f, mmode);
-            }
-            bottom_top.rgba[y][x] = p;
-        }
-    }
 }
 
 /* EGG_RENDER_CHECK=1: each line is drawn by render_engine_line_ref (the renderer before the speed-up) and by
  * render_engine_line from the same state, and what they wrote is compared. What a line writes beyond its locals:
  * both Engine structs; its rows (FROW) of frame, party_frame, still_frame, hd_frame, hd_party, hd_still; its row
  * (y * VIDEO_LINE_MAX, screen lines only) of shifted_frame, shifted_sprite, ui_frame, ui_stays, ui_placed, hd_ui;
- * bottom_top's row y; marker_now, marker_held, marker_left, marker_map, marker_seen (the bottom screen's tracked
- * map panel); top_box_now; room_bld, room_bld_seen; and, the line the party layer starts on, party_frame and
+ * top_box_now; room_bld, room_bld_seen; and, the line the party layer starts on, party_frame and
  * hd_party above it. hd_cache and radial_pic only memoize what the line reads. */
 typedef struct RenderSnap {
     Engine eng;
@@ -5056,20 +4944,11 @@ typedef struct RenderSnap {
     uint32_t shifted[VIDEO_LINE_MAX], ui[VIDEO_LINE_MAX], ui_placed[VIDEO_LINE_MAX];
     uint8_t shifted_sprite[VIDEO_LINE_MAX], ui_stays[VIDEO_LINE_MAX];
     VideoHd hd_ui[VIDEO_LINE_MAX];
-    uint16_t bt_color[SCREEN_W];
-    uint8_t bt_layer[SCREEN_W];
-    uint16_t bt_under_color[SCREEN_W];
-    uint8_t bt_under_layer[SCREEN_W];
-    uint32_t bt_rgba[SCREEN_W];
-    int top_box_now, room_bld_seen[2], marker_seen;
+    int top_box_now, room_bld_seen[2];
     uint16_t room_bld[2][2];
-    uint32_t marker_map;
     int whole_party; /* the party layer may start on this line: party_all, hd_party_all hold the whole layers */
     uint32_t *party_all;
     VideoHd *hd_party_all;
-    uint16_t marker_row[SCREEN_W]; /* marker_now's row y (e->track_top) */
-    int markers; /* the panel's first line (e->track_top): marker_all holds marker_now, marker_held, marker_left */
-    uint16_t (*marker_all)[SCREEN_H][SCREEN_W];
     /* The engines draw at once (engines_apart): only what this engine owns is saved, put back and compared; the
      * other engine is writing the rest. */
     int own, has_party, has_still, has_ui, has_shifted, has_top;
@@ -5079,7 +4958,6 @@ static void snap_alloc(RenderSnap *s) {
     if (s->party_all) return;
     s->party_all = SDL_malloc(sizeof party_frame);
     s->hd_party_all = SDL_malloc(sizeof hd_party);
-    s->marker_all = SDL_malloc(3 * sizeof marker_now);
 }
 
 static void snap_save(RenderSnap *s, const Engine *e, int y) {
@@ -5101,44 +4979,22 @@ static void snap_save(RenderSnap *s, const Engine *e, int y) {
             memcpy(s->ui_stays, &ui_stays[l], w);
             memcpy(s->hd_ui, &hd_ui[l], w * sizeof *hd_ui);
         }
-        if (!s->own || e->track_top) {
-            memcpy(s->bt_color, bottom_top.color[y], sizeof s->bt_color);
-            memcpy(s->bt_layer, bottom_top.layer[y], sizeof s->bt_layer);
-            memcpy(s->bt_under_color, bottom_top.under_color[y], sizeof s->bt_under_color);
-            memcpy(s->bt_under_layer, bottom_top.under_layer[y], sizeof s->bt_under_layer);
-            memcpy(s->bt_rgba, bottom_top.rgba[y], sizeof s->bt_rgba);
-        }
     }
     if (s->has_top) s->top_box_now = top_box_now;
-    if (!s->own || e->track_top) s->marker_seen = marker_seen, s->marker_map = marker_map;
     memcpy(s->room_bld, room_bld, sizeof room_bld);
     memcpy(s->room_bld_seen, room_bld_seen, sizeof room_bld_seen);
     s->whole_party = s->has_party && !e->party && e->sliding && !e->rows; /* the condition under which the line may start it */
     if (s->whole_party) memcpy(s->party_all, party_frame, sizeof party_frame), memcpy(s->hd_party_all, hd_party, sizeof hd_party);
-    s->markers = e->track_top && y == SS_MAP_Y;
-    if (on && e->track_top) memcpy(s->marker_row, marker_now[y], sizeof s->marker_row);
-    if (s->markers) {
-        memcpy(s->marker_all[0], marker_now, sizeof marker_now);
-        memcpy(s->marker_all[1], marker_held, sizeof marker_held);
-        memcpy(s->marker_all[2], marker_left, sizeof marker_left);
-    }
 }
 
 static void snap_restore(const RenderSnap *s, Engine *e, int y) {
     int w = SCREEN_W + 2 * s->eng.margin, r = FROW(&s->eng, y), on = y >= 0 && y < SCREEN_H, l = y * VIDEO_LINE_MAX;
     *e = s->eng;
     if (s->whole_party) memcpy(party_frame, s->party_all, sizeof party_frame), memcpy(hd_party, s->hd_party_all, sizeof hd_party);
-    if (s->markers) {
-        memcpy(marker_now, s->marker_all[0], sizeof marker_now);
-        memcpy(marker_held, s->marker_all[1], sizeof marker_held);
-        memcpy(marker_left, s->marker_all[2], sizeof marker_left);
-    }
-    if (on && s->eng.track_top) memcpy(marker_now[y], s->marker_row, sizeof s->marker_row);
     memcpy(&frame[e->id][r], s->frame, w * sizeof *frame[0]);
     memcpy(&hd_frame[e->id][r], s->hd_frame, w * sizeof *hd_frame[0]);
     if (s->has_party) memcpy(&party_frame[r], s->party, w * sizeof *party_frame), memcpy(&hd_party[r], s->hd_party, w * sizeof *hd_party);
     if (s->has_still) memcpy(&still_frame[r], s->still, w * sizeof *still_frame), memcpy(&hd_still[r], s->hd_still, w * sizeof *hd_still);
-    int track = !s->own || s->eng.track_top;
     if (on) {
         if (s->has_shifted) memcpy(&shifted_frame[l], s->shifted, w * sizeof *shifted_frame), memcpy(&shifted_sprite[l], s->shifted_sprite, w);
         if (s->has_ui) {
@@ -5147,16 +5003,8 @@ static void snap_restore(const RenderSnap *s, Engine *e, int y) {
             memcpy(&ui_stays[l], s->ui_stays, w);
             memcpy(&hd_ui[l], s->hd_ui, w * sizeof *hd_ui);
         }
-        if (track) {
-            memcpy(bottom_top.color[y], s->bt_color, sizeof s->bt_color);
-            memcpy(bottom_top.layer[y], s->bt_layer, sizeof s->bt_layer);
-            memcpy(bottom_top.under_color[y], s->bt_under_color, sizeof s->bt_under_color);
-            memcpy(bottom_top.under_layer[y], s->bt_under_layer, sizeof s->bt_under_layer);
-            memcpy(bottom_top.rgba[y], s->bt_rgba, sizeof s->bt_rgba);
-        }
     }
     if (s->has_top) top_box_now = s->top_box_now;
-    if (track) marker_seen = s->marker_seen, marker_map = s->marker_map;
     /* the engine's own (indexed by engine): the other's, being drawn, is left alone */
     for (int k = 0; k < 2; k++) {
         if (s->own && k != e->id) continue;
@@ -5201,18 +5049,6 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
         if (ref->has_ui) DIFF_ROW("ui_placed", ui_placed, "%08x")
         if (ref->has_shifted) DIFF_ROW("shifted_sprite", shifted_sprite, "%02x")
         if (ref->has_ui) DIFF_ROW("ui_stays", ui_stays, "%02x")
-        if (e->track_top && memcmp(now.marker_row, ref->marker_row, sizeof now.marker_row)) {
-            SDL_snprintf(what, n, "marker_now row");
-            return 1;
-        }
-        if ((!ref->own || e->track_top) &&
-            (memcmp(now.bt_color, ref->bt_color, sizeof now.bt_color) || memcmp(now.bt_layer, ref->bt_layer, sizeof now.bt_layer) ||
-             memcmp(now.bt_under_color, ref->bt_under_color, sizeof now.bt_under_color) ||
-             memcmp(now.bt_under_layer, ref->bt_under_layer, sizeof now.bt_under_layer) ||
-             memcmp(now.bt_rgba, ref->bt_rgba, sizeof now.bt_rgba))) {
-            SDL_snprintf(what, n, "bottom_top row");
-            return 1;
-        }
     }
 #undef DIFF_ROW
     if (memcmp(&now.eng, &ref->eng, sizeof now.eng)) {
@@ -5222,11 +5058,11 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
         SDL_snprintf(what, n, "Engine byte %u: ref %02x new %02x", (unsigned)k, a[k], b[k]);
         return 1;
     }
-    int track = !ref->own || e->track_top, k = e->id;
-    if ((ref->has_top && now.top_box_now != ref->top_box_now) || (track && (now.marker_seen != ref->marker_seen || now.marker_map != ref->marker_map)) ||
+    int k = e->id;
+    if ((ref->has_top && now.top_box_now != ref->top_box_now) ||
         (!ref->own ? memcmp(now.room_bld, ref->room_bld, sizeof now.room_bld) || memcmp(now.room_bld_seen, ref->room_bld_seen, sizeof now.room_bld_seen)
                    : memcmp(now.room_bld[k], ref->room_bld[k], sizeof now.room_bld[k]) || now.room_bld_seen[k] != ref->room_bld_seen[k])) {
-        SDL_snprintf(what, n, "line statics (top_box_now, marker_seen, marker_map, room_bld)");
+        SDL_snprintf(what, n, "line statics (top_box_now, room_bld)");
         return 1;
     }
     if (ref->whole_party) {
@@ -5236,11 +5072,6 @@ static int snap_diff(const RenderSnap *ref, const Engine *e, int y, char *what, 
             SDL_snprintf(what, n, "party layer above the line");
             return 1;
         }
-    }
-    if (ref->markers && (memcmp(marker_now, ref->marker_all[0], sizeof marker_now) || memcmp(marker_held, ref->marker_all[1], sizeof marker_held) ||
-                         memcmp(marker_left, ref->marker_all[2], sizeof marker_left))) {
-        SDL_snprintf(what, n, "marker arrays");
-        return 1;
     }
     return 0;
 #undef now
@@ -5311,15 +5142,16 @@ static void draw_engine_rows(Engine *e, int line) {
 
 /* The two engines draw a line at once, the bottom screen's on the side thread (strips_side), when they write
  * nothing in common: each owns its Engine, its frame rows, its line buffers and strip pool; the outputs one engine
- * alone writes on a frame (the margins' and the party, still, UI and shifted layers, the tracked top layer) are
+ * alone writes on a frame (the margins' and the party, still, UI and shifted layers) are
  * that engine's while the other has none of them (EGG_RENDER_CHECK then saves and compares each engine's alone).
- * Not on a line with rows drawn as another line (ws_hdma_line writes the registers both read). */
+ * Not on a line with rows drawn as another line (ws_hdma_line writes the registers both read), nor on a frame the
+ * bottom screen draws nothing of. */
 
 static int frame_apart(void) {
     const Engine *a = &engines[0], *b = &engines[1];
 #define BOTH(f) (a->f && b->f)
     return !BOTH(margin) && !BOTH(rows) && !BOTH(party) && !BOTH(still_bgs) && !BOTH(clouds) && !BOTH(sea) && !BOTH(sel_shift) &&
-           !BOTH(track_top) && !BOTH(band_rows);
+           !BOTH(band_rows) && a->draw_y0 <= a->draw_y1 && b->draw_y0 <= b->draw_y1;
 #undef BOTH
 }
 
@@ -5360,6 +5192,146 @@ static int frame_skipped(void) {
     return skip;
 }
 
+/* ---- the bottom screen's map, drawn alone ----
+ *
+ * The map panel of the field and the world map, for the minimap and the modern bottom screen (mm_touch.h): its text
+ * BGs and its sprites, into bottom_top, and only when something of them has changed: standing or walking about, all it
+ * costs is reading them (some 20 KB). No line of the bottom screen is drawn for it. */
+enum { MAP_X0 = SS_MAP_X, MAP_X1 = SS_MAP_X + SS_MAP_W, MAP_Y0 = SS_MAP_Y - 1, MAP_Y1 = SS_MAP_Y + SS_MAP_H + 1 }; /* map_panel_shown looks at a row more */
+
+static uint64_t hash_in(uint64_t h, const void *data, uint32_t n) {
+    const uint8_t *p = data;
+    for (; n >= 8; p += 8, n -= 8) {
+        uint64_t v;
+        memcpy(&v, p, 8);
+        h = (h ^ v) * 0x9E3779B97F4A7C15u, h ^= h >> 29;
+    }
+    return h;
+}
+
+typedef struct MapBg { uint32_t cnt, x, y, w, h, scr, chr, tile; } MapBg;
+static MapBg map_bg(const Engine *e, int bg, uint32_t dispcnt) {
+    uint32_t cnt = reg16(e, 0x08 + 2 * (uint32_t)bg);
+    return (MapBg){.cnt = cnt, .x = reg16(e, 0x10 + 4 * (uint32_t)bg) & 0x1FF, .y = reg16(e, 0x12 + 4 * (uint32_t)bg) & 0x1FF,
+                   .w = cnt & 0x4000 ? 512 : 256, .h = cnt & 0x8000 ? 512 : 256,
+                   .scr = (cnt >> 8 & 0x1F) * 0x800u + (e->id ? 0 : (dispcnt >> 27 & 7) * 0x10000u),
+                   .chr = (cnt >> 2 & 0xF) * 0x4000u + (e->id ? 0 : (dispcnt >> 24 & 7) * 0x10000u), .tile = cnt & 0x80 ? 64 : 32};
+}
+static uint16_t map_entry(const Engine *e, const MapBg *b, uint32_t x, uint32_t y) {
+    return vr16(e->bg, e->bg_mask, b->scr + ((x >> 8) + (y >> 8) * (b->w >> 8)) * 0x800 + ((y & 255) >> 3) * 64 + ((x & 255) >> 3) * 2);
+}
+static uint64_t hash_tile(uint64_t h, uint8_t **t, uint32_t mask, uint32_t at, uint32_t n) {
+    const uint8_t *p = t[(at & mask) >> PAGE_SHIFT];
+    return p ? hash_in(h, p + (at & mask & (PAGE - 1)), n) : h;
+}
+
+/* What the panel's BGs are drawn from: their registers, colours, and the entries and tiles under it. */
+static uint64_t map_bgs_key(const Engine *e, uint32_t dispcnt) {
+    uint64_t h = hash_in(dispcnt, &rt_palette[e->pal], 512);
+    for (int bg = 0; bg < 4; bg++) {
+        if (!(dispcnt & 0x100u << bg)) continue;
+        MapBg b = map_bg(e, bg, dispcnt);
+        h = hash_in(h, &b, sizeof b);
+        for (uint32_t y = MAP_Y0;; y = SDL_min(y + 8, MAP_Y1 - 1)) {
+            for (uint32_t x = MAP_X0;; x = SDL_min(x + 8, MAP_X1 - 1)) {
+                uint64_t entry = map_entry(e, &b, (x + b.x) & (b.w - 1), (y + b.y) & (b.h - 1));
+                h = hash_tile(hash_in(h, &entry, 8), e->bg, e->bg_mask, b.chr + (uint32_t)(entry & 0x3FF) * b.tile, b.tile);
+                if (x == MAP_X1 - 1) break;
+            }
+            if (y == MAP_Y1 - 1) break;
+        }
+    }
+    return h;
+}
+static uint64_t map_objs_key(const Engine *e, uint32_t dispcnt) {
+    uint64_t h = hash_in(dispcnt, &rt_palette[e->pal + 0x200], 512);
+    for (uint32_t i = 0; i < 128; i++) {
+        uint16_t a0 = oam16(e, i * 8), a1 = oam16(e, i * 8 + 2), a2 = oam16(e, i * 8 + 4);
+        int shape = a0 >> 14, size = a1 >> 14, k = (a0 & 0x300) == 0x300, y = a0 & 0xFF, x = a1 & 0x1FF; /* k: twice the box */
+        if ((!(a0 & 0x100) && (a0 & 0x200)) || shape == 3) continue;
+        int w = obj_w[shape][size], ht = obj_h[shape][size];
+        if (y >= SCREEN_H) y -= 256;
+        if (x >= 256) x -= 512;
+        if (x >= MAP_X1 || x + (w << k) <= MAP_X0 || y >= MAP_Y1 || y + (ht << k) <= MAP_Y0) continue;
+        uint64_t look = i << 24 | a0 | (uint64_t)a1 << 32 | (uint64_t)a2 << 48;
+        h = hash_in(h, &look, 8);
+        if (a0 & 0x100) h = hash_in(h, &rt_oam[e->oam + (a1 >> 9 & 0x1F) * 32], 32);
+        uint32_t unit = a0 & 0x2000 ? 64 : 32, at = (a2 & 0x3FFu) * (dispcnt & 0x10 ? 32u << (dispcnt >> 20 & 3) : 32);
+        for (uint32_t r = 0; r < (uint32_t)ht / 8; r++)
+            for (uint32_t c = 0; c < (uint32_t)w / 8; c++)
+                h = hash_tile(h, e->obj, e->obj_mask, at + (dispcnt & 0x10 ? (r * (uint32_t)w / 8 + c) * unit : r * 1024 + c * unit), unit);
+    }
+    return h;
+}
+
+static void map_draw_bg(const Engine *e, int bg, uint32_t dispcnt) {
+    MapBg b = map_bg(e, bg, dispcnt);
+    uint8_t *ext = dispcnt >> 30 & 1 ? e->bg_ext[bg < 2 && b.cnt & 0x2000 ? bg + 2 : bg] : NULL;
+    for (int y = MAP_Y0; y < MAP_Y1; y++) {
+        for (int x = MAP_X0; x < MAP_X1; x++) {
+            uint32_t xx = ((uint32_t)x + b.x) & (b.w - 1), yy = ((uint32_t)y + b.y) & (b.h - 1);
+            uint16_t t = map_entry(e, &b, xx, yy);
+            uint32_t tx = t & 0x400 ? 7 - (xx & 7) : xx & 7, ty = t & 0x800 ? 7 - (yy & 7) : yy & 7;
+            uint32_t v = vr8(e->bg, e->bg_mask, b.chr + (t & 0x3FFu) * b.tile + (b.tile == 64 ? ty * 8 + tx : ty * 4 + tx / 2));
+            if (b.tile == 32) v = tx & 1 ? v >> 4 : v & 15;
+            if (!v) continue;
+            bottom_top.under_layer[y][x] = (uint8_t)bg;
+            bottom_top.under_color[y][x] = (b.tile == 32 ? pal16(e->pal + (t >> 12) * 32u + v * 2) : ext ? ext16(ext, (t >> 12) * 256u + v) : pal16(e->pal + v * 2)) & 0x7FFF;
+        }
+    }
+}
+
+/* At the panel's first line: the game writes the map during VBlank, after the frame's start. */
+static void map_draw(const Engine *e) {
+    static uint64_t was_bgs, was;
+    uint32_t dispcnt = display_cnt(e), map = panel_map(e, dispcnt);
+    int text = (dispcnt >> 16 & 3) == 1 && !(dispcnt & 0x87) && !(!e->id && dispcnt & 8); /* shown, all its BGs text ones */
+    int asks = panel_has_ui(e); /* buttons over it: the map's own layers, with the marker as it last was */
+    uint16_t bright = reg16(e, 0x6C);
+    if (!text) dispcnt = 0;
+    else if (asks) dispcnt &= ~0x500u;
+    uint64_t bgs = map_bgs_key(e, dispcnt), rest[2] = {asks || !(dispcnt & 0x1000) ? 1 : map_objs_key(e, dispcnt), (uint64_t)map << 32 | (uint32_t)bright << 1 | (uint32_t)asks};
+    uint64_t key = hash_in(bgs, rest, sizeof rest);
+    if (key == was) return;
+    was = key, bottom_top.serial++;
+    if (bgs != was_bgs || !bottom_top.map_serial) {
+        was_bgs = bgs, bottom_top.map_serial++;
+        uint16_t backdrop = pal16(e->pal) & 0x7FFF;
+        for (int y = MAP_Y0; y < MAP_Y1; y++) for (int x = MAP_X0; x < MAP_X1; x++) bottom_top.under_layer[y][x] = 5, bottom_top.under_color[y][x] = text ? backdrop : 0;
+        for (int p = 3; p >= 0; p--) for (int bg = 3; bg >= 0; bg--) if (dispcnt & 0x100u << bg && (reg16(e, 0x08 + 2 * (uint32_t)bg) & 3) == p) map_draw_bg(e, bg, dispcnt);
+        for (int i = 0; i < 256; i++) bottom_top.palette[i] = pal16(e->pal + (uint32_t)i * 2) & 0x7FFF;
+        bottom_top.bg3_hofs = reg16(e, 0x1C) & 0x1FF, bottom_top.bg3_vofs = reg16(e, 0x1E) & 0x1FF;
+    }
+    /* The marker as it last was belongs to its map: entering a house, the world map's pins and marker are gone
+     * from the room's map, which the game shows a few frames without sprites. For a frame or two the new map still
+     * has the old one's sprites (the pins, on the room's map, black): those are not held. */
+    if (map != marker_map) {
+        memcpy(marker_left, marker_held, sizeof marker_left);
+        memset(marker_held, 0, sizeof marker_held);
+        marker_map = map;
+    }
+    int seen = 0, f = SDL_min(bright & 0x1F, 16), mmode = bright >> 14;
+    for (int y = MAP_Y0; y < MAP_Y1; y++) {
+        static ObjLine o;
+        if (!asks) {
+            objline_clear(&o, SCREEN_W);
+            if (dispcnt & 0x1000) render_objs_cols(e, y, dispcnt, &o, 0, 0, 0, MAP_X0, MAP_X1, strips_worker());
+        }
+        for (int x = MAP_X0; x < MAP_X1; x++) {
+            uint16_t c = bottom_top.under_color[y][x], layer = bottom_top.under_layer[y][x], s = asks ? marker_held[y][x] : o.color[x];
+            if (!asks) {
+                if (layer < 4 && (reg16(e, 0x08 + 2u * layer) & 3) < o.prio[x]) s = 0; /* behind that BG */
+                marker_now[y][x] = s & OPAQUE ? s : 0, seen |= s & OPAQUE;
+            }
+            if (s & OPAQUE) c = s & 0x7FFF, layer = 4;
+            bottom_top.color[y][x] = c, bottom_top.layer[y][x] = (uint8_t)layer;
+            uint32_t p = to_rgba(c);
+            bottom_top.rgba[y][x] = f && (mmode == 1 || mmode == 2) ? master_bright(p, f, mmode) : p;
+        }
+    }
+    if (seen && memcmp(marker_now, marker_left, sizeof marker_now) != 0) memcpy(marker_held, marker_now, sizeof marker_held);
+}
+
 static void side_line(void *ctx) {
     prof_lane = 1;
     draw_engine_rows(&engines[1], *(const int *)ctx);
@@ -5384,6 +5356,7 @@ void video_render_line(int line) {
         draw_engine_rows(&engines[io_get16(0x304) >> 15 & 1], line);
         return;
     }
+    for (int i = 0; line == SS_MAP_Y && i < 2; i++) if (engines[i].map) map_draw(&engines[i]);
     if (line && engines_apart && own_rows(&engines[0], line) && own_rows(&engines[1], line) && strips_side(side_line, &line)) {
         draw_engine_rows(&engines[0], line);
         strips_side_wait();
@@ -5400,10 +5373,11 @@ void video_render_line(int line) {
 void video_set_fill_sides(int on) { SDL_SetAtomicInt(&fill_sides, on); }
 void video_set_steam_edges(int on) { SDL_SetAtomicInt(&steam_edges, on); }
 
-void video_set_track_bottom(int on) { SDL_SetAtomicInt(&track_bottom, on); }
+void video_set_map(int on) { SDL_SetAtomicInt(&map_wanted, on); }
 void video_set_bottom_shown(int on) { SDL_SetAtomicInt(&bottom_hidden, !on); }
 
 const VideoBottomTop *video_bottom_top(void) { return &shown_bottom_top; }
+const uint32_t *video_map_drawn(void) { return engines[0].map || engines[1].map ? &bottom_top.rgba[0][0] : NULL; }
 int video_touch_page(void) { return shown_touch_page; }
 
 int video_box_top(void) { return SDL_min(engines[(io_get16(0x304) >> 15) & 1 ? 0 : 1].box_top, mm_dialog_top()); }
@@ -5592,15 +5566,7 @@ void video_end_frame(void) {
     uint16_t bright = reg16(eb, 0x6C), layers = (uint16_t)(reg32(eb, 0) >> 8 & 0x1F);
     if (touch_page || present_touch_page) mm_touch_frame(touch_page, touch_page == MM_TOUCH_MAP && !layers ? 0 : bright >> 14 == 2 ? 16 - SDL_min(bright & 31, 16) : 16);
     present_touch_page = touch_page;
-    present_bottom_top_on = eb->track_top;
-    if (eb->track_top) {
-        for (int i = 0; i < 256; i++) bottom_top.palette[i] = pal16(eb->pal + (uint32_t)i * 2) & 0x7FFF;
-        bottom_top.bg3_hofs = reg16(eb, 0x1C) & 0x1FF, bottom_top.bg3_vofs = reg16(eb, 0x1E) & 0x1FF;
-        present_bottom_top = bottom_top;
-        if (marker_seen && !eb->panel_ui && memcmp(marker_now, marker_left, sizeof marker_now) != 0) {
-            memcpy(marker_held, marker_now, sizeof marker_held);
-        }
-    }
+    if (present_bottom_top.serial != bottom_top.serial) present_bottom_top = bottom_top;
     present_dx = frame_dx, present_dy = frame_dy, present_cut = frame_cut;
     present_time = SDL_GetTicksNS();
     present_serial++;
@@ -5618,7 +5584,7 @@ int video_copy_frame(uint32_t *top, uint32_t *bottom, uint32_t *main, int *main_
     *ui_on = present_ui_on;
     if (present_ui_on) memcpy(ui, present_ui, (size_t)w * present_ui_h * 4);
     shown_touch_page = present_touch_page;
-    if (present_bottom_top_on) shown_bottom_top = present_bottom_top;
+    if (shown_bottom_top.serial != present_bottom_top.serial) shown_bottom_top = present_bottom_top;
     *party_on = present_party_on;
     if (present_party_on) memcpy(party, present_party, (size_t)w * h * 4);
     *still_on = present_still_on;

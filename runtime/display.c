@@ -926,17 +926,22 @@ static int minimap_cut(void) {
 static SDL_Rect minimap_box; /* Minimap background Shadow: where its square goes on the panel */
 
 /* The map panel of the bottom screen, with the Color setting, its rounded corners (black beside it) transparent;
- * with Minimap background Off or Shadow, its parchment too. */
+ * with Minimap background Off or Shadow, its parchment too. Made again when the map or a setting changes. */
 static void upload_minimap(void) {
     if (!minimap_tex) {
         minimap_tex = SDL_CreateTexture(primary.ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, SS_MAP_W, SS_MAP_H);
         if (!minimap_tex) return;
         SDL_SetTextureBlendMode(minimap_tex, SDL_BLENDMODE_BLEND);
     }
+    const VideoBottomTop *map = video_bottom_top();
+    struct { uint32_t serial; int cut, color; } now = {map->serial, minimap_cut(), SETTING(SET_COLOR)};
+    static struct { uint32_t serial; int cut, color; } sent;
+    if (!memcmp(&now, &sent, sizeof now)) return;
+    memcpy(&sent, &now, sizeof now);
     static uint32_t px[SS_MAP_W * SS_MAP_H];
-    const uint32_t *in = color_corrected(&video_bottom_top()->rgba[0][0], SCREEN_W, SCREEN_H);
+    const uint32_t *in = color_corrected(map->rgba[SS_MAP_Y], SCREEN_W, SS_MAP_H);
     for (int y = 0; y < SS_MAP_H; y++) {
-        const uint32_t *src = &in[(SS_MAP_Y + y) * SCREEN_W + SS_MAP_X];
+        const uint32_t *src = &in[y * SCREEN_W + SS_MAP_X];
         uint32_t *dst = &px[y * SS_MAP_W];
         int x0 = 0, x1 = SS_MAP_W;
         while (x0 < x1 && src[x0] == 0xFF000000u) x0++;
@@ -944,9 +949,11 @@ static void upload_minimap(void) {
         for (int x = 0; x < SS_MAP_W; x++) dst[x] = x >= x0 && x < x1 ? src[x] : 0;
     }
     static uint8_t keep[SS_MAP_W * SS_MAP_H];
-    if (minimap_cut() && minimap_cutout(video_bottom_top(), keep)) {
-        for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++) px[i] = keep[i] ? px[i] : 0;
-    }
+    static uint32_t cut_serial;
+    static int cut;
+    if (now.cut && cut_serial != map->map_serial) cut_serial = map->map_serial, cut = minimap_cutout(map, keep);
+    for (int i = 0; now.cut && cut && i < SS_MAP_W * SS_MAP_H; i++)
+        if (!keep[i] && map->layer[SS_MAP_Y + i / SS_MAP_W][SS_MAP_X + i % SS_MAP_W] != 4 /* a sprite */) px[i] = 0;
     int x0 = SS_MAP_W, y0 = SS_MAP_H, x1 = -1, y1 = -1; /* the map's pixels, and a margin */
     for (int y = 0; y < SS_MAP_H; y++) {
         for (int x = 0; x < SS_MAP_W; x++) {
@@ -1988,7 +1995,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     video_set_fill_sides(SETTING(SET_FILL));
     video_set_frameskip(SETTING(SET_FRAMESKIP));
     video_set_steam_edges(SETTING(SET_STEAM));
-    video_set_track_bottom(SETTING(SET_MINIMAP) && minimap_allowed(&primary) && !attract_running());
+    video_set_map(SETTING(SET_MINIMAP) && minimap_allowed(&primary) && !attract_running());
     int bottom_seen = 0, sx, sy;
     for (int i = 0; i < 2; i++) bottom_seen |= screen_slot(i ? &secondary : &primary, 1, &sx, &sy);
     bottom_seen |= second_display_follow();

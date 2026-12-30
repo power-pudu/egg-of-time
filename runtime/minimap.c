@@ -27,7 +27,7 @@
 #define COLORS 16
 #define MIN_PIECE 8 /* smaller pieces of map, in pixels, are specks */
 #define SHADE_NEAR 12 /* parchment shaded a step off its plain colour is still parchment */
-enum { LAYER_BG1 = 1, LAYER_BG3 = 3, LAYER_OBJ = 4, LAYER_BACKDROP = 5 };
+enum { LAYER_BG1 = 1, LAYER_BG3 = 3, LAYER_BACKDROP = 5 };
 
 static uint8_t plain[SCREEN_H][SCREEN_W]; /* the plain parchment, as palette indexes */
 static uint16_t plain_colors[COLORS];
@@ -87,9 +87,9 @@ static const uint16_t *bg3_row(const VideoBottomTop *top) {
         int found = 0;
         for (int y = SS_MAP_Y; y < SS_MAP_Y + SS_MAP_H; y += STEP) {
             for (int x = SS_MAP_X; x < SS_MAP_X + SS_MAP_W; x += STEP) {
-                if (top->layer[y][x] != LAYER_BG3) continue;
+                if (top->under_layer[y][x] != LAYER_BG3) continue;
                 for (int k = 1; k < COLORS; k++) {
-                    if (row[k] == top->color[y][x]) {
+                    if (row[k] == top->under_color[y][x]) {
                         found++;
                         break;
                     }
@@ -152,7 +152,7 @@ static int outline_cutout(const VideoBottomTop *top, uint16_t line_color, uint8_
         if (grid[i] == OPEN) inside++, parchment += keep[i] == 0; /* keep[] still holds parchment (0) or map */
     if (inside < MIN_INSIDE || parchment * 2 < inside) return 0;
     for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++)
-        keep[i] = grid[i] != OUT || top->layer[SS_MAP_Y + i / SS_MAP_W][SS_MAP_X + i % SS_MAP_W] == LAYER_OBJ;
+        keep[i] = grid[i] != OUT;
     return 1;
 }
 
@@ -209,6 +209,6 @@ int minimap_cutout(const VideoBottomTop *top, uint8_t *keep) {
         }
     }
     for (int i = 0; i < SS_MAP_W * SS_MAP_H; i++)
-        keep[i] = keep[i] != OUTSIDE || top->layer[SS_MAP_Y + i / SS_MAP_W][SS_MAP_X + i % SS_MAP_W] == LAYER_OBJ;
+        keep[i] = keep[i] != OUTSIDE;
     return 1;
 }

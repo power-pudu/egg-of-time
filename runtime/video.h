@@ -62,10 +62,11 @@ void video_set_frameskip(int mode);
 void video_set_steam_edges(int on);
 /* Game thread: the top screen's first line of the field's text box in the frame just drawn (SCREEN_H: no box). */
 int video_box_top(void);
-/* What is on top at each pixel of the bottom screen: its layer (0-3 BG, 4 OBJ, 5 backdrop) and colour (BGR555, before
- * blending and brightness), with the finished pixel (ABGR8888), the BG palette and BG3's scroll, as the frame being
- * shown by video_copy_frame had them. While buttons cover the map panel, the pixels are those of the map (BG1 and BG3)
- * with the player's marker as it last was. Kept while video_set_track_bottom is on (any thread). Host thread. */
+/* The bottom screen's map panel (SS_MAP_X.., single_screen.h) in the screen's coordinates: at each pixel what is on
+ * top, its layer (0-3 BG, 4 OBJ, 5 backdrop) and colour (BGR555, before brightness), with the finished pixel (ABGR8888),
+ * the BG palette and BG3's scroll, as the frame being shown by video_copy_frame had them. While buttons cover the panel,
+ * the pixels are those of the map (BG1 and BG3) with the player's marker as it last was. Drawn while video_set_map is
+ * on, in the field and on the world map (any thread), without the bottom screen. Host thread. */
 typedef struct VideoBottomTop {
     uint16_t color[SCREEN_H][SCREEN_W];
     uint8_t layer[SCREEN_H][SCREEN_W];
@@ -75,12 +76,15 @@ typedef struct VideoBottomTop {
     uint32_t rgba[SCREEN_H][SCREEN_W];
     uint16_t palette[256];
     int bg3_hofs, bg3_vofs;
+    uint32_t serial, map_serial; /* another when any of it changes; when what is under the sprites does (but for the brightness) */
 } VideoBottomTop;
-void video_set_track_bottom(int on);
+void video_set_map(int on);
 /* Whether a window shows the bottom screen as it is (on until told): while not, the renderer draws only the rows of
- * it that the main screen and the minimap read (any thread). */
+ * it that the main screen reads (any thread). */
 void video_set_bottom_shown(int on);
 const VideoBottomTop *video_bottom_top(void);
+/* The same panel's finished pixels as this frame drew them (NULL: it did not). Game thread. */
+const uint32_t *video_map_drawn(void);
 int video_touch_page(void); /* the copied frame has the modern bottom screen (mm_touch.h): of the DS one only the map is drawn. Host thread. */
 /* Latest finished frame (ABGR8888): top screen, bottom screen (256x192 each), and the main screen of single
  * screen mode (single_screen.c; the top screen when that is off), *main_h rows (192, more when zoomed out) of the
