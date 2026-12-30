@@ -152,6 +152,7 @@
 #include "single_screen.h"
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
+#include "mm_battle.h"
 #include "mm_game.h"
 #include "modern_menu.h"
 #include "movie.h"
@@ -425,6 +426,7 @@ static void hold_mode(void) {
     uint32_t cfg = rt_r32(CONFIG);
     static int was_modern;
     int touch = !ss_classic_only(), modern = mm_modern();
+    mm_battle_mode_back();
     if (!(ss_main_alone() || attract_running()) || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
     int classic = !touch || modern, back = was_modern && !classic; /* the DS menus chosen: its touch menu again */
     was_modern = modern;
@@ -2915,13 +2917,13 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
     int touch = ss_main_alone() && play && rt_overlay_resident(3) && classic && mm_modern() && vpad_touching() && !attract_running() && !second_display_tv();
     SDL_SetAtomicInt(&battle_touch, touch);
-    SDL_SetAtomicInt(&pad_wanted, !touch && (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
+    SDL_SetAtomicInt(&pad_wanted, !touch && (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || (classic && !mm_battle_paged())));
     /* the results ("Earned 6 EXP."): no menu left. The flag can come before a menu is done with (an enemy felled by
      * a counter while a member's target choice was open: the game still takes it), so not while one is commanded. */
     int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON) && rt_r8(BATTLE_ACTING) > 2;
     int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
     SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);
-    SDL_SetAtomicInt(&battle_results, (ds_battle || touch) && won);
+    SDL_SetAtomicInt(&battle_results, (ds_battle || touch || mm_battle_paged()) && won);
     if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);

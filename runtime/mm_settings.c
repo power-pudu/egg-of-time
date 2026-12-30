@@ -50,8 +50,6 @@ static int game_value(int id) {
     case MM_CFG_MESSAGES: return c[1] >> 3 & 7;
     case MM_CFG_MEMORY: return c[2] & 3;
     case MM_CFG_BARS: return c[2] >> 2 & 1;
-    case MM_CFG_GAUGES: return SDL_min(c[3], 2);
-    case MM_CFG_HELP: return c[0] >> 7;
     case MM_CFG_MOVEMENT: return SDL_min(c[2] >> 5 & 3, 1);
     case MM_CFG_MENU_MEMORY: return c[0] >> 5 & 1;
     case MM_CFG_MOVIES: return SDL_min(c[2] >> 3 & 3, 1);
@@ -68,8 +66,6 @@ static const struct { uint8_t title, line, count; const char *value[4]; } GAME[]
     [MM_CFG_MESSAGES] = {88, 156, 8, {0}},
     [MM_CFG_MEMORY] = {89, 157, 4, {"Full", "Actions", "Commands", "Off"}},
     [MM_CFG_BARS] = {90, 158, 2, {"On", "Off"}},
-    [MM_CFG_GAUGES] = {91, 159, 3, {"Type A", "Type B", "Type C"}},
-    [MM_CFG_HELP] = {92, 160, 2, {"On", "Off"}},
     [MM_CFG_MOVEMENT] = {108, 162, 2, {"Walk", "Run"}},
     [MM_CFG_MENU_MEMORY] = {97, 164, 2, {"On", "Off"}},
     [MM_CFG_MOVIES] = {94, 165, 2, {"On", "Off"}},
@@ -87,13 +83,12 @@ static const char *game_label(int id, int v) {
 
 /* The game's in three groups; those of its two screens only where both show. */
 static int game_rows(int *out) {
-    static const int8_t all[] = {G_HEAD, MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY, MM_CFG_BARS, MM_CFG_GAUGES, MM_CFG_HELP,
+    static const int8_t all[] = {G_HEAD, MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY, MM_CFG_BARS,
                                  G_HEAD + 1, MM_CFG_MOVEMENT, MM_CFG_MENU_MEMORY, G_BUTTON, G_BUTTON + 1, G_BUTTON + 2, G_BUTTON + 3, G_SHORTCUTS,
                                  G_HEAD + 2, MM_CFG_MOVIES, MM_CFG_DESIGN};
     int k = 0, two = !ss_main_alone();
     for (size_t i = 0; i < SDL_arraysize(all); i++) {
         if (!two && (all[i] == MM_CFG_MODE || all[i] == MM_CFG_BARS || all[i] == G_SHORTCUTS)) continue;
-        if ((all[i] == MM_CFG_GAUGES || all[i] == MM_CFG_HELP) && (!two || game_value(MM_CFG_MODE) == 1)) continue; /* of the DS style's battle windows */
         if (all[i] == G_SHORTCUTS && !mm_is_open()) continue; /* the game's own page */
         out[k++] = all[i];
     }
@@ -499,8 +494,7 @@ static void scroll(void) {
 }
 
 static const char *description(void) {
-    static const char *const gauges[] = {"Type A: Name, HP, MP, ATB bar.", "Type B: HP, MP, name, ATB bar.", "Type C: Name, HP, max HP, MP."};
-    if (cat == CAT_GAME) return ids[at] == MM_CFG_GAUGES ? ui_text(gauges[game_value(MM_CFG_GAUGES)]) : NULL;
+    if (cat == CAT_GAME) return NULL;
     return sysmenu_row(ids[at], 512).description;
 }
 

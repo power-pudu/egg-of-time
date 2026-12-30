@@ -120,6 +120,7 @@ int display_main_only(void);
 /* Any thread: the main window shows Portrait (Android: both screens upright, the pad below). */
 int display_portrait(void);
 /* Any thread: both screens are shown, each in a place of its own: Portrait, a second display or window. */
+int display_main_rows(void); /* the main screen's shown rows: SCREEN_H, more zoomed out */
 int display_touch_page(void); /* the modern bottom screen is shown (mm_touch.h), its touches to be told to the game as the DS one's. Host thread. */
 int display_both_shown(void);
 /* Display thread: the window y (render pixels) where the strip below Portrait's screens starts; -1 when not Portrait. */

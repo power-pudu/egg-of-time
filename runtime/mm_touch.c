@@ -118,7 +118,7 @@ void rt_ct_touch_sprites(CPU *cpu) {
 
 int mm_touch_page(void) {
     if (!modern_now()) return MM_TOUCH_NONE;
-    if (rt_overlay_resident(3)) return rt_overlay_resident(14) && rt_r8(CONFIG + 2) & 0x80 ? MM_TOUCH_BATTLE : MM_TOUCH_NONE;
+    if (rt_overlay_resident(3)) return rt_overlay_resident(14) && rt_r8(CONFIG + 2) & 0x80 ? mm_battle_paged() ? MM_TOUCH_BATTLE_MENU : MM_TOUCH_BATTLE : MM_TOUCH_NONE;
     return followed && rt_frame_count - followed <= LATE && rt_overlay_resident(16) ? now.lines ? MM_TOUCH_CHOICE : MM_TOUCH_MAP : MM_TOUCH_NONE;
 }
 
@@ -151,6 +151,7 @@ int mm_touch_changed(const uint32_t *map) {
     s = shown;
     SDL_UnlockSpinlock(&lock);
     if (memcmp(&s, &was, sizeof s)) was = s, redraw = 1;
+    if (s.page == MM_TOUCH_BATTLE_MENU && mm_battle_page_changed()) redraw = 1;
     for (int y = 0; s.page == MM_TOUCH_MAP && y < SS_MAP_H; y++) {
         const uint32_t *from = map + (SS_MAP_Y + y) * SCREEN_W + SS_MAP_X;
         if (memcmp(&map_px[y * SS_MAP_W], from, SS_MAP_W * 4)) memcpy(&map_px[y * SS_MAP_W], from, SS_MAP_W * 4), map_new = redraw = 1;
@@ -243,9 +244,10 @@ void mm_touch_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     if (!mmd_begin(ren, area, s.design, 0)) return;
     mmd_backdrop();
     if (s.page == MM_TOUCH_BATTLE) draw_foes();
+    else if (s.page == MM_TOUCH_BATTLE_MENU) mm_battle_page_draw();
     else mmd_panel(PANEL_X, TOP_Y, PANEL_W, PANEL_H);
     if (s.page == MM_TOUCH_CHOICE) draw_lines();
-    if (s.away < MOVE) draw_party();
+    if (s.away < MOVE && s.page != MM_TOUCH_BATTLE_MENU) draw_party();
     if (s.page == MM_TOUCH_MAP && s.away < MOVE) draw_buttons();
     if (s.warp && !s.away) {
         SDL_FRect b = warp_box();

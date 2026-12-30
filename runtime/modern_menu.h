@@ -39,7 +39,7 @@ typedef enum {
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 
 /* The game's settings (mm_config); the values are as it stores them. */
-enum { MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY, MM_CFG_BARS, MM_CFG_GAUGES, MM_CFG_HELP, MM_CFG_MOVEMENT, MM_CFG_MENU_MEMORY,
+enum { MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY, MM_CFG_BARS, MM_CFG_MOVEMENT, MM_CFG_MENU_MEMORY,
        MM_CFG_MOVIES, MM_CFG_DESIGN, MM_CFG_COUNT, MM_CFG_BUTTONS = MM_CFG_COUNT /* Accept, Cancel, Main Menu, Warp: 2 bits each, 0 to 3 A, B, X, Y */ };
 
 int mm_is_open(void); /* any thread: a modern page has the window, the DS screens are not drawn */

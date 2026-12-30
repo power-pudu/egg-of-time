@@ -148,6 +148,7 @@ ov000 0211018c rt_ct_message_show wrap jp=021101ac
 ov000 0210ec70 rt_ct_message_window wrap jp=0210ec90
 # The battles' windows (Classic mode), each frame followed and shown: in the modern style only their state goes on; which
 # techs can be used, of the whole list; the Japanese lists in one column (mm_battle.c).
+ov000 02109a24 rt_ct_battle_start wrap jp=02109a44
 ov014 0219a780 rt_ct_battle_windows wrap
 ov014 0219ad38 rt_ct_battle_windows_show wrap
 ov003 0214433c rt_ct_battle_techs wrap

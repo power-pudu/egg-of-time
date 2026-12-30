@@ -30,6 +30,7 @@
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_battle.h"
+#include "mm_dialog.h"
 #include "mm_touch.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
@@ -857,6 +858,7 @@ int main(int argc, char **argv) {
                 touching = tap_got == SS_TAP_TOUCH, tap_select = tap_got == SS_TAP_MENU;
             }
         }
+        int page_down = touching, page_x = tx_, page_y = ty_; /* a DS mode battle's page has the finger itself */
         if (touching && display_touch_page()) touching = mm_touch_point(tx_, ty_, &tx_, &ty_);
         if (mm_ages_shown() && !mm_is_open() && !mm_covers()) {
             float px = 0, py = 0;
@@ -961,6 +963,10 @@ int main(int argc, char **argv) {
             if (auto_on) px = -(float)ax, py = -(float)ay; /* a test's: in the buttons' units */
             battle_keys = mm_battle_finger(down || auto_on, px, py, now_ms);
             touching = 0, tap_select = 0, tap_keys = 0;
+        } else if (mm_battle_paged() && display_touch_page() && !menu_touch && !mm_is_open()) {
+            battle_keys = mm_battle_finger(page_down, ((float)page_x + 0.5f) / SCREEN_W, ((float)page_y + 0.5f) / SCREEN_H, now_ms);
+            if (page_down && (ss_battle_results() || mm_dialog_top() < SCREEN_H)) battle_keys |= KEY_A; /* on with the text */
+            touching = 0;
         } else mm_battle_finger(0, 0, 0, now_ms);
         if (touching) {
             rt_touch_x = tx_;

@@ -2171,6 +2171,7 @@ int display_setting_get(int id) {
 int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
+int display_main_rows(void) { return main_h - 2 * main_guard_rows; }
 int display_touch_page(void) { return video_touch_page() && mm_ready() && !attract_shown(); }
 int display_both_shown(void) { return SDL_GetAtomicInt(&both_shown); }
 

@@ -6,7 +6,7 @@
 
 #include <SDL3/SDL.h>
 
-enum { MM_TOUCH_NONE, MM_TOUCH_MAP, MM_TOUCH_CHOICE /* a question's answers */, MM_TOUCH_BATTLE };
+enum { MM_TOUCH_NONE, MM_TOUCH_MAP, MM_TOUCH_CHOICE /* a question's answers */, MM_TOUCH_BATTLE, MM_TOUCH_BATTLE_MENU /* the DS mode's (mm_battle.c) */ };
 
 /* Game thread. */
 int mm_touch_page(void);          /* which of them the frame about to be drawn has: of the DS's only the map is needed */

@@ -117,8 +117,9 @@ void mm_dialog_state(RtStateIO *s) {
         if (rt_state_loading(s)) t->count = SDL_clamp(t->count, 0, LETTERS);
     }
     for (int i = 0; rt_state_loading(s) && i < KINDS; i++) shown[i].frame = 0;
-    if (rt_state_loading(s)) mm_battle_reset();
+    if (rt_state_loading(s)) mm_battle_reset(), *mm_battle_mode_held() = 0;
     mm_arena_battle_state(s);
+    rt_state_optional(s, "mm_battle_mode", mm_battle_mode_held(), sizeof(int)); /* the newest last: an older state ends before it */
 }
 
 static int modern_now(void) { return mm_modern() && !attract_running(); }
@@ -262,6 +263,7 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) 
     SDL_LockSpinlock(&lock);
     d = shown[kind];
     SDL_UnlockSpinlock(&lock);
+    if (kind == MESSAGE && mm_battle_names(d.letter, d.count)) return;
     if (!mmd_begin(ren, area, d.design, 0)) return;
     float k = SDL_max(kind == BOX ? 1.5f : 1.25f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */

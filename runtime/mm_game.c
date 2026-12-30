@@ -215,8 +215,6 @@ void mm_config_write(int setting, int v) {
         BITS(1, 6, 2);
         break;
     case MM_CFG_BARS: BITS(2, 2, 1); break;
-    case MM_CFG_GAUGES: rt_w8(c + 3, (uint8_t)v); break;
-    case MM_CFG_HELP: BITS(0, 7, 1); break;
     case MM_CFG_MOVEMENT: BITS(2, 5, 2); break;
     case MM_CFG_MENU_MEMORY: BITS(0, 5, 1); break;
     case MM_CFG_MOVIES: BITS(2, 3, 2), rt_w8(GAME_ADDR(0x02073218u, 0x02073238u), (uint8_t)v); break;

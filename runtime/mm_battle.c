@@ -11,7 +11,11 @@
  *   - the Japanese game's lists of two columns, which are of one here: the routines that build and walk them read the
  *     language, and are told another.
  * What is chosen, in which list, by whom and on whom is all in the battle's memory (BATTLE + ...): a copy of what is to be
- * drawn is taken each frame of the game's, and the host thread draws it. */
+ * drawn is taken each frame of the game's, and the host thread draws it.
+ *
+ * A battle of the DS mode is the same one: Game Mode is held at Classic from its start (mode_held) and put back after it.
+ * Its menu is a page on the bottom screen (mm_battle_page_draw), and over the field are only the gauges under the
+ * fighters. Overlay 15, the DS's own menu, is not loaded. */
 #include "mm_battle.h"
 
 #include <string.h>
@@ -20,6 +24,7 @@
 #include "auto_battle.h"
 #include "battle_ui.h"
 #include "dispatch.h"
+#include "display.h"
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "mm_rules.h"
@@ -51,6 +56,10 @@
 #define TECHS GAME_ADDR(0x02118c40u, 0x02118c60u) /* 0xa0 a place, 8 a tech: its number, 2: bit 7 no use, 3: MP by place (bit 7 not in it) */
 #define ITEMS GAME_ADDR(0x02118e20u, 0x02118e40u) /* 6 each: the item, bit 7 of 3 no use, 4 how many */
 #define ITEMS_LAST 0x1952 /* of the battle: how far down the items' list goes, of the three in view the first one */
+#define BATTLE_START GAME_ADDR(0x02109a24u, 0x02109a44u)
+#define GAUGES rt_r32(GAME_ADDR(0x02118c10u, 0x02118c30u)) /* +0x65a: those under the fighters are up, +0x65b a place: its */
+#define FIGHTERS_AT GAME_ADDR(0x020745dcu, 0x020745fcu)        /* 0x58 each: +0x54 x, +0x56 y on the screen */
+#define PLACES_AT rt_r32(GAME_ADDR(0x020708d4u, 0x020708f4u)) /* +0xb2 + 2 a place: twice its sprite's number */
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 
 /* The windows' object: which state, how far in it. */
@@ -69,6 +78,7 @@ typedef struct Windows {
     Member m[PLACES];
     int rows, first, chosen; /* of the list: how many there are, the first in view, the one under the hand (of them all) */
     Row row[IN_BAG], pick;      /* pick: the tech or item chosen */
+    int gauge, gx[PLACES], gy[PLACES]; /* under the fighters: a bit each, and where, in the screen's pixels */
 } Windows;
 static Windows shown;
 static SDL_SpinLock lock;
@@ -79,6 +89,18 @@ static int up; /* game thread */
 
 static int modern_now(void) { return mm_modern() && !attract_running(); }
 int mm_battle_modern(void) { return up && rt_overlay_resident(3) && rt_overlay_resident(14); }
+static int mode_held; /* this battle is one of the DS mode's */
+int mm_battle_paged(void) { return mode_held && rt_overlay_resident(3) && rt_overlay_resident(14); }
+int *mm_battle_mode_held(void) { return &mode_held; }
+RT_API void rt_ct_battle_start(CPU *cpu);
+void rt_ct_battle_start(CPU *cpu) {
+    uint32_t mode = rt_r8(CONFIG + 2);
+    if (!cpu->resume_pc && modern_now() && !(mode & 0x80)) rt_w8(CONFIG + 2, mode | 0x80), mode_held = 1;
+    rt_call_wrapped(cpu, "ov000", BATTLE_START);
+}
+void mm_battle_mode_back(void) {
+    if (mode_held && !rt_overlay_resident(3) && CONFIG >> 24 == 0x02) rt_w8(CONFIG + 2, rt_r8(CONFIG + 2) & 0x7f), mode_held = 0;
+}
 static SDL_AtomicInt wanted;
 static int taken; /* shown is of this battle, though its windows may be gone */
 int mm_battle_page(int who[PLACES][5], int foe[FOES]) {
@@ -166,7 +188,7 @@ static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
 
 /* By touch: what was tapped, done with the menu's own bytes and keys. The keys are pressed again if nothing comes of them:
  * the game takes none while a monster acts. */
-enum { TOUCH_NONE, TOUCH_CARD, TOUCH_COMMAND, TOUCH_ROW, TOUCH_TARGET, TOUCH_BACK, TOUCH_RUN, TOUCH_AUTO };
+enum { TOUCH_NONE, TOUCH_CARD, TOUCH_COMMAND, TOUCH_ROW, TOUCH_TARGET, TOUCH_BACK, TOUCH_RUN, TOUCH_AUTO, TOUCH_KIND /* of techs: what is its first row */, TOUCH_BAR };
 /* wanted (by the host thread): TOUCH_* | what << 8 */
 static uint32_t press; /* the game thread's, as the next one */
 static int moved;      /* the hand went to another target: its sound is to be played */
@@ -188,12 +210,14 @@ static uint32_t tap_key(int kind, int what, int *depth) {
         if (deep) return 0;
         rt_w8(b + 0x14f2 + place, (uint8_t)what);
         return KEY_A;
-    case TOUCH_ROW: {
+    case TOUCH_ROW:
+    case TOUCH_KIND: {
         if (deep != 1) return 0;
         uint32_t at = list == TECH_LIST ? tech_at[SDL_min(what, LIST_MAX - 1)] : (uint32_t)what;
         uint32_t last = list == TECH_LIST ? (uint32_t)SDL_max(rt_r8(b + 0x1622 + place) - IN_VIEW, 0) : rt_r16(b + ITEMS_LAST), top = SDL_min(at, last);
         if (list == TECH_LIST) rt_w8(b + 0x14fe + place, (uint8_t)top), rt_w8(b + 0x14f5 + place, (uint8_t)(at - top));
         else rt_w16(b + 0x14fc, (uint16_t)top), rt_w8(b + 0x14fb, (uint8_t)((at - top) << 1));
+        if (kind == TOUCH_KIND) return moved = 1, 0;
         return (list == TECH_LIST ? tech_row(b, place, at) : item_row(at)).off ? 0 : KEY_A;
     }
     case TOUCH_TARGET: {
@@ -227,7 +251,41 @@ void mm_battle_vblank(void) {
     if (beat >= WAIT && beat < WAIT + HOLD) press = key;
     beat = (beat + 1) % PERIOD;
 }
-uint32_t mm_battle_keys(uint32_t keys) { return keys | press; }
+
+static int members(const Row *r) { /* who do it together */
+    int n = 0;
+    for (int i = 0; i < PLACES; i++) n += !(r->cost[i] & 0x80);
+    return n;
+}
+/* The first row of the kind of techs by so many members, -1 none; and the one after its last. */
+static int kind_rows(const Windows *w, int n, int *end) {
+    int from = -1;
+    for (int i = 0; i < w->rows; i++) if (members(&w->row[i]) == n) from = from < 0 ? i : from, *end = i + 1;
+    return from;
+}
+
+/* The page's lists go as they are drawn there: the items in two columns, left and right to another kind of techs. The
+ * game's one column takes none of these keys while they are held. */
+static uint32_t page_keys(uint32_t keys) {
+    enum { FIRST = 18, NEXT = 5 /* frames until it goes on, held */ };
+    static uint64_t frame;
+    static int held;
+    uint32_t arrows = keys & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT);
+    if (!shown.frame || shown.acting < 0 || shown.aiming || !shown.list || !shown.rows) return keys;
+    int items = shown.list == ITEM_LIST, across = (arrows & KEY_RIGHT) ? 1 : (arrows & KEY_LEFT) ? -1 : 0, down = (arrows & KEY_DOWN) ? 1 : (arrows & KEY_UP) ? -1 : 0;
+    if (!items && !across) return keys;
+    if (frame != rt_frame_count) {
+        held = !arrows ? 0 : rt_frame_count - frame > 1 ? 1 : held + 1, frame = rt_frame_count;
+        if (held == 1 || (held > FIRST && !((held - FIRST) % NEXT))) {
+            int to = shown.chosen + (across ? across : 2 * down), end, depth = -1;
+            for (int n = members(&shown.row[shown.chosen]) + across; !items && n; n += across)
+                if (n > PLACES || (to = kind_rows(&shown, n, &end)) >= 0) break;
+            if (to >= 0 && to < shown.rows && to != shown.chosen) tap_key(TOUCH_KIND, to, &depth);
+        }
+    }
+    return keys & ~arrows;
+}
+uint32_t mm_battle_keys(uint32_t keys) { return (mm_battle_paged() && mm_battle_modern() ? page_keys(keys) : keys) | press; }
 
 static int combo(uint32_t b, uint32_t place) { /* overlay 0's 0x021102fc: its techs are with another one too */
     if (!rt_r8(b + 0x1501) || !(rt_r8(b + 0x15e3 + place) | rt_r8(b + 0x15e6 + place))) return 0;
@@ -271,6 +329,13 @@ static void take(void) {
             }
             w.pick = w.list == TECH_LIST ? tech_of(b + 0x15d8) : (Row){.id = rt_r16(b + 0x15f2)};
         } else if (w.list) read_list(&w, b, place, w.list);
+    }
+    w.gauge = 0;
+    for (uint32_t i = 0, g = GAUGES; mode_held && !(rt_r8(CONFIG + 2) & 4) && g >> 24 == 0x02 && rt_r8(g + 0x65a) && i < PLACES; i++) {
+        uint32_t s = FIGHTERS_AT + 0x58 * (uint32_t)(rt_r16(PLACES_AT + 0xb2 + 2 * i) >> 1);
+        int y = rt_r8(s + 0x56) + 6;
+        w.gauge |= (w.m[i].there && rt_r8(g + 0x65b + i)) << i;
+        w.gx[i] = rt_r8(s + 0x54), w.gy[i] = y > 0xb8 && y < 0xe0 ? 0xb8 : y;
     }
     SDL_LockSpinlock(&lock);
     shown = w, taken = 1;
@@ -483,27 +548,252 @@ static void button(int kind, int what, const uint32_t *t, float x, float y, floa
     mmd_text(t, x + SDL_max((w - mmd_text_width(t)) / 2, 5), y + h / 2 - mmd_text_middle(), w - 10, MM_WHITE);
 }
 
-static void cards(const Windows *w, float bottom) {
-    const Row *pick = w->list ? &w->pick : NULL;
+/* The page is the bottom screen's: its hits and finger are in its units. */
+enum { PAGE_W = 480, PAGE_H = 360, PAGE_EDGE = 8, PAGE_GAP = 6, CARD_TALL = 56, PAGE_TOP = PAGE_EDGE + CARD_TALL + 8, FOOT_TALL = 40, FOOT_Y = PAGE_H - PAGE_EDGE - FOOT_TALL,
+       PAGE_LOW = FOOT_Y - 8, KINDS_H = 32, TECH_ROW = 40, ITEM_ROW = 44, BAR_W = 24, KEYS_W = 72, BACK_WIDE = 90 };
+static const float COLUMN = (PAGE_W - 2 * PAGE_EDGE - 2 * PAGE_GAP) / 3.0f;
+static struct { float y, h, all; } track; /* of the list's bar */
+
+/* What the member would have once what is aimed at them is done. */
+static void outcome(const Windows *w, int i, const MmUse *use, int *hp, int *mp) {
+    const Member *m = &w->m[i];
+    *hp = m->hp, *mp = m->mp;
+    if (w->list == TECH_LIST && !(w->pick.cost[i] & 0x80)) *mp = SDL_max(m->mp - w->pick.cost[i], 0);
+    if (w->aiming && w->aimed >> i & 1 && m->hp) *hp = SDL_min(m->hp + use->hp, m->hp_max), *mp = SDL_min(*mp + use->mp, m->mp_max);
+}
+static uint32_t hp_ink(const Member *m) { return !m->hp ? MM_DOWN : m->hp <= m->hp_max / 8 ? LOW_COLOR : MM_WHITE; }
+
+static void big_button(int kind, int what, const uint32_t *t, float x, float y, float w, float h, int on, int dim) {
+    if (hit(kind, what, x, y, w, h) || on) mmd_lit(x, y, w, h);
+    else mmd_panel(x, y, w, h);
+    float was = mmd_alpha(dim ? 0.45f : 1), tw = mmd_text_width(t);
+    if (2 * tw <= w - 12) mmd_text_big(t, x + w / 2 - tw, y + h / 2 - 2 * mmd_text_middle(), MM_WHITE);
+    else mmd_text(t, x + SDL_max((w - tw) / 2, 5), y + h / 2 - mmd_text_middle(), w - 10, MM_WHITE);
+    mmd_alpha(was);
+}
+
+static void page_cards(const Windows *w, int up_now) {
     MmUse use = {0, 0, -1, 0};
-    if (w->aiming && w->list == ITEM_LIST) mmr_item_use(mm_data(), pick->id, &use);
+    if (w->aiming && w->list == ITEM_LIST) mmr_item_use(mm_data(), w->pick.id, &use);
+    for (int i = 0; i < PLACES; i++) {
+        const Member *m = &w->m[i];
+        if (!m->there) continue;
+        float x = PAGE_EDGE + (float)i * (COLUMN + PAGE_GAP), y = PAGE_EDGE, gx = x + 48 + 6, gw = COLUMN - 48 - 12;
+        int aimed = up_now && w->aiming && w->aimed >> i & 1, hp, mp, can = up_now && (w->aiming ? w->can >> i & 1 : m->ready && i != w->acting);
+        int held = can && hit(w->aiming ? TOUCH_TARGET : TOUCH_CARD, w->aiming ? i | aimed << 4 : i, x, y, COLUMN, CARD_TALL);
+        if (aimed || held || (up_now && i == w->acting && !(w->aiming && w->aimed & 7))) mmd_lit(x, y, COLUMN, CARD_TALL);
+        else mmd_panel(x, y, COLUMN, CARD_TALL);
+        outcome(w, i, &use, &hp, &mp);
+        mmd_tint(MM_WHITE, m->hp ? 1 : 0.5f);
+        mmd_art(MM_FACE + m->c, 0, x + 1, y + 1);
+        mmd_tint(MM_WHITE, 1);
+        gauge(T_HP, gx, y + 4, gw, m->hp, hp, m->hp_max, HP_COLOR, hp_ink(m));
+        gauge(T_MP, gx, y + 22, gw, m->mp, mp, m->mp_max, MP_COLOR, MM_WHITE);
+        mmd_box(x + 4, y + 46, COLUMN - 8, 7, 0x141414, m->wait ? mml.edge : MM_WHITE);
+        mmd_fill(x + 6, y + 48, (COLUMN - 12) * (float)(256 - m->wait) / 256, 3, m->wait ? WAIT_COLOR : READY_COLOR);
+    }
+}
+
+static void page_kinds(const Windows *w, int now, float y) {
+    for (int n = 1; n <= PLACES; n++) {
+        int end, first = kind_rows(w, n, &end);
+        float x = PAGE_EDGE + (float)(n - 1) * (COLUMN + PAGE_GAP);
+        if (first < 0) {
+            float was = mmd_alpha(0.45f);
+            mmd_panel(x, y, COLUMN, KINDS_H), mmd_alpha(was);
+        }
+        const uint32_t *t = T(T_TECH_KINDS + n - 1);
+        if (first >= 0) button(TOUCH_KIND, first, t, x, y, COLUMN, KINDS_H, n == now);
+    }
+}
+
+/* The items in two columns; of the techs those of the chosen one's kind. */
+static void page_list(const Windows *w) {
+    static int list, acting, kind, chosen;
+    int items = w->list == ITEM_LIST, now = items || !w->rows ? 0 : members(&w->row[w->chosen]), from = 0, end = w->rows, across = items ? 2 : 1;
+    float y = PAGE_TOP, rh = items ? ITEM_ROW : TECH_ROW;
+    if (!items && w->rows) page_kinds(w, now, y), y += KINDS_H + PAGE_GAP, from = kind_rows(w, now, &end);
+    float h = PAGE_LOW - y, in = h - 4, wide = PAGE_W - 2 * PAGE_EDGE, cw, line = (float)((w->chosen - from) / across) * rh;
+    float all = (float)((end - from + across - 1) / across) * rh;
+    int fresh = !finger.on_list || list != w->list || acting != w->acting || kind != now, bar = all > in ? BAR_W : 0;
+    finger.most = SDL_max(all - in, 0);
+    if (fresh) finger.offset = line - (in - rh) / 2, finger.scroll = (BuiScroll){0};
+    else if (chosen != w->chosen && !finger.down) finger.offset = SDL_clamp(finger.offset, line + rh - in, line);
+    list = w->list, acting = w->acting, kind = now, chosen = w->chosen, finger.on_list = 1;
+    finger.offset = SDL_clamp(finger.offset, 0, finger.most);
+    mmd_panel(PAGE_EDGE, y, wide, h);
+    mmd_clip(PAGE_EDGE, y + 2, wide, in);
+    cw = (wide - 4 - (float)bar) / (float)across;
+    for (int i = from + (int)(finger.offset / rh) * across; i < end; i++) {
+        const Row *r = &w->row[i];
+        float x = PAGE_EDGE + 2 + (float)((i - from) % across) * cw, ry = y + 2 + (float)((i - from) / across) * rh - finger.offset, mid = ry + rh / 2, right = x + cw - 12;
+        if (ry >= y + 2 + in) break;
+        float top = SDL_max(ry, y + 2), low = SDL_min(ry + rh, y + 2 + in);
+        int held = hit(TOUCH_ROW, i, x, top, cw, low - top);
+        uint32_t color = r->off ? mml.dim : MM_WHITE;
+        if (held || (i == w->chosen && !(finger.down && finger.kind == TOUCH_ROW))) mmd_lit(x, ry, cw, rh);
+        else if (i - from >= across) mmd_fill(x + 10, ry, cw - 20, 1, mml.lit);
+        if (items) {
+            float c = mmd_number_right(r->count, right, mid - mmd_text_middle(), color);
+            mmd_text(mm_item_name(r->id), x + 14, mid - mmd_text_middle(), right - c - x - 18, color);
+            continue;
+        }
+        char n[8];
+        SDL_snprintf(n, sizeof n, "%d", r->cost[w->acting] & 0x7f);
+        const uint32_t *cost = mm_words(n);
+        mmd_text_big(cost, right - 2 * mmd_text_width(cost), mid - 2 * mmd_text_middle(), color);
+        right -= 34;
+        if (now > 1) {
+            for (int p = PLACES - 1; p >= 0; p--)
+                if (p != w->acting && !(r->cost[p] & 0x80) && w->m[p].there) right -= 34, mmd_art_scaled(MM_SMALL + w->m[p].c, 0, right, mid - 16, 2);
+            right -= 34, mmd_art_scaled(MM_SMALL + w->m[w->acting].c, 0, right, mid - 16, 2);
+        }
+        ui_name(mm_tech_plain(r->id), x + 14, ry, rh, right - x - 20, 1, color);
+    }
+    mmd_clip(0, 0, 0, 0);
+    if (!bar) return;
+    float bx = PAGE_W - PAGE_EDGE - BAR_W;
+    track.y = y + 4, track.h = h - 8, track.all = all;
+    int held = hit(TOUCH_BAR, 0, bx - 2, y, BAR_W + 2, h);
+    mmd_fill(bx + 4, track.y, BAR_W - 8, track.h, 0x141414);
+    mmd_fill(bx + 4, track.y + track.h * finger.offset / all, BAR_W - 8, track.h * in / all, held ? MM_WHITE : mml.edge);
+}
+
+static void page_foot(const Windows *w, int back) {
+    const char *run = ui_text("Run away");
+    float x = PAGE_EDGE + 2 * (KEYS_W + PAGE_GAP), end = PAGE_W - PAGE_EDGE;
+    button(TOUCH_RUN, 0, mm_words(SDL_strcmp(run, "Run away") ? run : "Run"), PAGE_EDGE, FOOT_Y, KEYS_W, FOOT_TALL, 0);
+    button(TOUCH_AUTO, 0, mm_words(ui_text("Auto")), PAGE_EDGE + KEYS_W + PAGE_GAP, FOOT_Y, KEYS_W, FOOT_TALL, auto_battle_on());
+    if (!back) return;
+    end -= BACK_WIDE, button(TOUCH_BACK, 0, T(T_BACK), end, FOOT_Y, BACK_WIDE, FOOT_TALL, 0), end -= PAGE_GAP;
+    const uint32_t *line = NULL;
+    if (w->list && w->pick.id && (w->rows || w->aiming)) line = mm_letters(w->list == TECH_LIST ? mm_text(MMT_TECH_MES, w->pick.id) : mm_item_line(w->pick.id));
+    if (w->aiming) line = !w->list ? mm_text(MMT_BATTLE, 0) : w->list == TECH_LIST ? mm_tech_plain(w->pick.id) : mm_item_name(w->pick.id);
+    if (!line) return;
+    static uint32_t kept[MMT_CAP + 1]; /* on two lines where one is too short for it */
+    float room = end - x - 16, mid = FOOT_Y + FOOT_TALL / 2.0f - mmd_text_middle();
+    mmd_panel(x, FOOT_Y, end - x, FOOT_TALL);
+    ui_kept(kept, line);
+    int cut = -1;
+    for (int i = 0; mmd_text_width(line) > room && kept[i] != MMT_END; i++) {
+        if (kept[i] != mm_letter(' ')) continue;
+        kept[i] = MMT_END;
+        int fits = mmd_text_width(kept) <= room;
+        kept[i] = mm_letter(' ');
+        if (!fits) break;
+        cut = i;
+    }
+    if (cut >= 0) kept[cut] = MMT_END, mmd_text(kept, x + 8, mid - 7, room, MM_WHITE), mmd_text(kept + cut + 1, x + 8, mid + 7, room, MM_WHITE);
+    else mmd_text(kept, x + 8, mid, room, MM_WHITE);
+}
+
+static void page_targets(const Windows *w) {
+    int n = 0, k = 0;
+    for (int i = PLACES; i < FIGHTERS; i++) n += w->can >> i & 1;
+    float bw = (PAGE_W - 2 * PAGE_EDGE - PAGE_GAP) / 2.0f, lines = (float)((n + 1) / 2), bh = SDL_min(58, (PAGE_LOW - PAGE_TOP + PAGE_GAP) / SDL_max(lines, 1) - PAGE_GAP);
+    for (int i = PLACES; i < FIGHTERS; i++) {
+        if (!(w->can >> i & 1)) continue;
+        int on = w->aimed >> i & 1, sure = i == w->target || (on && w->aimed == w->can);
+        big_button(TOUCH_TARGET, i | sure << 4, mm_text(MMT_FOE, w->kind[i - PLACES]), PAGE_EDGE + (float)(k % 2) * (bw + PAGE_GAP), PAGE_TOP + (float)(k / 2) * (bh + PAGE_GAP), bw, bh, on, 0);
+        k++;
+    }
+}
+
+static void page_commands(const Windows *w) {
+    enum { ATTACK, TECH, COMBO, ITEM };
+    float bh = (PAGE_LOW - PAGE_TOP - 2 * PAGE_GAP) / 3.0f;
+    for (int p = 0; p < PLACES; p++) {
+        if (!w->m[p].there || (p != w->acting && !w->m[p].ready)) continue;
+        int words[] = {ATTACK, w->m[p].combo ? COMBO : TECH, ITEM}, on = p == w->acting;
+        for (int i = 0; i < 3; i++) /* those of another: to them first */
+            big_button(on ? TOUCH_COMMAND : TOUCH_CARD, on ? i : p, mm_text(MMT_BATTLE, words[i]), PAGE_EDGE + (float)p * (COLUMN + PAGE_GAP), PAGE_TOP + (float)i * (bh + PAGE_GAP),
+                       COLUMN, bh, on && i == w->command, !on);
+    }
+}
+
+/* Whether it is to be drawn again. */
+int mm_battle_page_changed(void) {
+    static Windows was, w;
+    static int touched = -1;
+    static float offset;
+    SDL_LockSpinlock(&lock);
+    w = shown;
+    SDL_UnlockSpinlock(&lock);
+    w.frame = (uint64_t)seen();
+    w.gauge = 0, memset(w.gx, 0, sizeof w.gx), memset(w.gy, 0, sizeof w.gy); /* not there */
+    int on = finger.down | finger.kind << 1 | auto_battle_on() << 5 | finger.what << 6;
+    if (on == touched && offset == finger.offset && !memcmp(&w, &was, sizeof w)) return 0;
+    was = w, touched = on, offset = finger.offset;
+    return 1;
+}
+
+void mm_battle_page_draw(void) {
+    static Windows w;
+    SDL_LockSpinlock(&lock);
+    w = shown;
+    SDL_UnlockSpinlock(&lock);
+    int is_up = seen(), choosing = is_up && w.acting >= 0;
+    laid.n = 0, laid.w = PAGE_W, laid.h = PAGE_H;
+    if (!choosing || !w.list || w.aiming) finger.on_list = 0;
+    if (!taken) return;
+    page_cards(&w, is_up);
+    if (is_up) page_foot(&w, choosing && (w.list || w.aiming));
+    if (!choosing) return;
+    if (w.aiming) page_targets(&w);
+    else if (w.list) page_list(&w);
+    else page_commands(&w);
+}
+
+int mm_battle_names(const MmLetter *l, int n) {
+    if (!mm_battle_paged() || !display_touch_page()) return 0;
+    for (int f = 0; f < FOES; f++) {
+        const uint32_t *t = mm_text(MMT_FOE, shown.kind[f]), space = mm_letter(' ');
+        int i = 0;
+        for (;; i++, t++) {
+            while (i < n && mm_letter_code(&l[i]) == space) i++;
+            while (*t == space) t++;
+            if (i >= n || *t != mm_letter_code(&l[i])) break;
+        }
+        if (n && i >= n && *t == MMT_END) return 1;
+    }
+    return 0;
+}
+
+/* Under the fighters, where the DS has them: their HP and how long until their turn. */
+static void field_gauges(SDL_Renderer *ren, const SDL_Rect *area, const Windows *w) {
+    enum { WIDE = 28, TALL = 8 };
+    if (!w->gauge || !mmd_begin(ren, area, w->design, 0)) return;
+    float k = mmd.h / display_main_rows();
+    for (int i = 0; i < PLACES; i++) {
+        if (!(w->gauge >> i & 1)) continue;
+        const Member *m = &w->m[i];
+        float x = mmd.w / 2 + (float)(w->gx[i] - SCREEN_W / 2 - WIDE / 2) * k, y = mmd.h / 2 + (float)(w->gy[i] - SCREEN_H / 2) * k, in = WIDE * k - 4;
+        mmd_box(x, y, WIDE * k, TALL * k, 0x141414, m->wait ? mml.edge : MM_WHITE);
+        mmd_fill(x + 2, y + 2, in * (float)m->hp / (float)SDL_max(m->hp_max, 1), (TALL * k - 6) / 2, HP_COLOR);
+        mmd_fill(x + 2, y + 4 + (TALL * k - 6) / 2, in * (float)(256 - m->wait) / 256, (TALL * k - 6) / 2, m->wait ? WAIT_COLOR : READY_COLOR);
+    }
+    mmd_end();
+}
+
+static void cards(const Windows *w, float bottom) {
+    MmUse use = {0, 0, -1, 0};
+    if (w->aiming && w->list == ITEM_LIST) mmr_item_use(mm_data(), w->pick.id, &use);
     int n = 0;
     for (int i = 0; i < PLACES; i++) n += w->m[i].there;
     float y = bottom - (float)n * (CARD + 4) + 4;
     for (int i = 0; i < PLACES; i++) {
         const Member *m = &w->m[i];
         if (!m->there) continue;
-        int aimed = w->aiming && w->aimed >> i & 1, hp = m->hp, mp = m->mp, can = w->aiming ? w->can >> i & 1 : m->ready && i != w->acting;
+        int aimed = w->aiming && w->aimed >> i & 1, hp, mp, can = w->aiming ? w->can >> i & 1 : m->ready && i != w->acting;
         float gx = SIDE + 53, gw = CARD_W - 61;
         int held = can && hit(w->aiming ? TOUCH_TARGET : TOUCH_CARD, w->aiming ? i | aimed << 4 : i, SIDE, y, CARD_W, CARD);
+        outcome(w, i, &use, &hp, &mp);
         if (aimed || held || (i == w->acting && !(w->aiming && w->aimed & 7))) mmd_lit(SIDE, y, CARD_W, CARD);
         else mmd_panel(SIDE, y, CARD_W, CARD);
-        if (w->list == TECH_LIST && !(pick->cost[i] & 0x80)) mp = SDL_max(mp - pick->cost[i], 0);
-        if (aimed && hp) hp = SDL_min(hp + use.hp, m->hp_max), mp = SDL_min(mp + use.mp, m->mp_max);
         mmd_tint(MM_WHITE, m->hp ? 1 : 0.5f);
         mmd_art(MM_FACE + m->c, 0, SIDE + 1, y + 1);
         mmd_tint(MM_WHITE, 1);
-        gauge(T_HP, gx, y + 4, 62, m->hp, hp, m->hp_max, HP_COLOR, !m->hp ? MM_DOWN : m->hp <= m->hp_max / 8 ? LOW_COLOR : MM_WHITE);
+        gauge(T_HP, gx, y + 4, 62, m->hp, hp, m->hp_max, HP_COLOR, hp_ink(m));
         gauge(T_MP, gx + 70, y + 4, gw - 70, m->mp, mp, m->mp_max, MP_COLOR, MM_WHITE);
         mmd_box(gx, y + 28, gw, 8, 0x141414, m->wait ? mml.edge : MM_WHITE);
         mmd_fill(gx + 2, y + 30, (gw - 4) * (float)(256 - m->wait) / 256, 4, m->wait ? WAIT_COLOR : READY_COLOR);
@@ -605,8 +895,9 @@ uint32_t mm_battle_finger(int down, float x, float y, uint64_t ms) {
         if (kind == TOUCH_AUTO) auto_battle_toggle();
     }
     int drags = finger.on_list && battle_ui_scroll(&finger.scroll, &finger.offset, finger.most, down && finger.kind == TOUCH_ROW, y, ms);
-    if (drags || (down && finger.kind != TOUCH_ROW && (kind != finger.kind || what != finger.what))) moved = 1;
-    if (!down && finger.down && !moved && finger.kind > TOUCH_NONE && finger.kind < TOUCH_RUN) SDL_SetAtomicInt(&wanted, finger.kind | finger.what << 8);
+    if (down && finger.kind == TOUCH_BAR && finger.on_list) finger.offset = SDL_clamp((y - track.y) / track.h * track.all - (track.all - finger.most) / 2, 0, finger.most);
+    if (drags || (down && finger.kind != TOUCH_ROW && finger.kind != TOUCH_BAR && (kind != finger.kind || what != finger.what))) moved = 1;
+    if (!down && finger.down && !moved && ((finger.kind > TOUCH_NONE && finger.kind < TOUCH_RUN) || finger.kind == TOUCH_KIND)) SDL_SetAtomicInt(&wanted, finger.kind | finger.what << 8);
     if (moved && finger.kind == TOUCH_ROW) finger.what = -1; /* still scrolls */
     else if (moved) finger.kind = TOUCH_NONE;
     finger.down = down;
@@ -620,6 +911,11 @@ void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     SDL_LockSpinlock(&lock);
     w = shown;
     SDL_UnlockSpinlock(&lock);
+    if (mm_battle_paged() && display_touch_page()) { /* its windows are the page */
+        mm_battle_edge(MM_EDGE_LINE, 0), acting = -1;
+        if (is_up) field_gauges(ren, area, &w);
+        return;
+    }
     if (is_up && ss_battle_touch()) {
         mm_battle_edge(MM_EDGE_LINE, 0), acting = -1;
         if (mmd_begin(ren, area, w.design, 1)) touch_draw(&w), mmd_end();
