@@ -308,7 +308,8 @@ is closed. It stays on from battle to battle until it is turned off, and works i
 ### Save states
 
 **F5** saves and **F7** loads, plus any key or gamepad button you assign under System Settings > Controls (none by
-default; F5 and F7 keep working). There is one slot, `rom\CT.state`, next to your in-game saves. States keep working
+default; F5 and F7 keep working). A message says when the state is saved or loaded,
+or that it could not be. There is one slot, `rom\CT.state`, next to your in-game saves. States keep working
 after updates and move between Windows and Linux.
 
 Apart from that slot, the game keeps a resume point (`rom\CT.resume`): written every minute of play, when the game

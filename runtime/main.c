@@ -715,6 +715,10 @@ int main(int argc, char **argv) {
         cheevos_poll();
         la_poll();
         resume_tick();
+        static const char *const state_texts[] = {[RT_STATE_SAVED] = "State saved", [RT_STATE_SAVE_FAILED] = "The state could not be saved.",
+                                                  [RT_STATE_LOADED] = "State loaded", [RT_STATE_LOAD_FAILED] = "The state could not be loaded."};
+        int state_result = rt_state_take_result();
+        if (state_result) display_message(ui_text(state_texts[state_result]), 2000);
         /* Pressed, not held, and not in the menu, where a key can be typed or being assigned. F5 and F7 stay above. */
         int save_now = controls_held(pad, CTL_SAVE_STATE), load_now = controls_held(pad, CTL_LOAD_STATE);
         if (!sysmenu_is_open()) {

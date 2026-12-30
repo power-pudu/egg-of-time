@@ -379,6 +379,13 @@ void display_hint(const char *text, unsigned ms) {
     message_changed(ms);
 }
 
+/* The size of a system message's pixels: by the window's shorter side, so Portrait's are not larger than the same
+ * screen's on its side, and small enough for a box this wide to fit. */
+static float message_scale(int ww, int wh, int w) {
+    float k = SDL_max(2.0f, SDL_floorf((float)SDL_min(ww, wh) / 270.0f));
+    return SDL_max(1.0f, SDL_min(k, SDL_floorf((float)ww / (float)(w + 8))));
+}
+
 /* The last change, scaled with the window, top left on a dark box. */
 static void draw_message(void) {
     if (!message[0] || SDL_GetTicks() >= message_until) return;
@@ -395,7 +402,7 @@ static void draw_message(void) {
         message_dirty = 0;
     }
     SDL_GetRenderOutputSize(ren, &ww, &wh);
-    float k = SDL_max(2.0f, SDL_floorf(wh / 270.0f));
+    float k = message_scale(ww, wh, message_w);
     float x = message_bottom ? SDL_roundf((ww - message_w * k) / 2) : 4 * k;
     float y = message_bottom ? wh - (MESSAGE_H + 8) * k : 4 * k;
     SDL_RenderTexture(ren, message_tex, &(SDL_FRect){0, 0, (float)message_w, MESSAGE_H},
@@ -434,7 +441,7 @@ static void draw_code_hint(void) {
     }
     int ww, wh;
     SDL_GetRenderOutputSize(ren, &ww, &wh);
-    float k = SDL_max(2.0f, SDL_floorf(wh / 270.0f));
+    float k = message_scale(ww, wh, w);
     SDL_RenderTexture(ren, tex, &(SDL_FRect){0, 0, (float)w, (float)h}, &(SDL_FRect){4 * k, wh - (h + 4) * k, w * k, h * k});
 }
 
@@ -485,7 +492,7 @@ static void draw_popup(void) {
     }
     int ww, wh;
     SDL_GetRenderOutputSize(ren, &ww, &wh);
-    float k = SDL_max(2.0f, SDL_floorf(wh / 270.0f)), w = popup_w * k;
+    float k = message_scale(ww, wh, popup_w), w = popup_w * k;
     Uint64 edge = SDL_min(now - popup_from, popup_until - now); /* ms from the nearer end */
     float in = edge >= POPUP_SLIDE_MS ? 1.0f : (float)edge / POPUP_SLIDE_MS;
     in = 1 - (1 - in) * (1 - in); /* eased */

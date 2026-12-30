@@ -48,6 +48,13 @@ char rt_state_load_path[1024];
 char rt_state_save_path[1024];
 char rt_state_resume_path[1024];
 char rt_state_refused[1024];
+static SDL_AtomicInt result; /* rt_state_take_result */
+
+int rt_state_take_result(void) { return SDL_SetAtomicInt(&result, 0); }
+
+static void load_result(int r) {
+    if (strcmp(rt_state_load_path, rt_state_resume_path)) SDL_SetAtomicInt(&result, r);
+}
 
 /* The writer thread's one file: the snapshot and where it goes (set: pending or being written). */
 static SDL_Mutex *write_lock;
@@ -86,6 +93,7 @@ static int writer_main(void *arg) {
         if (ok && side_path[0] && !write_file(side_path, (const uint8_t *)side, strlen(side))) ok = 0;
         if (ok) rt_log("state: saved %s", path);
         else rt_log("state: saving %s failed", path);
+        if (!side_path[0]) SDL_SetAtomicInt(&result, ok ? RT_STATE_SAVED : RT_STATE_SAVE_FAILED);
         SDL_LockMutex(write_lock);
         writing = 0; /* its buffer is the next snapshot's (save) */
         SDL_BroadcastCondition(write_cond);
@@ -276,6 +284,7 @@ void rt_state_poll(CPU *cpu) {
             snprintf(path, sizeof path, "%s", rt_state_save_path[0] ? rt_state_save_path : rt_rom.state_path);
             rt_state_save_path[0] = 0;
             ok = save(path, NULL, NULL);
+            if (!ok) SDL_SetAtomicInt(&result, RT_STATE_SAVE_FAILED); /* else the writer says how it went */
         }
         /* Cleared once the writer has the file (whoever waits on the request then waits for the writer), unless
          * another was asked for meanwhile (the player's save, a load, a reboot). */
@@ -288,6 +297,7 @@ void rt_state_poll(CPU *cpu) {
         if (!run(rt_state_load_path, MODE_VERIFY)) {
             rt_log("state: not loading %s", rt_state_load_path);
             snprintf(rt_state_refused, sizeof rt_state_refused, "%s", rt_state_load_path);
+            load_result(RT_STATE_LOAD_FAILED);
             return;
         }
         movie_reset(), mm_reset(), attract_drop();
@@ -332,6 +342,7 @@ void rt_state_apply_requested(void) {
     if (!run(rt_state_load_path, MODE_APPLY)) rt_fatal(NULL, "state: loading %s failed after checking it", rt_state_load_path);
     refresh_rom_tables();
     rt_log("state: loaded %s (frame %llu)", rt_state_load_path, (unsigned long long)rt_frame_count);
+    load_result(RT_STATE_LOADED);
     cheevos_reset();
     la_state_loaded();
 }

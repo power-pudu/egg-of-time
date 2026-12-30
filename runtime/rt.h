@@ -154,6 +154,9 @@ extern char rt_state_resume_path[1024]; /* file for RT_STATE_SAVE_RESUME: set be
 extern char rt_state_save_path[1024];  /* file for the next RT_STATE_SAVE, cleared once used (default: rt_rom.state_path) */
 int rt_state_writing(void);                    /* a saved state's file is still being written (state.c) */
 extern char rt_state_refused[1024];            /* the last state file RT_STATE_LOAD refused (checked first) */
+/* How the player's last save or load went, once: 0 nothing new. The resume point's own say nothing (resume.c). */
+enum { RT_STATE_SAVED = 1, RT_STATE_SAVE_FAILED, RT_STATE_LOADED, RT_STATE_LOAD_FAILED };
+int rt_state_take_result(void);
 int rt_state_wait_written(uint32_t timeout_ms); /* waits for it, up to timeout_ms; 1 once nothing is left to write */
 void rt_state_poll(CPU *cpu);
 typedef struct RtStateIO RtStateIO;

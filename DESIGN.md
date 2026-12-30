@@ -1360,7 +1360,8 @@ original bytes, and caches the result per region until the region is written.
   touched); a writer thread writes `<path>.tmp` and renames it over the file, so play never waits for the disk and a
   process ended mid-write keeps the last whole file. One file is written at a time; a save asked for meanwhile waits
   at the poll, the game playing on. The request is cleared once the writer has the file, so whoever waits on it then
-  waits for the writer (`rt_state_wait_written`).
+  waits for the writer (`rt_state_wait_written`). The player's own saves and loads end in a message
+  (`rt_state_take_result`, shown by `main.c`), a save's once its file is whole; the resume point's say nothing.
 - **Resuming** (`runtime/resume.c`, the decision in `resume_files.c`): a second save state, `<rom>.resume`, separate
   from the player's own slot, with `<rom>.resume.sav-id` beside it: the `.sav`'s size and FNV-1a 64 hash as the
   game last read or wrote it at that snapshot (`card_backup_id`), or `none`, written by the writer thread after the
