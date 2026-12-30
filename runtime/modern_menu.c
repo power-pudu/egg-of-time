@@ -339,6 +339,7 @@ uint32_t mm_cover_key(void) {
     while (t && t[n] != MMT_END) n++;
     return SDL_crc32(mm_ready() ? (uint32_t)d->design + 1 : 0, t, n * 4);
 }
+void mm_cover_finger(int down, float x, float y) { mm_pages_toggle_finger(down && mm_covers(), x, y); }
 void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     const MmData *d = mm_data();
     const uint32_t *t = cover_name();
@@ -350,6 +351,7 @@ void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
         if (cover_page(&key)) mm_pages_above_draw(d);
         else {
             ui_top(mm_words("")), ui_foot(); /* the page's bars, empty */
+            if (mm_covers()) mm_pages_toggle();
             mmd_text_big(t, (mmd.w - 2 * mmd_text_width(t)) / 2, mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);
         }
         mmd_end();

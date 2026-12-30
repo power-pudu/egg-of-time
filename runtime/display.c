@@ -2312,6 +2312,26 @@ int display_modern_finger(float wx, float wy, int down, float *x, float *y) {
     return down && !(secondary.win && SDL_GetMouseFocus() == secondary.win); /* there: the cover */
 }
 
+int display_cover_finger(float wx, float wy, int down, float *x, float *y) {
+    int bx, by, on_second = secondary.win && SDL_GetMouseFocus() == secondary.win;
+    if (!menu_split()) return 0;
+    if (screen_elsewhere() && !menu_away()) {
+        if (!secondary.win) {
+            if (!second_display_touch(&bx, &by)) return 0;
+            *x = ((float)bx + 0.5f) / SCREEN_W, *y = ((float)by + 0.5f) / SCREEN_H;
+            return 1;
+        }
+        SDL_Rect a = output_area(secondary.ren);
+        SDL_RenderCoordinatesFromWindow(secondary.ren, wx, wy, x, y);
+        *x /= (float)a.w, *y /= (float)a.h;
+        return down && on_second;
+    }
+    SDL_Rect a = modern_area(menu_moved());
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
+    *x = (*x - (float)a.x) / (float)a.w, *y = (*y - (float)a.y) / (float)a.h;
+    return down && !on_second;
+}
+
 int display_menu_point(float wx, float wy, int *lx, float *ly) {
     SDL_FRect m;
     float px, py;

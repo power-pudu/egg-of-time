@@ -53,6 +53,8 @@ void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect 
 /* The finger (or the mouse, at a point of the window, down or not) on the modern menus, in the pixels they are drawn in, on
  * whichever screen has them; 1: down there. */
 int display_modern_finger(float wx, float wy, int down, float *x, float *y);
+/* The same on the other screen, where the menu's name is: how far across and down it, 0 to 1. */
+int display_cover_finger(float wx, float wy, int down, float *x, float *y);
 void display_picture_point(float wx, float wy, float *x, float *y); /* of the picture in the window, 0 to 1 */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */

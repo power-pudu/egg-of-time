@@ -56,6 +56,7 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the w
  * none. The key changes with what it draws. */
 void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area);
 uint32_t mm_cover_key(void);
+void mm_cover_finger(int down, float x, float y); /* a finger on it (display_cover_finger) */
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);

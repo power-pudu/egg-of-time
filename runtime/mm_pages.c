@@ -671,6 +671,22 @@ int mm_pages_above(uint32_t *key) {
     *key = pages[page]->above_key();
     return 1;
 }
+static SDL_FPoint toggle; /* from here to the corner it is touched, wider than the button; 0 to 1 */
+void mm_pages_toggle(void) {
+    const uint32_t *t = mm_words(ui_text("Toggle"));
+    float tw = mmd_text_width(t), w = tw + 14, h = 15, x = mmd.w - margin() - w, y = mmd.h - (float)(FOOT_H + 14) / 2;
+    mmd_box(x, y, w, h, mml.lit, mml.edge);
+    mmd_text(t, x + (w - tw) / 2, y + 3, 0, MM_WHITE);
+    toggle = (SDL_FPoint){(x - 20) / mmd.w, (y - 24) / mmd.h};
+}
+void mm_pages_toggle_finger(int down, float x, float y) {
+    static int was, from, over;
+    int in = x >= toggle.x && x < 1 && y >= toggle.y && y < 1;
+    if (down && !was) from = in;
+    if (down) over = in; /* let go, there is no finger to ask where */
+    else if (was && from && over) tapped = UI_KEYS | KEY_Y;
+    was = down;
+}
 void mm_pages_above_draw(const MmData *d) { D = d, pages[page]->above(); }
 
 const uint32_t *mm_pages_name(void) {

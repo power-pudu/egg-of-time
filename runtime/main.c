@@ -762,6 +762,8 @@ int main(int argc, char **argv) {
             int on = display_modern_finger(mx, my, down, &px, &py);
             if (auto_on) px = (float)ax * mmd.scale, py = (float)ay * mmd.scale; /* a test's: in the menu's units */
             mm_finger((on && !edit_touch) || auto_on, px, py);
+            on = display_cover_finger(mx, my, down, &px, &py);
+            mm_cover_finger(on && !edit_touch, px, py);
         } else mm_finger(down, 0, 0);
         if (menu_touch && auto_on && alayer) tmenu_finger(1, ax, (float)ay, now_ms);
         else tmenu_finger(down && (!menu_touch || display_menu_point(mx, my, &mlx, &mly)), mlx, mly, now_ms);
