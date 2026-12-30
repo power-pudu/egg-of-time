@@ -541,7 +541,7 @@ static const char *const start_art[] = {
 };
 /* Those of MM_EXTRA. */
 static const char *const extra_art[] = {
-    "..............|WWWWWWWWWWWWWo|WggggggggggWo|WggggggggWWWo|WggWgggggWWWo|WgWWWggggggWo|WWWWWWggWggWo|WWWWWWWWWWgWo|WWWWWWWWWWWWo|WWWWWWWWWWWWo|WWWWWWWWWWWWo|WWWWWWWWWWWWo|ooooooooooooo|..............",
+    "..............|WWWWWWWWWWWWWo|WdddddddddddWo|WdddddddWWddWo|WdddddddWWddWo|WdddWdddddddWo|WddWWWdddoddWo|WdWWWWWdooodWo|WdWWWWWWooodWo|WdWWWWWWWoodWo|WdddddddddddWo|WWWWWWWWWWWWWo|.ooooooooooooo|..............",
     "..............|....WWWWWWWWWo|....WWWWWWWWWo|....WWooooooWo|....Wo.....oWo|....Wo.....oWo|....Wo.....oWo|....Wo.....oWo|..WWWo...WWWWo|.WWWWo..WWWWWo|.WWWWo..WWWWWo|.WWWoo..WWWWoo|..ooo....oooo.|..............",
     "WWWWWWWWWWWWWo|.WoooooooooWoo|.W.ggggggg.Wo.|.W.ggggggg.Wo.|.WW.ggggg.WWo.|..WW.ggg.WWo..|...WW.g.WWo...|....WWgWWo....|...WW.g.WWo...|..WW..g..WWo..|.WW..WWW..WWo.|.W.WWWWWWW.Wo.|WWWWWWWWWWWWWo|oooooooooooooo",
     "..............|..WWWWWWWWWW..|.WWoWWWWWWoWWo|WWWoWWWWWWoWWo|WWWoWWWWWWoWWo|WWWoWWWWWWoWWo|oooooWWWWooooo|WWWoWWddWWoWWo|WWWoWWddWWoWWo|WWWoWWWWWWoWWo|WWWoWWWWWWoWWo|WWWoWWWWWWoWWo|WWWWWWWWWWWWWo|oooooooooooooo",
