@@ -186,7 +186,7 @@ static uint32_t as_assigned(uint32_t keys) {
     return k;
 }
 const char *ui_key_label(const char *key) {
-    int b = SDL_strcmp(key, "A") == 0 ? button_of(0) : SDL_strcmp(key, "B") == 0 ? button_of(1) : SDL_strcmp(key, "Y") == 0 ? free_button() : -1;
+    int b = SDL_strcmp(key, "A") == 0 ? button_of(0) : SDL_strcmp(key, "B") == 0 ? button_of(1) : SDL_strcmp(key, "X") == 0 ? button_of(2) : SDL_strcmp(key, "Y") == 0 ? free_button() : -1;
     static const char *const name[] = {"A", "B", "X", "Y"};
     return b < 0 ? key : name[b];
 }
@@ -197,7 +197,7 @@ static int same(const uint32_t *a, const uint32_t *b) {
 }
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
     if (mmd.touch && *key == 'A' && same(word, T(T_ACCEPT))) return x; /* what it accepts is touched */
-    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : SDL_strcmp(key, "START") ? KEY_SELECT : KEY_START;
+    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : *key == 'X' ? KEY_X : SDL_strcmp(key, "START") ? KEY_SELECT : KEY_START;
     if (mmd.touch) { /* a button */
         float w = SDL_max(mmd_text_width(word) + 20, 72), y = mmd.h - FOOT_H + 3, a = mmd_alpha(off ? 0.35f : 1);
         mmd_box(x - w, y, w, FOOT_H - 6, mml.lit, mml.edge);
@@ -598,7 +598,7 @@ static const Page *const pages[MM_PAGES] = {
     [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
     [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page, [MM_SHOP] = &shop_page, [MM_ARENA] = &arena_page, [MM_ARENA_SHOP] = &shop_page,
     [MM_EXTRAS] = &extras_page, [MM_THEATER] = &theater_page, [MM_ART_GALLERY] = &art_page, [MM_MUSIC_BOX] = &music_page, [MM_DOJO] = &dojo_page, [MM_ITEMS] = &items_page,
-    [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page,
+    [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page, [MM_NAME] = &name_page,
 };
 
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
@@ -715,6 +715,7 @@ const uint32_t *mm_pages_name(void) {
     case MM_SHOP: case MM_ARENA_SHOP: return mm_words(ui_text("Shop"));
     case MM_EXTRAS: case MM_THEATER: case MM_ART_GALLERY: case MM_MUSIC_BOX: case MM_DOJO: case MM_ITEMS: case MM_ENDING_LOG: case MM_ATLAS: return mm_extras_name(page);
     case MM_ARENA: return mm_text(MMT_ARENA, 0x15);
+    case MM_NAME: return mm_words(ui_text("Name"));
     default: return title_text(page);
     }
 }

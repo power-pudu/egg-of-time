@@ -1057,6 +1057,13 @@ static const Text texts[] = {
     {"View in-game movies.", "Voir les vidéos du jeu.", "ゲームの ムービーを 見ます。", "Filme aus dem Spiel ansehen.", "Guarda i filmati del gioco.", "Mira los vídeos del juego.", "게임 동영상을 봅니다.", "观看游戏动画。", "觀看遊戲動畫。"},
     {"Visit the Arena of the Ages.", "Visiter l'arène des âges.", "時の闘技場へ 行きます。", "Die Arena der Zeitalter besuchen.", "Visita l'Arena delle Ere.", "Visita la Arena de las Eras.", "시간의 투기장으로 갑니다.", "前往时之斗技场。", "前往時之鬥技場。"},
     {"Bestiary", "Bestiaire", "モンスター図鑑", "Bestiarium", "Bestiario", "Bestiario", "몬스터 도감", "怪物图鉴", "怪物圖鑑"},
+    {"Delete", "Effacer", "削除", "Löschen", "Elimina", "Borrar", "삭제", "删除", "刪除"},
+    {"Space", "Espace", "スペース", "Leerzeichen", "Spazio", "Espacio", "공백", "空格", "空格"},
+    /* the Japanese letters' pages, shown in Japanese only */
+    {"Hiragana", "Hiragana", "かな", "Hiragana", "Hiragana", "Hiragana", "히라가나", "平假名", "平假名"},
+    {"Katakana", "Katakana", "カナ", "Katakana", "Katakana", "Katakana", "가타카나", "片假名", "片假名"},
+    {"Letters", "Lettres", "英数", "Buchstaben", "Lettere", "Letras", "영문", "字母", "字母"},
+    {"Marks/Small", "Signes/Petits", "゛゜小字", "Zeichen/Klein", "Segni/Piccole", "Signos/Pequeñas", "탁음/작은", "浊音/小字", "濁音/小字"},
     {"Accept", "Confirmer", "決定", "OK", "Conferma", "Aceptar", "결정", "确定", "確定"},
     {"Cancel/Toggle Run", "Annuler/Allure", "キャンセル/走る", "Zurück/Laufen", "Annulla/Corri", "Cancelar/Correr", "취소/달리기", "取消/跑步", "取消/跑步"},
     {"Main Menu", "Menu principal", "メインメニュー", "Hauptmenü", "Menu principale", "Menú principal", "메인 메뉴", "主菜单", "主選單"},

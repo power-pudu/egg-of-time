@@ -12,7 +12,8 @@
 enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, MM_PARTY, MM_SAVE, MM_LOAD /* the title's files */, MM_DOORS,
        /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW,
        MM_SHOP /* the game's number again */, /* the Arena of the Ages: ours */ MM_ARENA, MM_ARENA_SHOP,
-       /* the title's Extras, with the Bestiary: ours */ MM_EXTRAS, MM_THEATER, MM_ART_GALLERY, MM_MUSIC_BOX, MM_DOJO, MM_ITEMS, MM_ENDING_LOG, MM_ATLAS, MM_PAGES };
+       /* the title's Extras, with the Bestiary: ours */ MM_EXTRAS, MM_THEATER, MM_ART_GALLERY, MM_MUSIC_BOX, MM_DOJO, MM_ITEMS, MM_ENDING_LOG, MM_ATLAS,
+       MM_NAME /* name entry, the game's 0xb */, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
@@ -32,7 +33,8 @@ typedef enum {
     MM_REQ_BUY,      /* a: item, b: how many */
     MM_REQ_SELL,     /* a: item, b: how many */
     MM_REQ_TRAIN,    /* a: item, b: era */
-    MM_REQ_RELEASE
+    MM_REQ_RELEASE,
+    MM_REQ_NAME      /* a, b, c: two letters each, the first in the low half (Shift-JIS); 0: refused, empty or another's */
 } MmReqKind;
 typedef struct MmReq { MmReqKind kind; int a, b, c; } MmReq;
 

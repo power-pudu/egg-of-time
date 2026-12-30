@@ -177,6 +177,7 @@ set(RUNTIME_SOURCES
     runtime/mm_party.c
     runtime/mm_save.c
     runtime/mm_title.c
+    runtime/mm_name.c
     runtime/mm_beast.c
     runtime/mm_extras.c
     runtime/mm_settings.c

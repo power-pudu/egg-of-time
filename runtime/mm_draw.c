@@ -354,7 +354,9 @@ static int picture_image(Image *m, const MmPicture *p) {
         int x = p->x + i % p->w, y = p->y + i / p->w, c;
         if (sf) c = x < l.w && y < l.h ? px[y * l.w + x] : 0;
         else c = gfx_tile_px(&t, (uint32_t)(y / 8 * p->row + x / 8) * 64, 1, x & 7, y & 7);
-        if (c) m->px[i] = pack(rgb_of(pal.c[c]), 1);
+        if (!c) continue;
+        uint32_t rgb = rgb_of(pal.c[c]);
+        m->px[i] = pack(rgb, p->clear ? SDL_min((float)SDL_max(rgb >> 16 & 255, SDL_max(rgb >> 8 & 255, rgb & 255)) / 48, 1) : 1);
     }
     free(px), free(l.tiles);
     gfx_close(&g), gfx_close(&s);
@@ -447,17 +449,72 @@ static int beast_image(Image *m, int k) {
     return 1;
 }
 
-/* The Arena's monster (chara_trans/obj_cmu_mon_NN) in its second animation, its step to the front: a .NANR's, from 24 on:
- * how many it has, 4 bytes on where they, their frames and the frames' cells are; 16 bytes each (its frames, 12 on the
- * first), 8 a frame (its cell, 4 on how many 60ths it lasts). */
-enum { MONSTER_W = 72, MONSTER_H = 68, MONSTER_FOOT = 66, STEPS = 8 };
-static struct { int sprite, palette, n, total, cell[STEPS], lasts[STEPS], top, w; } monster = {.sprite = -1};
+/* An animation of a .NANR's, from 24 on: how many it has, 4 bytes on where they, their frames and the frames' cells are; 16
+ * bytes each (its frames, 12 on the first), 8 a frame (its cell, 4 on how many 60ths it lasts). A character's has four of
+ * each, a way they may face: which is counted from the second of these. */
+enum { STEPS = 8 };
+typedef struct Steps { int n, total, cell[STEPS], lasts[STEPS]; } Steps;
+static void read_steps(Steps *s, const char *path, int which, int of_character) {
+    const GfxFile *f = gfx_find(path);
+    GfxBlob b = f ? gfx_open(f) : (GfxBlob){0};
+    memset(s, 0, sizeof *s);
+    if (b.data && b.size >= 40) {
+        uint32_t all = gfx_le16(b.data + 24), at = (uint32_t)which + (of_character ? all / 4 : 0), of = 24 + gfx_le32(b.data + 28) + 16 * at, cells = 24 + gfx_le32(b.data + 36);
+        uint32_t n = at < all && of + 16 <= b.size ? gfx_le16(b.data + of) : 0, frames = n ? 24 + gfx_le32(b.data + 32) + gfx_le32(b.data + of + 12) : 0;
+        for (uint32_t i = 0; i < n && i < STEPS && frames + 8 * i + 8 <= b.size; i++) {
+            uint32_t c = cells + gfx_le32(b.data + frames + 8 * i);
+            if (c + 2 > b.size) break;
+            s->cell[i] = (int)gfx_le16(b.data + c), s->lasts[i] = SDL_max((int)gfx_le16(b.data + frames + 8 * i + 4), 1);
+            s->total += s->lasts[i], s->n++;
+        }
+    }
+    gfx_close(&b);
+}
+static int step_at(const Steps *s, int t) {
+    int i = 0;
+    while (t >= s->lasts[i]) t -= s->lasts[i++];
+    return i;
+}
+
+/* Who is named, where they stand at NAMED_X, NAMED_Y of the picture: standing, then the steps of what they do. Those are
+ * told in Chara_Trans; its cells are the same as Chara's, but there their tiles are not where the cells say. */
+enum { NAMED_W = 96, NAMED_H = 80, NAMED_X = 48, NAMED_Y = 56, SHIP_W = 240, SHIP_H = 180 };
+static struct { int c; Steps steps; } named = {.c = -1};
+static void named_read(int c) {
+    char path[40];
+    if (named.c == c) return;
+    named.c = c, named.steps.n = 0;
+    SDL_snprintf(path, sizeof path, "Chara_Trans/Chara_%04d.NANR", c);
+    if (c < 7) read_steps(&named.steps, path, c == 2 ? 10 : 11, 1);
+}
+static int named_image(Image *m, int c, int frame) {
+    static const uint8_t standing[] = {0, 1, 1, 0, 1, 2, 0};
+    char path[40], palette[40];
+    Image a;
+    int x, y, ship = c >= 7, w = ship ? SHIP_W : NAMED_W, h = ship ? SHIP_H : NAMED_H;
+    named_read(c);
+    SDL_snprintf(path, sizeof path, ship ? "menu/obj/obj_slv_name_%02d" : "Chara/Chara_%04d", ship ? c - 7 : c);
+    SDL_snprintf(palette, sizeof palette, ship ? "menu/obj/obj_slv_name.NCLR" : "Chara/ObjPlt_%04d.NCLR", c);
+    if (!cell_image_at(&a, path, palette, ship ? 0 : frame ? named.steps.cell[frame - 1] : standing[c], 0, &x, &y)) return 0;
+    x += ship ? w / 2 : NAMED_X, y += ship ? h / 2 : NAMED_Y;
+    int ok = image(m, w, h);
+    for (int i = 0; ok && i < a.w * a.h; i++) {
+        int px = x + i % a.w, py = y + i / a.w;
+        if (px >= 0 && px < w && py >= 0 && py < h) m->px[py * w + px] = a.px[i];
+    }
+    free(a.px);
+    return ok;
+}
+
+/* The Arena's monster (chara_trans/obj_cmu_mon_NN) in its second animation, its step to the front. */
+enum { MONSTER_W = 72, MONSTER_H = 68, MONSTER_FOOT = 66 };
+static struct { int sprite, palette, top, w; Steps steps; } monster = {.sprite = -1};
 static int monster_image(Image *m, int frame) {
     char path[48], palette[40];
     Image c;
     int ox, oy;
     SDL_snprintf(path, sizeof path, "Chara_Trans/obj_cmu_mon_%02d", monster.sprite), SDL_snprintf(palette, sizeof palette, "Chara/ObjPlt_%04d.NCLR", monster.palette);
-    if (!cell_image_at(&c, path, palette, monster.cell[frame], 0, &ox, &oy)) return 0;
+    if (!cell_image_at(&c, path, palette, monster.steps.cell[frame], 0, &ox, &oy)) return 0;
     int ok = image(m, MONSTER_W, MONSTER_H);
     for (int i = 0; ok && i < c.w * c.h; i++) {
         int x = MONSTER_W / 2 + ox + i % c.w, y = MONSTER_FOOT + oy + i / c.w;
@@ -471,21 +528,8 @@ static void monster_read(int sprite, int palette) {
     memset(&monster, 0, sizeof monster);
     monster.sprite = sprite, monster.palette = palette;
     SDL_snprintf(path, sizeof path, "Chara_Trans/obj_cmu_mon_%02d.NANR", sprite);
-    const GfxFile *f = gfx_find(path);
-    GfxBlob b = f ? gfx_open(f) : (GfxBlob){0};
-    if (b.data && b.size >= 40 && gfx_le16(b.data + 24) > 1) {
-        uint32_t of = 24 + gfx_le32(b.data + 28) + 16, frames, cells = 24 + gfx_le32(b.data + 36);
-        uint32_t n = of + 16 <= b.size ? gfx_le16(b.data + of) : 0;
-        frames = n ? 24 + gfx_le32(b.data + 32) + gfx_le32(b.data + of + 12) : 0;
-        for (uint32_t i = 0; i < n && i < STEPS && frames + 8 * i + 8 <= b.size; i++) {
-            uint32_t at = cells + gfx_le32(b.data + frames + 8 * i);
-            if (at + 2 > b.size) break;
-            monster.cell[i] = (int)gfx_le16(b.data + at), monster.lasts[i] = SDL_max((int)gfx_le16(b.data + frames + 8 * i + 4), 1);
-            monster.total += monster.lasts[i], monster.n++;
-        }
-    }
-    gfx_close(&b);
-    if (!monster.n) monster.n = monster.total = monster.lasts[0] = 1;
+    read_steps(&monster.steps, path, 1, 0);
+    if (!monster.steps.n) monster.steps.n = monster.steps.total = monster.steps.lasts[0] = 1;
     Image m = {0};
     int x0 = MONSTER_W, x1 = 0;
     monster.top = MONSTER_FOOT - 1;
@@ -696,9 +740,11 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     int c = art & 15;
     *unit = 1;
     if (art >= MM_FACE && art < MM_FACE + 7) return cell_image(m, "menu/obj/face", "menu/obj/face.NCLR", c, c);
+    if (art == MM_FACE + 7) return cell_image(m, "menu/obj/face_07", "menu/obj/face.NCLR", 0, c);
     if (art >= MM_SMALL && art < MM_SMALL + 7) return cell_image(m, "menu/obj/chricon", "menu/obj/chara_00.NCLR", c, c);
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
+    if (art >= MM_NAMED && art < MM_NAMED + 9) return named_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
     if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (c != 2 || no_shine(m)) && (frame ? stand_out(m) : c != 3 || no_rim(m));
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
@@ -1248,11 +1294,19 @@ void mmd_picture(int slot, const MmPicture *p, float x, float y, float k) {
     SDL_RenderTexture(renderer, s->tex, &(SDL_FRect){(r.x - to.x) * ku, (r.y - to.y) * kv, r.w * ku, r.h * kv}, &r);
 }
 
+int mmd_named_frame(int c, uint32_t ms) {
+    named_read(c);
+    uint64_t t = (uint64_t)ms * 60 / 1000;
+    return t >= (uint64_t)named.steps.total ? -1 : 1 + step_at(&named.steps, (int)t);
+}
+void mmd_named(int c, int frame, float x, float y, float k) {
+    mmd_art_scaled(MM_NAMED + c, frame, x - (float)(c < 7 ? NAMED_X : SHIP_W / 2) * k, y - (float)(c < 7 ? NAMED_Y : SHIP_H / 2) * k, k);
+}
+
 void mmd_monster(const MmMonster *of, float cx, float y, float most) {
     if (monster.sprite != of->sprite || monster.palette != of->palette) monster_read(of->sprite, of->palette);
-    int k = SDL_clamp((int)(most / (float)(MONSTER_FOOT - monster.top)), 1, 3), i = 0;
-    int t = (int)((uint64_t)mmd.now * 60 / 1000 % (uint64_t)monster.total);
-    while (t >= monster.lasts[i]) t -= monster.lasts[i++];
+    int k = SDL_clamp((int)(most / (float)(MONSTER_FOOT - monster.top)), 1, 3);
+    int i = step_at(&monster.steps, (int)((uint64_t)mmd.now * 60 / 1000 % (uint64_t)monster.steps.total));
     float half = (float)(monster.w * k) / 2 + 1, a = mmd_alpha(0.45f);
     for (int row = 0; row < 4 * k - 2; row++) { /* the shadow: an ellipse, a line at a time */
         float up = ((float)row + 0.5f) / (float)(2 * k - 1) - 1, w = roundf(half * sqrtf(1 - up * up));

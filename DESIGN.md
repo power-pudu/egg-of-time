@@ -1412,11 +1412,11 @@ original bytes, and caches the result per region until the region is written.
 ### Modern menus
 
 With UI Style at Modern (`uistyle`, the default) the boot logos, the title with its pages, the field menu, the Bestiary,
-the save page, the shops, the age selector and System Settings are the runtime's own. Name entry stays the game's.
+the save page, the shops, the age selector, the name entry and System Settings are the runtime's own.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
-  says which menu; for name entry (0xb) and the ages (0xd), or with UI Style at DS, the original runs. Else neither
+  says which menu; for the ages (0xd), or with UI Style at DS, the original runs. Else neither
   overlay is loaded and the game thread only waits for VBlank, so the DS menu costs nothing and no DS line is drawn.
 - **The front end.** Main `0x0202514c` runs the front end's scenes; `rt_ct_scene_run` wraps it. For overlay 7's logos,
   title and New Game settings, told by the scene's table, the page runs instead: the DS scene is made and destroyed but
@@ -1464,8 +1464,14 @@ the save page, the shops, the age selector and System Settings are the runtime's
   `video.c` draws the map alone (204 x 140 pixels), and nothing for a question's answers and in Classic battles, where the page has the
   party and the enemies; `display.c` does not upload it. The page is drawn into a texture again only when its numbers or the map's pixels
   change, and sent to a second display only then. A touch is turned into one where the DS has that button (`mm_touch_point`), so
-  what it does, and its sound, is the game's; anywhere else is the map, to walk by touch. The DS mode's battle commands and the name entry
+  what it does, and its sound, is the game's; anywhere else is the map, to walk by touch. The DS mode's battle commands
   keep the DS screen. A member touched opens Equipment on them (0x020708dc's +0x15).
+- **The name entry** (`mm_name.c`), the door's number 11: Crono's at New Game, the others' and the Epoch's in the story. Who it is, is at
+  0x020708dc's +0x13 (7 the Epoch). The letters of each tab and the names the game proposes are read from overlay 12 in the ROM's file. The ground
+  is the game's (`menu/bg/bg_name_back_*`), and so is what they do once the name is accepted: animations of `Chara_Trans`, whose cells are
+  drawn from `Chara` (the same numbers, but there the tiles are where the cells say). The name is written as the game does: its record,
+  Crono's short name, Marle's at the castle, and the bit of those named. An empty name, or another's, is refused. With both screens shown
+  the character and the name so far are on the main one, centered by its real width.
 - **The Extras** (`mm_extras.c`). Main 0x0204baa8 (JP 0x0204bad8) is the whole of the Extras, loop and all, so its wrapper
   (`rt_ct_extras_door`) stays in its place until the player leaves, and none of overlay 9 runs: its tables are read from the ROM's file, the
   same addresses in both games. What is found is the game's own record (0x2486 of its state; movies, art, music, techs, items, endings, eras). The
@@ -1513,7 +1519,7 @@ the save page, the shops, the age selector and System Settings are the runtime's
 - **Filters.** The Color setting and Smooth are put in the pictures as they go into the texture (`fill_place`). LCD and the
   shaders draw the page into a target first (`draw_modern` in `display.c`); the others draw straight to the window.
 - **Pages.** `mm_gear.c` Equipment and Inventory, `mm_shop.c` the shops, `mm_arena.c` the Arena, `mm_party.c` Techs and Party, `mm_beast.c` the Bestiary, `mm_extras.c` the Extras, `mm_save.c`
-  Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
+  Save and the title's file list, `mm_title.c` the logos, the title and New Game, `mm_name.c` the name entry, `mm_settings.c` (the rows of `system_menu.c`, and the game's own settings), `mm_pages.c` the rest. A page says where
   what it draws can be touched (`ui_touch`); a tap moves its cursor there and presses the key.
 - **Text** is the game's, from its files or the player's Steam copy, letters past the font from TrueType. What a Steam
   copy lacks is in `ui_text.c`.

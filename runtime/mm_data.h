@@ -54,11 +54,13 @@ typedef struct MmData {
     uint16_t stock[MM_STOCK]; /* what the shop sells, a 0 after the last */
     MmMonster monster;        /* in the Arena */
     int rate;                 /* its prices, in 256ths */
-    int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu */
+    int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu. Name entry: who, 7 the Epoch; the language, as the game stores it; 1 it has wings, | 2 the name is the default one */
 } MmData;
 
 /* Game thread. */
 extern struct MmFront { int number, mode, level, again; } mm_front; /* the menu open: into the snapshots */
+int mm_name_read(void);              /* name entry's letters and default names, from the ROM; 0: not as expected */
+const uint8_t *mm_name_default(int language, int c); /* 0 Japanese, 1 the others, 2 French; 16 bytes, Shift-JIS, as the next */
 int mm_monster_name(int kind);       /* a string of MMT_ARENA_MON */
 const MmData *mm_snapshot(CPU *cpu); /* a new copy of the state, and of the texts when their language changed */
 void mm_refresh(void);               /* only what Settings and the battles need (the settings, the names, the texts), at any moment: no routine of the game is called */
@@ -66,6 +68,9 @@ void mm_file_read(int i, int state, uint32_t at); /* file i, read to `at`: into 
 /* Host thread. */
 const MmData *mm_data(void); /* the latest copy, the same until the next call */
 const GfxFont *mm_font(void);
+uint16_t mm_name_key(int page, int i); /* letter i of the ten by five: the Japanese pages, two a tab, then the others' three */
+const uint32_t *mm_name_letter(uint16_t c);
+const uint8_t *mm_name_given(int c); /* 7: the Epoch's */
 int mm_texts_old(void); /* game thread: a Steam language was chosen since they were read */
 int mm_ready(void); /* there is a copy, and the texts */
 

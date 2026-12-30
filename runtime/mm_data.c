@@ -154,6 +154,38 @@ static void read_shop(MmData *d) {
     d->rate = rate ? (int)rate : 256;
 }
 
+/* Name entry's, in overlay 12: the names (three languages of eight), and its rows of ten letters, each ended by a 0, but for
+ * the accents' five, one after the other. */
+enum { NAME_ROWS = 27, NAME_ROW = 21, ACCENTS = 100 };
+static uint8_t default_names[3 * 8 * 16], letter_rows[NAME_ROWS * NAME_ROW], accents[ACCENTS];
+static const uint8_t *find_bytes(const uint8_t *in, uint32_t size, const void *what, uint32_t n, uint32_t whole) {
+    for (uint32_t o = 0; in && o + whole <= size; o++) if (!memcmp(in + o, what, n)) return in + o;
+    return NULL;
+}
+int mm_name_read(void) {
+    static int have;
+    if (have) return 1;
+    static const uint8_t crono[18] = {0x83, 0x4e, 0x83, 0x8d, 0x83, 0x6d, [16] = 0x83, 0x7d} /* and Marle's first */,
+                         kana[] = {0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4, 0x82, 0xa6}, first_accents[] = {0x85, 0x02, 0x85, 0x07, 0x85, 0x0b, 0x85, 0x10};
+    uint32_t size = 0;
+    uint8_t *code = gfx_overlay(12, &size);
+    const uint8_t *n = find_bytes(code, size, crono, sizeof crono, sizeof default_names), *r = find_bytes(code, size, kana, sizeof kana, sizeof letter_rows),
+                  *a = find_bytes(code, size, first_accents, sizeof first_accents, ACCENTS);
+    if (n && r && a) memcpy(default_names, n, sizeof default_names), memcpy(letter_rows, r, sizeof letter_rows), memcpy(accents, a, ACCENTS), have = 1;
+    SDL_free(code);
+    return have;
+}
+const uint8_t *mm_name_default(int language, int c) { return default_names + (language * 8 + c) * 16; }
+uint16_t mm_name_key(int page, int i) {
+    static const uint8_t row[6][5] = {{0, 1, 2, 3, 4}, {5, 6, 7, 8, 9}, {10, 11, 12, 13, 14}, {15, 16, 17, 18, 9}, {19, 20, 21, 22, 23}, {24, 25, 26, 22, 23}};
+    if (page == 6 || page == 7) { /* the fourth and fifth, with the marks other languages have */
+        if (i == 47 || i == 48) return (uint16_t)(0x8500 + i - 47);
+        page -= 2;
+    }
+    const uint8_t *k = page == 8 ? accents + 2 * i : letter_rows + row[page][i / 10] * NAME_ROW + i % 10 * 2;
+    return (uint16_t)(k[0] << 8 | k[1]);
+}
+
 /* The Arena's shop sells what monsters are trained with, at the usual shops' rate. */
 static void read_arena_shop(MmData *d) {
     for (int i = 0; i < MM_TRAININGS; i++) d->stock[i] = (uint16_t)(MM_TRAINING + i);
@@ -340,6 +372,14 @@ const uint32_t *mm_text(int file, int s) {
     t[n] = MMT_END;
     return t;
 }
+
+const uint32_t *mm_name_letter(uint16_t c) {
+    const uint8_t s[16] = {(uint8_t)(c >> 8), (uint8_t)c};
+    uint32_t *t = buffer();
+    t[codes_of(s, t, MMT_CAP)] = MMT_END;
+    return t;
+}
+const uint8_t *mm_name_given(int c) { return names[c]; }
 
 const uint32_t *mm_char_name(int c) {
     uint32_t *t = buffer();

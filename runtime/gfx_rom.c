@@ -195,7 +195,7 @@ uint8_t *gfx_lz10_compress(const uint8_t *d, uint32_t n, uint32_t *out_size) {
 /* ---- decoding ---- */
 
 static int known(const uint8_t *d, uint32_t n) {
-    static const char *const magics[] = {"RGCN", "RECN", "RLCN", "NCG", "NCL", "NSC"}; /* the last three end in 0 */
+    static const char *const magics[] = {"RGCN", "RECN", "RLCN", "RNAN", "NCG", "NCL", "NSC"}; /* the last three end in 0 */
     for (size_t i = 0; n >= 16 && i < SDL_arraysize(magics); i++) {
         if (!memcmp(d, magics[i], 4)) return 1;
     }

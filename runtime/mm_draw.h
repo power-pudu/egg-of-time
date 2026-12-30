@@ -34,7 +34,8 @@ extern MmLook mml;
 
 /* Pictures. MM_FACE to MM_WALK: + the character (Crono, Marle, Lucca, Robo, Frog, Ayla, Magus). */
 enum {
-    MM_FACE = 0x100, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six, or MM_WEAK and the next: on its knees */, MM_WEAK = 6,
+    MM_FACE = 0x100 /* and 7, the Epoch */, MM_SMALL = 0x110, MM_BODY = 0x120, MM_WALK = 0x130 /* frame: of six, or MM_WEAK and the next: on its knees */, MM_WEAK = 6,
+    MM_NAMED = 0x140 /* mmd_named's */,
     MM_ICON = 0x200 /* + a cell of the game's menu icons */, MM_ELEMENT = 0x300 /* + fire, water, dark, light */,
     MM_HAND = 0x310, MM_BOSS = 0x311,
     MM_STAT = 0x320 /* + a stat (MmStat) */, MM_STAR = 0x330, MM_PAW,
@@ -91,9 +92,13 @@ enum { MM_BEASTS = 246 };
 /* The Arena's monster walking on the spot, its feet at y, up to three times its size within `most` units; its shadow. */
 void mmd_monster(const MmMonster *of, float cx, float y, float most);
 void mmd_beast(int k, float x, float y);
+/* Who is named (0 to 6 a character, 7 the Epoch, 8 with its wings), k times their size, where they stand at (x, y): frame 0,
+ * or of what they do once named, by how long ago that was (-1: it is over). */
+void mmd_named(int c, int frame, float x, float y, float k);
+int mmd_named_frame(int c, uint32_t ms);
 /* One of the game's own pictures, too large for the texture the rest is in: its files (its tiles, the screen they make up,
  * or none: `row` tiles a row, one after the other; its colours) and which part of it. The last one of each slot is kept. */
-typedef struct MmPicture { char tiles[56], screen[56], colors[56]; int x, y, w, h, row; } MmPicture;
+typedef struct MmPicture { char tiles[56], screen[56], colors[56]; int x, y, w, h, row, clear; /* its black is clear */ } MmPicture;
 enum { MM_PICTURES = 2 };
 void mmd_picture(int slot, const MmPicture *p, float x, float y, float k);
 int mmd_beast_part(int k, int field); /* its record's, -1: 2 the monster's number */

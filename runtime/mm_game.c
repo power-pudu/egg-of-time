@@ -230,6 +230,56 @@ void mm_config_write(int setting, int v) {
     #undef BITS
 }
 
+/* The name entry's Accept (overlay 12's 0x02125ec4, 0x021260f8 and 0x02125f14): refused when empty or another one's, given or
+ * default. Crono's and Marle's have a second one made of theirs: his short, and what she is called at the castle. */
+#define NAMES (STATE + 0x10c8) /* 16 bytes each */
+#define NAMED (STATE + 0x118a) /* a bit each: those the player has seen */
+static int name_is(const uint8_t *s, const uint8_t *other) { return !SDL_strncmp((const char *)s, (const char *)other, 16); }
+static const uint8_t *names_now(int c) {
+    static uint8_t s[16];
+    for (uint32_t i = 0; i < 16; i++) s[i] = (uint8_t)rt_r8(NAMES + 16 * (uint32_t)c + i);
+    return s;
+}
+static int give_name(const MmData *d, const MmReq *r) {
+    enum { SPACE = 0x8140, SHORT = 8, CASTLE = 9 };
+    const uint32_t in[3] = {(uint32_t)r->a, (uint32_t)r->b, (uint32_t)r->c};
+    uint8_t s[24] = {0};
+    int from = 0, to = 6, c = d->mode;
+    #define LETTER(i) (in[(i) / 2] >> 16 * ((i) & 1) & 0xffff)
+    if (d->number != MM_NAME) return 0;
+    while (to > 0 && (!LETTER(to - 1) || LETTER(to - 1) == SPACE)) to--;
+    while (from < to && LETTER(from) == SPACE) from++;
+    int n = to - from;
+    if (!n) return 0;
+    for (int i = 0; i < n; i++) s[2 * i] = (uint8_t)(LETTER(from + i) >> 8), s[2 * i + 1] = (uint8_t)LETTER(from + i);
+    #undef LETTER
+    uint32_t named = rt_r16(NAMED);
+    for (int o = 0; o < 8; o++) {
+        if (o == c) continue;
+        if (named >> o & 1) {
+            if (name_is(s, names_now(o))) return 0;
+        } else for (int l = 0; l < (d->level ? 3 : 2); l++) if (name_is(s, mm_name_default(l, o))) return 0;
+    }
+    for (uint32_t i = 0; i < 16; i++) rt_w8(NAMES + 16 * (uint32_t)c + i, s[i]);
+    named |= 1u << c;
+    if (c == 0) {
+        for (uint32_t i = 0; i < 16; i++) rt_w8(NAMES + 16 * SHORT + i, i < (d->level ? 12 : 4) ? s[i] : 0);
+        named |= 1u << SHORT;
+    }
+    if (c == 1) {
+        static const uint8_t nadia[] = {0x82, 0x6d, 0x82, 0x81, 0x82, 0x84, 0x82, 0x89, 0x82, 0x81}, dia[] = {0x83, 0x66, 0x83, 0x42, 0x83, 0x41},
+                             marledia[] = {0x82, 0x6c, 0x82, 0x81, 0x82, 0x92, 0x82, 0x8c, 0x82, 0x85, 0x82, 0x84, 0x82, 0x89, 0x82, 0x81};
+        uint8_t castle[20] = {0}; /* the longest goes past its sixteen, as the game writes it */
+        if (d->level == 1) memcpy(castle, nadia, sizeof nadia);
+        else if (d->level) memcpy(castle, marledia, sizeof marledia);
+        else n = SDL_min(n, 3), memcpy(castle, s, 2 * (size_t)n), memcpy(castle + 2 * n, dia, sizeof dia);
+        for (uint32_t i = 0; i < sizeof castle; i++) rt_w8(NAMES + 16 * CASTLE + i, castle[i]);
+        named |= 1u << CASTLE;
+    }
+    rt_w16(NAMED, (uint16_t)named);
+    return 1;
+}
+
 int mm_act(CPU *cpu, const MmReq *r) {
     const MmData *d = mm_snapshot(cpu);
     MmUse u;
@@ -245,6 +295,7 @@ int mm_act(CPU *cpu, const MmReq *r) {
     case MM_REQ_SAVE: return r->a >= 0 && r->a < 3 && (d->can_save || d->number == MM_SAVE) ? save(cpu, r->a) : -43;
     case MM_REQ_LOAD: return d->number == MM_LOAD && r->a >= 0 && r->a < 3 ? load(cpu, r->a) : -28;
     case MM_REQ_BUY: case MM_REQ_SELL: return trade(cpu, d, r->a, r->b, r->kind == MM_REQ_SELL);
+    case MM_REQ_NAME: return give_name(d, r);
     case MM_REQ_TRAIN: return train(cpu, d, r->a, r->b);
     case MM_REQ_RELEASE:
         if (d->number != MM_ARENA || d->monster.state == MM_AWAY || d->monster.fresh) return 0;
