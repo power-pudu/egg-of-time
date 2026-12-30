@@ -1,6 +1,7 @@
 /* The modern menus' Settings: System Settings (system_menu.c) with the categories at the left and the chosen one's rows
  * at the right, and before them the game's own settings. Inside the game's menu it is a page like the others; opened
  * from the title, the pause or with F1 it is drawn alone, over the whole window. */
+#include "display.h"
 #include "mm_ui.h"
 
 #include <string.h>
@@ -215,6 +216,10 @@ static void settings_key(uint32_t k) {
     at = SDL_clamp(at, 0, SDL_max(n - 1, 0));
     if (has(k, KEY_L | KEY_R)) category(has(k, KEY_R) ? 1 : -1);
     else if (has(k, KEY_SELECT)) leave();
+    else if (has(k, KEY_Y) && display_both_shown()) {
+        display_setting_set(SET_MENU_SCREEN, !display_setting_get(SET_MENU_SCREEN));
+        mmd_cursor_jump(), rt_menu_cursor_sound();
+    }
     else if (!inside) {
         if (has(k, KEY_B | KEY_X)) leave();
         else if (has(k, KEY_UP | KEY_DOWN)) category(has(k, KEY_DOWN) ? 1 : -1);
@@ -565,6 +570,7 @@ static void settings_draw(void) {
     if (!mm_settings_grabs()) mmd_cursor(hand_x - 13, hand);
 
     float r = ui_foot_key("A", T(T_ACCEPT), ui_foot_key("B", T(T_BACK), ui_foot(), 0), !n);
+    if (display_both_shown()) r = ui_foot_key("Y", mm_words(ui_text("Toggle")), r, 0); /* to the other screen */
     const char *d = inside && n ? description() : NULL;
     if (d && !(mmd.touch && SDL_strchr(d, '{'))) foot_line(d, r); /* by touch no buttons */
     else ui_foot_line(!inside || !n || d ? ui_line(MM_SETTINGS) : T(GAME[ids[at]].line), r);

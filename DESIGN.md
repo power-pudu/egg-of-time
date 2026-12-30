@@ -702,7 +702,8 @@ original bytes, and caches the result per region until the region is written.
   Menu's has the party, the time and the gold, its touch screen the entries alone, two a row; the Bestiary's has all
   about the enemy, its touch screen the list, with a wide bar to drag. That screen has a scale of its own, so its
   pictures are kept in a second texture (`mmd_other`). Every page's list follows the finger and goes on after a swipe
-  (`scroll` in mm_pages.c).
+  (`scroll` in mm_pages.c). System Settings alone has a Toggle (Y) that moves it to the other screen and back
+  (`SET_MENU_SCREEN`, kept in the ini as `settingsscreen`; `menu_moved` in display.c).
 - **Second display** (Android, `runtime/second_display.c`): a display Android lists as a presentation display (a
   dual-screen device's second screen, a cast screen, Developer options' simulated displays) gets the bottom screen at
   once, with no setting. `EggActivity` shows a `Presentation` with a `SurfaceView` there and passes its surface
