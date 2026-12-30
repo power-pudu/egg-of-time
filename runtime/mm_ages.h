@@ -18,4 +18,5 @@ void mm_ages_off(void); /* another scene's frame is drawn */
 /* Host thread. */
 int mm_ages_shown(void);
 void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area);
-int mm_ages_touch(float x, float y, int *key, int *row); /* a point of the window, in units: a SsTapKind, its key, or the ring's DS row */
+int mm_ages_touch(float x, float y, int down, int *key, int *row); /* the finger, in units; each frame: a SsTapKind, its key, or the ring's DS row */
+uint32_t mm_ages_keys(void); /* each frame: the key held for the age tapped */

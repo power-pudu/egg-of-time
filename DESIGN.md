@@ -1422,8 +1422,10 @@ the save page, the shops, the age selector and System Settings are the runtime's
   next as the needle goes, where the DS darkens its screen between them. The host puts them in textures of their own: the swirl covers the window, the map is at
   the left, the ring at the right, 2.5 times its size and cut by the window's edge (2 on a 4:3 one). The rest is drawn from the scene's numbers: the
   needle from its angle (+0x737c), the chosen age (+0x739e), its name and year from `menu.msg`. As on the DS the name stays while the needle turns,
-  then its line goes back while the new one comes out of the ring, and the new name shows when the game shows its own (+0x739c). By touch
-  (`vpad_touching`) there are Up and Down at the left of the map; a drag at the ring turns it; Warp and Back are in the foot. The layouts
+  then its line goes back while the new one comes out of the ring, and the new name shows when the game shows its own (+0x739c). The title
+  is the age the party is in (+0x739f), which the game passes over when the ring turns. By touch (`vpad_touching`: until a key or gamepad is used)
+  every age is a button beside the ring, in place of the line and the name; a tap holds Up or Down until the ring is turning to that age
+  (`mm_ages_keys`), so the game does the turning. A drag at the ring turns it too; Warp and Back are in the foot. The layouts
   with both screens keep the DS page.
 - **The Arena's battles** (`mm_arena_battle.c`), against the game's own monsters. The three scenes (preparing, battle, prize) run as ever; which one
   is on is read from the current scene's table each VBlank, so a style change or a loaded state needs nothing else. `video.c` draws only the top

@@ -3,7 +3,8 @@
  * The scene (overlay 12) runs as ever, with its keys and sounds. Of its two screens video.c draws only the swirl and the
  * ring, of the bottom one. The maps are the game's files, one turning into the next as the needle goes; the needle, the line
  * and the names are drawn here from the scene's own numbers, and move as there: the chosen age's name stays while the needle turns; once it has arrived the line goes back from the name
- * to the ring while the new one comes out of it, and the new name shows when the game shows its own. */
+ * to the ring while the new one comes out of it, and the new name shows when the game shows its own. By touch every age is a
+ * button beside the ring instead, and one tapped has the key held that turns the ring to it. */
 #include "mm_ages.h"
 
 #include <math.h>
@@ -25,11 +26,11 @@
 #define SCENE_NOW GAME_ADDR(0x0207088cu, 0x020708acu)
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 /* Of the scene's object, 8 before what the scenes' list has. */
-enum { STATE = 0x7378 /* 1: turning */, NEEDLE = 0x737c /* 0x10000 a turn, 0 up, to the right */, LEFT = 0x7384 /* frames, of TURN */, NAMED = 0x739c, AGE = 0x739e /* 0 End of Time to 6 Prehistory */, BACK = 0x73a0 /* to the age before */, TURN = 25 };
+enum { STATE = 0x7378 /* 1: turning */, NEEDLE = 0x737c /* 0x10000 a turn, 0 up, to the right */, LEFT = 0x7384 /* frames, of TURN */, NAMED = 0x739c, AGE = 0x739e /* 0 End of Time to 6 Prehistory */, HERE = 0x739f /* the one the party is in: the ring turns past it */, BACK = 0x73a0 /* to the age before */, TURN = 25 };
 enum { AGES = 7, NAMES = 194, YEARS = 187 }; /* strings of MMT_MENU: End of Time's name, the others' before it; the years */
-enum { LINE = 10 /* frames */, ARROW_W = 26, ARROW_H = 34 };
+enum { LINE = 10 /* frames */, BUTTON_W = 104, BUTTON_H = 30 };
 
-typedef struct Shown { int w, lit, design, age, was, frames /* since it was chosen */, named, map, map_to; float needle, turned /* 0 to 1: from one map to the other */; } Shown;
+typedef struct Shown { int w, lit, design, age, to /* turning to it, or age */, here, was, frames /* since it was chosen */, named, map, map_to; float needle, turned /* 0 to 1: from one map to the other */; } Shown;
 static Shown now, shown; /* the game thread's, the host's */
 static uint32_t swirl_px[VIDEO_LINE_MAX * 192], ring_px[MM_AGES_RING_W * MM_AGES_RING_H];
 static SDL_Mutex *lock;
@@ -63,6 +64,7 @@ void mm_ages_frame(const uint32_t *swirl, int w, const uint32_t *ring, int lit) 
     else if (now.frames < LINE) now.frames++;
     now.w = w, now.lit = lit, now.age = age, now.design = rt_r8(DESIGN) & 7, now.needle = (float)(rt_r32(s + NEEDLE) & 0xffff) * (2 * SDL_PI_F / 0x10000);
     int to = rt_r8(s + STATE) == 1 ? SDL_clamp(age + (rt_r8(s + BACK) ? -1 : 1), 0, AGES - 1) : age;
+    now.to = to, now.here = SDL_clamp((int)rt_r8(s + HERE), 0, AGES - 1);
     now.map = map_of(age), now.map_to = map_of(to), now.turned = 1 - (float)SDL_min(rt_r32(s + LEFT), TURN) / TURN;
     SDL_LockMutex(lock);
     shown = now;
@@ -81,6 +83,7 @@ static Shown s;
 static SDL_Renderer *renderer;
 static const SDL_Rect *window;
 static float ring_k, pivot_x, pivot_y, map_k, map_x, warp_x, back_x; /* where the page has them, for the touch too */
+static int wanted = -1; /* the age of the button tapped, until the ring turns to it */
 
 /* A straight band from one point to another, half as wide as told at each, its sides smooth. In units. */
 static void band(SDL_FPoint a, float half_a, SDL_FPoint b, float half_b, uint32_t color, float alpha) {
@@ -139,20 +142,31 @@ static void draw_name(int age, const Line *l) {
 }
 
 /* End of Time's year: the sign for no end, which the fonts lack, 22 x 10. */
-static float endless(float x, float y) {
+static void endless(float x, float y, uint32_t color) {
     static const uint8_t curve[] = {0, 5, 2, 1, 6, 0, 9, 2, 13, 8, 16, 10, 20, 9, 22, 5, 20, 1, 16, 0, 13, 2, 9, 8, 6, 10, 2, 9, 0, 5};
     for (size_t i = 2; i < SDL_arraysize(curve); i += 2)
-        band((SDL_FPoint){x + curve[i - 2], y + curve[i - 1]}, 0.8f, (SDL_FPoint){x + curve[i], y + curve[i + 1]}, 0.8f, MM_WHITE, 1);
-    return 22;
+        band((SDL_FPoint){x + curve[i - 2], y + curve[i - 1]}, 0.8f, (SDL_FPoint){x + curve[i], y + curve[i + 1]}, 0.8f, color, 1);
 }
 
 static void place(void) {
-    int touch = vpad_touching();
     ring_k = mmd.std ? 2 : 2.5f, map_k = mmd.std ? 1 : 1.5f;
     pivot_x = mmd.w - 11.5f * ring_k, pivot_y = (TOP_H + mmd.h - FOOT_H) / 2;
-    map_x = mmd.ox + (mmd.std ? touch ? ARROW_W + 8 : 16 : 40);
+    map_x = mmd.ox + (mmd.std ? 30 : 64);
 }
-static float arrow_y(int down) { return pivot_y + (down ? 5 : -5 - ARROW_H); }
+/* An age's button, along the ring; End of Time's, which is not on it, before the first. */
+static SDL_FRect button_of(int age) {
+    static const struct { int16_t left /* of Future's, by a ring 2.5 times its size */, y; } at[AGES] = {{231, -134}, {0, -134}, {101, -99}, {140, -40}, {140, 40}, {101, 99}, {0, 134}};
+    return (SDL_FRect){mmd.w - 8 - (float)at[age].left * ring_k / 2.5f - BUTTON_W, pivot_y + at[age].y - BUTTON_H / 2.0f, BUTTON_W, BUTTON_H};
+}
+static void draw_buttons(void) {
+    int chosen = wanted >= 0 ? wanted : s.to;
+    for (int i = 0; i < AGES; i++) {
+        SDL_FRect b = button_of(i);
+        (i == chosen ? mmd_lit : mmd_panel)(b.x, b.y, b.w, b.h);
+        mmd_text(name_of(i), b.x + 8, b.y + 4, b.w - 16, i == s.here && i != chosen ? mml.dim : MM_WHITE);
+        if (i) mmd_text(year_of(i), b.x + 8, b.y + 16, b.w - 16, i == chosen ? MM_WHITE : mml.dim);
+    }
+}
 
 /* A map's file: the parchment, nothing around it. */
 static SDL_Texture *read_map(int n, SDL_Texture *t) {
@@ -185,6 +199,16 @@ static void picture(SDL_Texture *t, float x, float y, float w, float h, float f)
     if (!t) return;
     SDL_SetTextureColorModFloat(t, f, f, f);
     SDL_RenderTexture(renderer, t, NULL, &(SDL_FRect){(float)window->x + x * mmd.scale, (float)window->y + y * mmd.scale, w * mmd.scale, h * mmd.scale});
+}
+
+static const uint32_t *title(void) { /* the age the party is in, whichever is chosen */
+    static uint32_t t[2 * MMT_CAP + 2];
+    int n = 0;
+    for (const uint32_t *w = mm_words(ui_text("Current Era:")); *w != MMT_END; w++) t[n++] = *w;
+    t[n++] = mm_letter(' ');
+    for (const uint32_t *w = name_of(s.here); *w != MMT_END && *w != MMT_BREAK; w++) t[n++] = *w;
+    t[n] = MMT_END;
+    return t;
 }
 
 void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
@@ -223,42 +247,52 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     }
     picture(ring, pivot_x - 44.5f * ring_k, pivot_y - 41 * ring_k, MM_AGES_RING_W * ring_k, MM_AGES_RING_H * ring_k, lit);
     band(around(s.needle, -2), 3.6f * ring_k, around(s.needle, 42), 0.6f * ring_k, 0xe1e1e1, 0.72f);
+    int touch = vpad_touching();
     Line l = line_of(s.age);
     float grown = (float)s.frames / LINE;
-    draw_line(&l, 0, grown);
-    if (s.was != s.age && s.frames < LINE) {
+    if (!touch) draw_line(&l, 0, grown);
+    if (!touch && s.was != s.age && s.frames < LINE) {
         Line old = line_of(s.was);
         draw_line(&old, 0, 1 - grown);
     }
 
     float was = mmd_alpha((float)s.lit / 16);
-    float x = ui_separator(ui_top(name_of(s.age))), foot = ui_foot();
-    if (s.age) mmd_text(year_of(s.age), x, 8, 0, MM_WHITE);
-    if (s.named) draw_name(s.age, &l);
+    float x = ui_separator(ui_top(title())), foot = ui_foot();
+    if (s.here) mmd_text(year_of(s.here), x, 8, 0, MM_WHITE);
+    if (touch) draw_buttons();
+    else if (s.named) draw_name(s.age, &l);
     back_x = ui_foot_key("B", T(T_BACK), foot, 0), warp_x = ui_foot_key("A", mm_words(ui_text("Warp")), back_x, 0);
-    if (vpad_touching()) {
-        for (int i = 0; i < 2; i++) {
-            float ax = map_x - ARROW_W - 4, ay = arrow_y(i);
-            mmd_panel(ax, ay, ARROW_W, ARROW_H);
-            for (int r = 0; r < 9; r++) {
-                float half = (float)(i ? 8 - r : r) + 0.5f;
-                mmd_fill(ax + ARROW_W / 2.0f - half, ay + (ARROW_H - 9) / 2.0f + (float)r, 2 * half, 1, MM_WHITE);
-            }
-        }
-    }
     if (s.lit < 16) { /* the bars fade as the rest: the foot's words have an opacity of their own */
         mmd_alpha(1 - (float)s.lit / 16);
         mmd_fill(0, mmd.h - FOOT_H, mmd.w, FOOT_H, 0);
     }
     mmd_alpha(was);
     mmd_end();
-    if (!s.age) endless(x, 7);
+    if (!s.here) endless(x, 7, MM_WHITE);
+    if (touch) endless(button_of(0).x + 8, button_of(0).y + 16, (wanted >= 0 ? wanted : s.to) ? mml.dim : MM_WHITE);
     SDL_SetRenderClipRect(ren, NULL);
 }
 
-int mm_ages_touch(float x, float y, int *key, int *row) {
+int mm_ages_touch(float x, float y, int down, int *key, int *row) {
+    static int was, on_button; /* the finger's press began on one: it does not turn the ring too */
+    int pressed = down && !was;
+    was = down;
+    if (!down) return SS_TAP_NONE;
     if (y >= mmd.h - FOOT_H - 4) return *key = x >= back_x + 6 ? KEY_B : KEY_A, x >= warp_x ? SS_TAP_KEYS : SS_TAP_NONE;
-    for (int i = 0; i < 2 && vpad_touching(); i++)
-        if (x < map_x && SDL_fabsf(y - arrow_y(i) - ARROW_H / 2.0f) <= ARROW_H / 2.0f + 2) return *key = i ? KEY_DOWN : KEY_UP, SS_TAP_KEYS;
-    return *row = (int)(y / ring_k), x >= pivot_x - 52 * ring_k ? SS_TAP_DRAG : SS_TAP_NONE;
+    if (pressed) {
+        on_button = 0;
+        for (int i = 0; i < AGES && vpad_touching(); i++) {
+            SDL_FRect b = button_of(i);
+            if (x < b.x - 2 || x >= b.x + b.w + 2 || y < b.y - 2 || y >= b.y + b.h + 2) continue;
+            on_button = 1;
+            if (i != s.here) wanted = i;
+        }
+    }
+    if (on_button || x < pivot_x - 52 * ring_k) return SS_TAP_NONE;
+    return wanted = -1, *row = (int)(y / ring_k), SS_TAP_DRAG;
+}
+
+uint32_t mm_ages_keys(void) {
+    if (!mm_ages_shown() || !vpad_touching() || s.to == wanted) wanted = -1;
+    return wanted < 0 ? 0 : wanted > s.to ? KEY_DOWN : KEY_UP;
 }

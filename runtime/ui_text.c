@@ -1020,6 +1020,7 @@ static const Text texts[] = {
     {"Accept", "Confirmer", "決定", "OK", "Conferma", "Aceptar", "결정", "确定", "確定"},
     {"Cancel/Toggle Run", "Annuler/Allure", "キャンセル/走る", "Zurück/Laufen", "Annulla/Corri", "Cancelar/Correr", "취소/달리기", "取消/跑步", "取消/跑步"},
     {"Main Menu", "Menu principal", "メインメニュー", "Hauptmenü", "Menu principale", "Menú principal", "메인 메뉴", "主菜单", "主選單"},
+    {"Current Era:", "Époque actuelle :", "現在の時代：", "Aktuelle Ära:", "Era attuale:", "Era actual:", "현재 시대:", "当前时代：", "目前時代："},
     {"Warp", "Changer de lieu", "移動", "Ortswechsel", "Cambia luogo", "Cambiar de lugar", "이동", "移动", "移動"},
     {"Game Mode", "Mode de jeu", "ゲームモード", "Spielmodus", "Modalità di gioco", "Modo de juego", "게임 모드", "游戏模式", "遊戲模式"},
     {"Status Bars", "Barres d'état", "ステータス表示", "Statusleisten", "Barre di stato", "Barras de estado", "상태 표시", "状态栏", "狀態列"},

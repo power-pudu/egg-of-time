@@ -846,7 +846,7 @@ int main(int argc, char **argv) {
             display_modern_point(mx, my, &px, &py);
             px /= mmd.scale, py /= mmd.scale;
             if (auto_on) px = (float)ax, py = (float)ay; /* a test's: in the menu's units */
-            tap_got = down || auto_on ? mm_ages_touch(px, py, &tx_, &ty_) : SS_TAP_NONE;
+            tap_got = mm_ages_touch(px, py, down || auto_on, &tx_, &ty_);
             touching = 0, tap_select = 0;
         }
         /* The runtime's key buttons, held while touched; a drag (the age selector's ring): one Up or Down pulse per
@@ -870,6 +870,7 @@ int main(int argc, char **argv) {
             pulse_until = now_ms + PULSE_MS, pulse_next = now_ms + PULSE_GAP_MS;
         }
         if (now_ms < pulse_until) tap_keys |= pulse_key;
+        tap_keys |= mm_ages_keys();
         /* A list of the game's items (SS_TAP_LIST, game_list.c: a shop's, the equipment's): a press on it scrolls it under the finger (anywhere, until it is
          * lifted), or is a tap (lifted having moved under BUI_DRAG_START rows): the chosen item touched (as the game
          * takes a finger on it), another made the chosen one. While the list does not scroll (four items at most, or
