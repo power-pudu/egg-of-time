@@ -147,7 +147,7 @@ static void techs_draw(void) {
     if (list.n) mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(list.n ? mm_letters(mm_text(MMT_TECH_MES, t.id)) : T(T_TECH_KINDS), !usable);
 }
-const Page techs_page = {techs_open, techs_key, techs_draw, techs_done, techs_touch, techs_drag};
+const Page techs_page = {techs_open, techs_key, techs_draw, techs_done, techs_touch, techs_drag, NULL, NULL};
 
 /* ---- Party: the three who fight, the others under them; at the right what they can do together ---- */
 
@@ -282,4 +282,4 @@ static void party_draw(void) {
     mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(T(T_SELECT_MEMBERS), D->fixed[seat[here]]);
 }
-const Page party_page = {party_open, party_key, party_draw, party_done, party_touch, NULL};
+const Page party_page = {party_open, party_key, party_draw, party_done, party_touch, NULL, NULL, NULL};

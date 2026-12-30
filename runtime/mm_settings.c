@@ -578,4 +578,4 @@ void mm_settings_question(void) {
     if (lines) ui_question(t, lines, yes, 1);
 }
 
-const Page settings_page = {settings_open, settings_key, settings_draw, NULL, settings_touch, settings_drag};
+const Page settings_page = {settings_open, settings_key, settings_draw, NULL, settings_touch, settings_drag, NULL, NULL};

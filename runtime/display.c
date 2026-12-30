@@ -1523,7 +1523,10 @@ static void draw_cover(SDL_Renderer *ren) {
         SDL_SetRenderTarget(ren, cover);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
+        MmStage menus = mmd; /* the finger is still on the menu's */
+        float k = modern_k;
         draw_modern(ren, &(SDL_Rect){0, 0, at.w, at.h}, mm_cover_draw);
+        mmd = menus, modern_k = k;
         SDL_SetRenderTarget(ren, NULL);
         was = is;
         if (there) send_target(ren, cover);

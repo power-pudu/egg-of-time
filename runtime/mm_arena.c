@@ -244,4 +244,4 @@ static void arena_draw(void) {
     ui_foot_usual(line, on == ON_ITEMS ? !owned(MM_TRAINING + items.cur) : on == ON_ERAS ? !known(era()) : away());
     if (on == ON_QUESTION) ui_question((const uint32_t *[]){A(A_QUESTION)}, 1, yes, 0);
 }
-const Page arena_page = {arena_open, arena_key, arena_draw, arena_done, arena_touch, NULL};
+const Page arena_page = {arena_open, arena_key, arena_draw, arena_done, arena_touch, NULL, NULL, NULL};

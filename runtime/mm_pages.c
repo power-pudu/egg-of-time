@@ -6,6 +6,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "display.h"
 #include "mm_ui.h"
 #include "system_menu.h"
 #include "ui_text.h"
@@ -35,28 +36,58 @@ static int hit_at(float x, float y, int list) { /* the topmost there; or the lis
     return -1;
 }
 static void drag(int rows);
+
+/* A list follows the finger, and goes on by itself when let go of in a swipe. The rows are the page's (drag), what is left
+ * of one is `pull`. */
+static UiList *pulled;
+static const UiList *bar; /* the list whose bar can be dragged */
+static int pulled_fit, bar_fit;
+static float pull, fling; /* units; units a ms */
+static void scroll(float by) {
+    pull += by;
+    int rows = (int)(pull / (float)ROW_H);
+    pull -= (float)(rows * ROW_H);
+    drag(rows);
+    if (pulled && (pulled->top <= 0 ? pull < 0 : pulled->top >= pulled->n - pulled_fit && pull > 0)) pull = fling = 0;
+}
 void mm_pages_finger(int down, float x, float y, int fresh) {
     static int was, id, on_list, moved;
     static SDL_FRect r;
     static float last, held_x, held_y;
-    if (fresh) was = down, id = -1, on_list = 0; /* a press begun before the menu opened is not its */
+    static uint32_t at;
+    uint32_t now = (uint32_t)SDL_GetTicks();
+    float ms = (float)SDL_min(now - at, 100u), v = 0;
+    at = now;
+    if (fresh) was = down, id = -1, on_list = 0, fling = 0; /* a press begun before the menu opened is not its */
     if (down && !was) {
         int i = hit_at(x, y, 0);
-        id = i < 0 ? -1 : hit[i].id, on_list = hit_at(x, y, 1) >= 0, moved = 0, last = y;
+        id = i < 0 ? -1 : hit[i].id, on_list = id != UI_BAR && hit_at(x, y, 1) >= 0, last = y;
+        moved = id == UI_BAR || (on_list && fling != 0), fling = 0; /* one that stops a list chooses nothing */
         if (i >= 0) r = hit[i].r;
     }
     if (down) held_x = x, held_y = y; /* let go, there is no finger to ask where */
     if (down && id >= 0 && id & UI_LIVE) tapped = id, tapped_at = r.w > 0 ? SDL_clamp((x - r.x) / r.w, 0, 1) : 0;
-    else if (down && on_list) {
-        float row = ROW_H * mmd.scale;
-        int rows = (int)((last - y) / (moved ? row : row / 2));
-        if (rows) drag(moved ? rows : SDL_clamp(rows, -1, 1)), last = moved ? last - (float)rows * row : y, moved = 1;
+    else if (down && id == UI_BAR && bar) {
+        float part = SDL_clamp((y - r.y) / r.h * 1.2f - 0.1f, 0, 1);
+        int rows = (int)lroundf(part * (float)(bar->n - bar_fit)) - bar->top;
+        pull = 0;
+        if (rows) drag(rows);
+    } else if (down && on_list) {
+        float by = (last - y) / mmd.scale;
+        if (moved || fabsf(by) > (float)ROW_H / 4) scroll(by), v = by, last = y, moved = 1;
+        if (ms > 0) fling += (v / ms - fling) * SDL_min(ms / 40, 1);
+    } else if (!down && fling != 0) {
+        scroll(fling * ms), fling *= expf(-ms / 650);
+        if (fabsf(fling) < 0.03f) fling = 0;
     }
+    if (!down && was && (!on_list || !moved || fabsf(fling) < 0.15f)) fling = 0;
+    if (!down && fling == 0) pull = 0;
     if (!down && was && id >= 0 && !(id & UI_LIVE) && !moved && SDL_PointInRectFloat(&(SDL_FPoint){held_x, held_y}, &r)) tapped = id;
     was = down;
 }
 void mm_pages_back(void) { tapped = UI_KEYS | KEY_B; }
 void ui_list_drag(UiList *l, int fit, int rows) {
+    pulled = l, pulled_fit = fit;
     l->top = SDL_clamp(l->top + rows, 0, SDL_max(l->n - fit, 0));
     l->cur = SDL_clamp(l->cur, l->top, SDL_max(SDL_min(l->top + fit, l->n) - 1, 0));
 }
@@ -351,7 +382,7 @@ int ui_list_move(UiList *l, uint32_t k) {
 float ui_list_height(int n, int fit) { return 2 + (float)ROW_H * (float)SDL_clamp(n, 1, fit); }
 int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, float *off) {
     l->top = SDL_max(SDL_min(SDL_clamp(l->top, l->cur - fit + 1, SDL_max(l->cur, 0)), l->n - fit), 0);
-    float to = (float)(l->top * ROW_H), k = 1 - expf(-(float)SDL_min(mmd.now - l->ms, 100u) * 0.03f);
+    float to = SDL_clamp((float)(l->top * ROW_H) + (l == pulled ? pull : 0), 0, (float)(SDL_max(l->n - fit, 0) * ROW_H)), k = 1 - expf(-(float)SDL_min(mmd.now - l->ms, 100u) * 0.03f);
     if (!l->ms) l->at = to;
     l->at += (to - l->at) * k, l->ms = mmd.now | 1;
     if (fabsf(l->at - to) < 0.3f) l->at = to;
@@ -365,8 +396,16 @@ int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, floa
 void ui_list_end(const UiList *l, float x, float y, float w, int fit) {
     mmd_clip(0, 0, 0, 0);
     if (l->n <= fit) return;
-    float h = ui_list_height(l->n, fit) - 2, bar = SDL_max(h * (float)fit / (float)l->n, 12);
-    mmd_fill(x + w - 5, y + 1 + (h - bar) * l->at / (float)((l->n - fit) * ROW_H), 3, bar, mml.edge);
+    float h = ui_list_height(l->n, fit) - 2, part = SDL_max(h * (float)fit / (float)l->n, l->wide ? 34 : 12), bw = l->wide ? 14 : 3;
+    float by = y + 1 + (h - part) * l->at / (float)((l->n - fit) * ROW_H);
+    if (!l->wide) {
+        mmd_fill(x + w - 5, by, bw, part, mml.edge);
+        return;
+    }
+    bar = l, bar_fit = fit;
+    ui_touch(UI_BAR, x + w - 24, y, 24 + 10, h + 2);
+    mmd_box(x + w - bw - 2, by, bw, part, mml.mid, mml.edge);
+    for (int i = -1; i < 2; i++) mmd_fill(x + w - bw + 2, roundf(by + part / 2) + (float)(i * 4), bw - 8, 1, mml.edge);
 }
 
 /* ---- Main Menu ---- */
@@ -374,8 +413,17 @@ void ui_list_end(const UiList *l, float x, float y, float w, int fit) {
 static const uint8_t entries[] = {MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_PARTY, MM_BESTIARY, MM_SETTINGS, MM_SAVE};
 enum { ENTRIES = 7 };
 
+/* With both screens shown the entries have the touch screen to themselves, two a row and Save below. */
+static int beside(int at, uint32_t k) {
+    if (has(k, KEY_LEFT | KEY_RIGHT)) return at < 6 ? at ^ 1 : at;
+    if (has(k, KEY_DOWN)) return at == 6 ? 0 : SDL_min(at + 2, 6);
+    return at == 6 ? 4 : at < 2 ? 6 : at - 2;
+}
 static void main_key(uint32_t k) {
-    if (has(k, KEY_UP | KEY_DOWN)) cur = (cur + (has(k, KEY_DOWN) ? 1 : ENTRIES - 1)) % ENTRIES, mm_sound(MM_SOUND_CURSOR);
+    if (display_both_shown() && has(k, KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) {
+        int to = beside(cur, k);
+        if (to != cur) cur = to, mm_sound(MM_SOUND_CURSOR);
+    } else if (has(k, KEY_UP | KEY_DOWN)) cur = (cur + (has(k, KEY_DOWN) ? 1 : ENTRIES - 1)) % ENTRIES, mm_sound(MM_SOUND_CURSOR);
     if (has(k, KEY_A)) {
         if (entries[cur] == MM_SAVE && !D->can_save) mm_sound(MM_SOUND_REFUSED);
         else hit_ms = mmd.now | 1, next_page = entries[cur], mm_sound(MM_SOUND_CURSOR);
@@ -389,7 +437,7 @@ static uint32_t main_touch(int id, float across) { return (void)across, cur = id
 static void card(int c, float x, float y, float w, float h) {
     const MmChar *m = &D->ch[c];
     int std = mmd.std || mmd.touch;
-    float art_h = mmd.touch ? h - 147 : std ? 69 : 105, pad = std ? 5 : 6, py = std ? 2 : 3, row = std ? 12 : 13;
+    float art_h = h - (mmd.touch ? 147 : std ? 161 : 171), pad = std ? 5 : 6, py = std ? 2 : 3, row = std ? 12 : 13;
     mmd_panel(x, y, w, h);
     x++, w -= 2, y++;
     ui_tall(c, x, y, w, art_h, 0);
@@ -422,76 +470,123 @@ static void card(int c, float x, float y, float w, float h) {
     ui_exp(c, x + pad, y + 1 + py, w - 2 * pad);
 }
 
-static void main_draw(void) {
-    int std = mmd.std;
-    float x = ui_top(title_text(MM_MAIN));
-    if (D->area >= 0) {
-        x = ui_separator(x), x += mmd_text(mm_text(MMT_MAP, D->area), x, BAR_Y, 0, MM_WHITE) + 8;
-        if (D->era >= 0) mmd_text(T(D->era), ui_separator(x), BAR_Y, 0, mml.dim);
-    }
+/* The bar above's right end: the time and the gold. */
+static const uint32_t *time_text(void) {
     char s[24];
     SDL_snprintf(s, sizeof s, "%d:%02d", D->seconds / 3600, D->seconds / 60 % 60);
-    if (mmd.touch) { /* its entries take all of the page */
-        float r = mmd.w - margin();
-        r -= mmd_text_right(T(T_G), r, BAR_Y, 0, MM_WHITE) + 4;
-        r -= mmd_number_right(D->gold, r, BAR_Y, MM_WHITE) + 16;
-        r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 5;
-        mmd_text_right(T(T_TIME), r, BAR_Y, 0, mml.dim);
-    }
-    mmd_page(1);
-    float mx = page_x(), mw = std ? 87 : 103, step = mmd.touch ? ((float)FULL_H + 4) / ENTRIES : 32, eh = step - 4;
-    for (int i = 0; i < ENTRIES; i++) {
-        int on = i == cur, off = entries[i] == MM_SAVE && !D->can_save;
-        float y = (float)TOP + (float)i * step, ex = mx + (on ? 3 : 0);
-        ui_touch(i, mx - 10, y - 2, mw + 14, step);
-        if (on) mmd_lit(ex, y, mw, eh);
-        else mmd_panel(ex, y, mw, eh);
-        if (on && hit_ms && mmd.now - hit_ms < HIT_MS / 2) mmd_fill(ex + 1, y + 1, mw - 2, eh - 2, MM_WHITE);
-        float a = mmd_alpha(off ? 0.45f : 1), pad = std ? 6 : 8;
-        mmd_art(MM_ENTRY + entries[i], 0, ex + pad, y + (eh - 16) / 2);
-        mmd_text(title_text(entries[i]), ex + pad + 15 + (std ? 5 : 7), y + (eh - 10) / 2, mw - pad - 24, MM_WHITE);
-        mmd_alpha(a);
-    }
-    if (!mmd.touch) {
-        float py = 289;
-        mmd_panel(mx, py, mw, 38);
-        mmd_text(T(T_TIME), mx + 7, py + 7, 0, mml.dim);
-        mmd_text_right(mm_words(s), mx + mw - 7, py + 7, 0, MM_WHITE);
-        float g = mmd_text_right(T(T_G), mx + mw - 7, py + 21, 0, MM_WHITE);
-        mmd_number_right(D->gold, mx + mw - 11 - g, py + 21, MM_WHITE);
-    }
+    return mm_words(s);
+}
+static void time_and_gold(void) {
+    float r = mmd.w - margin();
+    r -= mmd_text_right(T(T_G), r, BAR_Y, 0, MM_WHITE) + 4;
+    r -= mmd_number_right(D->gold, r, BAR_Y, MM_WHITE) + 16;
+    r -= mmd_text_right(time_text(), r, BAR_Y, 0, MM_WHITE) + 5;
+    mmd_text_right(T(T_TIME), r, BAR_Y, 0, mml.dim);
+}
 
-    float cx = std ? 115 : mx + 115, cw = std ? 114 : 122, gap = std ? 4 : 6, ch = mmd.touch ? (float)(FULL_H - (std ? 53 : 0)) : std ? 230 : 276;
-    int others = 0;
+/* The party's cards, ch tall, and the others: in a row below, w wide, or on a wide page in a column after them. */
+static void party(float cx, float cw, float gap, float ch, float w) {
+    int others = 0, std = mmd.std;
     for (int i = 0, n = 0; i < 9; i++) {
         int c = D->place[i];
         if (c < 0) continue;
         if (i < 3) card(c, cx + (float)n++ * (cw + gap), (float)TOP, cw, ch);
         else others++;
     }
-    if (others) {
-        float rx = std ? 115 : mx + 502, ry = std ? (float)TOP + ch + 4 : (float)TOP, rw = std ? 350 : 93, rh = std ? 49 : (float)others * 52 + 1;
-        others = SDL_min(others, std ? 4 : 5);
-        mmd_panel(rx, ry, rw, rh);
-        for (int i = 3, n = 0; i < 9 && n < others; i++) {
-            if (D->place[i] < 0) continue;
-            if (std) ui_reserve(D->place[i], rx + 4 + (float)n * 86.5f, ry + 3, 82);
-            else {
-                if (n) mmd_fill(rx + 4, ry + (float)n * 52, rw - 8, 1, mml.edge);
-                ui_reserve(D->place[i], rx + 4, ry + 5 + (float)n * 52, rw - 8);
-            }
-            n++;
+    if (!others) return;
+    float rx = std ? cx : cx + 3 * (cw + gap) + 3, ry = std ? (float)TOP + ch + 4 : (float)TOP, rw = std ? w : 93, rh = std ? 49 : (float)others * 52 + 1, step = (rw - 4) / 4;
+    others = SDL_min(others, std ? 4 : 5);
+    mmd_panel(rx, ry, rw, rh);
+    for (int i = 3, n = 0; i < 9 && n < others; i++) {
+        if (D->place[i] < 0) continue;
+        if (std) ui_reserve(D->place[i], rx + 4 + (float)n * step, ry + 3, step - 4.5f);
+        else {
+            if (n) mmd_fill(rx + 4, ry + (float)n * 52, rw - 8, 1, mml.edge);
+            ui_reserve(D->place[i], rx + 4, ry + 5 + (float)n * 52, rw - 8);
         }
+        n++;
     }
-    mmd_cursor(mx - (mmd.touch ? 13 : 15), (float)TOP + (float)cur * step + (eh - 12) / 2);
+}
 
+static void main_above(void) {
+    int era = D->area >= 0 ? D->era : -1; /* the world map: the era alone */
+    const uint32_t *place = D->area >= 0 ? mm_text(MMT_MAP, D->area) : D->era >= 0 ? T(D->era) : title_text(MM_MAIN);
+    int large = 2 * mmd_text_width(place) < mmd.w - 260;
+    float x = ui_top(large ? place : mm_words(""));
+    if (!large) x = margin() + mmd_text(place, margin(), BAR_Y, 0, MM_WHITE) + 8;
+    if (era >= 0) mmd_text(T(era), ui_separator(x), BAR_Y, 0, mml.dim);
+    time_and_gold();
+    mmd_page(1);
+    float gap = mmd.std ? 4 : 6, w = page_w(), h = (float)(ABOVE_FOOT - TOP);
+    party(page_x(), mmd.std ? (w - 2 * gap) / 3 : (w - 96 - 3 * gap) / 3, gap, mmd.std ? h - 53 : h, w);
+}
+static uint32_t main_above_key(void) { return SDL_crc32((uint32_t)SDL_GetTicks() / 160, D, sizeof *D); } /* they walk */
+
+/* Entry i's box, lit where it is chosen; at (x, y) its icon and name, k times their size. */
+static void entry(int i, float ex, float y, float w, float h, float pad, int k) {
+    int on = i == cur, off = entries[i] == MM_SAVE && !D->can_save;
+    const uint32_t *t = title_text(entries[i]);
+    if (on) mmd_lit(ex, y, w, h);
+    else mmd_panel(ex, y, w, h);
+    if (on && hit_ms && mmd.now - hit_ms < HIT_MS / 2) mmd_fill(ex + 1, y + 1, w - 2, h - 2, MM_WHITE);
+    float a = mmd_alpha(off ? 0.45f : 1);
+    mmd_art_scaled(MM_ENTRY + entries[i], 0, ex + pad, y + (h - (float)(16 * k)) / 2, (float)k);
+    if (k > 1) mmd_text_big(t, ex + pad + 48, roundf(y + h / 2 - 2 * mmd_text_middle()), MM_WHITE);
+    else mmd_text(t, ex + pad + 15 + (mmd.std ? 5 : 7), y + (h - 10) / 2, w - pad - 24, MM_WHITE);
+    mmd_alpha(a);
+}
+static void main_foot(void) {
     int off = entries[cur] == MM_SAVE && !D->can_save;
     ui_foot_usual(off ? T(T_NO_SAVE) : ui_line(entries[cur]), off);
+}
+static void main_draw_entries(void) {
+    ui_top(title_text(MM_MAIN));
+    mmd_page(1);
+    float w = page_w(), gap = 14, half = (w - gap) / 2, step = ((float)(mmd.touch ? FULL_H : 291) + 8) / 4;
+    for (int i = 0; i < ENTRIES; i++) {
+        float x = page_x() + (float)(i % 2) * (half + gap), y = (float)TOP + (float)(i / 2) * step, ew = i == 6 ? w : half;
+        ui_touch(i, x - gap / 2, y - 4, ew + gap, step);
+        entry(i, x, y, ew, step - 8, 18, 2);
+    }
+    mmd_cursor(page_x() + (float)(cur % 2) * (half + gap) - 14, (float)TOP + (float)(cur / 2) * step + (step - 20) / 2);
+    main_foot();
+}
+
+static void main_draw(void) {
+    if (display_both_shown()) {
+        main_draw_entries();
+        return;
+    }
+    int std = mmd.std;
+    float x = ui_top(title_text(MM_MAIN));
+    if (D->area >= 0) {
+        x = ui_separator(x), x += mmd_text(mm_text(MMT_MAP, D->area), x, BAR_Y, 0, MM_WHITE) + 8;
+        if (D->era >= 0) mmd_text(T(D->era), ui_separator(x), BAR_Y, 0, mml.dim);
+    }
+    if (mmd.touch) time_and_gold(); /* its entries take all of the page */
+    mmd_page(1);
+    float mx = page_x(), mw = std ? 87 : 103, step = mmd.touch ? ((float)FULL_H + 4) / ENTRIES : 32, eh = step - 4;
+    for (int i = 0; i < ENTRIES; i++) {
+        float y = (float)TOP + (float)i * step;
+        ui_touch(i, mx - 10, y - 2, mw + 14, step);
+        entry(i, mx + (i == cur ? 3 : 0), y, mw, eh, std ? 6 : 8, 1);
+    }
+    if (!mmd.touch) {
+        float py = 289;
+        mmd_panel(mx, py, mw, 38);
+        mmd_text(T(T_TIME), mx + 7, py + 7, 0, mml.dim);
+        mmd_text_right(time_text(), mx + mw - 7, py + 7, 0, MM_WHITE);
+        float g = mmd_text_right(T(T_G), mx + mw - 7, py + 21, 0, MM_WHITE);
+        mmd_number_right(D->gold, mx + mw - 11 - g, py + 21, MM_WHITE);
+    }
+    party(std ? 115 : mx + 115, std ? 114 : 122, std ? 4 : 6, mmd.touch ? (float)(FULL_H - (std ? 53 : 0)) : std ? 230 : 276, 350);
+    mmd_cursor(mx - (mmd.touch ? 13 : 15), (float)TOP + (float)cur * step + (eh - 12) / 2);
+    main_foot();
 }
 
 /* ---- the pages ---- */
 
-static const Page main_page = {NULL, main_key, main_draw, NULL, main_touch, NULL};
+static const Page main_page = {NULL, main_key, main_draw, NULL, main_touch, NULL, main_above, main_above_key};
 static const Page *const pages[MM_PAGES] = {
     [MM_MAIN] = &main_page, [MM_EQUIPMENT] = &equipment_page, [MM_INVENTORY] = &inventory_page, [MM_TECHS] = &techs_page, [MM_PARTY] = &party_page,
     [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
@@ -507,7 +602,7 @@ void ui_go(int p) {
         ui_close(0, 0);
         return;
     }
-    page = back ? D->number : p, hits = 0;
+    page = back ? D->number : p, hits = 0, pull = fling = 0;
     mmd_cursor_jump();
     if (back) return; /* as it was left */
     if (pages[p]->open) pages[p]->open();
@@ -567,8 +662,16 @@ void mm_pages_frame(uint32_t pressed) {
         return;
     }
     if (tap >= 0 && pages[page]->touch) pressed |= pages[page]->touch(tap, tapped_at);
-    if (pressed) pages[page]->key(pressed);
+    if (pressed) pull = fling = 0, pages[page]->key(pressed);
 }
+
+int mm_pages_above(uint32_t *key) {
+    D = mm_data();
+    if (!display_both_shown() || !pages[page]->above) return 0;
+    *key = pages[page]->above_key();
+    return 1;
+}
+void mm_pages_above_draw(const MmData *d) { D = d, pages[page]->above(); }
 
 const uint32_t *mm_pages_name(void) {
     switch (page) {

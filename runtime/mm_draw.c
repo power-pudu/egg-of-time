@@ -32,14 +32,18 @@ MmStage mmd;
 MmLook mml;
 
 typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; uint8_t fine; /* the texture's pixels to one */ } Sprite;
-static Sprite slots[SLOTS];
-static int used, pen_x, pen_y, pen_h, full;
-static SDL_Texture *atlas;
+/* The texture and what it holds: one for the menu, one for the other screen's page (mmd_other), which has its own scale. */
+static struct Atlas {
+    Sprite slots[SLOTS];
+    int used, pen_x, pen_y, pen_h, full;
+    SDL_Texture *tex;
+    float scale;
+    int filter; /* the Color setting and Smooth the pictures were made with */
+    int font;   /* the font settings the letters were made with */
+    int design;
+    int beast;  /* whose picture KEY_BEAST is */
+} atlases[2], *A = atlases;
 static SDL_Renderer *renderer;
-static float made_scale;
-static int made_filter; /* the Color setting and Smooth the pictures were made with */
-static int made_font; /* the font settings the letters were made with */
-static int made_design = -1;
 
 static SDL_Vertex vertices[QUADS * 4];
 static int indices[QUADS * 6], quads, last_quads;
@@ -324,7 +328,7 @@ static int steam_logo_image(Image *m, int part, float *unit) {
     }
     if (!all) return 0;
     const SDL_Rect *r = &parts[part].from;
-    float k = SDL_min(1.6f * made_scale, 8.0f) / 2; /* the largest still fits the texture */
+    float k = SDL_min(1.6f * A->scale, 8.0f) / 2; /* the largest still fits the texture */
     SDL_Rect to = {(int)lroundf((float)parts[part].x * k), (int)lroundf((float)parts[part].y * k), (int)lroundf((float)r->w * k), (int)lroundf((float)r->h * k)};
     if (!image(m, to.x + to.w, to.y + to.h)) return 0;
     SDL_Surface *s = SDL_CreateSurfaceFrom(m->w, m->h, SDL_PIXELFORMAT_RGBA32, m->px, m->w * 4);
@@ -614,7 +618,7 @@ static float sun(float l, float g) {
 }
 
 /* Pixels a unit part `part` is made with. With Smooth the texture has the other pictures larger, and no room for these at 4K. */
-static float part_scale(int part) { return part >= CLOCK_RING && display_smooth() ? SDL_min(made_scale, 3) : made_scale; }
+static float part_scale(int part) { return part >= CLOCK_RING && display_smooth() ? SDL_min(A->scale, 3) : A->scale; }
 
 static int quarter_image(Image *m, int part) {
     const float k = TRAIN_K * part_scale(part), reach = part == CLOCK_RING ? COG_R(OUTER_TEETH) + 4 : 100, from = part == CLOCK_RING ? COG_R(RING_TEETH) - 4 : 0;
@@ -691,8 +695,8 @@ static int art_image(Image *m, int art, int frame, float *unit) {
 /* ---- the texture ---- */
 
 static void empty(void) {
-    memset(slots, 0, sizeof slots);
-    used = 0, pen_x = pen_y = pen_h = 0, full = 0;
+    memset(A->slots, 0, sizeof A->slots);
+    A->used = 0, A->pen_x = A->pen_y = A->pen_h = 0, A->full = 0;
 }
 
 /* The picture put in its place in the texture, with the Color setting and, where it has finer pixels, Smooth. */
@@ -714,7 +718,7 @@ static void fill_place(const Sprite *s, const Image *m) {
         }
         for (int y = 0; y < h; y++) memcpy(px + (y + 1) * (w + 2) + 1, a + y * w, (size_t)w * 4);
         SDL_Rect r = {s->x - 1, s->y - 1, w + 2, h + 2};
-        SDL_UpdateTexture(atlas, &r, px, (w + 2) * 4);
+        SDL_UpdateTexture(A->tex, &r, px, (w + 2) * 4);
     }
     free(px), free(a), free(b);
 }
@@ -722,23 +726,23 @@ static void fill_place(const Sprite *s, const Image *m) {
 /* fine: with Smooth its pixels are rounded, as the screens' are (the game's pictures and letters at their own size). */
 static Sprite *place(uint32_t key, const Image *m, int fine) {
     uint32_t i = key * 2654435761u >> 20;
-    while (slots[i].key) i = (i + 1) & (SLOTS - 1);
+    while (A->slots[i].key) i = (i + 1) & (SLOTS - 1);
     int f = !fine || !m || !display_smooth() ? 1 : m->w * m->h > 8192 ? 2 : 4, w = m ? m->w * f : 0, h = m ? m->h * f : 0;
-    if (pen_x + w + 2 > ATLAS) pen_x = 0, pen_y += pen_h, pen_h = 0;
-    if (pen_y + h + 2 > ATLAS || w + 2 > ATLAS || used > SLOTS * 3 / 4) {
-        full = 1;
+    if (A->pen_x + w + 2 > ATLAS) A->pen_x = 0, A->pen_y += A->pen_h, A->pen_h = 0;
+    if (A->pen_y + h + 2 > ATLAS || w + 2 > ATLAS || A->used > SLOTS * 3 / 4) {
+        A->full = 1;
         return NULL;
     }
-    slots[i] = (Sprite){key, (int16_t)(pen_x + 1), (int16_t)(pen_y + 1), (int16_t)(w / f), (int16_t)(h / f), 1, 0, (uint8_t)f}; /* m NULL: known to be nothing */
-    used++;
-    if (!w) return &slots[i];
-    fill_place(&slots[i], m);
-    pen_x += w + 2, pen_h = SDL_max(pen_h, h + 2);
-    return &slots[i];
+    A->slots[i] = (Sprite){key, (int16_t)(A->pen_x + 1), (int16_t)(A->pen_y + 1), (int16_t)(w / f), (int16_t)(h / f), 1, 0, (uint8_t)f}; /* m NULL: known to be nothing */
+    A->used++;
+    if (!w) return &A->slots[i];
+    fill_place(&A->slots[i], m);
+    A->pen_x += w + 2, A->pen_h = SDL_max(A->pen_h, h + 2);
+    return &A->slots[i];
 }
 
 static Sprite *find(uint32_t key) {
-    for (uint32_t i = key * 2654435761u >> 20; slots[i].key; i = (i + 1) & (SLOTS - 1)) if (slots[i].key == key) return &slots[i];
+    for (uint32_t i = key * 2654435761u >> 20; A->slots[i].key; i = (i + 1) & (SLOTS - 1)) if (A->slots[i].key == key) return &A->slots[i];
     return NULL;
 }
 
@@ -746,7 +750,7 @@ enum { KEY_ART = 0x40000000, KEY_BADGE = 0x10000000, KEY_CLOCK = 0x20000000, KEY
 
 static Sprite *sprite(uint32_t key, int art, int frame) {
     Sprite *s = find(key);
-    if (s || full) return s;
+    if (s || A->full) return s;
     Image m = {0};
     float unit = 1;
     int ok;
@@ -791,9 +795,9 @@ static Sprite *letter(uint32_t c, int flat, int big) {
     int hd = gfxfont_menu_hd();
     if (big && hd) key |= KEY_BIG;
     Sprite *s = find(key);
-    if (s || full) return s;
+    if (s || A->full) return s;
     const GfxFont *font = mm_font();
-    int k = hd ? SDL_clamp((int)ceilf(made_scale * (big ? 2 : 1) - 0.05f), 1, 8) : 1, adv = 0, w = 16 * k, h = font->height * k;
+    int k = hd ? SDL_clamp((int)ceilf(A->scale * (big ? 2 : 1) - 0.05f), 1, 8) : 1, adv = 0, w = 16 * k, h = font->height * k;
     uint8_t *px = calloc((size_t)(w * h), 1);
     if (!px) return NULL;
     adv = letter_pixels(c, k, px);
@@ -930,7 +934,8 @@ static void set_look(int design) {
                    0xb2 >> design & 1 ? 0x1f4fa8 : 0xa04c10}; /* held: blue where the design is warm */
 }
 
-void mmd_drop(void) { made_scale = 0; }
+void mmd_drop(void) { atlases[0].scale = atlases[1].scale = 0; }
+void mmd_other(int on) { A = &atlases[on]; }
 
 static float stage_w, stage_h; /* the window */
 void mmd_stage(int touch) {
@@ -946,11 +951,11 @@ float mmd_unit(float w, float h, int pages) { return stage_w = w, stage_h = h, m
 int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
     int w = area->w, h = area->h;
     if (w < 16 || h < 16 || !mm_font()->data) return 0;
-    if (ren != renderer) atlas = NULL, renderer = ren, made_scale = 0; /* its textures went with the old one */
-    if (!atlas) {
-        atlas = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
-        if (!atlas) return 0;
-        SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    if (ren != renderer) atlases[0].tex = atlases[1].tex = NULL, renderer = ren, mmd_drop(); /* its textures went with the old one */
+    if (!A->tex) {
+        A->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
+        if (!A->tex) return 0;
+        SDL_SetTextureBlendMode(A->tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
         for (int i = 0; i < QUADS; i++) {
             static const int corner[] = {0, 1, 2, 0, 2, 3};
             for (int k = 0; k < 6; k++) indices[i * 6 + k] = i * 4 + corner[k];
@@ -960,10 +965,10 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
     mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
     int fonts = display_setting_get(SET_FONT_BIG) << 1 | (display_setting_get(SET_MODS) != 0);
     int filter = display_setting_get(SET_COLOR) << 2 | se_has(STEAM_LOGO) << 1 | display_smooth(); /* a Steam copy may be connected meanwhile */
-    if (made_filter != filter || made_design != mmd.design || made_scale != mmd.scale || made_font != fonts || full) {
+    if (A->filter != filter || A->design != mmd.design || A->scale != mmd.scale || A->font != fonts || A->full) {
         set_look(mmd.design);
-        made_design = mmd.design, made_scale = mmd.scale, made_font = fonts, made_filter = filter;
-        SDL_SetTextureScaleMode(atlas, display_smooth() ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
+        A->design = mmd.design, A->scale = mmd.scale, A->font = fonts, A->filter = filter;
+        SDL_SetTextureScaleMode(A->tex, display_smooth() ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
         empty();
     }
     SDL_SetRenderViewport(ren, area);
@@ -974,7 +979,7 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
 }
 
 void mmd_end(void) {
-    if (quads) SDL_RenderGeometry(renderer, atlas, vertices, quads * 4, indices, quads * 6);
+    if (quads) SDL_RenderGeometry(renderer, A->tex, vertices, quads * 4, indices, quads * 6);
     SDL_SetRenderViewport(renderer, NULL);
     last_quads = quads;
 }
@@ -1142,7 +1147,7 @@ void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {
     Sprite *s = find(key);
     if (!s) {
         Image m;
-        if (full || !image(&m, size, size)) return;
+        if (A->full || !image(&m, size, size)) return;
         for (int i = 0; i < size * size; i++) {
             uint32_t c = px[i], rgb = (c & 255) << 16 | (c & 0xff00) | (c >> 16 & 255);
             if (grey) rgb = ((rgb >> 16) * 30 + (rgb >> 8 & 255) * 59 + (rgb & 255) * 11) * 6 / 1000 * 0x10101;
@@ -1155,15 +1160,14 @@ void mmd_badge(const uint32_t *px, int size, int grey, float x, float y) {
 }
 
 void mmd_beast(int k, float x, float y) {
-    static int kept = -1;
     Sprite *s = find(KEY_BEAST);
-    if (!s || kept != k) {
+    if (!s || A->beast != k) {
         Image m;
-        if (full || !beast_image(&m, k)) return;
+        if (A->full || !beast_image(&m, k)) return;
         if (!s) s = place(KEY_BEAST, &m, 1);
         else fill_place(s, &m);
         free(m.px);
-        kept = k;
+        A->beast = k;
     }
     draw(s, x, y, 0, 0, BEAST_W, BEAST_H, 1, 1, color_of(MM_WHITE, 1, alpha));
 }

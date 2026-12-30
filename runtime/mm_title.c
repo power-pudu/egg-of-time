@@ -51,7 +51,7 @@ static void logos_draw(void) {
     }
     mmd_art_turned(MM_PENDULUM, c, TOP_Y, 29.5f, 0, 2, turn);
 }
-const Page logos_page = {logos_open, logos_key, logos_draw, NULL, NULL, NULL};
+const Page logos_page = {logos_open, logos_key, logos_draw, NULL, NULL, NULL, NULL, NULL};
 
 /* ---- the title ---- */
 
@@ -201,7 +201,7 @@ static void title_draw(void) {
         else leave(e == NEW_GAME ? TO_SETTINGS : TO_FILES, e);
     } else if (!enter_ms && (int32_t)(mmd.now - idle_from) >= IDLE_MS) leave(TO_MOVIE, 0); /* the intro again, as the game does */
 }
-const Page title_page = {title_open, title_key, title_draw, NULL, title_touch, NULL};
+const Page title_page = {title_open, title_key, title_draw, NULL, title_touch, NULL, NULL, NULL};
 
 /* ---- New Game: the game's own two settings, and what each means ---- */
 
@@ -270,4 +270,4 @@ static void new_draw(void) {
     mmd_cursor(hand_x - 15, hand);
     ui_foot_usual(S(S_LATER), 0);
 }
-const Page new_page = {new_open, new_key, new_draw, NULL, new_touch, NULL};
+const Page new_page = {new_open, new_key, new_draw, NULL, new_touch, NULL, NULL, NULL};

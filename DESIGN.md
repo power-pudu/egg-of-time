@@ -698,6 +698,11 @@ original bytes, and caches the result per region until the region is written.
   menus' textures belong to the main renderer. `display_modern_finger` finds the finger on whichever has the menu. A
   touch on another display gives the menus their touch look without bringing up the pad (`vpad_touched_away`). The
   boot's attract scenes stay on the main screen; TV mode, Stacked and Side by side keep menus over the whole window.
+  A page may have its own picture there instead (`Page.above`, drawn again only when its `above_key` changes): the Main
+  Menu's has the party, the time and the gold, its touch screen the entries alone, two a row; the Bestiary's has all
+  about the enemy, its touch screen the list, with a wide bar to drag. That screen has a scale of its own, so its
+  pictures are kept in a second texture (`mmd_other`). Every page's list follows the finger and goes on after a swipe
+  (`scroll` in mm_pages.c).
 - **Second display** (Android, `runtime/second_display.c`): a display Android lists as a presentation display (a
   dual-screen device's second screen, a cast screen, Developer options' simulated displays) gets the bottom screen at
   once, with no setting. `EggActivity` shows a `Presentation` with a `SurfaceView` there and passes its surface

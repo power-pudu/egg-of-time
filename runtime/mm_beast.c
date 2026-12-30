@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "display.h"
 #include "gfx_rom.h"
 #include "mm_ui.h"
 
@@ -157,49 +158,23 @@ static void elements(int label, int mask, int show, float x, float y, float w) {
     for (int e = 0; e < 4; e++) if (mask >> e & 1) r -= 16 * k + 2, mmd_art_scaled(MM_ELEMENT + e, 0, r, y + 5 - 8 * k, k);
 }
 
-static void beast_draw(void) {
-    int std = mmd.std, k = list.cur, show = known(k), found = 0;
-    ui_top(title_text(MM_BESTIARY));
-    for (int i = 0; i < ALL; i++) found += known(i);
-    char s[24];
-    float r = mmd.w - page_x();
-    SDL_snprintf(s, sizeof s, "%d%%", (found * 100 + ALL - 1) / ALL);
-    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 8;
-    SDL_snprintf(s, sizeof s, "%d/%d", found, ALL);
-    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 6;
-    mmd_text_right(Z(Z_DISCOVERED), r, BAR_Y, 0, mml.dim);
-
-    mmd_page(1);
-    float x = page_x(), y = TOP, lw = std ? 170 : 192, off;
-    int last, first = ui_list_begin(&list, x, y, lw, FIT, &last, &off);
-    for (int i = first; i < last; i++) {
-        float ry = y + 1 + (float)(i * ROW_H) - off, end = x + lw - (std ? 8 : 12);
-        int seen = known(i);
-        ui_touch(i, x, ry, lw, ROW_H);
-        if (i == k) mmd_lit(x + 1, ry, lw - 7, ROW_H);
-        float a = mmd_alpha(seen ? 1 : i == k ? 0.9f : 0.6f);
-        SDL_snprintf(s, sizeof s, "%03d", i + 1);
-        mmd_text(mm_words(s), x + (std ? 3 : 6), ry + ROW_Y, 0, mml.dim);
-        if (seen && i >= OTHERS) end -= 18, mmd_art_at(MM_BOSS, 0, end + 9, ry + ROW_Y + 5);
-        float nx = x + (std ? 23 : 28);
-        mmd_text(seen ? mm_text(MMT_MON, string_of(i)) : mm_words("???"), nx, ry + ROW_Y, end - nx - 3, seen ? MM_WHITE : mml.dim);
-        mmd_alpha(a);
-    }
-    ui_list_end(&list, x, y, lw, FIT);
-
-    /* the picture and its name */
-    float bx = x + lw + (std ? 4 : 8), iw, ix = bx + 126, iy = y;
-    iw = x + page_w() - ix;
+/* All about the one chosen, in w from bx on, down to `foot`: its picture (named: with its name below) and beside it, or on
+ * a narrow page under both, the rest. */
+static void details(float bx, float y, float w, float foot, int std, int named) {
+    int k = list.cur, show = known(k);
+    float iw = w - 126, ix = bx + 126, iy = y;
     uint32_t waited = mmd.now - since;
-    mmd_panel(bx, y, 122, 190);
+    mmd_panel(bx, y, 122, named ? 190 : 169);
     if (show && waited >= 80) {
         float in = SDL_min((float)(waited - 80) / 220, 1), a = mmd_alpha(in);
         mmd_clip(bx + 1, y + 1, 120, 167);
         mmd_beast(k, bx + 1 - 8 * (1 - in) * (1 - in), y + 1);
         mmd_clip(0, 0, 0, 0), mmd_alpha(a);
     }
-    mmd_fill(bx + 1, y + 168, 120, 1, mml.edge);
-    mmd_text(show ? mm_text(MMT_MON, string_of(k)) : mm_words("???"), bx + 4, y + 174, 114, MM_WHITE);
+    if (named) {
+        mmd_fill(bx + 1, y + 168, 120, 1, mml.edge);
+        mmd_text(show ? mm_text(MMT_MON, string_of(k)) : mm_words("???"), bx + 4, y + 174, 114, MM_WHITE);
+    }
 
     uint32_t e = (uint32_t)SDL_max(monster(k), 0), st = STATS + 24 * e, re = REWARDS + 10 * e;
     int weak = 0, absorbs = 0, immune = 0;
@@ -255,7 +230,7 @@ static void beast_draw(void) {
     }
 
     /* the techs in two columns: parted at a heading where that is short enough, else in half */
-    float tx = std ? bx : ix, ty = iy + ih + 4, tw = x + page_w() - tx, th = (float)(std && !mmd.touch ? 292 : TOP + FULL_H) - ty, col = (tw - 2 - 2 * pad - 6) / 2;
+    float tx = std ? bx : ix, ty = iy + ih + 4, tw = bx + w - tx, th = foot - ty, col = (tw - 2 - 2 * pad - 6) / 2;
     mmd_panel(tx, ty, tw, th);
     if (!show) {
         mmd_text(Z(Z_TECHS), tx + 1 + pad, ty + 5, 0, mml.dim), mmd_text(mm_words("???"), tx + 8 + pad, ty + 18, 0, MM_WHITE);
@@ -274,7 +249,53 @@ static void beast_draw(void) {
         }
         #undef TALLEST
     }
+}
+
+static void beast_draw(void) {
+    int std = mmd.std, k = list.cur, found = 0, both = display_both_shown();
+    ui_top(title_text(MM_BESTIARY));
+    for (int i = 0; i < ALL; i++) found += known(i);
+    char s[24];
+    float r = mmd.w - page_x();
+    SDL_snprintf(s, sizeof s, "%d%%", (found * 100 + ALL - 1) / ALL);
+    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 8;
+    SDL_snprintf(s, sizeof s, "%d/%d", found, ALL);
+    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 6;
+    mmd_text_right(Z(Z_DISCOVERED), r, BAR_Y, 0, mml.dim);
+
+    mmd_page(1);
+    list.wide = both;
+    float x = page_x(), y = TOP, lw = both ? page_w() : std ? 170 : 192, bar = both ? 20 : 7, off;
+    int last, first = ui_list_begin(&list, x, y, lw, FIT, &last, &off);
+    for (int i = first; i < last; i++) {
+        float ry = y + 1 + (float)(i * ROW_H) - off, end = x + lw - bar - (std ? 1 : 5);
+        int seen = known(i);
+        ui_touch(i, x, ry, lw, ROW_H);
+        if (i == k) mmd_lit(x + 1, ry, lw - bar, ROW_H);
+        float a = mmd_alpha(seen ? 1 : i == k ? 0.9f : 0.6f);
+        SDL_snprintf(s, sizeof s, "%03d", i + 1);
+        mmd_text(mm_words(s), x + (std ? 3 : 6), ry + ROW_Y, 0, mml.dim);
+        if (seen && i >= OTHERS) end -= 18, mmd_art_at(MM_BOSS, 0, end + 9, ry + ROW_Y + 5);
+        float nx = x + (std ? 23 : 28);
+        const uint32_t *name = seen ? mm_text(MMT_MON, string_of(i)) : mm_words("???");
+        if (both && mmd.touch) mmd_text_big(name, nx + 8, roundf(ry + ROW_H / 2.0f - 2 * mmd_text_middle()), seen ? MM_WHITE : mml.dim);
+        else mmd_text(name, nx, ry + ROW_Y, end - nx - 3, seen ? MM_WHITE : mml.dim);
+        mmd_alpha(a);
+    }
+    ui_list_end(&list, x, y, lw, FIT);
+    float bx = x + lw + (std ? 4 : 8);
+    if (!both) details(bx, y, x + page_w() - bx, (float)(std && !mmd.touch ? 292 : TOP + FULL_H), std, 1);
     mmd_cursor(x - 13, y + ROW_Y + (float)((list.cur - list.top) * ROW_H));
     ui_foot_usual(ui_line(MM_BESTIARY), 1);
 }
-const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL, beast_touch, beast_drag};
+
+static void beast_above(void) {
+    char s[8];
+    SDL_snprintf(s, sizeof s, "%03d", list.cur + 1);
+    ui_top(known(list.cur) ? mm_text(MMT_MON, string_of(list.cur)) : mm_words("???"));
+    mmd_text_right(mm_words(s), mmd.w - page_x(), BAR_Y, 0, mml.dim);
+    mmd_page(1);
+    details(page_x(), TOP, page_w(), ABOVE_FOOT, 0, 0);
+}
+static uint32_t beast_above_key(void) { return (uint32_t)list.cur << 8 | SDL_min(((uint32_t)SDL_GetTicks() - since) / 16, 20u); } /* its picture comes in */
+const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL, beast_touch, beast_drag, beast_above, beast_above_key};

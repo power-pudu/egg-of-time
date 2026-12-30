@@ -170,7 +170,7 @@ static void equip_draw(void) {
     mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(mm_item_line(picking ? pieces[bag.cur] : m->gear[slot_kind[slot]]), !bag.n);
 }
-const Page equipment_page = {equip_open, equip_key, equip_draw, equip_done, equip_touch, equip_drag};
+const Page equipment_page = {equip_open, equip_key, equip_draw, equip_done, equip_touch, equip_drag, NULL, NULL};
 
 /* ---- Inventory: two columns; at the right the party an item is used on, or who can wear it ---- */
 
@@ -350,4 +350,4 @@ static void bag_draw(void) {
     if (using < 0) r = ui_foot_key("SELECT", T(T_SORT), r, !owned);
     if (item) ui_foot_line(mm_item_line(item), r);
 }
-const Page inventory_page = {bag_open, bag_key, bag_draw, bag_done, bag_touch, bag_drag};
+const Page inventory_page = {bag_open, bag_key, bag_draw, bag_done, bag_touch, bag_drag, NULL, NULL};

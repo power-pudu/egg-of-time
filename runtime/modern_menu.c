@@ -328,8 +328,12 @@ static const uint32_t *cover_name(void) {
     if (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding)) return mm_pages_name();
     return mm_ages_shown() ? mm_words(ui_text("Era Selection")) : mm_text(MMT_ARENA, 0x15);
 }
+/* The open page's own for that screen; else its name. */
+static int cover_page(uint32_t *key) { return mm_ready() && (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding) == HOLD_PAGE) && mm_pages_above(key); }
 uint32_t mm_cover_key(void) {
     const MmData *d = mm_data();
+    uint32_t page;
+    if (cover_page(&page)) return SDL_crc32((uint32_t)d->design + 9, &page, sizeof page);
     const uint32_t *t = cover_name();
     size_t n = 0;
     while (t && t[n] != MMT_END) n++;
@@ -338,12 +342,19 @@ uint32_t mm_cover_key(void) {
 void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     const MmData *d = mm_data();
     const uint32_t *t = cover_name();
-    if (!t || !mmd_begin(ren, area, d->design, 0)) return;
-    mmd_backdrop();
-    mmd_clock((uint32_t)d->seconds, 0);
-    ui_top(mm_words("")), ui_foot(); /* the page's bars, empty */
-    mmd_text_big(t, (mmd.w - 2 * mmd_text_width(t)) / 2, mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);
-    mmd_end();
+    uint32_t key;
+    mmd_other(1); /* its scale is another: the menu's pictures are not to be made again for it */
+    if (t && mmd_begin(ren, area, d->design, 0)) {
+        mmd_backdrop();
+        mmd_clock((uint32_t)d->seconds, 0);
+        if (cover_page(&key)) mm_pages_above_draw(d);
+        else {
+            ui_top(mm_words("")), ui_foot(); /* the page's bars, empty */
+            mmd_text_big(t, (mmd.w - 2 * mmd_text_width(t)) / 2, mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);
+        }
+        mmd_end();
+    }
+    mmd_other(0);
 }
 
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {

@@ -187,4 +187,4 @@ static void shop_draw(void) {
     if (entry == EQUIP) ui_foot_line(ui_line(MM_EQUIPMENT), r);
     else if (item && on != ON_MENU) ui_foot_line(mm_item_line(item), r);
 }
-const Page shop_page = {shop_open, shop_key, shop_draw, shop_done, shop_touch, shop_drag};
+const Page shop_page = {shop_open, shop_key, shop_draw, shop_done, shop_touch, shop_drag, NULL, NULL};

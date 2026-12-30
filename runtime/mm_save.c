@@ -134,4 +134,4 @@ static void save_draw(void) {
         }
     }
 }
-const Page save_page = {save_open, save_key, save_draw, save_done, save_touch, NULL};
+const Page save_page = {save_open, save_key, save_draw, save_done, save_touch, NULL, NULL, NULL};

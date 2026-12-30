@@ -7,7 +7,7 @@
 #include "modern_menu.h"
 #include "rt.h"
 
-typedef struct UiList { int cur, top, n; float at; uint32_t ms; } UiList;
+typedef struct UiList { int cur, top, n; float at; uint32_t ms; int wide; /* its bar is, to be dragged */ } UiList;
 typedef struct Page {
     void (*open)(void);
     void (*key)(uint32_t pressed);
@@ -15,6 +15,10 @@ typedef struct Page {
     void (*done)(int ok); /* the last request's answer; the state is the new one */
     uint32_t (*touch)(int id, float at); /* a tap on what it gave to ui_touch: its cursor goes there; the keys that then act */
     void (*drag)(int rows);              /* its list under a finger, down by so many rows */
+    /* With both screens shown (display_both_shown), what the page has on the other one, not touched; and a number that
+     * changes when it does: it is drawn again only then. Without them that screen has the page's name. */
+    void (*above)(void);
+    uint32_t (*above_key)(void);
 } Page;
 extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page;
 
@@ -26,6 +30,7 @@ enum { FACE_W = 48, FACE_H = 43 };
 #define FOOT_H (mmd.touch ? 32 : 24)
 #define TOP (mmd.touch ? 37 : 36)
 #define FULL_H (mmd.touch ? (int)mmd.ph - 74 : 254)
+#define ABOVE_FOOT 351 /* where a page on the other screen ends: it has no bar below */
 #define ROW_H (mmd.touch ? 26 : 21)
 #define ROW_Y (mmd.touch ? 7 : 5) /* a row's text's */
 #define FIT ((FULL_H - 2) / ROW_H)
@@ -91,7 +96,7 @@ float ui_monster(float x, float y, float w, float stage, int item, int hp);
 
 /* Touch: what is drawn at a box, the last given on top. Acted on when let go there; UI_LIVE at once, and following the
  * finger (at: how far across it is, 0 to 1). A press that moves on a UI_LIST drags the page's list. */
-enum { UI_KEYS = 1 << 24 /* | keys: as those pressed */, UI_FACE = 1 << 25 /* | a member */, UI_LIST = 1 << 26, UI_YES = 1 << 27, UI_NO = UI_YES | 1, UI_LIVE = 1 << 28 };
+enum { UI_KEYS = 1 << 24 /* | keys: as those pressed */, UI_FACE = 1 << 25 /* | a member */, UI_LIST = 1 << 26, UI_YES = 1 << 27, UI_NO = UI_YES | 1, UI_LIVE = 1 << 28, UI_BAR = 1 << 29 /* a list's */ };
 void ui_touch(int id, float x, float y, float w, float h);
 void ui_list_drag(UiList *l, int fit, int rows);
 

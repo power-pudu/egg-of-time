@@ -48,6 +48,7 @@ enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
 
 int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages); /* pages: larger by touch. 0: nothing can be drawn */
+void mmd_other(int on); /* what is drawn next is the other screen's page: its pictures are kept apart */
 void mmd_stage(int touch); /* the units for fingers, or the usual ones, for what is drawn from here on */
 float mmd_unit(float w, float h, int pages); /* the window pixels to a unit there */
 void mmd_end(void);
