@@ -744,10 +744,10 @@ static SDL_FRect dest_rect(const View *v) {
     return (SDL_FRect){a.x + SDL_floorf((ww - w) / 2), a.y + SDL_floorf((wh - h) / 2), w, h};
 }
 
-/* Where the modern menus go: the window clear of a phone's camera; in Portrait the main screen's place alone. */
-static SDL_Rect modern_area(void) {
+/* The window clear of a phone's camera; in Portrait a screen's place alone. */
+static SDL_Rect modern_area(int screen) {
     int cw, ch, x, y;
-    if (view_layout(&primary) != LAYOUT_PORTRAIT || !screen_slot(&primary, 0, &x, &y)) return output_area(primary.ren);
+    if (view_layout(&primary) != LAYOUT_PORTRAIT || !screen_slot(&primary, screen, &x, &y)) return output_area(primary.ren);
     content_size(&primary, &cw, &ch);
     SDL_FRect d = dest_rect(&primary);
     float k = d.w / (float)cw;
@@ -772,6 +772,7 @@ static void resize_window(void) {
 }
 
 static SDL_AtomicInt portrait_on; /* display_portrait */
+static SDL_AtomicInt both_shown;  /* display_both_shown */
 static int reupload_second; /* the second display's picture sent again (it came, or a setting changed) */
 static void apply_orientation(void);
 
@@ -1442,9 +1443,11 @@ static void draw_screens(View *v) {
  * more than 200 rows for interlaced (crt-geom) leave out every other row of the letters. Smooth
  * is in their pictures (mm_draw.c), and the others are their own drawing, straight to the window. */
 static float modern_k = 1; /* the pixels they are drawn in, to one of the window */
-static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, void (*draw)(SDL_Renderer *, const SDL_Rect *)) {
+typedef void ModernDraw(SDL_Renderer *, const SDL_Rect *);
+static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, ModernDraw *draw) {
+    SDL_Texture *out = SDL_GetRenderTarget(ren);
     int shader = view_shader(&primary), lcd = !shader && SETTING(SET_FILTER) == FILTER_LCD;
-    float unit = area->h > 0 ? mmd_unit((float)area->w, (float)area->h, draw != mm_dialog_draw && !attract_shown()) : 0;
+    float unit = area->h > 0 ? mmd_unit((float)area->w, (float)area->h, draw != mm_dialog_draw && draw != mm_cover_draw && !attract_shown()) : 0;
     modern_k = 1;
     if ((shader || lcd) && unit > 0) {
         int n = shader ? 2 : SDL_clamp((int)SDL_ceilf(unit - 0.01f), 1, RES_MAX);
@@ -1462,11 +1465,96 @@ static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, void (*draw)(SD
             if (shader && sized_target(ren, &shader_out[0], area->w, area->h) && shader_run(0, SETTING(SET_SHADER) - 1, in, shader_out[0], shader_frames++))
                 in = shader_out[0];
             else SDL_SetTextureScaleMode(in, SDL_SCALEMODE_LINEAR);
+            if (out) SDL_SetRenderTarget(ren, out);
             SDL_RenderTexture(ren, in, NULL, &at);
             return;
         }
     }
     draw(ren, area);
+}
+
+/* Where both screens are shown (Portrait, a second display or window), the modern menus are on the bottom one, the touch
+ * screen, and the other has their backdrop, still, with the menu's name (mm_cover_draw). That is drawn once into `cover`
+ * and again only when something in it changes. A touch screen that is not in SDL's window (menu_away) gets its menu
+ * drawn into `away` and read back, 60 times a second at most: Android's has a GPU context of its own (second_display.c),
+ * and the letters and pictures of the menus are textures of the window's renderer. */
+enum { AWAY_W = 480, AWAY_H = 360, /* a page's units */
+#ifdef __ANDROID__
+       AWAY_MAX = 2
+#else
+       AWAY_MAX = 3
+#endif
+};
+static SDL_Texture *cover, *away, *sent; /* sent: the second window's, of its own renderer */
+static int menu_split(void) { return !attract_shown() && (view_layout(&primary) == LAYOUT_PORTRAIT || screen_elsewhere()); }
+static int menu_away(void) { return menu_split() && screen_elsewhere() && !view_swapped(&primary); }
+
+/* What was drawn into a target, to the other window or display. */
+static void send_target(SDL_Renderer *ren, SDL_Texture *t) {
+    SDL_SetRenderTarget(ren, t);
+    SDL_Surface *s = SDL_RenderReadPixels(ren, NULL);
+    SDL_SetRenderTarget(ren, NULL);
+    if (s && (s->format != SDL_PIXELFORMAT_ABGR8888 || s->pitch != s->w * 4)) {
+        SDL_Surface *same = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ABGR8888);
+        SDL_DestroySurface(s), s = same;
+    }
+    if (!s) return;
+    if (!secondary.win) second_display_submit(s->pixels, s->w, s->h, 1, NULL, 0, (SDL_Rect){0, 0, 0, 0}, 0);
+    else {
+        if (sent && (sent->w != s->w || sent->h != s->h)) SDL_DestroyTexture(sent), sent = NULL;
+        if (!sent && (sent = SDL_CreateTexture(secondary.ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, s->w, s->h))) SDL_SetTextureBlendMode(sent, SDL_BLENDMODE_NONE);
+        if (sent) SDL_UpdateTexture(sent, NULL, s->pixels, s->pitch);
+    }
+    SDL_DestroySurface(s);
+}
+
+static void draw_cover(SDL_Renderer *ren) {
+    static uint32_t was;
+    int there = secondary.win && view_swapped(&primary); /* it is the second window that has the top screen */
+    SDL_Rect at = there ? output_area(secondary.ren) : modern_area(0);
+    if (at.w <= 0 || at.h <= 0) return;
+    static const int looks[] = {SET_FILTER, SET_COLOR, SET_SHADER, SET_FONT_BIG, SET_MODS, SET_LANGUAGE, SET_UI_OPACITY};
+    uint32_t key[2 + SDL_arraysize(looks)] = {mm_cover_key(), (uint32_t)(at.w << 16 ^ at.h)};
+    for (size_t i = 0; i < SDL_arraysize(looks); i++) key[2 + i] = (uint32_t)SETTING(looks[i]);
+    uint32_t is = SDL_crc32(1, key, sizeof key);
+    int made = !cover || cover->w != at.w || cover->h != at.h || is != was || (there && !sent);
+    if (!sized_target(ren, &cover, at.w, at.h)) return;
+    if (made) {
+        SDL_SetRenderTarget(ren, cover);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        draw_modern(ren, &(SDL_Rect){0, 0, at.w, at.h}, mm_cover_draw);
+        SDL_SetRenderTarget(ren, NULL);
+        was = is;
+        if (there) send_target(ren, cover);
+    }
+    if (!there) SDL_RenderTexture(ren, cover, NULL, &(SDL_FRect){(float)at.x, (float)at.y, (float)at.w, (float)at.h});
+}
+
+/* A menu, with its cover (covered) or over the game's other screen. */
+static void draw_menu(SDL_Renderer *ren, ModernDraw *draw, int covered) {
+    if (covered && menu_split()) draw_cover(ren);
+    if (!menu_away()) {
+        SDL_Rect area = modern_area(menu_split());
+        if (covered) draw_modern(ren, &area, draw);
+        else modern_k = 1, draw(ren, &area);
+        return;
+    }
+    static Uint64 last;
+    Uint64 now = SDL_GetTicks();
+    if (now - last < 15 && away) return;
+    last = now;
+    int w = 0, h = 0;
+    if (secondary.win) SDL_GetRenderOutputSize(secondary.ren, &w, &h);
+    else second_display_size(&w, &h);
+    int n = SDL_clamp((SDL_min(h, w * 3 / 4) + AWAY_H - 1) / AWAY_H, 1, AWAY_MAX);
+    SDL_Rect all = {0, 0, AWAY_W * n, AWAY_H * n};
+    if (!sized_target(ren, &away, all.w, all.h)) return;
+    SDL_SetRenderTarget(ren, away);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    draw_modern(ren, &all, draw);
+    send_target(ren, away);
 }
 
 void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit) {
@@ -1626,7 +1714,7 @@ static void close_second(void) {
     remember_second_place();
     SDL_DestroyRenderer(secondary.ren); /* and its textures */
     SDL_DestroyWindow(secondary.win);
-    secondary = (View){0};
+    secondary = (View){0}, sent = NULL;
     SDL_ResetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS);
     ss_set_enabled(1);
 }
@@ -1835,9 +1923,15 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     int moved = still_on && still_at ? still_at->over : 0;
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
+    SDL_SetAtomicInt(&both_shown, view_layout(&primary) == LAYOUT_PORTRAIT || screen_elsewhere());
     int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
     int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
     int ages = !modern && mm_ages_shown(); /* it has pictures of its own */
+    int asks = !modern && mm_covers(); /* Quick load's question, over the game */
+    int menu_there = menu_split() && screen_elsewhere() && (modern || arena || ages || (asks && menu_away())); /* the second window or display has a menu or its cover */
+    static int menu_was_there;
+    if (menu_was_there && !menu_there) reupload = reupload_second = 1;
+    menu_was_there = menu_there;
     static int arena_was; /* the other pictures are to be sent after it */
     if (ages) arena_was = 1;
     if (arena && (new_frame || reupload || !arena_was)) {
@@ -1847,7 +1941,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload = 0, arena_was = 1;
     } else if (!arena && !ages && !modern && (new_frame || reupload || arena_was || (reupload_second && bottom_away))) {
         hd_frame = hd;
-        if (bottom_away) submit_second(screens[1]);
+        if (bottom_away && !menu_there) submit_second(screens[1]);
         int shown[3] = {0};
         View *at[3] = {&primary, &primary, &primary}; /* the window each screen is uploaded to */
         View *views[2] = {&primary, &secondary};
@@ -1869,16 +1963,15 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload = arena_was = 0;
     }
     SDL_Renderer *ren = primary.ren;
-    SDL_Rect area = modern_area();
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie && modern) draw_modern(ren, &area, mm_draw);
-    else if (!movie && (arena || ages)) draw_modern(ren, &area, ages ? mm_ages_draw : mm_arena_battle_draw);
+    if (!movie && (modern || arena || ages)) draw_menu(ren, modern ? mm_draw : ages ? mm_ages_draw : mm_arena_battle_draw, 1);
     else if (!movie) {
+        SDL_Rect area = modern_area(0);
         draw_screens(&primary);
         attract_wipe(ren, &area);
-        if (mm_covers()) modern_k = 1, mm_draw(ren, &area); /* Quick load's question, over the game */
+        if (asks) draw_menu(ren, mm_draw, 0);
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */
     if (!second_display_tv() && !movie) vpad_draw(ren, SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(primary.win)));
@@ -1897,7 +1990,10 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     if (secondary.win) { /* the bottom screen there while a cutscene plays in the main window too */
         SDL_SetRenderDrawColor(secondary.ren, 0, 0, 0, 255);
         SDL_RenderClear(secondary.ren);
-        if (!modern && !arena && !ages) draw_screens(&secondary);
+        if (menu_there && sent) {
+            SDL_FRect at = dest_rect(&secondary);
+            SDL_RenderTexture(secondary.ren, sent, NULL, view_swapped(&primary) ? NULL : &at);
+        } else if (!modern && !arena && !ages) draw_screens(&secondary);
         SDL_RenderPresent(secondary.ren);
     }
     if (second_moved && SDL_GetTicks() - second_moved >= 500) {
@@ -1961,6 +2057,7 @@ int display_setting_get(int id) {
 int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
+int display_both_shown(void) { return SDL_GetAtomicInt(&both_shown); }
 
 int display_second_display(void) { return second_display_on(); }
 
@@ -2184,10 +2281,21 @@ void display_picture_point(float wx, float wy, float *x, float *y) {
     *x = (*x - d.x) / d.w, *y = (*y - d.y) / d.h;
 }
 
-void display_modern_point(float wx, float wy, float *x, float *y) {
-    SDL_Rect a = modern_area();
+int display_modern_finger(float wx, float wy, int down, float *x, float *y) {
+    if (menu_away()) {
+        int bx, by, w = away ? away->w : 0;
+        if (!secondary.win) down = second_display_touch(&bx, &by);
+        else down = down && SDL_GetMouseFocus() == secondary.win && display_touch(wx, wy, &bx, &by);
+        if (!down) return 0;
+        if (!secondary.win) vpad_touched_away();
+        float k = (float)w * modern_k / SCREEN_W;
+        *x = ((float)bx + 0.5f) * k, *y = ((float)by + 0.5f) * k;
+        return 1;
+    }
+    SDL_Rect a = modern_area(menu_split());
     SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
     *x = (*x - (float)a.x) * modern_k, *y = (*y - (float)a.y) * modern_k;
+    return down && !(secondary.win && SDL_GetMouseFocus() == secondary.win); /* there: the cover */
 }
 
 int display_menu_point(float wx, float wy, int *lx, float *ly) {

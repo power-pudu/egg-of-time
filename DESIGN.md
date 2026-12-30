@@ -688,8 +688,16 @@ original bytes, and caches the result per region until the region is written.
   (`vpad_lay_out` with `display_pad_strip`: L/R in the strip's top corners, the extra buttons between them, A/B/X/Y on
   the right, SELECT/START bottom left; the stick only from the strip). A strip shorter than the pad (16:9 phones such
   as the J7) moves the pad up over the bottom screen. `tools/layout_test.c` checks the geometry and the strip.
-  The modern menus, System Settings and the age selector take the main screen's place alone (`modern_area` in display.c:
-  its 4:3 pages, touches mapped there too), with nothing on the other screen; no page is laid out for Portrait.
+- **Modern menus with both screens shown** (Portrait, a second display, the PC's second window; `draw_menu` in
+  display.c): every modern page, the age selector and the Arena's battle are on the bottom screen, the touch screen, 4:3
+  as on any narrow window; the other has the cover (`mm_cover_draw`): the backdrop with its clockwork, still, and the
+  menu's name (`mm_pages_name`; black for the logos). The cover is drawn once into a texture, again only when its key
+  changes (name, Window Design, size, the settings of its look). Swapped screens swap them too. A touch screen outside
+  SDL's window gets its menu drawn into a target of whole pixels a unit (2 at most on Android, 3 on a PC), read back at
+  most every 15 ms and sent (`send_target`: `second_display_submit`, or a texture of the second window's renderer): the
+  menus' textures belong to the main renderer. `display_modern_finger` finds the finger on whichever has the menu. A
+  touch on another display gives the menus their touch look without bringing up the pad (`vpad_touched_away`). The
+  boot's attract scenes stay on the main screen; TV mode, Stacked and Side by side keep menus over the whole window.
 - **Second display** (Android, `runtime/second_display.c`): a display Android lists as a presentation display (a
   dual-screen device's second screen, a cast screen, Developer options' simulated displays) gets the bottom screen at
   once, with no setting. `EggActivity` shows a `Presentation` with a `SurfaceView` there and passes its surface

@@ -67,7 +67,10 @@ int vpad_enabled(void) {
 #endif
 }
 
-int vpad_touching(void) { return vpad_enabled() && !SDL_GetAtomicInt(&device_used); }
+static SDL_AtomicInt touched_away; /* a menu on another display was, since: for its looks alone, the pad stays hidden */
+void vpad_touched_away(void) { SDL_SetAtomicInt(&touched_away, 1); }
+static void used_device(void) { SDL_SetAtomicInt(&device_used, 1), SDL_SetAtomicInt(&touched_away, 0); }
+int vpad_touching(void) { return vpad_enabled() && (!SDL_GetAtomicInt(&device_used) || SDL_GetAtomicInt(&touched_away)); }
 
 /* A DS-mode battle on one screen: the battle UI takes the screen, the pad keeps its Save/Load/Fast forward buttons. */
 static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && (ss_battle_ui_wanted() || ss_battle_touch()); }
@@ -328,11 +331,11 @@ void vpad_event(const SDL_Event *e) {
     }
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:
-        if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) SDL_SetAtomicInt(&device_used, 1);
+        if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) used_device();
         return;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: SDL_SetAtomicInt(&device_used, 1); return;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: used_device(); return;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (e->gaxis.value > 16000 || e->gaxis.value < -16000) SDL_SetAtomicInt(&device_used, 1);
+        if (e->gaxis.value > 16000 || e->gaxis.value < -16000) used_device();
         return;
     case SDL_EVENT_FINGER_DOWN: {
         SDL_SetAtomicInt(&device_used, 0);

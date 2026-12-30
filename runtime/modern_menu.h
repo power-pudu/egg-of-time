@@ -52,6 +52,10 @@ enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0
 void mm_want_letters(void);       /* what is drawn needs the letters: they are read by the next game frame if no menu had them read */
 void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the whole window */
+/* The other screen's, where both are shown: the backdrop, still, with the menu's name in the middle; black where there is
+ * none. The key changes with what it draws. */
+void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area);
+uint32_t mm_cover_key(void);
 void mm_vblank(void); /* game thread, once a frame: mm_config's, and the state for a Settings opened without the menu */
 /* Game thread: a state load or a reboot leaves the menu (state.c). */
 void mm_reset(void);

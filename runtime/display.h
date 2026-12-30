@@ -50,7 +50,9 @@ void display_scale2x(const uint32_t *src, int w, int h, uint32_t *dst); /* its r
 void display_picture(SDL_Renderer *ren, SDL_Texture **t, const uint32_t *px, int w, int h);
 /* Part `from` of the top screen at `to` of the renderer's target; lit: the lighter of it and what is there. */
 void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit);
-void display_modern_point(float wx, float wy, float *x, float *y); /* a point of the window in the pixels the modern menus are drawn in */
+/* The finger (or the mouse, at a point of the window, down or not) on the modern menus, in the pixels they are drawn in, on
+ * whichever screen has them; 1: down there. */
+int display_modern_finger(float wx, float wy, int down, float *x, float *y);
 void display_picture_point(float wx, float wy, float *x, float *y); /* of the picture in the window, 0 to 1 */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
@@ -114,6 +116,8 @@ int display_setting_shown(int id);
 int display_main_only(void);
 /* Any thread: the main window shows Portrait (Android: both screens upright, the pad below). */
 int display_portrait(void);
+/* Any thread: both screens are shown, each in a place of its own: Portrait, a second display or window. */
+int display_both_shown(void);
 /* Display thread: the window y (render pixels) where the strip below Portrait's screens starts; -1 when not Portrait. */
 float display_pad_strip(void);
 /* The virtual pad's button size and opacity settings, as factors (1: 100%). */

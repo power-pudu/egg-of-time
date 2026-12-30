@@ -10,10 +10,12 @@
 #include "mm_game.h"
 #include "mm_pages.h"
 #include "mm_ui.h"
+#include "mm_ages.h"
 #include "movie.h"
 #include "rt.h"
 #include "single_screen.h"
 #include "system_menu.h"
+#include "ui_text.h"
 #include "video.h"
 
 #define DOOR GAME_ADDR(0x0202edf8u, 0x0202ee04u)
@@ -319,6 +321,29 @@ uint32_t mm_input(uint32_t keys) {
     else if ((int32_t)(now - repeat_at) >= 0) pressed |= again, repeat_at = now + 70;
     mm_pages_frame(pressed);
     return 0;
+}
+
+static const uint32_t *cover_name(void) {
+    if (!mm_ready() || (held_black() && !mm_covers())) return NULL;
+    if (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding)) return mm_pages_name();
+    return mm_ages_shown() ? mm_words(ui_text("Era Selection")) : mm_text(MMT_ARENA, 0x15);
+}
+uint32_t mm_cover_key(void) {
+    const MmData *d = mm_data();
+    const uint32_t *t = cover_name();
+    size_t n = 0;
+    while (t && t[n] != MMT_END) n++;
+    return SDL_crc32(mm_ready() ? (uint32_t)d->design + 1 : 0, t, n * 4);
+}
+void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
+    const MmData *d = mm_data();
+    const uint32_t *t = cover_name();
+    if (!t || !mmd_begin(ren, area, d->design, 0)) return;
+    mmd_backdrop();
+    mmd_clock((uint32_t)d->seconds, 0);
+    ui_top(mm_words("")), ui_foot(); /* the page's bars, empty */
+    mmd_text_big(t, (mmd.w - 2 * mmd_text_width(t)) / 2, mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);
+    mmd_end();
 }
 
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {

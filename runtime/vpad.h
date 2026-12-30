@@ -12,6 +12,7 @@ enum { VPAD_SAVE = 1, VPAD_LOAD = 2, VPAD_MENU = 4, VPAD_FF = 8 };
 /* On this platform (Android; EGG_VPAD=1 elsewhere, for tests: the mouse then touches). */
 int vpad_enabled(void);
 int vpad_touching(void); /* any thread: played by touch, no key or gamepad pressed since */
+void vpad_touched_away(void); /* a menu on a second display is touched */
 /* A window event: fingers move the pad; a key or gamepad press hides it until the screen is touched again. */
 void vpad_event(const SDL_Event *e);
 /* The DS keys held on the pad (0 while it is not shown), and its extra buttons held (VPAD_*). */

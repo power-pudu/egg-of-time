@@ -759,9 +759,9 @@ int main(int argc, char **argv) {
         int modern_touch = mm_is_open() || mm_covers();
         if (modern_touch) {
             float px = 0, py = 0;
-            display_modern_point(mx, my, &px, &py);
+            int on = display_modern_finger(mx, my, down, &px, &py);
             if (auto_on) px = (float)ax * mmd.scale, py = (float)ay * mmd.scale; /* a test's: in the menu's units */
-            mm_finger(down || auto_on, px, py);
+            mm_finger((on && !edit_touch) || auto_on, px, py);
         } else mm_finger(down, 0, 0);
         if (menu_touch && auto_on && alayer) tmenu_finger(1, ax, (float)ay, now_ms);
         else tmenu_finger(down && (!menu_touch || display_menu_point(mx, my, &mlx, &mly)), mlx, mly, now_ms);
@@ -852,10 +852,10 @@ int main(int argc, char **argv) {
         }
         if (mm_ages_shown() && !mm_is_open() && !mm_covers()) {
             float px = 0, py = 0;
-            display_modern_point(mx, my, &px, &py);
+            int on = display_modern_finger(mx, my, down, &px, &py);
             px /= mmd.scale, py /= mmd.scale;
             if (auto_on) px = (float)ax, py = (float)ay; /* a test's: in the menu's units */
-            tap_got = mm_ages_touch(px, py, down || auto_on, &tx_, &ty_);
+            tap_got = mm_ages_touch(px, py, on || auto_on, &tx_, &ty_);
             touching = 0, tap_select = 0;
         }
         /* The runtime's key buttons, held while touched; a drag (the age selector's ring): one Up or Down pulse per
@@ -938,10 +938,10 @@ int main(int argc, char **argv) {
         if (in_movie && SDL_GetTicks() < skip_touch_until) touching = 1, tx_ = SCREEN_W / 2, ty_ = SCREEN_H / 2;
         if (mm_arena_battle_shown() && !mm_is_open() && !mm_covers()) {
             float px = 0, py = 0;
-            display_modern_point(mx, my, &px, &py);
+            int on = display_modern_finger(mx, my, down, &px, &py);
             px /= mmd.scale, py /= mmd.scale;
             if (auto_on) px = (float)ax, py = (float)ay; /* a test's: in the menu's units */
-            touching = (down || auto_on) && mm_arena_battle_touch(px, py, &tx_, &ty_);
+            touching = (on || auto_on) && mm_arena_battle_touch(px, py, &tx_, &ty_);
             tap_select = 0, tap_keys = 0;
         }
         uint32_t battle_keys = 0;

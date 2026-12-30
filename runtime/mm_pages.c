@@ -8,6 +8,7 @@
 
 #include "mm_ui.h"
 #include "system_menu.h"
+#include "ui_text.h"
 
 enum { HIT_MS = 140, FLASH_MS = 160, SHAKE_MS = 240 };
 #define AREA_END_OF_TIME 0x5c /* map.msg's: no time passes there */
@@ -567,6 +568,18 @@ void mm_pages_frame(uint32_t pressed) {
     }
     if (tap >= 0 && pages[page]->touch) pressed |= pages[page]->touch(tap, tapped_at);
     if (pressed) pages[page]->key(pressed);
+}
+
+const uint32_t *mm_pages_name(void) {
+    switch (page) {
+    case MM_LOGOS: return NULL;
+    case MM_TITLE: case MM_NEW: return mm_words("Chrono Trigger");
+    case MM_LOAD: return ui_entry_name(mm_data()->mode);
+    case MM_SETTINGS: return mm_words(ui_text("System Settings"));
+    case MM_SHOP: case MM_ARENA_SHOP: return mm_words(ui_text("Shop"));
+    case MM_ARENA: return mm_text(MMT_ARENA, 0x15);
+    default: return title_text(page);
+    }
 }
 
 void mm_pages_draw(const MmData *d) {

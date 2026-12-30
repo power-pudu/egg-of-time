@@ -11,4 +11,5 @@ void mm_pages_new(void); /* the game goes into its menu: nothing to come back to
 void mm_pages_back(void); /* as B */
 void mm_pages_frame(uint32_t pressed); /* each frame: the keys pressed in it (rt.h's KEY_*) */
 void mm_pages_draw(const MmData *d);
+const uint32_t *mm_pages_name(void); /* the menu's; NULL: the logos */
 void mm_pages_settings(void);          /* System Settings was opened without the menu: its page alone */
