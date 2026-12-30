@@ -5,7 +5,7 @@
 
 /* ---- Techs: one member's; at the right who performs the chosen one, or whom it heals ---- */
 
-enum { TECH_FIT = 11 };
+#define TECH_FIT (FIT - 1)
 static int who, group, using = -1;
 static UiList list;
 static uint8_t ids[48];
@@ -87,15 +87,15 @@ static void techs_draw(void) {
         if (!any(g)) continue;
         float kx = x + (float)g * (kw + 4);
         const uint32_t *t = T(T_TECH_KINDS + g);
-        ui_touch(GROUP + g, kx, y - 6, kw + 4, 30);
-        mmd_box(kx, y, kw, 21, g == group ? mml.lit : mml.panel, mml.edge);
-        mmd_text(t, kx + SDL_max((kw - mmd_text_width(t)) / 2, 3), y + 6, kw - 6, g == group ? MM_WHITE : mml.dim);
+        ui_touch(GROUP + g, kx, y - 5, kw + 4, ROW_H + 9);
+        mmd_box(kx, y, kw, ROW_H, g == group ? mml.lit : mml.panel, mml.edge);
+        mmd_text(t, kx + SDL_max((kw - mmd_text_width(t)) / 2, 3), y + ROW_Y + 1, kw - 6, g == group ? MM_WHITE : mml.dim);
     }
     MmTech t = {0};
     MmUse u = {0};
     int usable = 0;
     if (list.n) t = mmr_tech(D, ids[list.cur]), usable = mmr_tech_use(D, who, t.id, &u);
-    float ly = y + 25, a = mmd_alpha(using >= 0 ? 0.55f : 1), base = using >= 0 ? 0.55f : 1;
+    float ly = y + (float)ROW_H + 4, a = mmd_alpha(using >= 0 ? 0.55f : 1), base = using >= 0 ? 0.55f : 1;
     int last, first = ui_list_begin(&list, x, ly, w, TECH_FIT, &last, &off), wide = list.n > TECH_FIT ? 5 : 0;
     for (int i = first; i < last; i++) {
         MmTech e = mmr_tech(D, ids[i]);
@@ -106,24 +106,24 @@ static void techs_draw(void) {
         if (on && using < 0) mmd_lit(x + 1, ry, w - 2 - (float)wide, ROW_H);
         else if (on) mmd_fill(x + 1, ry, w - 2 - (float)wide, ROW_H, mml.lit);
         mmd_alpha(base * (mmr_tech_use(D, who, e.id, &each) ? 1 : on ? 0.75f : 0.5f));
-        tech_icon(&e, nx + 8, ry + 10);
+        tech_icon(&e, nx + 8, ry + ROW_Y + 5);
         if (e.known) {
             for (int k = e.n - 1; k >= 0; k--) {
-                mmd_number_right(e.cost[k], r, ry + 5, D->ch[e.users[k]].mp < e.cost[k] ? MM_DOWN : MM_WHITE);
-                mmd_art(MM_SMALL + e.users[k], 0, r - 31, ry + 2);
+                mmd_number_right(e.cost[k], r, ry + ROW_Y, D->ch[e.users[k]].mp < e.cost[k] ? MM_DOWN : MM_WHITE);
+                mmd_art(MM_SMALL + e.users[k], 0, r - 31, ry + ROW_Y - 3);
                 r -= std ? 36 : 39;
             }
         } else {
-            r -= mmd_number_right(D->ch[who].tp_next, r, ry + 5, MM_WHITE) + 4;
-            r -= mmd_text_right(mm_letters(T(T_TP_NEEDED)), r, ry + 5, 0, MM_WHITE);
+            r -= mmd_number_right(D->ch[who].tp_next, r, ry + ROW_Y, MM_WHITE) + 4;
+            r -= mmd_text_right(mm_letters(T(T_TP_NEEDED)), r, ry + ROW_Y, 0, MM_WHITE);
         }
-        mmd_text(mm_tech_name(e.id), nx + 22, ry + 5, r - nx - 24, MM_WHITE);
+        mmd_text(mm_tech_name(e.id), nx + 22, ry + ROW_Y, r - nx - 24, MM_WHITE);
         mmd_alpha(base);
     }
     if (!list.n) mmd_text(mm_words("-----"), x + 8, ly + 6, 0, mml.dim);
     ui_list_end(&list, x, ly, w, TECH_FIT);
     mmd_alpha(a);
-    float hand_x = x, hand_y = ly + 5 + (float)((list.cur - list.top) * ROW_H), px = x + w + page_gap(), pw = x + page_w() - px;
+    float hand_x = x, hand_y = ly + ROW_Y + (float)((list.cur - list.top) * ROW_H), px = x + w + page_gap(), pw = x + page_w() - px;
     if (using >= 0) {
         int mp = D->ch[who].mp;
         mmd_panel(px, y, pw, 21);
@@ -216,7 +216,7 @@ static void party_draw(void) {
     sit();
     ui_top(title_text(MM_PARTY));
     mmd_page(1);
-    float x = page_x(), y = TOP, w = std ? 298 : 392, big_w = (w - 8) / 3, art = std ? 116 : 140, big_h = art + 49, small_w = std ? (w - 4) / 2 : (w - 12) / 4;
+    float x = page_x(), y = TOP, w = std ? 298 : 392, big_w = (w - 8) / 3, art = std ? 116 : (float)FULL_H - 114, big_h = art + 49, small_w = std ? (w - 4) / 2 : (w - 12) / 4;
     float hand_x = 0, hand_y = 0;
     for (int pass = 0; pass < 2; pass++) { /* the held one over the others */
         for (int i = 0; i < seats; i++) {
@@ -261,22 +261,22 @@ static void party_draw(void) {
         for (int i = 0; i < size; i++) c[i] = now[pair[g][i]];
         have += joint(c, size, known + have, (int)sizeof known - have);
     }
-    float cx = x + w + page_gap(), cw = x + page_w() - cx, cy = y;
+    float cx = x + w + page_gap(), cw = x + page_w() - cx, cy = y, line = mmd.touch ? 10.5f : 13, names = mmd.touch ? 21 : 25; /* its techs */
     for (int g = 0; g < 4; g++) {
         int c[3], size = g == 3 ? 3 : 2;
         uint8_t can[8];
         if (pair[g][size - 1] >= n) continue;
         for (int i = 0; i < size; i++) c[i] = then[pair[g][i]];
-        float h = g == 3 ? 41 : 67;
+        float h = names + (g == 3 ? 1 : 3) * line + 3;
         mmd_panel(cx, cy, cw, h);
         for (int i = 0; i < size; i++) mmd_art(MM_SMALL + c[i], 0, cx + 6 + (float)i * 19, cy + 4);
         int count = joint(c, size, can, g == 3 ? 1 : 3);
         for (int i = 0; i < count; i++) {
             int old = 0;
             for (int k = 0; k < have; k++) old |= known[k] == can[i];
-            mmd_text(mm_tech_name(can[i]), cx + 7, cy + 25 + (float)i * 13, cw - 14, old ? MM_WHITE : MM_UP);
+            mmd_text(mm_tech_name(can[i]), cx + 7, cy + names + (float)i * line, cw - 14, old ? MM_WHITE : MM_UP);
         }
-        if (!count) mmd_text(mm_words("-----"), cx + 7, cy + 25, 0, mml.dim);
+        if (!count) mmd_text(mm_words("-----"), cx + 7, cy + names, 0, mml.dim);
         cy += h + 4;
     }
     mmd_cursor(hand_x - 13, hand_y);

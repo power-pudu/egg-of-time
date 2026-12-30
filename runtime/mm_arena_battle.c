@@ -210,7 +210,9 @@ int mm_arena_battle_shown(void) { return SDL_GetAtomicInt(&up) && mm_ready(); }
 enum { A_WON = 0x0c, A_RETURN = 0x0e, A_PRIZE = 0x13, A_TITLE = 0x15, A_ITEM = 0x3d, A_PREPARING = 0x55 };
 #define TURN_COLOR 0xf0b429
 #define TRACK_COLOR 0x141414
-enum { EDGE = 12, TOP_Y = 8, WHO_H = 54, SAY_Y = 70, SAY_LINE = 12, COLUMNS = 4, ITEM_H = 19, BAG_H = 2 * ITEM_H + 6, LINE_H = 20, GAP = 4 };
+enum { EDGE = 12, TOP_Y = 8, WHO_H = 54, SAY_Y = 70, SAY_LINE = 12, COLUMNS = 4, LINE_H = 20, GAP = 4 };
+#define ITEM_H (mmd.touch ? 29 : 19)
+#define BAG_H (2 * ITEM_H + 6)
 
 static const uint32_t *A(int s) { return mm_text(MMT_ARENA, s); }
 static const uint32_t *monster(const Fighter *f) { return mm_text(MMT_ARENA_MON, f->name); }
@@ -226,7 +228,7 @@ static void picture(SDL_Renderer *ren, const SDL_Rect *area, SDL_FRect from, flo
     mmd_end();
     to.x += (float)area->x, to.y += (float)area->y;
     display_top_part(ren, &from, &to, lit);
-    mmd_begin(ren, area, design);
+    mmd_begin(ren, area, design, 1);
 }
 
 static void element(int e, float cx, float cy) { mmd_art_scaled(MM_ELEMENT + e, 0, cx - 6, cy - 6, 0.75f); } /* 12 of its 16 */
@@ -261,17 +263,17 @@ static void items(const Shown *s) {
         int on = s->usable && s->count[i];
         uint32_t color = on ? MM_WHITE : mml.dim;
         if (s->usable && i == s->chosen) mmd_lit(x, iy, iw, ITEM_H);
-        mmd_number_right(s->count[i], r, iy + 5, color);
+        mmd_number_right(s->count[i], r, iy + ITEM_H / 2 - 4, color);
         float a = mmd_alpha(on ? 1 : 0.45f);
         if (mm_training_element[i] >= 0) element(mm_training_element[i], r - 20, iy + ITEM_H / 2.0f);
         mmd_alpha(a);
-        mmd_text(mm_item_name(MM_TRAINING + i), x + 8, iy + 5, iw - (mm_training_element[i] >= 0 ? 55 : 39), color);
+        mmd_text(mm_item_name(MM_TRAINING + i), x + 8, iy + ITEM_H / 2 - 4, iw - (mm_training_element[i] >= 0 ? 55 : 39), color);
     }
     if (s->usable) {
         mmd_panel(EDGE, y - GAP - LINE_H, w, LINE_H);
         in_middle(mm_letters(mm_item_line(MM_TRAINING + s->chosen)), EDGE, y - GAP - LINE_H / 2.0f - mmd_text_middle(), w, MM_WHITE);
         if (!was_usable) mmd_cursor_jump();
-        mmd_cursor(item_x(s->chosen) - 11, item_y(s->chosen) + 3);
+        mmd_cursor(item_x(s->chosen) - 11, item_y(s->chosen) + ITEM_H / 2 - 6);
     }
     was_usable = s->usable;
 }
@@ -298,7 +300,7 @@ void mm_arena_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     SDL_LockSpinlock(&lock);
     s = shown;
     SDL_UnlockSpinlock(&lock);
-    if (!mmd_begin(ren, area, s.design)) return;
+    if (!mmd_begin(ren, area, s.design, 1)) return;
     mmd_backdrop();
     int drawn = s.frames >= AFTER; /* the top screen is this scene's */
     if (s.kind == BATTLE) {
@@ -312,7 +314,7 @@ void mm_arena_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     }
     mmd_clock((uint32_t)D->seconds, 1);
     float bar = ui_separator(ui_top(A(A_TITLE))), foot = ui_foot();
-    mmd_text(monster(&s.f[0]), bar, 8, 0, MM_WHITE);
+    mmd_text(monster(&s.f[0]), bar, BAR_Y, 0, MM_WHITE);
     float x = (mmd.w - 280) / 2, y = mmd.h / 2;
     if (s.kind == PREPARING) {
         mmd_panel(x, y - 24, 280, 48);

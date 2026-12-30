@@ -19,7 +19,17 @@ typedef struct Page {
 extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page;
 
 extern const MmData *D; /* the state drawn and acted on */
-enum { TOP_H = 27, FOOT_H = 24, TOP = 36, FULL_H = 254, ROW_H = 21, FIT = 12, FACE_W = 48, FACE_H = 43 };
+enum { FACE_W = 48, FACE_H = 43 };
+/* By touch the bars and the rows are taller, and the rest is what the page has room for. */
+#define TOP_H (mmd.touch ? 32 : 27)
+#define BAR_Y ((TOP_H - 10) / 2) /* its text's */
+#define FOOT_H (mmd.touch ? 32 : 24)
+#define TOP (mmd.touch ? 37 : 36)
+#define FULL_H (mmd.touch ? (int)mmd.ph - 74 : 254)
+#define ROW_H (mmd.touch ? 26 : 21)
+#define ROW_Y (mmd.touch ? 7 : 5) /* a row's text's */
+#define FIT ((FULL_H - 2) / ROW_H)
+#define TARGET_H SDL_min((FULL_H - 8) / 3, 82)
 /* menu.msg's strings */
 enum {
     T_LV = 0, T_HP = 1, T_MP = 2, T_TIME = 5, T_G = 6, T_BACK = 10, T_MAIN_MENU = 30, T_EXP = 55, T_NEXT = 56, T_TABS = 61, T_SORT = 67, T_STOCK = 68, T_NONE = 69,
@@ -30,7 +40,7 @@ enum {
 #define MARK_COLOR 0x7dffe9
 
 static inline int has(uint32_t pressed, uint32_t key) { return (pressed & key) != 0; }
-static inline float page_x(void) { return mmd.std ? 20 : 25; }
+static inline float page_x(void) { return mmd.std ? 20 : mmd.touch ? 14 : 25; }
 static inline float page_w(void) { return mmd.std ? 440 : 590; }
 static inline float page_gap(void) { return mmd.std ? 10 : 12; }
 

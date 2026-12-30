@@ -645,7 +645,7 @@ original bytes, and caches the result per region until the region is written.
 - **Screens:** layouts (F2, or System Settings > Layout, for gamepads; hidden with the second screen window): top screen only (the default in single screen mode; it shows the main screen
   below), stacked (the default with single screen mode off), side by side; F3 swaps the screens
   (with top-only: bottom screen alone); F11 toggles between windowed and the last full-screen mode
-  (`EGG_WINDOWED=1` starts windowed without changing the setting, for automated runs). Each change shows a short message in the window; Sharp is the default filter. Holding Escape shows
+  (`EGG_WINDOWED=1`, or a size such as `1560x720`, starts windowed without changing the setting, for automated runs). Each change shows a short message in the window; Sharp is the default filter. Holding Escape shows
   "Exiting..." and quits after 1 s (releasing cancels). The mouse is the stylus wherever the bottom screen is
   shown. Layout, swap and the System Settings persist in `eggoftime.ini` next to the executable.
 - **Minimap** (System Settings, on by default): in single screen mode, the bottom screen's map panel (x 26-229,
@@ -1443,7 +1443,8 @@ the save page, the shops, the age selector and System Settings are the runtime's
   with the eight training items, and the monster at the right.
 - **Drawing.** `mm_draw.c` draws a page as one batch of quads from one texture, filled as things are first shown with the
   ROM's portraits, sprites, icons and letters, and ours of `mm_art.inc` (written by `tools/mm_art.py`). Pages are laid
-  out in units, 640 by 360, or 480 by 360 below 3:2. The colours follow the 8 Window Designs.
+  out in units, 640 by 360, or 480 by 360 below 3:2. Played by touch (`vpad_touching`) the units are bigger (618 by 288, `mmd.touch`),
+  rows higher, and the bars have buttons (Back, Sort list...) in place of the key signs; `mm_ui.h` has both sizes. The colours follow the 8 Window Designs.
   A portrait is cut about its face, at a size by the character (`mmd_body`); the kanji, drawn for a light paper, get lighter
   tones and a black line (`stand_out`), the lightning loses its yellow rim (`no_rim`), the darkness its
   light blue (`no_shine`); a member below an eighth of the HP, where the battles call it weak, kneels.

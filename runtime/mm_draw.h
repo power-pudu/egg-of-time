@@ -1,7 +1,8 @@
 /* How the modern menus are drawn (mm_draw.c): everything from one texture in one draw call. Host thread.
  *
  * Places and sizes are in stage units, a unit a pixel of the game's art: the page is 360 tall, and 640 wide or, on
- * screens narrower than 3:2, 480 (mmd.std). The rest of the window around it is backdrop (mmd.w x mmd.h in all). */
+ * screens narrower than 3:2, 480 (mmd.std). The rest of the window around it is backdrop (mmd.w x mmd.h in all).
+ * By touch (mmd.touch) the units are larger: the page is 618 wide and down to 288 tall. */
 #pragma once
 
 #include <stdint.h>
@@ -12,8 +13,10 @@
 
 typedef struct MmStage {
     int std;           /* the narrow page */
+    int touch;         /* sizes for fingers */
     float w, h;        /* the whole window, in units; the page is centred in it */
-    float ox, oy;      /* the page's corner */
+    float pw, ph;      /* the page */
+    float ox, oy;      /* its corner */
     float scale;       /* window pixels to a unit */
     uint32_t now;      /* ms */
     int design;        /* the game's Window Design, 0 to 7 */
@@ -44,7 +47,9 @@ enum {
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
 
-int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design); /* 0: nothing can be drawn */
+int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages); /* pages: larger by touch. 0: nothing can be drawn */
+void mmd_stage(int touch); /* the units for fingers, or the usual ones, for what is drawn from here on */
+float mmd_unit(float w, float h, int pages); /* the window pixels to a unit there */
 void mmd_end(void);
 void mmd_drop(void); /* the texture's contents are made again (other letters) */
 

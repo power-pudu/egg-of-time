@@ -26,7 +26,7 @@
  * window is a View, with its own renderer and textures.
  *
  * Window modes: windowed, borderless windowed (fullscreen on the desktop's mode), fullscreen (exclusive, at
- * the desktop's mode); F11 toggles between windowed and the last other mode. EGG_WINDOWED=1 starts windowed
+ * the desktop's mode); F11 toggles between windowed and the last other mode. EGG_WINDOWED=1 (or a size) starts windowed
  * without changing the setting (automated runs). Framerate only paces the window's presentation (main.c):
  * the game keeps its own 60 Hz clock, so above 60 frames are shown again and below 60 some are skipped. */
 #include <stdio.h>
@@ -61,6 +61,7 @@
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
 #include "mm_dialog.h"
+#include "mm_draw.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
@@ -1423,7 +1424,7 @@ static void draw_screens(View *v) {
 static float modern_k = 1; /* the pixels they are drawn in, to one of the window */
 static void draw_modern(SDL_Renderer *ren, const SDL_Rect *area, void (*draw)(SDL_Renderer *, const SDL_Rect *)) {
     int shader = view_shader(&primary), lcd = !shader && SETTING(SET_FILTER) == FILTER_LCD;
-    float unit = SDL_min((float)area->w / ((float)area->w / (float)area->h < 1.49f ? 480 : 640), (float)area->h / 360); /* mmd_begin's */
+    float unit = area->h > 0 ? mmd_unit((float)area->w, (float)area->h, draw != mm_dialog_draw && !attract_shown()) : 0;
     modern_k = 1;
     if ((shader || lcd) && unit > 0) {
         int n = shader ? 2 : SDL_clamp((int)SDL_ceilf(unit - 0.01f), 1, RES_MAX);
@@ -1675,7 +1676,9 @@ int display_init(void) {
     force_windowed = SDL_getenv("EGG_WINDOWED") != NULL;
     int cw, ch;
     content_size(&primary, &cw, &ch);
-    SDL_Window *win = primary.win = SDL_CreateWindow("Egg of Time", cw * WINDOW_SCALE, ch * WINDOW_SCALE,
+    cw *= WINDOW_SCALE, ch *= WINDOW_SCALE;
+    if (force_windowed) SDL_sscanf(SDL_getenv("EGG_WINDOWED"), "%dx%d", &cw, &ch); /* a test's: "1560x720" */
+    SDL_Window *win = primary.win = SDL_CreateWindow("Egg of Time", cw, ch,
                            SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE | (shader_count() ? SDL_WINDOW_OPENGL : 0));
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());

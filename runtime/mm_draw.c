@@ -17,6 +17,7 @@
 #include "modern_menu.h"
 #include "ui_font.h"
 #include "ui_text.h"
+#include "vpad.h"
 
 #include "mm_art.inc"
 #include "rt.h"
@@ -865,7 +866,18 @@ static void set_look(int design) {
 
 void mmd_drop(void) { made_scale = 0; }
 
-int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
+static float stage_w, stage_h; /* the window */
+void mmd_stage(int touch) {
+    float w = stage_w, h = stage_h;
+    mmd.touch = touch, mmd.std = w / h < 1.49f; /* 3:2 is wide, a pixel less too (display.c draw_modern) */
+    mmd.pw = mmd.std ? 480 : touch ? 618 : 640;
+    mmd.scale = SDL_min(w / mmd.pw, h / (touch ? 288 : 360));
+    mmd.w = w / mmd.scale, mmd.h = h / mmd.scale, mmd.ph = touch ? SDL_min(mmd.h, 360) : 360;
+    mmd.ox = (mmd.w - mmd.pw) / 2, mmd.oy = (mmd.h - mmd.ph) / 2;
+}
+float mmd_unit(float w, float h, int pages) { return stage_w = w, stage_h = h, mmd_stage(pages && vpad_touching()), mmd.scale; }
+
+int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
     int w = area->w, h = area->h;
     if (w < 16 || h < 16 || !mm_font()->data) return 0;
     if (ren != renderer) atlas = NULL, renderer = ren, made_scale = 0; /* its textures went with the old one */
@@ -878,11 +890,7 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design) {
             for (int k = 0; k < 6; k++) indices[i * 6 + k] = i * 4 + corner[k];
         }
     }
-    float fw = (float)w, fh = (float)h, pw;
-    mmd.std = fw / fh < 1.49f; /* 3:2 is wide, a pixel less too (display.c draw_modern) */
-    pw = mmd.std ? 480 : 640;
-    mmd.scale = SDL_min(fw / pw, fh / 360);
-    mmd.w = fw / mmd.scale, mmd.h = fh / mmd.scale, mmd.ox = (mmd.w - pw) / 2, mmd.oy = (mmd.h - 360) / 2;
+    mmd_unit((float)w, (float)h, pages);
     mmd.now = (uint32_t)SDL_GetTicks(), mmd.design = design & 7;
     int fonts = display_setting_get(SET_FONT_BIG) << 1 | (display_setting_get(SET_MODS) != 0);
     int filter = display_setting_get(SET_COLOR) << 2 | se_has(STEAM_LOGO) << 1 | display_smooth(); /* a Steam copy may be connected meanwhile */
@@ -1055,7 +1063,7 @@ void mmd_body(int c, float x, float y, float w, float h, int from_foot) {
         {1.3f, 122, 50, 191}, {1.3f, 126, 66, 184}, {1.3f, 122, 46, 189}, {1.25f, 126, 56, 190}, {0.85f, 131, 56, 173}, {1.3f, 122, 50, 188}, {1.3f, 112, 54, 190}};
     const Sprite *s = art(MM_BODY + c, 0);
     if (!s || !s->w) return;
-    float k = from_foot ? SDL_min(of[c].size, 1) : of[c].size, whole = roundf(k * mmd.scale) / mmd.scale;
+    float k = from_foot ? SDL_min(SDL_min(of[c].size, 1), h / (float)(of[c].foot - 3)) : of[c].size, whole = roundf(k * mmd.scale) / mmd.scale;
     if (!from_foot && fabsf(whole - k) < k * 0.12f) k = whole;
     float left = (from_foot ? BODY_X + BODY_W / 2 : of[c].x) - w / 2 / k - BODY_X, top = (from_foot ? of[c].foot - h / k : of[c].y - h * 0.45f / k) - BODY_Y;
     left = roundf(left * k * mmd.scale) / (k * mmd.scale), top = roundf(top * k * mmd.scale) / (k * mmd.scale);

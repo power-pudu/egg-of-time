@@ -13,7 +13,8 @@
 
 enum { CAT_GAME = -1 };                       /* the others: SM_SEC_* */
 enum { G_BUTTON = MM_CFG_COUNT, G_SHORTCUTS = G_BUTTON + 4, G_HEAD }; /* the Game rows after the settings: ids */
-enum { ROWS = 512, LIST_H = 252, HEAD_H = 18, TALL_H = 30, BADGE_H = 34, PAGE = 6 };
+#define LIST_H (FULL_H - 2)
+enum { ROWS = 512, HEAD_H = 18, TALL_H = 30, BADGE_H = 34, PAGE = 6 };
 
 typedef struct Line { /* a row as drawn */
     int kind;          /* SM_ROW_*, K_* */
@@ -97,7 +98,7 @@ static int game_rows(int *out) {
     }
     return k;
 }
-static int groups(void) { return cat == CAT_GAME && !mmd.std && ss_main_alone(); } /* three panels, not a list */
+static int groups(void) { return cat == CAT_GAME && !mmd.std && !mmd.touch && ss_main_alone(); } /* three panels, not a list */
 
 /* A button given to another action: the two change places, counted from how they were when the cursor came to the row. */
 static int keys_with(int action, int key) {
@@ -307,11 +308,11 @@ static float say(const char *s, float x, float y, float w) {
 
 /* The bar below's line, in two when it is too long for one. */
 static void foot_line(const char *s, float right) {
-    float x = mmd.ox + (mmd.std ? 16 : 20), w = right - x;
+    float x = mmd.ox + (mmd.std ? 16 : mmd.touch ? 14 : 20), w = right - x, y = mmd.h - FOOT_H + (mmd.touch ? 11 : 7);
     char a[256];
     SDL_strlcpy(a, s, sizeof a);
     if (mmd_text_width(mm_words(a)) <= w || a[0] == '{') {
-        say(a, x, mmd.h - 17, w);
+        say(a, x, y, w);
         return;
     }
     char *cut = a + SDL_strlen(a);
@@ -319,12 +320,12 @@ static void foot_line(const char *s, float right) {
         *cut = 0, cut = SDL_strrchr(a, ' ');
         if (cut) *cut = 0;
     } while (cut && mmd_text_width(mm_words(a)) > w);
-    say(a, x, mmd.h - 22, w), say(s + SDL_strlen(a) + (cut != NULL), x, mmd.h - 11.5f, w);
+    say(a, x, y - 5, w), say(s + SDL_strlen(a) + (cut != NULL), x, y + 5.5f, w);
 }
 
 static void pill(const uint32_t *t, float x, float y, float w, int on) {
-    float tx = x + (w - SDL_min(mmd_text_width(t), w - 4)) / 2;
-    if (on) mmd_fill(x, y, w, 14, MM_WHITE), mmd_text_flat(t, tx, y + 2, MM_KEY_INK);
+    float tx = x + (w - SDL_min(mmd_text_width(t), w - 4)) / 2, more = mmd.touch ? 3 : 0;
+    if (on) mmd_fill(x, y - more, w, 14 + 2 * more, MM_WHITE), mmd_text_flat(t, tx, y + 2, MM_KEY_INK);
     else mmd_text(t, tx, y + 2, w - 4, mml.dim);
 }
 static void round_shape(float x, float y, float w, float h, uint32_t c) { mmd_fill(x + 2, y, w - 4, h, c), mmd_fill(x + 1, y + 1, w - 2, h - 2, c), mmd_fill(x, y + 2, w, h - 4, c); }
@@ -383,7 +384,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             for (int k = l->count - 1; k >= 0; k--) {
                 int v = l->kind == SM_ROW_SWITCH ? 1 - k : k;
                 const uint32_t *t = mm_words(LABEL(v));
-                float w = SDL_max(mmd_text_width(t) + 10, 37);
+                float w = SDL_max(mmd_text_width(t) + 10, mmd.touch ? 48 : 37);
                 ui_touch(PART(ON_VALUE, v, i), r - w - gap / 2, y, w + gap, ROW_H);
                 r -= w, pill(t, r, my, w, v == l->current), r -= k ? gap : 0;
             }
@@ -392,7 +393,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             const uint32_t *t = mm_words(LABEL(l->current));
             float w = SDL_min(mmd_text_width(t), m), x = r - 7 - gap - m, dots = l->count < 13 ? 6 * (float)l->count - 2 : 0;
             for (int k = 0; k < 2; k++) ui_touch(PART(ON_HALF, k, i), x - gap - 12 + (float)k * (m / 2 + gap + 12), y, m / 2 + gap + 12, ROW_H);
-            if (on) {
+            if (on || mmd.touch) {
                 float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
                 mmd_arrow(r - 5, my + 3, 1, MM_WHITE), mmd_alpha(l->current ? 1 : 0.25f);
                 mmd_arrow(x - gap - 6, my + 3, 0, MM_WHITE), mmd_alpha(a);
@@ -407,7 +408,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
         mmd_text_right(mm_words(s), r, my + 2, 0, MM_WHITE);
         float w = mmd.std ? 85 : 99, x = r - 26 - gap - 7 - gap - w;
         ui_touch(UI_LIVE | PART(ON_SLIDER, 0, i), x, y, w, ROW_H);
-        if (on) {
+        if (on || mmd.touch) {
             float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
             mmd_arrow(x + w + gap + 1, my + 3, 1, MM_WHITE), mmd_alpha(l->current ? 1 : 0.25f);
             mmd_arrow(x - gap - 6, my + 3, 0, MM_WHITE), mmd_alpha(a);
@@ -506,7 +507,7 @@ static void settings_draw(void) {
         for (int i = 0; i < SDL_min(n, 6); i++) if (sysmenu_row(ids[i], 8).lit && !heading(i)) at = i;
     float tx = ui_separator(ui_top(title_text(MM_SETTINGS)));
     #define NAME(C) ((C) == CAT_GAME ? mm_words(ui_text("Game")) : mm_words(sysmenu_section_title(C)))
-    mmd_text(NAME(cat), tx, 8, 0, MM_WHITE);
+    mmd_text(NAME(cat), tx, BAR_Y, 0, MM_WHITE);
     float kx = mmd.w - mmd.ox - (std ? 16 : 20) - 16;
     ui_lr(kx, 0), ui_lr(kx - 20, 1);
 
@@ -514,14 +515,15 @@ static void settings_draw(void) {
     float x = page_x(), cw = std ? 85 : 103, hand_x = x, hand = 0, y = TOP + 1;
     int cats = 0;
     for (int c = CAT_GAME; c < SM_SEC_COUNT; c++) cats += listed(c) != 0;
-    mmd_panel(x, TOP, cw, 2 + ROW_H * (float)cats);
+    float step = SDL_min((float)(FULL_H - 2) / (float)cats, (float)ROW_H), ty = (step - 11) / 2;
+    mmd_panel(x, TOP, cw, 2 + step * (float)cats);
     for (int c = CAT_GAME; c < SM_SEC_COUNT; c++) {
         if (!listed(c)) continue;
-        ui_touch(PART(ON_CATEGORY, c + 1, 0), x, y, cw, ROW_H);
-        if (c == cat && inside) mmd_fill(x + 1, y, cw - 2, ROW_H, mml.lit);
-        else if (c == cat) mmd_lit(x + 1, y, cw - 2, ROW_H), hand = y + 4;
-        mmd_text(NAME(c), x + (std ? 5 : 7), y + 5, cw - (std ? 10 : 14), MM_WHITE);
-        y += ROW_H;
+        ui_touch(PART(ON_CATEGORY, c + 1, 0), x, y, cw, step);
+        if (c == cat && inside) mmd_fill(x + 1, y, cw - 2, step, mml.lit);
+        else if (c == cat) mmd_lit(x + 1, y, cw - 2, step), hand = y + ty - 1;
+        mmd_text(NAME(c), x + (std ? 5 : 7), y + ty, cw - (std ? 10 : 14), MM_WHITE);
+        y += step;
     }
     #undef NAME
     float lx = x + cw + page_gap(), lw = x + page_w() - lx;
@@ -564,8 +566,8 @@ static void settings_draw(void) {
 
     float r = ui_foot_key("A", T(T_ACCEPT), ui_foot_key("B", T(T_BACK), ui_foot(), 0), !n);
     const char *d = inside && n ? description() : NULL;
-    if (d) foot_line(d, r);
-    else ui_foot_line(!inside || !n ? ui_line(MM_SETTINGS) : T(GAME[ids[at]].line), r);
+    if (d && !(mmd.touch && SDL_strchr(d, '{'))) foot_line(d, r); /* by touch no buttons */
+    else ui_foot_line(!inside || !n || d ? ui_line(MM_SETTINGS) : T(GAME[ids[at]].line), r);
 }
 
 void mm_settings_question(void) {

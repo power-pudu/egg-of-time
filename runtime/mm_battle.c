@@ -380,7 +380,7 @@ void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     int choosing = is_up && w.acting >= 0 && w.list && !w.aiming, line = choosing && w.rows && w.pick.id;
     float edge = mm_battle_edge(MM_EDGE_LINE, line);
     if (!is_up) acting = -1;
-    if (!is_up || !mmd_begin(ren, area, w.design)) return;
+    if (!is_up || !mmd_begin(ren, area, w.design, 0)) return;
     float x = (mmd.w - PANELS_W) / 2, y = w.bottom ? mmd.h - PANELS_H - EDGE : EDGE;
     if (w.acting < 0 || acting < 0) mmd_cursor_jump();
     acting = w.acting;

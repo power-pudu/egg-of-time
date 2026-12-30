@@ -325,7 +325,7 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static int frames;
     uint64_t t = SDL_GetPerformanceCounter();
     const MmData *d = mm_data();
-    if (!mm_ready() || !mmd_begin(ren, area, d->design)) return;
+    if (!mm_ready() || !mmd_begin(ren, area, d->design, !attract_shown())) return;
     if (attract_shown()) attract_draw();
     else if (held_black() && mm_shown() && !mm_covers()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else if (mm_shown()) mm_pages_draw(d);

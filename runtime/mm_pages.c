@@ -88,29 +88,30 @@ float ui_shaken(void) {
 void ui_flash(void) { flash_ms = mmd.now | 1; }
 int ui_flashing(void) { return flash_ms && mmd.now - flash_ms < FLASH_MS / 2; }
 
-static float margin(void) { return mmd.ox + (mmd.std ? 16 : 20); }
+static float margin(void) { return mmd.ox + (mmd.std ? 16 : mmd.touch ? 14 : 20); }
 float ui_top(const uint32_t *title) {
     mmd_page(0);
     mmd_pane(0, 0, mmd.w, TOP_H - 1, mml.bar), mmd_fill(0, TOP_H - 1, mmd.w, 1, mml.edge);
-    return margin() + mmd_text_big(title, margin(), 3, MM_WHITE) + 8;
+    return margin() + mmd_text_big(title, margin(), BAR_Y - 5, MM_WHITE) + 8;
 }
-float ui_separator(float x) { return mmd_fill(x, 7, 1, 12, mml.edge), x + 9; }
+float ui_separator(float x) { return mmd_fill(x, BAR_Y - 1, 1, 12, mml.edge), x + 9; }
 
 void ui_lr(float x, int left) {
+    if (mmd.touch) return; /* what they go through is touched */
     mmd_key(x, 7, 16, left ? "L" : "R", 0);
     ui_touch(UI_KEYS | (left ? KEY_L : KEY_R), x - (left ? 12 : 2), 0, 30, TOP_H);
 }
 void ui_members(int c) {
-    float x = mmd.w - margin() - 16;
+    float x = mmd.w - margin() - (mmd.touch ? 0 : 16), w = mmd.touch ? 30 : 23, up = (w - 23) / 2;
     ui_lr(x, 0);
     for (int i = 8; i >= 0; i--) {
         int m = D->place[i];
         if (m < 0) continue;
-        x -= 23;
-        ui_touch(UI_FACE | m, x, 0, 23, TOP_H);
-        if (m == c) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
+        x -= w;
+        ui_touch(UI_FACE | m, x, 0, w, TOP_H);
+        if (m == c) mmd_fill(x + 1, 3, w - 3, w - 3, MARK_COLOR), mmd_fill(x + 2, 4, w - 5, w - 5, mml.bar);
         else mmd_tint(MM_WHITE, 0.45f);
-        mmd_art(MM_SMALL + m, 0, x + 3, 5);
+        mmd_art(MM_SMALL + m, 0, x + 3 + up, 5 + up);
         mmd_tint(MM_WHITE, 1);
     }
     ui_lr(x - 20, 1);
@@ -152,8 +153,21 @@ const char *ui_key_label(const char *key) {
     return b < 0 ? key : name[b];
 }
 
+static int same(const uint32_t *a, const uint32_t *b) {
+    while (*a == *b && *a != MMT_END) a++, b++;
+    return *a == *b;
+}
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
+    if (mmd.touch && *key == 'A' && same(word, T(T_ACCEPT))) return x; /* what it accepts is touched */
     int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : KEY_SELECT;
+    if (mmd.touch) { /* a button */
+        float w = SDL_max(mmd_text_width(word) + 20, 72), y = mmd.h - FOOT_H + 3, a = mmd_alpha(off ? 0.35f : 1);
+        mmd_box(x - w, y, w, FOOT_H - 6, mml.lit, mml.edge);
+        mmd_text(word, x - (w + mmd_text_width(word)) / 2, y + 8, 0, MM_WHITE);
+        mmd_alpha(a);
+        ui_touch(UI_KEYS | does, x - w - 3, mmd.h - FOOT_H, w + 6, FOOT_H);
+        return x - w - 8;
+    }
     key = ui_key_label(key);
     float w = mmd_text_width(word), a = mmd_alpha(off ? 0.35f : 1), y = mmd.h - 17;
     mmd_text(word, x - w, y, 0, MM_WHITE);
@@ -169,7 +183,7 @@ float ui_foot(void) {
     mmd_pane(0, mmd.h - FOOT_H + 1, mmd.w, FOOT_H - 1, mml.bar), mmd_fill(0, mmd.h - FOOT_H, mmd.w, 1, mml.edge);
     return mmd.w - margin();
 }
-void ui_foot_line(const uint32_t *line, float right) { mmd_text(line, margin(), mmd.h - 17, right - margin(), MM_WHITE); }
+void ui_foot_line(const uint32_t *line, float right) { mmd_text(line, margin(), mmd.h - FOOT_H + BAR_Y - (mmd.touch ? 0 : 1), right - margin(), MM_WHITE); }
 void ui_foot_usual(const uint32_t *line, int no_accept) {
     float r = ui_foot_key("B", T(T_BACK), ui_foot(), 0);
     ui_foot_line(line, ui_foot_key("A", T(T_ACCEPT), r, no_accept));
@@ -263,7 +277,7 @@ void ui_item_icon(int item, int c, float cx, float cy) {
 
 void ui_target(int c, float x, float y, float w, int small, int on, const MmUse *use, int pays) {
     const MmChar *m = &D->ch[c];
-    float h = small ? 55 : 82, ix;
+    float h = small ? 55 : (float)TARGET_H, ix;
     if (on) x += ui_shaken(), mmd_lit(x, y, w, h);
     else mmd_panel(x, y, w, h);
     if (on && ui_flashing()) mmd_fill(x + 1, y + 1, w - 2, h - 2, MM_WHITE);
@@ -275,8 +289,8 @@ void ui_target(int c, float x, float y, float w, int small, int on, const MmUse 
         mmd_fill(x + 1 + pw, y + 1, 1, h - 2, mml.edge);
         ix = x + 2 + pw + (mmd.std ? 4 : 6);
     }
-    float iw = x + w - 6 - ix, space = small ? 1 : 7;
-    y += small ? 3 : 8;
+    float iw = x + w - 6 - ix, space = small ? 1 : h < 82 ? 4 : 7;
+    y += small ? 3 : h < 82 ? 5 : 8;
     int hp = m->hp, mp = m->mp - pays;
     if (use) hp = SDL_min(hp + use->hp, m->hp_max), mp = SDL_min(mp + use->mp, m->mp_max);
     float n = 0;
@@ -309,7 +323,8 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     hits = 0; /* nothing under it is touched */
     if (yes < 0) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     w = SDL_min(w + 32, mmd.w);
-    float h = 20 + (float)lines * 14 - 4 + (yes >= 0 ? 28 : 0), x = (mmd.w - w) / 2, y = (mmd.h - h) / 2;
+    float bw = mmd.touch ? 76 : 50, bh = mmd.touch ? 30 : 18;
+    float h = 20 + (float)lines * 14 - 4 + (yes >= 0 ? bh + 10 : 0), x = (mmd.w - w) / 2, y = (mmd.h - h) / 2;
     mmd_box(x, y, w, h, mml.panel, mml.edge);
     for (int i = 0; i < lines; i++) {
         float tw = SDL_min(mmd_text_width(line[i]), w - 8);
@@ -317,12 +332,12 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     }
     for (int i = 0; yes >= 0 && i < 2; i++) {
         const uint32_t *t = mm_text(MMT_START, 15 + i);
-        float bx = x + w / 2 + (i ? 4 : -54), by = y + h - 28, tw = mmd_text_width(t);
+        float bx = x + w / 2 + (i ? 4 : -4 - bw), by = y + h - bh - 10, tw = mmd_text_width(t);
         int on = yes != i;
-        ui_touch(i ? UI_NO : UI_YES, bx - (i ? 4 : 10), by - 8, 64, 34);
-        mmd_box(bx, by, 50, 18, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
-        if (on) mmd_text_flat(t, bx + (50 - tw) / 2, by + 5, 0x111111);
-        else mmd_text(t, bx + (50 - tw) / 2, by + 5, 0, MM_WHITE);
+        ui_touch(i ? UI_NO : UI_YES, bx - (i ? 4 : 10), by - 8, bw + 14, bh + 16);
+        mmd_box(bx, by, bw, bh, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
+        if (on) mmd_text_flat(t, bx + (bw - tw) / 2, by + (bh - 8) / 2, 0x111111);
+        else mmd_text(t, bx + (bw - tw) / 2, by + (bh - 8) / 2, 0, MM_WHITE);
     }
 }
 
@@ -372,8 +387,8 @@ static uint32_t main_touch(int id, float across) { return (void)across, cur = id
 
 static void card(int c, float x, float y, float w, float h) {
     const MmChar *m = &D->ch[c];
-    int std = mmd.std;
-    float art_h = std ? 69 : 105, pad = std ? 5 : 6, py = std ? 2 : 3, row = std ? 12 : 13;
+    int std = mmd.std || mmd.touch;
+    float art_h = mmd.touch ? h - 147 : std ? 69 : 105, pad = std ? 5 : 6, py = std ? 2 : 3, row = std ? 12 : 13;
     mmd_panel(x, y, w, h);
     x++, w -= 2, y++;
     ui_tall(c, x, y, w, art_h, 0);
@@ -400,6 +415,7 @@ static void card(int c, float x, float y, float w, float h) {
         mmd_art_at(MM_STAT + i, 0, sx + 5.5f, sy + 5.5f);
         ui_stat(i, m->stat[i], sx + col, sy + 0.5f, 1, MM_WHITE);
     }
+    if (mmd.touch) return; /* no room: Equipment has it */
     y += 41;
     mmd_fill(x, y, w, 1, mml.edge);
     ui_exp(c, x + pad, y + 1 + py, w - 2 * pad);
@@ -409,42 +425,51 @@ static void main_draw(void) {
     int std = mmd.std;
     float x = ui_top(title_text(MM_MAIN));
     if (D->area >= 0) {
-        x = ui_separator(x), x += mmd_text(mm_text(MMT_MAP, D->area), x, 8, 0, MM_WHITE) + 8;
-        if (D->era >= 0) mmd_text(T(D->era), ui_separator(x), 8, 0, mml.dim);
+        x = ui_separator(x), x += mmd_text(mm_text(MMT_MAP, D->area), x, BAR_Y, 0, MM_WHITE) + 8;
+        if (D->era >= 0) mmd_text(T(D->era), ui_separator(x), BAR_Y, 0, mml.dim);
     }
-    mmd_page(1);
-    float mx = std ? 20 : 25, mw = std ? 87 : 103;
-    for (int i = 0; i < ENTRIES; i++) {
-        int on = i == cur, off = entries[i] == MM_SAVE && !D->can_save;
-        float y = 36 + (float)i * 32, ex = mx + (on ? 3 : 0);
-        ui_touch(i, mx - 10, y - 2, mw + 14, 32);
-        if (on) mmd_lit(ex, y, mw, 28);
-        else mmd_panel(ex, y, mw, 28);
-        if (on && hit_ms && mmd.now - hit_ms < HIT_MS / 2) mmd_fill(ex + 1, y + 1, mw - 2, 26, MM_WHITE);
-        float a = mmd_alpha(off ? 0.45f : 1), pad = std ? 6 : 8;
-        mmd_art(MM_ENTRY + entries[i], 0, ex + pad, y + 6);
-        mmd_text(title_text(entries[i]), ex + pad + 15 + (std ? 5 : 7), y + 9, mw - pad - 24, MM_WHITE);
-        mmd_alpha(a);
-    }
-    float py = 289;
-    mmd_panel(mx, py, mw, 38);
-    mmd_text(T(T_TIME), mx + 7, py + 7, 0, mml.dim);
     char s[24];
     SDL_snprintf(s, sizeof s, "%d:%02d", D->seconds / 3600, D->seconds / 60 % 60);
-    mmd_text_right(mm_words(s), mx + mw - 7, py + 7, 0, MM_WHITE);
-    float g = mmd_text_right(T(T_G), mx + mw - 7, py + 21, 0, MM_WHITE);
-    mmd_number_right(D->gold, mx + mw - 11 - g, py + 21, MM_WHITE);
+    if (mmd.touch) { /* its entries take all of the page */
+        float r = mmd.w - margin();
+        r -= mmd_text_right(T(T_G), r, BAR_Y, 0, MM_WHITE) + 4;
+        r -= mmd_number_right(D->gold, r, BAR_Y, MM_WHITE) + 16;
+        r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 5;
+        mmd_text_right(T(T_TIME), r, BAR_Y, 0, mml.dim);
+    }
+    mmd_page(1);
+    float mx = page_x(), mw = std ? 87 : 103, step = mmd.touch ? ((float)FULL_H + 4) / ENTRIES : 32, eh = step - 4;
+    for (int i = 0; i < ENTRIES; i++) {
+        int on = i == cur, off = entries[i] == MM_SAVE && !D->can_save;
+        float y = (float)TOP + (float)i * step, ex = mx + (on ? 3 : 0);
+        ui_touch(i, mx - 10, y - 2, mw + 14, step);
+        if (on) mmd_lit(ex, y, mw, eh);
+        else mmd_panel(ex, y, mw, eh);
+        if (on && hit_ms && mmd.now - hit_ms < HIT_MS / 2) mmd_fill(ex + 1, y + 1, mw - 2, eh - 2, MM_WHITE);
+        float a = mmd_alpha(off ? 0.45f : 1), pad = std ? 6 : 8;
+        mmd_art(MM_ENTRY + entries[i], 0, ex + pad, y + (eh - 16) / 2);
+        mmd_text(title_text(entries[i]), ex + pad + 15 + (std ? 5 : 7), y + (eh - 10) / 2, mw - pad - 24, MM_WHITE);
+        mmd_alpha(a);
+    }
+    if (!mmd.touch) {
+        float py = 289;
+        mmd_panel(mx, py, mw, 38);
+        mmd_text(T(T_TIME), mx + 7, py + 7, 0, mml.dim);
+        mmd_text_right(mm_words(s), mx + mw - 7, py + 7, 0, MM_WHITE);
+        float g = mmd_text_right(T(T_G), mx + mw - 7, py + 21, 0, MM_WHITE);
+        mmd_number_right(D->gold, mx + mw - 11 - g, py + 21, MM_WHITE);
+    }
 
-    float cx = std ? 115 : 140, cw = std ? 114 : 122, gap = std ? 4 : 6, ch = std ? 230 : 276;
+    float cx = std ? 115 : mx + 115, cw = std ? 114 : 122, gap = std ? 4 : 6, ch = mmd.touch ? (float)(FULL_H - (std ? 53 : 0)) : std ? 230 : 276;
     int others = 0;
     for (int i = 0, n = 0; i < 9; i++) {
         int c = D->place[i];
         if (c < 0) continue;
-        if (i < 3) card(c, cx + (float)n++ * (cw + gap), 36, cw, ch);
+        if (i < 3) card(c, cx + (float)n++ * (cw + gap), (float)TOP, cw, ch);
         else others++;
     }
     if (others) {
-        float rx = std ? 115 : 527, ry = std ? 284 : 36, rw = std ? 350 : 93, rh = std ? 49 : (float)others * 52 + 1;
+        float rx = std ? 115 : mx + 502, ry = std ? (float)TOP + ch + 4 : (float)TOP, rw = std ? 350 : 93, rh = std ? 49 : (float)others * 52 + 1;
         others = SDL_min(others, std ? 4 : 5);
         mmd_panel(rx, ry, rw, rh);
         for (int i = 3, n = 0; i < 9 && n < others; i++) {
@@ -457,7 +482,7 @@ static void main_draw(void) {
             n++;
         }
     }
-    mmd_cursor(mx - (std ? 15 : 15), 36 + (float)cur * 32 + 8);
+    mmd_cursor(mx - (mmd.touch ? 13 : 15), (float)TOP + (float)cur * step + (eh - 12) / 2);
 
     int off = entries[cur] == MM_SAVE && !D->can_save;
     ui_foot_usual(off ? T(T_NO_SAVE) : ui_line(entries[cur]), off);

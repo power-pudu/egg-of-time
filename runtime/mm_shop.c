@@ -126,7 +126,7 @@ static void shop_draw(void) {
     int std = mmd.std;
     gather();
     float t = ui_top(T(T_BUY + entry)), room = mmd.w - mmd.ox - (std ? 190 : 200) - t;
-    if (D->area >= 0 && room > 60) mmd_text(mm_text(MMT_MAP, D->area), ui_separator(t), 8, room, MM_WHITE);
+    if (D->area >= 0 && room > 60) mmd_text(mm_text(MMT_MAP, D->area), ui_separator(t), BAR_Y, room, MM_WHITE);
     if (entry != EQUIP) ui_tabs(TAB, TABS, tab);
     mmd_page(1);
     float x = page_x(), y = TOP, mw = std ? 87 : 103, hand_x = x, hand_y = y + 8 + (float)entry * 32;
@@ -156,13 +156,13 @@ static void shop_draw(void) {
             else if (chosen) mmd_fill(lx + 1, ry, lw - 2 - (float)bar, ROW_H, mml.lit);
             if (chosen && ui_flashing()) mmd_fill(lx + 1, ry, lw - 2 - (float)bar, ROW_H, MM_WHITE);
             float nx = lx + (std ? 6 : 9) + dx;
-            if (tab) ui_item_icon(goods[i], -1, nx + 6, ry + 10), nx += 18;
-            r -= SDL_max(money(mmr_cost(D, goods[i], entry == SELL), r, ry + 5, color), std ? 40 : 48) + 6;
-            if (entry == SELL) r -= SDL_max(mmd_number_right(owned(goods[i]), r, ry + 5, mml.dim), 12) + 6;
-            mmd_text(mm_item_name(goods[i]), nx, ry + 5, r - nx, color);
+            if (tab) ui_item_icon(goods[i], -1, nx + 6, ry + ROW_Y + 5), nx += 18;
+            r -= SDL_max(money(mmr_cost(D, goods[i], entry == SELL), r, ry + ROW_Y, color), std ? 40 : 48) + 6;
+            if (entry == SELL) r -= SDL_max(mmd_number_right(owned(goods[i]), r, ry + ROW_Y, mml.dim), 12) + 6;
+            mmd_text(mm_item_name(goods[i]), nx, ry + ROW_Y, r - nx, color);
         }
         ui_list_end(&list, lx, y, lw, FIT);
-        if (on == ON_GOODS) hand_x = lx, hand_y = y + 5 + (float)((list.cur - list.top) * ROW_H);
+        if (on == ON_GOODS) hand_x = lx, hand_y = y + ROW_Y + (float)((list.cur - list.top) * ROW_H);
         if (on == ON_AMOUNT) {
             mmd_alpha(a);
             amount_box(item, px, y, pw);

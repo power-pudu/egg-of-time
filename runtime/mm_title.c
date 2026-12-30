@@ -23,13 +23,14 @@ static void leave(int a, int b) { gone = 1, ui_close(a, b); }
 
 static float part(float t, float from, float to) { return SDL_clamp((t - from) / (to - from), 0.0f, 1.0f); }
 static float ease(float x) { return x = SDL_clamp(x, 0.0f, 1.0f), 1 - (1 - x) * (1 - x); }
-static float width(void) { return mmd.std ? 480 : 640; }
+static float width(void) { return mmd.pw; }
 
 /* ---- the logos: each swing uncovers one and covers the one before ---- */
 
 static void logos_open(void) { begin(), gone = 0; }
 static void logos_key(uint32_t k) { (void)k, leave(0, 0); }
 static void logos_draw(void) {
+    mmd_stage(0);
     enum { SWING_MS = 1500, TOP_Y = -371, LONG = 626, LOGOS = 3 };
     static const struct { int art; float y; } logo[LOGOS] = {{MM_LICENSED, 168}, {MM_SQUARE_ENIX, 162}, {MM_CREDIT, 162}};
     ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
@@ -147,11 +148,11 @@ static void entry_line(int e, float right) {
 
 static void title_menu(void) {
     int std = mmd.std, flash = enter_ms && mmd.now - enter_ms < ENTER_MS / 2;
-    float w = std ? 124 : 122, h = std ? 26 : 28, pad = std ? 5 : 8, hx = 0, hy = 0;
+    float w = std ? 124 : mmd.touch ? 142 : 122, h = std ? 26 : mmd.touch ? 34 : 28, pad = std ? 5 : 8, hx = 0, hy = 0;
     mmd_page(1);
     for (int i = 0; i < entries; i++) {
         int on = i == cur;
-        float x = std ? 20 + (float)(i % 2) * 140 : 25, y = std ? 201 + (float)(i / 2) * 30 : 36 + (float)i * 32;
+        float x = std ? 20 + (float)(i % 2) * 140 : page_x(), y = std ? 201 + (float)(i / 2) * 30 : mmd.touch ? 18 + (float)i * 38 : 36 + (float)i * 32;
         if (on) hx = x, hy = y + (h - 12) / 2;
         ui_touch(i, x - 4, y - 2, w + 8, h + 4);
         x -= (1 - ease((shown_ms - (float)i * 35) / 220)) * (x + w + mmd.ox); /* in from the left, one after the other */
@@ -167,6 +168,8 @@ static void title_menu(void) {
 
 static void title_draw(void) {
     int std = mmd.std;
+    int touch = mmd.touch;
+    mmd_stage(0);
     float W = width(), x0 = (W - 236 * 1.6f) / 2, x1 = std ? x0 : 186;
     if (phase != MENU) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     if (mmd.now - frame_ms > 1000) idle_from = mmd.now; /* it was not shown */
@@ -186,8 +189,8 @@ static void title_draw(void) {
         mmd_art(MM_COPYRIGHT, 0, roundf((W - cw) / 2) - (std ? 30 : 0), 316);
         if (fmodf(shown_ms, 1400) < 700) mmd_text(t, (W - mmd_text_width(t)) / 2, 290, 0, MM_WHITE);
     } else if (phase == MENU) {
-        if (!std) mmd_art(MM_COPYRIGHT, 0, 186, 298);
-        title_menu();
+        if (!std) mmd_art(MM_COPYRIGHT, 0, 186, touch ? 286 : 298);
+        mmd_stage(touch), title_menu();
     }
     if (gone) return;
     if (phase == FORMING || sysmenu_is_open()) idle_from = mmd.now;
@@ -231,9 +234,9 @@ static uint32_t new_touch(int id, float across) {
 
 static void new_draw(void) {
     int std = mmd.std;
-    float x = std ? 20 : 25, w = width() - 2 * x, cw = (w - 4) / 2, y = TOP, hand_x = x, hand = 0, pad = std ? 6 : 10;
+    float x = page_x(), w = width() - 2 * x, cw = (w - 4) / 2, y = TOP, hand_x = x, hand = 0, pad = std ? 6 : 10;
     float tx = ui_separator(ui_top(ui_entry_name(D->mode)));
-    mmd_text(S(S_GAME_SETTINGS), tx, 8, 0, MM_WHITE);
+    mmd_text(S(S_GAME_SETTINGS), tx, BAR_Y, 0, MM_WHITE);
     mmd_page(1);
     for (int r = 0; r < 2; r++) {
         int first = r ? S_MOVIES : S_BATTLE_MODE; /* its name, its two values, what they mean */

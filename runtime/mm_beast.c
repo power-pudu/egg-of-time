@@ -162,12 +162,12 @@ static void beast_draw(void) {
     ui_top(title_text(MM_BESTIARY));
     for (int i = 0; i < ALL; i++) found += known(i);
     char s[24];
-    float r = mmd.w - (std ? 20 : 25);
+    float r = mmd.w - page_x();
     SDL_snprintf(s, sizeof s, "%d%%", (found * 100 + ALL - 1) / ALL);
-    r -= mmd_text_right(mm_words(s), r, 8, 0, MM_WHITE) + 8;
+    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 8;
     SDL_snprintf(s, sizeof s, "%d/%d", found, ALL);
-    r -= mmd_text_right(mm_words(s), r, 8, 0, MM_WHITE) + 6;
-    mmd_text_right(Z(Z_DISCOVERED), r, 8, 0, mml.dim);
+    r -= mmd_text_right(mm_words(s), r, BAR_Y, 0, MM_WHITE) + 6;
+    mmd_text_right(Z(Z_DISCOVERED), r, BAR_Y, 0, mml.dim);
 
     mmd_page(1);
     float x = page_x(), y = TOP, lw = std ? 170 : 192, off;
@@ -179,10 +179,10 @@ static void beast_draw(void) {
         if (i == k) mmd_lit(x + 1, ry, lw - 7, ROW_H);
         float a = mmd_alpha(seen ? 1 : i == k ? 0.9f : 0.6f);
         SDL_snprintf(s, sizeof s, "%03d", i + 1);
-        mmd_text(mm_words(s), x + (std ? 3 : 6), ry + 5, 0, mml.dim);
-        if (seen && i >= OTHERS) end -= 18, mmd_art_at(MM_BOSS, 0, end + 9, ry + 10);
+        mmd_text(mm_words(s), x + (std ? 3 : 6), ry + ROW_Y, 0, mml.dim);
+        if (seen && i >= OTHERS) end -= 18, mmd_art_at(MM_BOSS, 0, end + 9, ry + ROW_Y + 5);
         float nx = x + (std ? 23 : 28);
-        mmd_text(seen ? mm_text(MMT_MON, string_of(i)) : mm_words("???"), nx, ry + 5, end - nx - 3, seen ? MM_WHITE : mml.dim);
+        mmd_text(seen ? mm_text(MMT_MON, string_of(i)) : mm_words("???"), nx, ry + ROW_Y, end - nx - 3, seen ? MM_WHITE : mml.dim);
         mmd_alpha(a);
     }
     ui_list_end(&list, x, y, lw, FIT);
@@ -216,7 +216,8 @@ static void beast_draw(void) {
     const uint32_t *where = kept(where_kept, show ? mm_text(MMT_MON_SPOT, string_of(k)) : mm_words("???"));
     int places = 1;
     for (const uint32_t *t = where; *t != MMT_END; t++) places += *t == MMT_BREAK;
-    float line_h = std ? 14 : 18, pad = std ? 3 : 8, up = std ? 2 : 4, mid = (line_h - 10) / 2;
+    int tight = std || mmd.touch;
+    float line_h = tight ? 14 : 18, pad = std ? 3 : 8, up = tight ? 2 : 4, mid = (line_h - 10) / 2;
     float h1 = (std ? 3 : 2) * line_h + (std ? 0 : 3) + 2 * up, h2 = 3 * line_h + 2 * up, h2a = 2 * line_h + 2 * up, h3 = (float)places * line_h + 2 * up;
     float ih = std ? 190 : 2 + h1 + 1 + h2 + 1 + h3;
     mmd_panel(ix, iy, iw, ih);
@@ -254,7 +255,7 @@ static void beast_draw(void) {
     }
 
     /* the techs in two columns: parted at a heading where that is short enough, else in half */
-    float tx = std ? bx : ix, ty = iy + ih + 4, tw = x + page_w() - tx, th = (std ? 292 : TOP + FULL_H) - ty, col = (tw - 2 - 2 * pad - 6) / 2;
+    float tx = std ? bx : ix, ty = iy + ih + 4, tw = x + page_w() - tx, th = (float)(std && !mmd.touch ? 292 : TOP + FULL_H) - ty, col = (tw - 2 - 2 * pad - 6) / 2;
     mmd_panel(tx, ty, tw, th);
     if (!show) {
         mmd_text(Z(Z_TECHS), tx + 1 + pad, ty + 5, 0, mml.dim), mmd_text(mm_words("???"), tx + 8 + pad, ty + 18, 0, MM_WHITE);
@@ -273,7 +274,7 @@ static void beast_draw(void) {
         }
         #undef TALLEST
     }
-    mmd_cursor(x - 13, y + 5 + (float)((list.cur - list.top) * ROW_H));
+    mmd_cursor(x - 13, y + ROW_Y + (float)((list.cur - list.top) * ROW_H));
     ui_foot_usual(ui_line(MM_BESTIARY), 1);
 }
 const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL, beast_touch, beast_drag};

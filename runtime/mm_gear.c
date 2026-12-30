@@ -112,9 +112,10 @@ static void equip_draw(void) {
     ui_top(title_text(MM_EQUIPMENT)), ui_members(who);
     mmd_page(1);
     float x = page_x(), w = std ? 114 : 122, y = TOP;
+    float art = (float)FULL_H - 66;
     mmd_panel(x, y, w, FULL_H);
-    ui_tall(who, x + 1, y + 1, w - 2, 188, 1);
-    float gy = y + 1 + 188 + 19, pad = std ? 5 : 6;
+    ui_tall(who, x + 1, y + 1, w - 2, art, 1);
+    float gy = y + 1 + art + 19, pad = std ? 5 : 6;
     mmd_fill(x + 1, gy, w - 2, 1, mml.edge);
     ui_gauge(x + 1 + pad, gy + 4, w - 2 - 2 * pad, T_HP, m->hp, m->hp_max, HP_COLOR);
     ui_gauge(x + 1 + pad, gy + 15, w - 2 - 2 * pad, T_MP, m->mp, m->mp_max, MP_COLOR);
@@ -122,25 +123,26 @@ static void equip_draw(void) {
     ui_exp(who, x + 1 + pad, gy + 32, w - 2 - 2 * pad);
 
     float sx = x + w + page_gap(), sw = std ? 166 : 206, hand_x = sx, hand_y = 0;
+    float step = SDL_min(((float)FULL_H - 62) / 4, 46), sh = step - 4;
     for (int i = 0; i < 4; i++) {
         int on = i == slot, item = m->gear[slot_kind[i]], two = has_effect(item);
-        float sy = y + (float)i * 46, dx = on && !picking ? ui_shaken() : 0, a = mmd_alpha(picking && !on ? 0.5f : 1), p = std ? 5 : 8;
-        ui_touch(i, sx, sy, sw, 44);
-        if (on && !picking) mmd_lit(sx + dx, sy, sw, 42), hand_y = sy + 15;
-        else mmd_box(sx, sy, sw, 42, on ? mml.lit : mml.panel, mml.edge);
-        if (on && ui_flashing()) mmd_fill(sx + 1, sy + 1, sw - 2, 40, MM_WHITE);
-        float ty = sy + (two ? 9 : 16), pw = mmr_power(item) >= 0 ? power(item, sx + dx + sw - p, ty) : 0;
+        float sy = y + (float)i * step, dx = on && !picking ? ui_shaken() : 0, a = mmd_alpha(picking && !on ? 0.5f : 1), p = std ? 5 : 8;
+        ui_touch(i, sx, sy, sw, step);
+        if (on && !picking) mmd_lit(sx + dx, sy, sw, sh), hand_y = sy + (sh - 12) / 2;
+        else mmd_box(sx, sy, sw, sh, on ? mml.lit : mml.panel, mml.edge);
+        if (on && ui_flashing()) mmd_fill(sx + 1, sy + 1, sw - 2, sh - 2, MM_WHITE);
+        float ty = sy + (sh - (two ? 24 : 10)) / 2, pw = mmr_power(item) >= 0 ? power(item, sx + dx + sw - p, ty) : 0;
         ui_item_icon(slot_kind[i] << 12, who, sx + dx + p + 7, ty + 5);
         mmd_text(mm_item_name(item), sx + dx + p + 20, ty, sw - 2 * p - 24 - pw, MM_WHITE);
         if (two) effects(item, sx + dx + p + 20, ty + 14, sw - 2 * p - 20, mml.dim, 1);
         mmd_alpha(a);
     }
-    float ty = y + 184;
-    mmd_panel(sx, ty, sw, 70);
+    float ty = y + 4 * step, sth = SDL_min((float)FULL_H - 4 * step, 70);
+    mmd_panel(sx, ty, sw, sth);
     if (picking && bag.n) mmr_preview(D, who, pieces[bag.cur], then);
     for (int s = 0; s < MM_STATS; s++) now[s] = m->stat[s];
     float p = std ? 5 : 7, col = (sw - 2 * p + (std ? 4 : 8)) / 3;
-    for (int s = 0; s < MM_STATS; s++) ui_stat_change(s, now[s], picking && bag.n ? then[s] : now[s], sx + p + (float)(s % 3) * col, ty + 9 + (float)(s / 3) * 20);
+    for (int s = 0; s < MM_STATS; s++) ui_stat_change(s, now[s], picking && bag.n ? then[s] : now[s], sx + p + (float)(s % 3) * col, ty + sth / 2 - 26 + (float)(s / 3) * 20);
 
     float bx = sx + sw + page_gap(), bw = x + page_w() - bx, off, a = mmd_alpha(picking ? 1 : 0.55f);
     int last, first = ui_list_begin(&bag, bx, y, bw, FIT, &last, &off), wide = bag.n > FIT ? 5 : 0;
@@ -150,21 +152,21 @@ static void equip_draw(void) {
         if (picking && i == bag.cur) mmd_lit(bx + 1, ry, bw - 2 - (float)wide, ROW_H);
         int item = pieces[i], count = 0;
         for (int b = 0; b < MM_BAG; b++) if (D->bag[b].item == item) count = D->bag[b].count;
-        ui_item_icon(item, who, bx + (std ? 10 : 13) + dx, ry + 10);
+        ui_item_icon(item, who, bx + (std ? 10 : 13) + dx, ry + ROW_Y + 5);
         if (mmr_power(item) >= 0) {
             int s = MM_KIND(item) ? MM_DEFENSE : MM_ATTACK;
             mmr_preview(D, who, item, then);
-            r -= SDL_max(mmd_number_right(count, r, ry + 5, mml.dim), 12) + 4;
-            if (then[s] != now[s]) mmd_triangle(r - 6, ry + 8, then[s] > now[s], then[s] > now[s] ? MM_UP : MM_DOWN);
-            r -= 9, r -= power(item, r, ry + 5);
-        } else r -= row_right(item, count, r, ry + 5, mml.dim);
+            r -= SDL_max(mmd_number_right(count, r, ry + ROW_Y, mml.dim), 12) + 4;
+            if (then[s] != now[s]) mmd_triangle(r - 6, ry + ROW_Y + 3, then[s] > now[s], then[s] > now[s] ? MM_UP : MM_DOWN);
+            r -= 9, r -= power(item, r, ry + ROW_Y);
+        } else r -= row_right(item, count, r, ry + ROW_Y, mml.dim);
         float nx = bx + (std ? 20 : 25) + dx;
-        mmd_text(mm_item_name(item), nx, ry + 5, r - nx - 3, MM_WHITE);
+        mmd_text(mm_item_name(item), nx, ry + ROW_Y, r - nx - 3, MM_WHITE);
     }
     if (!bag.n) mmd_text(mm_words("-----"), bx + 7, y + 6, 0, mml.dim);
     ui_list_end(&bag, bx, y, bw, FIT);
     mmd_alpha(a);
-    if (picking) hand_x = bx, hand_y = y + 5 + (float)((bag.cur - bag.top) * ROW_H);
+    if (picking) hand_x = bx, hand_y = y + ROW_Y + (float)((bag.cur - bag.top) * ROW_H);
     mmd_cursor(hand_x - 13, hand_y);
     ui_foot_usual(mm_item_line(picking ? pieces[bag.cur] : m->gear[slot_kind[slot]]), !bag.n);
 }
@@ -252,14 +254,14 @@ static void bag_done(int ok) {
 
 void ui_tabs(int touch, int n, int on) {
     static const uint8_t icon[] = {MM_ICON_BAG, MM_ICON_WEAPON, MM_ICON_HELM, MM_ICON_ARMOR, MM_ICON_RING, MM_ICON_KEY};
-    float x = mmd.w - mmd.ox - (mmd.std ? 16 : 20) - 16;
+    float x = mmd.w - mmd.ox - (mmd.std ? 16 : mmd.touch ? 14 : 20) - (mmd.touch ? 0 : 16), w = mmd.touch ? 30 : 23;
     ui_lr(x, 0);
     for (int i = n - 1; i >= 0; i--) {
-        x -= 23;
-        ui_touch(touch + i, x, 0, 23, TOP_H);
-        if (i == on) mmd_fill(x + 1, 3, 20, 20, MARK_COLOR), mmd_fill(x + 2, 4, 18, 18, mml.bar);
+        x -= w;
+        ui_touch(touch + i, x, 0, w, TOP_H);
+        if (i == on) mmd_fill(x + 1, 3, w - 3, w - 3, MARK_COLOR), mmd_fill(x + 2, 4, w - 5, w - 5, mml.bar);
         else mmd_tint(MM_WHITE, 0.45f);
-        mmd_art_at(MM_ICON + icon[i], 0, x + 11, 13);
+        mmd_art_at(MM_ICON + icon[i], 0, x + (w - 1) / 2, 3 + (w - 3) / 2);
         mmd_tint(MM_WHITE, 1);
     }
     ui_lr(x - 20, 1);
@@ -277,7 +279,8 @@ void ui_bearers(int item, float x, float y, float w) {
     int kind = MM_KIND(item), bonus[MM_STATS], s = kind == MM_WEAPON ? MM_ATTACK : kind < MM_ACCESSORY ? MM_DEFENSE : -1;
     float pad = mmd.std ? 4 : 7;
     if (s < 0 && mmr_bonus(item, bonus)) while (!bonus[++s]) {}
-    mmd_panel(x, y, w, 38 + 26 * (float)D->members + 2);
+    float step = SDL_min(((float)(TOP + FULL_H) - y - 40) / (float)D->members, 26);
+    mmd_panel(x, y, w, 38 + step * (float)D->members + 2);
     ui_piece(item, x, y, w);
     y += 39;
     for (int i = 0; i < 9; i++) {
@@ -286,22 +289,22 @@ void ui_bearers(int item, float x, float y, float w) {
         int can = mmr_can_wear(c, item), worn = D->ch[c].gear[kind] == item;
         mmd_fill(x + 1, y, w - 2, 1, mml.edge);
         float a = mmd_alpha(can ? 1 : 0.35f), n = x + pad + 22;
-        mmd_art(MM_SMALL + c, 0, x + pad, y + 5);
-        n += mmd_text(mm_char_name(c), n, y + 8, w - pad - 22 - 66, MM_WHITE) + 6;
-        if (worn) mmd_text(T(T_EQUIPPED), n, y + 8, 0, MARK_COLOR);
+        mmd_art(MM_SMALL + c, 0, x + pad, y + (step - 16) / 2);
+        n += mmd_text(mm_char_name(c), n, y + (step - 10) / 2, w - pad - 22 - 66, MM_WHITE) + 6;
+        if (worn) mmd_text(T(T_EQUIPPED), n, y + (step - 10) / 2, 0, MARK_COLOR);
         if (can && s >= 0) {
             mmr_preview(D, c, item, then);
-            ui_stat_change(s, D->ch[c].stat[s], worn ? D->ch[c].stat[s] : then[s], x + w - pad - 60, y + 8);
+            ui_stat_change(s, D->ch[c].stat[s], worn ? D->ch[c].stat[s] : then[s], x + w - pad - 60, y + (step - 10) / 2);
         }
         mmd_alpha(a);
-        y += 26;
+        y += step;
     }
 }
 
 static void bag_draw(void) {
     int std = mmd.std;
-    float t = ui_separator(ui_top(title_text(MM_INVENTORY)));
-    if (!std) mmd_text(T(T_TABS + tab), t, 8, 0, MM_WHITE);
+    float t = ui_top(title_text(MM_INVENTORY));
+    if (!std) mmd_text(T(T_TABS + tab), ui_separator(t), BAR_Y, 0, MM_WHITE);
     ui_tabs(TAB, TABS, tab);
     mmd_page(1);
     MmUse u = {0};
@@ -319,26 +322,26 @@ static void bag_draw(void) {
         if (on && using < 0) mmd_lit(rx, ry, cw, ROW_H), hand_x = rx;
         else if (on) mmd_fill(rx, ry, cw, ROW_H, mml.lit);
         float b = mmd_alpha((using >= 0 ? 0.55f : 1) * (dull ? 0.6f : 1));
-        if (kind <= MM_ACCESSORY) ui_item_icon(own[i].item, -1, nx + 7, ry + 10), nx += 19;
+        if (kind <= MM_ACCESSORY) ui_item_icon(own[i].item, -1, nx + 7, ry + ROW_Y + 5), nx += 19;
         float r = rx + cw - (std ? 5 : 9) + dx;
-        r -= row_right(own[i].item, own[i].count, r, ry + 5, dull ? mml.dim : MM_WHITE);
-        mmd_text(mm_item_name(own[i].item), nx, ry + 5, r - nx - 3, dull ? mml.dim : MM_WHITE);
+        r -= row_right(own[i].item, own[i].count, r, ry + ROW_Y, dull ? mml.dim : MM_WHITE);
+        mmd_text(mm_item_name(own[i].item), nx, ry + ROW_Y, r - nx - 3, dull ? mml.dim : MM_WHITE);
         mmd_alpha(b);
     }
     ui_list_end(&lines, x, y, w, FIT);
     mmd_alpha(a);
-    hand_y = y + 5 + (float)((lines.cur - lines.top) * ROW_H);
+    hand_y = y + ROW_Y + (float)((lines.cur - lines.top) * ROW_H);
     float px = x + w + page_gap(), pw = x + page_w() - px;
     if (kind == MM_CONSUMABLE) {
         if (item == 0x400d) u = (MmUse){0, 0, -1, 0}; /* what an Ambrosia does is not known before */
         for (int i = 0, n = 0; i < 3; i++) {
             int c = D->place[i], on = using >= 0 && (u.all || i == using);
             if (c < 0) continue;
-            float ty = y + 86 * (float)n++;
-            if (on && (!u.all || n == 1)) hand_x = px, hand_y = ty + 35;
-            ui_touch(PLACE + i, px, ty, pw, 84);
+            float ty = y + (float)(TARGET_H + 4) * (float)n++;
+            if (on && (!u.all || n == 1)) hand_x = px, hand_y = ty + (float)TARGET_H / 2 - 6;
+            ui_touch(PLACE + i, px, ty, pw, TARGET_H + 2);
             ui_target(c, px, ty, pw, 0, on, on && usable ? &u : NULL, 0);
-            if (u.all && on && n > 1) mmd_cursor_more(px - 13, ty + 35);
+            if (u.all && on && n > 1) mmd_cursor_more(px - 13, ty + (float)TARGET_H / 2 - 6);
         }
     } else if (item && kind <= MM_ACCESSORY) ui_bearers(item, px, y, pw);
     if (owned) mmd_cursor(hand_x - 13, hand_y);

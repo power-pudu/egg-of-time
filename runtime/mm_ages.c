@@ -29,7 +29,7 @@
 /* Of the scene's object, 8 before what the scenes' list has. */
 enum { STATE = 0x7378 /* 1: turning */, NEEDLE = 0x737c /* 0x10000 a turn, 0 up, to the right */, LEFT = 0x7384 /* frames, of TURN */, NAMED = 0x739c, AGE = 0x739e /* 0 End of Time to 6 Prehistory */, HERE = 0x739f /* the one the party is in: the ring turns past it */, BACK = 0x73a0 /* to the age before */, TURN = 25 };
 enum { AGES = 7, NAMES = 194, YEARS = 187 }; /* strings of MMT_MENU: End of Time's name, the others' before it; the years */
-enum { LINE = 10 /* frames */, BUTTON_W = 104, BUTTON_H = 30 };
+enum { LINE = 10 /* frames */, BUTTON_W = 96, BUTTON_H = 33 };
 
 typedef struct Shown { int w, lit, design, age, to /* turning to it, or age */, here, was, frames /* since it was chosen */, named, map, map_to; float needle, turned /* 0 to 1: from one map to the other */; } Shown;
 static Shown now, shown; /* the game thread's, the host's */
@@ -150,22 +150,23 @@ static void endless(float x, float y, uint32_t color) {
 }
 
 static void place(void) {
-    ring_k = mmd.std ? 2 : 2.5f, map_k = mmd.std ? 1 : 1.5f;
+    ring_k = mmd.std || mmd.touch ? 2 : 2.5f, map_k = mmd.std ? 1 : mmd.touch ? 1.2f : 1.5f;
     pivot_x = mmd.w - 11.5f * ring_k, pivot_y = (TOP_H + mmd.h - FOOT_H) / 2;
-    map_x = mmd.ox + (mmd.std ? 30 : 64);
+    map_x = mmd.ox + (mmd.std ? 30 : mmd.touch ? 90 : 64);
 }
 /* An age's button, along the ring; End of Time's, which is not on it, before the first. */
 static SDL_FRect button_of(int age) {
-    static const struct { int16_t left /* of Future's, by a ring 2.5 times its size */, y; } at[AGES] = {{231, -134}, {0, -134}, {101, -99}, {140, -40}, {140, 40}, {101, 99}, {0, 134}};
-    return (SDL_FRect){mmd.w - 8 - (float)at[age].left * ring_k / 2.5f - BUTTON_W, pivot_y + at[age].y - BUTTON_H / 2.0f, BUTTON_W, BUTTON_H};
+    static const struct { uint8_t right /* from the window's edge */, row; } at[AGES] = {{152, 0}, {50, 0}, {98, 1}, {118, 2}, {118, 3}, {98, 4}, {50, 5}};
+    float step = SDL_min((mmd.h - TOP_H - FOOT_H - 6) / 6, 48);
+    return (SDL_FRect){mmd.w - at[age].right - BUTTON_W, pivot_y + ((float)at[age].row - 2.5f) * step - BUTTON_H / 2.0f, BUTTON_W, BUTTON_H};
 }
 static void draw_buttons(void) {
     int chosen = wanted >= 0 ? wanted : s.to;
     for (int i = 0; i < AGES; i++) {
         SDL_FRect b = button_of(i);
         (i == chosen ? mmd_lit : mmd_panel)(b.x, b.y, b.w, b.h);
-        mmd_text(name_of(i), b.x + 8, b.y + 4, b.w - 16, i == s.here && i != chosen ? mml.dim : MM_WHITE);
-        if (i) mmd_text(year_of(i), b.x + 8, b.y + 16, b.w - 16, i == chosen ? MM_WHITE : mml.dim);
+        mmd_text(name_of(i), b.x + 8, b.y + 5, b.w - 16, i == s.here && i != chosen ? mml.dim : MM_WHITE);
+        if (i) mmd_text(year_of(i), b.x + 8, b.y + 18, b.w - 16, i == chosen ? MM_WHITE : mml.dim);
     }
 }
 
@@ -233,7 +234,7 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
         map[0] = map[1], map_is[0] = map_is[1], map[1] = t, map_is[1] = is;
     }
     for (int i = 0; i < 1 + (s.map != s.map_to); i++) if (!map[i] || map_is[i] != want[i]) map[i] = read_map(want[i], map[i]), map_is[i] = want[i];
-    if (!mmd_begin(ren, area, s.design)) return;
+    if (!mmd_begin(ren, area, s.design, 1)) return;
     place();
     SDL_SetRenderClipRect(ren, area);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -259,7 +260,7 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
 
     float was = mmd_alpha((float)s.lit / 16);
     float x = ui_separator(ui_top(title())), foot = ui_foot();
-    if (s.here) mmd_text(year_of(s.here), x, 8, 0, MM_WHITE);
+    if (s.here) mmd_text(year_of(s.here), x, BAR_Y, 0, MM_WHITE);
     if (touch) draw_buttons();
     else if (s.named) draw_name(s.age, &l);
     back_x = ui_foot_key("B", T(T_BACK), foot, 0), warp_x = ui_foot_key("A", mm_words(ui_text("Warp")), back_x, 0);
@@ -269,8 +270,8 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     }
     mmd_alpha(was);
     mmd_end();
-    if (!s.here) endless(x, 7, MM_WHITE);
-    if (touch) endless(button_of(0).x + 8, button_of(0).y + 16, (wanted >= 0 ? wanted : s.to) ? mml.dim : MM_WHITE);
+    if (!s.here) endless(x, BAR_Y - 1, MM_WHITE);
+    if (touch) endless(button_of(0).x + 8, button_of(0).y + 18, (wanted >= 0 ? wanted : s.to) ? mml.dim : MM_WHITE);
     SDL_SetRenderClipRect(ren, NULL);
 }
 

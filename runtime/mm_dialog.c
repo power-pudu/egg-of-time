@@ -245,7 +245,7 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) 
     SDL_LockSpinlock(&lock);
     d = shown[kind];
     SDL_UnlockSpinlock(&lock);
-    if (!mmd_begin(ren, area, d.design)) return;
+    if (!mmd_begin(ren, area, d.design, 0)) return;
     float k = SDL_max(kind == BOX ? 1.5f : 1.25f, 1 / mmd.scale); /* a shader's few pixels: one to a letter's */
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */
     int lines = kind == BOX ? LINES_ALL : 1;

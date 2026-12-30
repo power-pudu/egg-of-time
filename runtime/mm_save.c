@@ -65,7 +65,7 @@ static void member(const MmCardFile *f, int file, int c, float x, float y, float
     const MmChar *m = &f->ch[c];
     int std = mmd.std;
     float g = std ? 65 : 84, gap = std ? 6 : 10, r = x + w - (std ? 5 : 8);
-    mmd_art_scaled(MM_FACE + c, 0, x + 2, y + 1, 2.0f / 3);
+    mmd_art_scaled(MM_FACE + c, 0, x + 2, y + 1, mmd.touch ? 0.6f : 2.0f / 3);
     mmd_text(mm_file_name(file, c), x + 34 + gap, y + 4, w - 2 * g - 3 * gap - 44, MM_WHITE);
     float n = mmd_text(T(T_LV), x + 34 + gap, y + 16, 0, mml.dim) + 4;
     mmd_number(m->level, x + 34 + gap + n, y + 16, MM_WHITE);
@@ -77,35 +77,35 @@ static void save_draw(void) {
     int std = mmd.std;
     ui_top(loading() ? ui_entry_name(D->mode) : title_text(MM_SAVE));
     mmd_page(1);
-    float x = page_x(), y = TOP, w = std ? 170 : 240, nw = std ? 22 : 31, pad = std ? 5 : 8, hand = 0;
+    float x = page_x(), y = TOP, w = std ? 170 : 240, nw = std ? 22 : 31, pad = std ? 5 : 8, hand = 0, h = (float)TARGET_H, k82 = h / 82;
     for (int i = 0; i < 3; i++) {
         const MmCardFile *f = &D->file[i];
-        float fx = x, fy = y + 86 * (float)i, in = fx + nw + 1 + pad, iw = w - nw - 2 - 2 * pad;
-        ui_touch(i, fx, fy, w, 84);
-        if (i == at) mmd_lit(fx, fy, w, 82), hand = fy + 35;
-        else mmd_panel(fx, fy, w, 82);
-        if (i == at && ui_flashing()) mmd_fill(fx + 1, fy + 1, w - 2, 80, MM_WHITE);
+        float fx = x, fy = y + (h + 4) * (float)i, in = fx + nw + 1 + pad, iw = w - nw - 2 - 2 * pad;
+        ui_touch(i, fx, fy, w, h + 2);
+        if (i == at) mmd_lit(fx, fy, w, h), hand = fy + h / 2 - 6;
+        else mmd_panel(fx, fy, w, h);
+        if (i == at && ui_flashing()) mmd_fill(fx + 1, fy + 1, w - 2, h - 2, MM_WHITE);
         char n[2] = {(char)('1' + i), 0};
         const uint32_t *no = mm_words(n);
-        mmd_text_big(no, fx + (nw - 2 * mmd_text_width(no)) / 2, fy + 31, MM_WHITE);
-        mmd_fill(fx + nw, fy + 1, 1, 80, mml.edge);
+        mmd_text_big(no, fx + (nw - 2 * mmd_text_width(no)) / 2, fy + h / 2 - 10, MM_WHITE);
+        mmd_fill(fx + nw, fy + 1, 1, h - 2, mml.edge);
         if (f->state != MM_FILE_GOOD) {
-            if (f->state) mmd_text(S(f->state == MM_FILE_EMPTY ? S_EMPTY : S_CORRUPTED), in, fy + 36, iw, mml.dim);
+            if (f->state) mmd_text(S(f->state == MM_FILE_EMPTY ? S_EMPTY : S_CORRUPTED), in, fy + h / 2 - 5, iw, mml.dim);
             continue;
         }
-        mmd_text(mm_text(MMT_CHAPTER, f->chapter), in, fy + 9, iw, MM_WHITE);
-        float e = f->era >= 0 ? mmd_text_right(T(f->era), in + iw, fy + 23, iw / 2, mml.dim) : 0;
-        if (f->area >= 0) mmd_text(mm_text(MMT_MAP, f->area), in, fy + 23, iw - e - 6, mml.dim);
+        mmd_text(mm_text(MMT_CHAPTER, f->chapter), in, fy + 9 * k82, iw, MM_WHITE);
+        float e = f->era >= 0 ? mmd_text_right(T(f->era), in + iw, fy + 23 * k82, iw / 2, mml.dim) : 0;
+        if (f->area >= 0) mmd_text(mm_text(MMT_MAP, f->area), in, fy + 23 * k82, iw - e - 6, mml.dim);
         float px = in;
         for (int k = 0; k < 9; k++) {
             if (k == 3) px += 5;
-            if (f->place[k] >= 0) mmd_art(MM_SMALL + f->place[k], 0, px, fy + 38), px += 18;
+            if (f->place[k] >= 0) mmd_art(MM_SMALL + f->place[k], 0, px, fy + 38 * k82), px += 18;
         }
         char t[16];
         SDL_snprintf(t, sizeof t, "%d:%02d", f->seconds / 3600, f->seconds / 60 % 60);
-        mmd_text(mm_words(t), in, fy + 61, 0, MM_WHITE);
-        float g = mmd_text_right(T(T_G), in + iw, fy + 61, 0, MM_WHITE) + 4;
-        mmd_number_right(f->gold, in + iw - g, fy + 61, MM_WHITE);
+        mmd_text(mm_words(t), in, fy + 61 * k82, 0, MM_WHITE);
+        float g = mmd_text_right(T(T_G), in + iw, fy + 61 * k82, 0, MM_WHITE) + 4;
+        mmd_number_right(f->gold, in + iw - g, fy + 61 * k82, MM_WHITE);
     }
     const MmCardFile *f = &D->file[at];
     float dx = x + w + page_gap(), dw = x + page_w() - dx, ry = y + 20;
@@ -114,7 +114,7 @@ static void save_draw(void) {
         mmd_text(title_text(MM_PARTY), dx + 7, y + 5, 0, mml.dim), mmd_fill(dx + 1, y + 18, dw - 2, 1, mml.edge);
         for (int k = 0; k < 9; k++) {
             if (k == 3) ry += 6, mmd_fill(dx + 1, ry - 3, dw - 2, 1, mml.edge);
-            if (f->place[k] >= 0) member(f, at, f->place[k], dx + 1, ry, dw - 2), ry += 31;
+            if (f->place[k] >= 0) member(f, at, f->place[k], dx + 1, ry, dw - 2), ry += SDL_min(((float)FULL_H - 27) / 7, 31);
         }
     } else if (f->state) {
         const uint32_t *t = S(f->state == MM_FILE_EMPTY ? S_EMPTY : S_CORRUPTED);

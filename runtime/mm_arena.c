@@ -155,6 +155,16 @@ static float traits(float x, float y, float w, int grow) {
     return h;
 }
 
+static void few_traits(float x, float y, float w, int grow) {
+    float half = w / 2, step = 18;
+    mmd_panel(x, y, w, MM_TRAITS / 2 * step + 4);
+    for (int i = 0; i < MM_TRAITS; i++) {
+        float tx = x + (i % 2 ? half : 0), ty = y + 7 + (float)(i / 2) * step;
+        mmd_art_at(trait_art[i], 0, tx + 13, ty + 5);
+        value(D->monster.trait[i], D->monster.was[i], grow >> i & 1, tx + half - 10, ty);
+    }
+}
+
 static void techs(float x, float y, float w) {
     float pad = mmd.std ? 5 : 8, ty = y + 8;
     mmd_panel(x, y, w, 64);
@@ -183,9 +193,9 @@ static void training(float x) {
         int n = owned(MM_TRAINING + i);
         float ry = y + 1 + (float)(i * ROW_H), r = x + iw - (std ? 6 : 10), nx = row(&items, i, ON_ITEMS, ITEMS, x, ry, iw);
         uint32_t color = n && (on == ON_ITEMS || i == items.cur) ? MM_WHITE : mml.dim;
-        mmd_number_right(n, r, ry + 5, color);
-        if (mm_training_element[i] >= 0) mmd_art_at(MM_ELEMENT + mm_training_element[i], 0, r - 28, ry + 10);
-        mmd_text(mm_item_name(MM_TRAINING + i), nx, ry + 5, r - 38 - nx, color);
+        mmd_number_right(n, r, ry + ROW_Y, color);
+        if (mm_training_element[i] >= 0) mmd_art_at(MM_ELEMENT + mm_training_element[i], 0, r - 28, ry + ROW_Y + 5);
+        mmd_text(mm_item_name(MM_TRAINING + i), nx, ry + ROW_Y, r - 38 - nx, color);
     }
     ui_list_end(&items, x, y, iw, MM_TRAININGS);
     ui_list_begin(&eras, ex, y, ew, MM_ERAS, &last, &off);
@@ -193,23 +203,25 @@ static void training(float x) {
         int of = MM_ERAS - 1 - i, there = known(of);
         float ry = y + 1 + (float)(i * ROW_H), r = ex + ew - (std ? 6 : 10), nx = row(&eras, i, ON_ERAS, ERAS, ex, ry, ew), a = mmd_alpha(on == ON_ERAS ? 1 : 0.55f);
         uint32_t color = there && on == ON_ERAS ? MM_WHITE : mml.dim;
-        if (there && trains[of] >= TRAINS_HP) r -= mmd_text_right(label(trains[of] == TRAINS_HP ? A_HP : A_TECHS), r, ry + 5, 0, color) + 4;
-        for (int t = MM_TRAITS - 1; there && t >= 0; t--) if (trains[of] >> t & 1) mmd_art_at(trait_art[t], 0, r - 5.5f, ry + 10), r -= 17;
+        if (there && trains[of] >= TRAINS_HP) r -= mmd_text_right(label(trains[of] == TRAINS_HP ? A_HP : A_TECHS), r, ry + ROW_Y, 0, color) + 4;
+        for (int t = MM_TRAITS - 1; there && t >= 0; t--) if (trains[of] >> t & 1) mmd_art_at(trait_art[t], 0, r - 5.5f, ry + ROW_Y + 5), r -= 17;
         mmd_alpha(a);
-        mmd_text(A(there ? A_ERA + of : A_UNKNOWN), nx, ry + 5, r - nx, color);
+        mmd_text(A(there ? A_ERA + of : A_UNKNOWN), nx, ry + ROW_Y, r - nx, color);
     }
     ui_list_end(&eras, ex, y, ew, MM_ERAS);
     int grow = on == ON_ERAS && known(e) ? trains[e] : 0;
-    y += ui_monster(cx, y, cw, 72, on == ON_ERAS ? item : 0, (grow & TRAINS_HP) != 0) + 6;
-    traits(cx, y, cw, grow);
-    if (on == ON_ERAS) mmd_cursor(ex - 13, TOP + 5 + (float)(eras.cur * ROW_H));
-    else mmd_cursor(x - 13, TOP + 5 + (float)(items.cur * ROW_H));
+    int short_ = mmd.touch && !std; /* the traits under the eras, by their icons alone */
+    y += ui_monster(cx, y, cw, short_ ? (float)FULL_H - 70 : 72, on == ON_ERAS ? item : 0, (grow & TRAINS_HP) != 0) + 6;
+    if (short_) few_traits(ex, TOP + ui_list_height(MM_ERAS, MM_ERAS) + 6, ew, grow);
+    else traits(cx, y, cw, grow);
+    if (on == ON_ERAS) mmd_cursor(ex - 13, TOP + ROW_Y + (float)(eras.cur * ROW_H));
+    else mmd_cursor(x - 13, TOP + ROW_Y + (float)(items.cur * ROW_H));
 }
 
 static void arena_draw(void) {
     int std = mmd.std, train = on == ON_ITEMS || on == ON_ERAS;
     float t = ui_top(A(train ? A_TRAIN : A_TITLE));
-    if (D->monster.state != MM_NO_MONSTER) mmd_text(mm_text(MMT_ARENA_MON, D->monster.name), ui_separator(t), 8, 0, MM_WHITE);
+    if (D->monster.state != MM_NO_MONSTER) mmd_text(mm_text(MMT_ARENA_MON, D->monster.name), ui_separator(t), BAR_Y, 0, MM_WHITE);
     mmd_page(1);
     float x = page_x(), y = TOP, gap = page_gap();
     if (train) training(x);
