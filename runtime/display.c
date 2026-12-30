@@ -1420,6 +1420,7 @@ int display_steam_picked(int *ok) {
     if (!dir[0]) return 0; /* cancelled */
     *ok = se_connect(dir);
     if (*ok) {
+        if (SETTING(SET_STEAM)) se_cache_maps();
         snprintf(steam_path, sizeof steam_path, "%s", dir);
         list_steam_languages();
         save_settings();
@@ -1543,6 +1544,7 @@ void display_reload_settings(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();
     if (!se_available()) se_init(steam_path), list_steam_languages(); /* this folder's Steam copy */
+    if (SETTING(SET_STEAM)) se_cache_maps();
 }
 
 int display_init(void) {
@@ -1559,6 +1561,7 @@ int display_init(void) {
     }
 #endif
     se_init(steam_path); /* the Steam copy: the menu lists its settings */
+    if (SETTING(SET_STEAM)) se_cache_maps();
     list_steam_languages();
     shader_scan();
     force_windowed = SDL_getenv("EGG_WINDOWED") != NULL;
@@ -1941,6 +1944,7 @@ void display_setting_set(int id, int v) {
         resize_window();
         reupload = 1;
         break;
+    case SET_STEAM: if (v) se_cache_maps(); break;
     case SET_VSYNC: SDL_SetRenderVSync(primary.ren, v); break;
     case SET_FRAMESKIP: video_set_frameskip(v); break;
     case SET_RESOLUTION: reupload_second = 1; break;
