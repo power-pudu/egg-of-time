@@ -194,6 +194,24 @@ int vpad_shape(int b, SDL_FRect *r) {
     return s->shown;
 }
 
+void vpad_clear(SDL_FRect *box, float gap, float right, float bottom) {
+    SDL_FRect r, best = *box;
+    int found = 0;
+    for (int i = -1; i < B_COUNT; i++) { /* the box's own row or under button i, its own column or right of button k */
+        for (int k = -1; k < B_COUNT; k++) {
+            SDL_FRect at = *box;
+            if (i >= 0) { if (!vpad_shape(i, &r)) continue; at.y = SDL_max(at.y, r.y + r.h + gap); }
+            if (k >= 0) { if (!vpad_shape(k, &r)) continue; at.x = SDL_max(at.x, r.x + r.w + gap); }
+            if (at.x + at.w > right || at.y + at.h > bottom) continue;
+            int hit = 0;
+            for (int b = 0; b < B_COUNT && !hit; b++) hit = vpad_shape(b, &r) && SDL_HasRectIntersectionFloat(&at, &r);
+            if (!hit && (!found || at.y < best.y || (at.y == best.y && at.x < best.x))) best = at, found = 1;
+        }
+    }
+    *box = best;
+}
+int vpad_over_picture(void) { return shown() && !second_display_tv(); }
+
 /* The button under a point (a little beyond its edge counts), or -1. */
 static int button_at(float x, float y) {
     float m = 0.12f * unit;

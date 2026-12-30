@@ -654,7 +654,8 @@ original bytes, and caches the result per region until the region is written.
   shown. Layout, swap and the System Settings persist in `eggoftime.ini` next to the executable.
 - **Minimap** (System Settings, on by default): in single screen mode, the bottom screen's map panel (x 26-229,
   y 26-165; ov016's `cFieldMenu`, `cWorldMenu`) in the top left of the main window, at 1/2, 3/8 (the default) or 1/4 size (Minimap
-  size). `runtime/display.c`
+  size). With the touch pad shown over the picture, it moves clear of the buttons, wherever Customize put them: right of
+  them within the left half, else below (`minimap_at`, `vpad_clear`). `runtime/display.c`
   draws it into the internal target after the picture, not into the main screen: the picture slides with camera
   smoothing and the map must not, and with enough internal resolution no pixel of the map is lost (nearest at a whole
   multiple of its pixels, else linear). Minimap background (Shadow by default) keeps the map's parchment, or (Shadow) puts the map alone on a black
@@ -1023,7 +1024,7 @@ original bytes, and caches the result per region until the region is written.
   in menus, the title, movies or DS-mode battles). A floating stick (8 ways, a dead zone of 0.3 of its radius) where
   a finger lands on the left half; A/B/X/Y as a diamond at the bottom right, L and R in the top corners,
   SELECT/START at the bottom centre; each finger is followed on its own (multi-touch). Its unit is 58 dp (the display's content scale),
-  at most a sixth of the window's height. Buttons size (50% to 150%) scales it, up to what still fits (a 4.8th of the
+  at most a sixth of the window's height. Buttons size (50% to 150%) scales it, 100% being three quarters of that (`display_pad_size`), up to what still fits (a 4.8th of the
   height; upright, a 6.5th of the width; the extra buttons never taller than wide); Buttons opacity (10% to 100%)
   scales every part's alpha. A press holds at least 60 ms, as the main screen's taps do. Four extra
   buttons, each with a System Settings row shown only where the pad is and off by default: Quick save (F5), Quick

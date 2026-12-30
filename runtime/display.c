@@ -909,10 +909,22 @@ static int minimap_allowed(const View *v) { return v == &primary && ss_enabled()
 
 static float minimap_scale(void) { return minimap_scales[SETTING(SET_MINIMAP_SIZE)]; }
 
+/* Its top left corner, in rows of the DS screen (192 over the picture's height): the picture's own, clear of the touch pad. */
+static SDL_FPoint minimap_at(const View *v) {
+    SDL_FPoint at = {MINIMAP_MARGIN, MINIMAP_MARGIN};
+    if (!vpad_over_picture()) return at;
+    SDL_FRect d = dest_rect(v);
+    float k = d.h / SCREEN_H;
+    if (k <= 0) return at;
+    SDL_FRect box = {d.x + at.x * k, d.y + at.y * k, SS_MAP_W * minimap_scale() * k, SS_MAP_H * minimap_scale() * k};
+    vpad_clear(&box, MINIMAP_MARGIN * k, d.x + d.w / 2, d.y + d.h);
+    return (SDL_FPoint){(box.x - d.x) / k, (box.y - d.y) / k};
+}
+
 /* A text box stays uncovered: the map's last row must be above its first. */
 static int minimap_shown(const View *v) {
     return SETTING(SET_MINIMAP) && minimap_allowed(v) && !sysmenu_is_open() && !attract_running() &&
-           ss_minimap_rows() >= MINIMAP_MARGIN + (int)SDL_ceilf(SS_MAP_H * minimap_scale());
+           ss_minimap_rows() >= (int)SDL_ceilf(minimap_at(v).y + SS_MAP_H * minimap_scale());
 }
 
 /* The map alone is asked for: the renderer tells which pixels are the parchment. */
@@ -1001,21 +1013,22 @@ static SDL_Texture *minimap_shadow(SDL_Renderer *ren, int w, int h, float r) {
     return tex;
 }
 
-/* Into the internal target (n x native), at the view's top left. Nearest at a whole multiple of the panel's pixels;
+/* Into the internal target (n x native), at `at` (minimap_at). Nearest at a whole multiple of the panel's pixels;
  * otherwise nearest would drop or double some of them. */
-static void draw_minimap(SDL_Renderer *ren, float n) {
+static void draw_minimap(SDL_Renderer *ren, float n, SDL_FPoint at) {
     if (!minimap_tex) return;
-    float k = minimap_scale() * n, at = MINIMAP_MARGIN * n;
+    float k = minimap_scale() * n;
+    at.x = SDL_roundf(at.x * n), at.y = SDL_roundf(at.y * n);
     int w = (int)SDL_roundf(SS_MAP_W * k), h = (int)SDL_roundf(SS_MAP_H * k);
     const SDL_Rect *b = &minimap_box;
     if (SETTING(SET_MINIMAP_BG) == MINIMAP_BG_SHADOW && b->w > 0) {
         float bx = SDL_roundf(b->x * k), by = SDL_roundf(b->y * k);
         int bw = (int)SDL_roundf((b->x + b->w) * k - bx), bh = (int)SDL_roundf((b->y + b->h) * k - by);
         SDL_Texture *shadow = minimap_shadow(ren, bw, bh, MINIMAP_SHADOW_RADIUS * k);
-        if (shadow) SDL_RenderTexture(ren, shadow, NULL, &(SDL_FRect){at + bx, at + by, (float)bw, (float)bh});
+        if (shadow) SDL_RenderTexture(ren, shadow, NULL, &(SDL_FRect){at.x + bx, at.y + by, (float)bw, (float)bh});
     }
     SDL_SetTextureScaleMode(minimap_tex, k >= 1 && k == SDL_floorf(k) ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
-    SDL_RenderTexture(ren, minimap_tex, NULL, &(SDL_FRect){at, at, (float)w, (float)h});
+    SDL_RenderTexture(ren, minimap_tex, NULL, &(SDL_FRect){at.x, at.y, (float)w, (float)h});
 }
 
 /* ---- HD graphics mods ---- */
@@ -1450,7 +1463,7 @@ static void draw_screens(View *v) {
         draw_ui(v, x, y, n, cw, ch);
         draw_battle_ui(v, x, y, n, cw, ch);
     }
-    if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1));
+    if (minimap_shown(v)) draw_minimap(ren, (float)n * (main_shown(v) ? (float)ch / SCREEN_H : 1), minimap_at(v));
     SDL_Texture *grid = !shader && SETTING(SET_FILTER) == FILTER_LCD ? lcd_grid(v, n) : NULL;
     int dialog = nshown && !screens[0] && mm_dialog_shown(); /* over the field's screen, under what a filter does to it */
     if (dialog && (shader || grid)) mm_dialog_draw(ren, &(SDL_Rect){(int)shown[0].x, (int)shown[0].y, (int)shown[0].w, (int)shown[0].h}), dialog = 0;
@@ -2168,7 +2181,7 @@ float display_pad_strip(void) {
     SDL_FRect d = dest_rect(&primary);
     return d.y + d.h;
 }
-float display_pad_size(void) { return 0.5f + 0.1f * (float)SETTING(SET_PAD_SIZE); }
+float display_pad_size(void) { return 0.75f /* at 100%, of vpad.c's own unit */ * (0.5f + 0.1f * (float)SETTING(SET_PAD_SIZE)); }
 float display_ui_opacity(void) { return 0.5f + 0.05f * (float)SETTING(SET_UI_OPACITY); }
 float display_pad_opacity(void) { return 0.1f + 0.1f * (float)SETTING(SET_PAD_OPACITY); }
 

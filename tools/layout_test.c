@@ -168,6 +168,25 @@ static void expect_landscape_unchanged(void) {
           "A at %.1f %.1f", a.x + a.w / 2, a.y + a.h / 2);
 }
 
+/* The minimap (each size) clear of the pad (small to big), in the picture's left half. */
+static void expect_minimap_clear(void) {
+    static const float sizes[] = {0.5f, 0.375f, 0.25f};
+    for (float w = 1440; w <= 2600; w += 290) {
+        for (float u = 50; u <= 225; u += 25) {
+            vpad_lay_out(w, 1080, u, -1);
+            SDL_FRect r[12];
+            int id[12], n = boxes(r, id);
+            for (int k = 0; k < 3; k++) {
+                float px = 1080 / 192.0f;
+                SDL_FRect m = {4 * px, 4 * px, 204 * sizes[k] * px, 140 * sizes[k] * px};
+                vpad_clear(&m, 4 * px, w / 2, 1080);
+                CHECK(inside(m, 0, 0, w / 2, 1080), "minimap at %.0f %.0f %.0f %.0f", RECT(m));
+                for (int i = 0; i < n; i++) CHECK(!SDL_HasRectIntersectionFloat(&m, &r[i]), "w %.0f u %.0f size %d: minimap under button %d", w, u, k, id[i]);
+            }
+        }
+    }
+}
+
 /* Customize's places: read, laid out (a button grown stays in the window) and written back as they were. */
 static void expect_places(void) {
     const char *all = "A 5000 2500 200, R -1 -1 150";
@@ -254,6 +273,7 @@ int main(void) {
     }
     modern = 0;
     expect_landscape_unchanged();
+    expect_minimap_clear();
     expect_places();
     expect_second_display_off();
     expect_second_touch_maps();

@@ -42,3 +42,7 @@ void vpad_places_read(int upright, const char *text);
 int vpad_places_write(int upright, char *text, size_t size);
 /* Tests: button b's box as last laid out; 0 when it is not shown. */
 int vpad_shape(int b, SDL_FRect *r);
+/* Moves box (output pixels), at the picture's top left, off the buttons shown over it, gap away from them: along the
+ * top, else down, never past right or bottom (then left where it is). */
+void vpad_clear(SDL_FRect *box, float gap, float right, float bottom);
+int vpad_over_picture(void); /* the pad is shown on the game's window */
