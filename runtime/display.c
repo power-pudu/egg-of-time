@@ -744,6 +744,16 @@ static SDL_FRect dest_rect(const View *v) {
     return (SDL_FRect){a.x + SDL_floorf((ww - w) / 2), a.y + SDL_floorf((wh - h) / 2), w, h};
 }
 
+/* Where the modern menus go: the window clear of a phone's camera; in Portrait the main screen's place alone. */
+static SDL_Rect modern_area(void) {
+    int cw, ch, x, y;
+    if (view_layout(&primary) != LAYOUT_PORTRAIT || !screen_slot(&primary, 0, &x, &y)) return output_area(primary.ren);
+    content_size(&primary, &cw, &ch);
+    SDL_FRect d = dest_rect(&primary);
+    float k = d.w / (float)cw;
+    return (SDL_Rect){(int)SDL_roundf(d.x + (float)x * k), (int)SDL_roundf(d.y + (float)y * k), (int)SDL_roundf(SCREEN_W * k), (int)SDL_roundf(SCREEN_H * k)};
+}
+
 /* Internal resolution: N times the layout's native size. */
 static int internal_scale(const View *v, const SDL_FRect *dest) {
     if (SETTING(SET_RESOLUTION)) return SETTING(SET_RESOLUTION);
@@ -1859,7 +1869,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         reupload = arena_was = 0;
     }
     SDL_Renderer *ren = primary.ren;
-    SDL_Rect area = output_area(ren); /* clear of a phone's camera */
+    SDL_Rect area = modern_area();
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = movie_draw(ren); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
@@ -2175,7 +2185,7 @@ void display_picture_point(float wx, float wy, float *x, float *y) {
 }
 
 void display_modern_point(float wx, float wy, float *x, float *y) {
-    SDL_Rect a = output_area(primary.ren);
+    SDL_Rect a = modern_area();
     SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
     *x = (*x - (float)a.x) * modern_k, *y = (*y - (float)a.y) * modern_k;
 }

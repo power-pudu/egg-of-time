@@ -39,7 +39,7 @@ static SDL_AtomicInt up, fresh;
 
 /* ---- game thread ---- */
 
-int mm_ages_on(void) { return mm_modern() && ss_main_alone() && !attract_running() && ss_in_ages(); }
+int mm_ages_on(void) { return mm_modern() && (ss_main_alone() || display_portrait()) && !attract_running() && ss_in_ages(); }
 
 /* The map of an age as the story has it, of the scene's fifteen (its 0x021302b8; Antiquity's last, 0x0212e6dc). */
 static int map_of(int age) {
