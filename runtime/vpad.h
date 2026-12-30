@@ -29,5 +29,15 @@ void vpad_lay_out_battle(float w, float h, float u);
 int vpad_owns(SDL_FingerID id);
 /* TV mode (second_display_tv), display thread, each frame: the pad drawn over the phone's picture. */
 void vpad_phone_frame(void);
+/* Customize (System Settings, Touch pad): the pad alone on the screen, a finger moving each button or, by the dot at
+ * its corner, resizing it; Reset puts the places back, Done (Back, B, SELECT) saves and returns to the menu. */
+void vpad_edit_start(void);
+void vpad_edit_end(void);
+int vpad_editing(void);
+void vpad_edit_keys(uint32_t keys);
+/* The buttons changed there, as eggoftime.ini has them ("A 9320 6951 120, ...": the centre in 1/10000 of the window, -1
+ * where it was, and the size in %), upright or across; write returns 0 when there are none. */
+void vpad_places_read(int upright, const char *text);
+int vpad_places_write(int upright, char *text, size_t size);
 /* Tests: button b's box as last laid out; 0 when it is not shown. */
 int vpad_shape(int b, SDL_FRect *r);

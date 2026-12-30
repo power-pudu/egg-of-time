@@ -1006,12 +1006,18 @@ original bytes, and caches the result per region until the region is written.
   (A) loads, No (B, Back) keeps playing. In a one-screen DS-mode battle (the battle UI's) the pad shows only Quick save,
   Quick load and Fast forward (`vpad_lay_out_battle`: a column in the top-right corner); a finger elsewhere is the
   battle UI's. A key or gamepad press hides the pad until the screen is
-  touched again. With UI Style on Modern the pad is drawn in the menus' style (`mm_pad.c`; the DS style keeps the older
-  look): flat panels in the Window Design's colours with a thin edge, L and R with their outer corner round, the held
+  touched again. Pad: Layout chooses its look, whatever the UI Style (the battle UI's own buttons do not change):
+  Classic is grey with words; Modern, the default, is the menus' style (`mm_pad.c`): flat panels in the Window Design's colours with a thin edge, L and R with their outer corner round, the held
   button in the chosen panel's colour with the menus' edge around it, icons on the extra buttons (floppy and arrow, cog,
   double arrow) and the menus' letters on the rest. The faces are small textures of their own, not the menus' atlas: the
   TV mode's phone has another renderer. The letters come from the game's files, so until a menu or text has had them read
-  the pad asks for them (`mm_want_letters`) and shows its panels alone for that frame. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
+  the pad asks for them (`mm_want_letters`) and shows its panels alone for that frame.
+  Customize, the last row of the Touch pad settings, shows the pad alone (`vpad_edit_start`): a finger drags a button
+  anywhere, or the dot at its corner to resize it (50% to 250%); Reset puts the places of this orientation back, Done
+  or Back saves them. The menu stays open underneath and gets no touch or key until the last one there is released.
+  eggoftime.ini keeps them as `padplaces` (across) and `padplacesup` (Portrait), a button's centre as a share of the
+  window and its size in %, so they hold on another screen; Buttons size still scales them all, and a changed button is
+  kept inside the window. The battle column and the stick, which appears under the thumb, are not changed by it. `main()` sets SDL's orientation hint to the two landscapes on Android (without it the S24 opened
   in portrait).
 - **Battle messages over the one-screen battle UI** (`battle_list.c` `place_messages`): the top screen's battle
   messages sit at its bottom, under the UI's party panels and commands. While the UI is on, the byte the game's Y

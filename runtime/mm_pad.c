@@ -10,10 +10,11 @@
 #include "gfx_font.h"
 #include "mm_draw.h"
 #include "rt.h"
+#include "ui_text.h"
 
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 #define HELD_EDGE 0x18c6ad
-enum { FACES = 12 };
+enum { FACES = MM_PAD_WORDS + 4 };
 
 static SDL_Renderer *ren;
 static SDL_FColor panel, lit_panel, edge, lit_edge;
@@ -76,11 +77,11 @@ void mm_pad_shape(SDL_FRect r, int shape, int lit) {
 }
 
 void mm_pad_face(int b, SDL_FRect r, int k) {
-    static const char *const words[FACES] = {"A", "B", "X", "Y", "L", "R", "Select", "Start"};
+    static const char *const words[FACES] = {"A", "B", "X", "Y", "L", "R", "Select", "Start", [MM_PAD_WORDS] = "Drag a button to move it.", "Drag its dot to resize it.", "Reset", "Done"};
     int fine = made_hd ? SDL_clamp(k, 1, 8) : 1;
     if (!faces[b].t || faces[b].k != fine) {
         SDL_DestroyTexture(faces[b].t), faces[b].t = NULL;
-        SDL_Surface *s = made_with ? words[b] ? mmd_word_image(words[b], fine) : mmd_pad_icon(b - 8) : NULL;
+        SDL_Surface *s = made_with ? words[b] ? mmd_word_image(b < MM_PAD_WORDS ? words[b] : ui_text(words[b]), fine) : mmd_pad_icon(b - 8) : NULL;
         if (!s) return;
         faces[b].t = SDL_CreateTextureFromSurface(ren, s), faces[b].k = fine;
         faces[b].w = words[b] ? s->w / fine : s->w, faces[b].h = words[b] ? s->h / fine : s->h;

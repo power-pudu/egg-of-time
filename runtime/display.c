@@ -123,6 +123,7 @@ static const char *const onoff_labels[] = {"Off", "On"};
 static const char *const title_demo_names[] = {"both", "movie", "snes"};
 static const char *const title_demo_labels[] = {"Both", "Movie", "SNES"};
 static const char *const ui_style_names[] = {"modern", "ds"};
+static const char *const pad_layout_names[] = {"modern", "classic"}, *const pad_layout_labels[] = {"Modern", "Classic"};
 static const char *const ui_style_labels[] = {"Modern", "DS"};
 static const char *const ui_opacity_names[] = {"50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"};
 static const char *const ui_opacity_labels[] = {"50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
@@ -235,6 +236,8 @@ static Setting settings[SET_COUNT] = {
     [SET_UI_CLOCK] = {"uiclock", "Clock animation", 2, 1, onoff_names, onoff_labels},
     [SET_UI_ELEMENTS] = {"uielements", "Element symbols", 2, 0, ui_element_names, ui_element_labels},
     /* The virtual pad's extra buttons (vpad.c), on phones: host actions, off unless chosen. */
+    /* Modern: the menus' style, icons on the extra buttons; Classic: grey, with words. Not the battle UI's look. */
+    [SET_PAD_LAYOUT] = {"padlayout", "Pad: Layout", 2, PAD_MODERN, pad_layout_names, pad_layout_labels},
     [SET_PAD_SIZE] = {"padsize", "Pad: Buttons size", 11, 5, pad_size_names, pad_size_labels},
     [SET_PAD_OPACITY] = {"padopacity", "Pad: Buttons opacity", 10, 9, pad_opacity_names, pad_opacity_labels},
     [SET_PAD_SAVE] = {"padsave", "Pad: Quick save", 2, 0, onoff_names, onoff_labels},
@@ -498,6 +501,8 @@ static int lookup(const char *const *names, int n, const char *v) {
 static int framerate_read; /* the ini has a Framerate (else the first start's: display_init) */
 #endif
 
+static const char *const pad_places_key[2] = {"padplaces", "padplacesup"}; /* Customize's, across and upright */
+
 static void load_settings(void) {
 #ifdef __ANDROID__
     framerate_read = 0;
@@ -516,6 +521,7 @@ static void load_settings(void) {
         if (!strcmp(key, "shader")) snprintf(saved_shader, sizeof saved_shader, "%s", val);
         if (!strcmp(key, "steamlang")) snprintf(saved_steam_lang, sizeof saved_steam_lang, "%s", val);
         if (!strcmp(key, "steampath")) snprintf(steam_path, sizeof steam_path, "%s", val);
+        for (int up = 0; up < 2; up++) if (!strcmp(key, pad_places_key[up])) vpad_places_read(up, val);
         if (!strcmp(key, "swap")) swapped = val[0] == '1';
         else if (!strcmp(key, "secondplace")) {
             SDL_Rect r;
@@ -541,6 +547,10 @@ static void save_settings(void) {
     fprintf(f, "swap = %d\n", swapped);
     if (second_rect.w) fprintf(f, "secondplace = %d, %d, %d, %d\n", second_rect.x, second_rect.y, second_rect.w, second_rect.h);
     if (steam_path[0]) fprintf(f, "steampath = %s\n", steam_path);
+    for (int up = 0; up < 2; up++) {
+        char places[512];
+        if (vpad_places_write(up, places, sizeof places)) fprintf(f, "%s = %s\n", pad_places_key[up], places);
+    }
     for (int i = 0; i < SET_COUNT; i++) {
         /* without the copy, the translation chosen with it is kept */
         const char *v = i == SET_STEAM_LANG && !steam_lang_names ? saved_steam_lang : settings[i].names[settings[i].value];
@@ -1651,6 +1661,8 @@ void display_event(const SDL_Event *e) {
     }
 }
 
+void display_save_settings(void) { save_settings(); }
+
 void display_reload_settings(void) {
     snprintf(ini_path, sizeof ini_path, "%seggoftime.ini", rt_data_dir());
     load_settings();
@@ -1997,6 +2009,7 @@ int display_setting_shown(int id) {
     case SET_FONT_SMALL: return SETTING(SET_MODS) && gfxfont_has_ttf(1);
     case SET_RESOLUTION:
     case SET_FILTER: return !SETTING(SET_SHADER); /* a shader replaces them */
+    case SET_PAD_LAYOUT:
     case SET_PAD_SIZE:
     case SET_PAD_OPACITY:
     case SET_PAD_SAVE:

@@ -56,7 +56,9 @@ static void expect_point(void) {
 
 /* ---- what vpad.c uses, stubbed: extra buttons on or off ---- */
 static int extras_on;
-int display_setting_get(int id) { (void)id; return extras_on; }
+static int modern; /* Pad: Layout's: its extra buttons have other sizes */
+int display_setting_get(int id) { return id == SET_PAD_LAYOUT ? modern ? PAD_MODERN : PAD_CLASSIC : extras_on; }
+void display_save_settings(void) {}
 int display_portrait(void) { return 0; }
 float display_pad_strip(void) { return -1; }
 float display_pad_size(void) { return 1; }
@@ -66,8 +68,6 @@ int ss_pad_wanted(void) { return 1; }
 int ss_battle_ui_wanted(void) { return 0; }
 int sysmenu_is_open(void) { return 0; }
 int mm_is_open(void) { return 0; }
-static int modern; /* the modern menus' pad: its extra buttons have other sizes */
-int mm_modern(void) { return modern; }
 void mm_want_letters(void) {}
 int mm_ages_shown(void) { return 0; }
 int mm_arena_battle_shown(void) { return 0; }
@@ -168,6 +168,23 @@ static void expect_landscape_unchanged(void) {
           "A at %.1f %.1f", a.x + a.w / 2, a.y + a.h / 2);
 }
 
+/* Customize's places: read, laid out (a button grown stays in the window) and written back as they were. */
+static void expect_places(void) {
+    const char *all = "A 5000 2500 200, R -1 -1 150";
+    char out[256];
+    SDL_FRect a, r, l;
+    vpad_places_read(0, all);
+    vpad_lay_out(2340, 1080, 180, -1);
+    vpad_shape(0, &a), vpad_shape(5, &r), vpad_shape(4, &l);
+    CHECK(SDL_fabsf(a.x + a.w / 2 - 1170) < 1 && SDL_fabsf(a.y + a.h / 2 - 270) < 1 && SDL_fabsf(a.w - 360) < 1, "A at %.0f %.0f %.0f %.0f", RECT(a));
+    CHECK(SDL_fabsf(r.w - 486) < 1 && inside(r, 0, 0, 2340, 1080), "R at %.0f %.0f %.0f %.0f", RECT(r));
+    CHECK(SDL_fabsf(l.w - 324) < 1, "L changed: %.0f wide", l.w);
+    CHECK(vpad_places_write(0, out, sizeof out) && !SDL_strcmp(out, all), "written: %s", out);
+    CHECK(!vpad_places_write(1, out, sizeof out), "upright changed too: %s", out);
+    vpad_places_read(0, "");
+    CHECK(!vpad_places_write(0, out, sizeof out), "places left: %s", out);
+}
+
 static void expect_second_display_off(void) {
     static uint32_t px[256 * 192];
     second_display_submit(px, 256, 192, 0, NULL, 0, (SDL_Rect){0, 0, 0, 0}, 0);
@@ -237,6 +254,7 @@ int main(void) {
     }
     modern = 0;
     expect_landscape_unchanged();
+    expect_places();
     expect_second_display_off();
     expect_second_touch_maps();
     expect_handoff_double_buffered();

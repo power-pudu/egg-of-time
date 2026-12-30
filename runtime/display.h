@@ -63,6 +63,7 @@ void display_popup(const uint32_t *image, int size, const char *line1, const cha
 /* Starts (1) or stops (0) text input in the main window: SDL_EVENT_TEXT_INPUT events, and the on-screen keyboard
  * where the system has one. */
 void display_text_input(int on);
+void display_save_settings(void); /* eggoftime.ini, after the pad's places changed (vpad.c) */
 float display_ui_opacity(void); /* the modern menus' panels (Panel opacity) */
 /* Saves the next presented window as a BMP file. */
 void display_capture(const char *path);
@@ -73,7 +74,7 @@ void display_capture(const char *path);
  * are listed on the menu's Connect Steam version page, and the cheats (cheats.c), from SET_CHEATS on, on its Cheats
  * page. */
 enum { SET_LANGUAGE, SET_LANGUAGE_JP, SET_UI_STYLE, SET_UI_OPACITY, SET_UI_CLOCK, SET_UI_ELEMENTS, SET_WINDOW, SET_LAYOUT, SET_SECOND, SET_RESOLUTION, SET_ASPECT, SET_ZOOM, SET_ZOOM_UI, SET_FILL, SET_MINIMAP, SET_MINIMAP_SIZE, SET_MINIMAP_BG, SET_FRAMERATE, SET_VSYNC, SET_FRAMESKIP, SET_FILTER, SET_SHADER, SET_COLOR, SET_MODS, SET_FONT_BIG, SET_FONT_SMALL, SET_FF_MUSIC, SET_FF_SOUND, SET_SKIP_LOGOS, SET_SKIP_MOVIE, SET_TITLE_DEMO, SET_RESUME, SET_DISCORD,
-       SET_PAD_SIZE, SET_PAD_OPACITY, SET_PAD_SAVE, SET_PAD_LOAD, SET_PAD_MENU, SET_PAD_FF,
+       SET_PAD_LAYOUT, SET_PAD_SIZE, SET_PAD_OPACITY, SET_PAD_SAVE, SET_PAD_LOAD, SET_PAD_MENU, SET_PAD_FF,
        SET_VOL_MASTER, SET_VOL_MUSIC, SET_VOL_EFFECTS,
        SET_STEAM, SET_STEAM_ACHIEVEMENTS, SET_STEAM_MOVIES, SET_STEAM_MUSIC, SET_STEAM_SOUNDS, SET_STEAM_TEXT, SET_STEAM_LANG,
        SET_CHEAT_EXP, SET_CHEAT_TP, SET_CHEAT_HP, SET_CHEAT_MP, SET_CHEAT_GOLD, SET_CHEAT_TURNS, SET_CHEAT_ENCOUNTERS,
@@ -88,6 +89,7 @@ enum { LANGUAGE_JP_JAPANESE, LANGUAGE_JP_ENGLISH }; /* SET_LANGUAGE_JP values: t
 #define FONT_SIZE_MIN2 6
 enum { TITLE_DEMO_BOTH, TITLE_DEMO_MOVIE, TITLE_DEMO_SNES }; /* SET_TITLE_DEMO values */
 enum { UI_MODERN, UI_DS }; /* SET_UI_STYLE values */
+enum { PAD_MODERN, PAD_CLASSIC }; /* SET_PAD_LAYOUT values */
 enum { MINIMAP_BG_OFF, MINIMAP_BG_PARCHMENT, MINIMAP_BG_SHADOW }; /* SET_MINIMAP_BG values */
 enum { FF_MUSIC_FAST, FF_MUSIC_NORMAL };    /* SET_FF_MUSIC values */
 enum { FF_SOUND_ALL, FF_SOUND_MUSIC };      /* SET_FF_SOUND values */

@@ -7,7 +7,8 @@
  *   - bottom right: A, B, X and Y as the DS has them (A right, B bottom, X top, Y left), L and R above them;
  *   - bottom centre: SELECT and START; top centre: the extra buttons turned on in System Settings (Quick save, Quick
  *     load, System Settings, Fast forward), host actions rather than DS keys.
- * With the modern menus the buttons are in their style (mm_pad.c), icons on the extra ones.
+ * Pad: Layout on Modern draws the buttons in the modern menus' style (mm_pad.c), icons on the extra ones; on Classic,
+ * grey with words. Customize lets a finger move and resize each (vpad_edit_start).
  * Sizes follow the display's content scale (Android: dp), a button about 9 mm across on any phone. Every finger is its
  * own (multi-touch): one steers while another presses. A finger keeps what it landed on until it lifts. A key or
  * gamepad press hides the pad until the screen is touched again.
@@ -39,6 +40,7 @@ static const int extra_setting[B_COUNT] = {[B_SAVE] = SET_PAD_SAVE, [B_LOAD] = S
 
 typedef struct Shape { float x, y, w, h; int shown; } Shape; /* centre and size; w == h: a circle, else a pill */
 static Shape shapes[B_COUNT];
+static float grown[B_COUNT]; /* each one's size in Customize, 1 as laid out */
 static float out_w, out_h, unit; /* the window's output pixels as last drawn, the button size */
 static float strip = -1;        /* Portrait: where the pad's strip starts (output pixels); -1 over the picture */
 
@@ -49,6 +51,8 @@ static float stick_x, stick_y; /* the stick's centre while a finger steers */
 static SDL_AtomicInt device_used; /* a key or gamepad was pressed since the last touch: the pad is hidden */
 static Uint64 pressed_until[B_COUNT]; /* a press holds its button at least PRESS_MS: a quick tap still reaches the game */
 #define PRESS_MS 60
+#define GROWN_MIN 0.5f /* a button in Customize, by its usual size */
+#define GROWN_MAX 2.5f
 
 int vpad_enabled(void) {
 #ifdef __ANDROID__
@@ -75,13 +79,15 @@ static int shown(void) {
 /* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
 static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }
 
-/* An extra button's size: with the modern menus an icon's, not a word's. */
-static float extra_w(float u) { return (mm_modern() ? 0.92f : 1.3f) * u; }
-static float extra_h(float u) { return (mm_modern() ? 0.65f : 0.55f) * u; }
+static int modern_look(void) { return display_setting_get(SET_PAD_LAYOUT) == PAD_MODERN; }
+
+/* An extra button's size: with the modern look an icon's, not a word's. */
+static float extra_w(float u) { return (modern_look() ? 0.92f : 1.3f) * u; }
+static float extra_h(float u) { return (modern_look() ? 0.65f : 0.55f) * u; }
 
 #define STRIP_NEED 4.8f /* units: the pad's height in Portrait's strip (L/R over A/B/X/Y) */
 
-void vpad_lay_out(float w, float h, float u, float strip_y) {
+static void lay_out(float w, float h, float u, float strip_y) {
     strip = strip_y < 0 ? -1 : SDL_clamp(SDL_min(strip_y, h - STRIP_NEED * u), 0, h); /* too short: up over the picture */
     if (strip >= 0) { /* Portrait: in the strip below the screens */
         float cx = w - 2.0f * u, cy = h - 2.0f * u, s = 1.05f * u, top = strip + 0.3f * u + 0.4f * u;
@@ -123,12 +129,58 @@ void vpad_lay_out(float w, float h, float u, float strip_y) {
     }
 }
 
+/* Customize's changes, across and upright: the centre as a share of the window (moved), the size as a multiple (0: 1). */
+typedef struct Place { int moved; float x, y, size; } Place;
+static Place places[2][B_COUNT];
+
+static void keep_inside(Shape *s, float w, float h) {
+    s->x = SDL_clamp(s->x, s->w / 2, w - s->w / 2), s->y = SDL_clamp(s->y, s->h / 2, h - s->h / 2);
+}
+
+void vpad_lay_out(float w, float h, float u, float strip_y) {
+    lay_out(w, h, u, strip_y);
+    for (int b = 0; b < B_COUNT; b++) {
+        const Place *p = &places[strip >= 0][b];
+        Shape *s = &shapes[b];
+        grown[b] = p->size > 0 ? p->size : 1, s->w *= grown[b], s->h *= grown[b];
+        if (p->moved) s->x = p->x * w, s->y = p->y * h;
+        if (p->moved || p->size > 0) keep_inside(s, w, h);
+    }
+}
+
+void vpad_places_read(int upright, const char *text) {
+    SDL_memset(places[upright], 0, sizeof places[upright]);
+    for (; text; text = SDL_strchr(text, ',')) {
+        char name[8];
+        int x, y, size;
+        text += *text == ',';
+        if (SDL_sscanf(text, " %7s %d %d %d", name, &x, &y, &size) != 4) continue;
+        for (int b = 0; b < B_COUNT; b++)
+            if (!SDL_strcmp(name, labels[b]))
+                places[upright][b] = (Place){x >= 0 && y >= 0, (float)x / 10000, (float)y / 10000, size == 100 ? 0 : SDL_clamp((float)size / 100, GROWN_MIN, GROWN_MAX)};
+    }
+}
+
+int vpad_places_write(int upright, char *text, size_t size) {
+    size_t n = 0;
+    text[0] = 0;
+    for (int b = 0; b < B_COUNT; b++) {
+        const Place *p = &places[upright][b];
+        if (!p->moved && !(p->size > 0)) continue;
+        int k = SDL_snprintf(text + n, size - n, "%s%s %d %d %d", n ? ", " : "", labels[b], p->moved ? (int)SDL_lroundf(p->x * 10000) : -1,
+                             p->moved ? (int)SDL_lroundf(p->y * 10000) : -1, p->size > 0 ? (int)SDL_lroundf(p->size * 100) : 100);
+        if (k < 0 || (size_t)k >= size - n) return 0;
+        n += (size_t)k;
+    }
+    return n > 0;
+}
+
 void vpad_lay_out_battle(float w, float h, float u) {
     (void)h;
-    for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0;
+    for (int b = 0; b < B_COUNT; b++) shapes[b].shown = 0, grown[b] = 1;
     for (int b = B_SAVE, k = 0; b < B_COUNT; b++) {
         if (b == B_MENU || !extra_on(b)) continue;
-        shapes[b] = (Shape){w - 0.3f * u - extra_w(u) / 2, 0.3f * u + extra_h(u) / 2 + (float)k * (extra_h(u) + (mm_modern() ? 0.08f : 0.15f) * u), extra_w(u), extra_h(u), 1};
+        shapes[b] = (Shape){w - 0.3f * u - extra_w(u) / 2, 0.3f * u + extra_h(u) / 2 + (float)k * (extra_h(u) + (modern_look() ? 0.08f : 0.15f) * u), extra_w(u), extra_h(u), 1};
         k++;
     }
 }
@@ -155,6 +207,94 @@ static int button_at(float x, float y) {
     return -1;
 }
 
+/* ---- Customize ---- */
+
+static int editing, chosen = -1; /* chosen: the button last touched, with the dot that resizes it */
+enum { GRAB_NONE, GRAB_MOVE, GRAB_SIZE, GRAB_RESET, GRAB_DONE };
+/* The finger at work: where it landed, and the button's centre, size and distance to the finger then. */
+static struct { int what, button, live; SDL_FingerID id; float x0, y0, x, y, size, far_; } grab;
+
+int vpad_editing(void) { return editing; }
+
+void vpad_edit_start(void) {
+    editing = 1, chosen = -1, grab.what = GRAB_NONE;
+    for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
+    mm_pad_drop(); /* its words, in the language of now */
+}
+
+void vpad_edit_end(void) {
+    if (!editing) return;
+    editing = 0;
+    display_save_settings();
+}
+
+void vpad_edit_keys(uint32_t keys) {
+    static uint32_t was = ~0u;
+    if (keys & ~was & (KEY_B | KEY_SELECT)) vpad_edit_end();
+    was = editing ? keys : ~0u;
+}
+
+/* The dot: the corner of the button's box towards the window's middle, clear of its edges. */
+static SDL_FPoint dot_of(const Shape *s) {
+    return (SDL_FPoint){s->x + (s->x > out_w / 2 ? -0.5f : 0.5f) * s->w, s->y + (s->y > out_h / 2 ? -0.5f : 0.5f) * s->h};
+}
+
+/* Its lines and buttons, in the middle of the window (upright: of the screens above the strip): face MM_PAD_WORDS + i. */
+static SDL_FRect tool_box(int i) {
+    float y = strip > 2 * unit ? strip / 2 : out_h / 2, w = SDL_min(4.2f * unit, out_w * 0.9f);
+    if (i < 2) return (SDL_FRect){(out_w - w) / 2, y - (1.0f - 0.4f * (float)i) * unit, w, 0.4f * unit};
+    return (SDL_FRect){out_w / 2 + (i == 2 ? -1.6f : 0.1f) * unit, y, 1.5f * unit, 0.65f * unit};
+}
+static int tool_at(float x, float y) {
+    SDL_FPoint p = {x, y};
+    for (int i = 0; i < 2; i++) {
+        SDL_FRect r = tool_box(2 + i);
+        if (SDL_PointInRectFloat(&p, &r)) return GRAB_RESET + i;
+    }
+    return GRAB_NONE;
+}
+
+static float apart(float x, float y, float x1, float y1) { return SDL_sqrtf((x - x1) * (x - x1) + (y - y1) * (y - y1)); }
+
+static void edit_finger(const SDL_Event *e) {
+    float x = e->tfinger.x * out_w, y = e->tfinger.y * out_h;
+    if (e->type == SDL_EVENT_FINGER_DOWN) {
+        if (grab.what || !out_w) return;
+        int b = button_at(x, y), what = tool_at(x, y);
+        if (!what && chosen >= 0 && shapes[chosen].shown) { /* the dot, where it is nearer than the middle of its button */
+            SDL_FPoint d = dot_of(&shapes[chosen]);
+            float to = apart(x, y, d.x, d.y);
+            if (to < 0.45f * unit && to < apart(x, y, shapes[chosen].x, shapes[chosen].y)) what = GRAB_SIZE, b = chosen;
+        }
+        if (!what) what = b >= 0 ? GRAB_MOVE : GRAB_NONE, chosen = b;
+        grab.what = what, grab.button = b, grab.live = 0, grab.id = e->tfinger.fingerID, grab.x0 = x, grab.y0 = y;
+        if (b >= 0) grab.x = shapes[b].x, grab.y = shapes[b].y, grab.size = grown[b], grab.far_ = SDL_max(apart(x, y, grab.x, grab.y), 1);
+        return;
+    }
+    if (!grab.what || grab.id != e->tfinger.fingerID) return;
+    if (e->type == SDL_EVENT_FINGER_MOTION) {
+        if (!grab.live && apart(x, y, grab.x0, grab.y0) < 0.1f * unit) return; /* a tap: nothing moves */
+        grab.live = 1;
+        if (grab.what >= GRAB_RESET && grab.button >= 0) grab.what = GRAB_MOVE, chosen = grab.button; /* a button under Reset or Done */
+        if (grab.what >= GRAB_RESET) return;
+        Place *p = &places[strip >= 0][grab.button];
+        Shape s = shapes[grab.button];
+        if (grab.what == GRAB_SIZE) {
+            p->size = SDL_clamp(grab.size * apart(x, y, grab.x, grab.y) / grab.far_, GROWN_MIN, GROWN_MAX);
+        } else {
+            s.x = grab.x + x - grab.x0, s.y = grab.y + y - grab.y0;
+            keep_inside(&s, out_w, out_h);
+            p->moved = 1, p->x = s.x / out_w, p->y = s.y / out_h;
+        }
+        return;
+    }
+    int what = grab.what;
+    grab.what = GRAB_NONE;
+    if (what < GRAB_RESET || e->type != SDL_EVENT_FINGER_UP || tool_at(x, y) != what) return;
+    if (what == GRAB_DONE) vpad_edit_end();
+    else SDL_memset(places[strip >= 0], 0, sizeof places[0]), chosen = -1;
+}
+
 static Finger *finger(SDL_FingerID id, int add) {
     for (size_t i = 0; i < SDL_arraysize(fingers); i++) if (fingers[i].role && fingers[i].id == id) return &fingers[i];
     if (!add) return NULL;
@@ -175,12 +315,17 @@ static int on_picture(float x, float y) {
 }
 
 int vpad_owns(SDL_FingerID id) {
+    if (editing) return 1;
     Finger *f = finger(id, 0);
     return f && (f->role == ROLE_STICK || f->role == ROLE_BUTTON);
 }
 
 void vpad_event(const SDL_Event *e) {
     if (!vpad_enabled()) return;
+    if (editing && e->type >= SDL_EVENT_FINGER_DOWN && e->type <= SDL_EVENT_FINGER_CANCELED) {
+        edit_finger(e);
+        return;
+    }
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:
         if (!e->key.repeat && e->key.scancode != SDL_SCANCODE_AC_BACK) SDL_SetAtomicInt(&device_used, 1);
@@ -249,6 +394,8 @@ static int held(int b) {
     return 0;
 }
 
+static int bright(int b) { return editing ? b == chosen : held(b); }
+
 uint32_t vpad_keys(void) {
     if (!shown()) return 0;
     uint32_t k = stick_keys();
@@ -284,15 +431,14 @@ static void fill(SDL_Renderer *ren, const Shape *s, float grow, SDL_FColor c) {
 }
 
 /* In the modern menus' style. */
-static void draw_modern(SDL_Renderer *ren) {
-    float o = display_pad_opacity();
+static void draw_modern(SDL_Renderer *ren, float o) {
     mm_want_letters();
     mm_pad_begin(ren, SDL_min(out_w, out_h) / 288, o);
     for (int b = 0; b < B_COUNT; b++) {
         SDL_FRect r;
         if (!vpad_shape(b, &r)) continue;
-        mm_pad_shape(r, b == B_L ? MM_PAD_LEFT : b == B_R ? MM_PAD_RIGHT : b < B_L ? MM_PAD_ROUND : MM_PAD_BOX, held(b));
-        mm_pad_face(b, r, SDL_max((int)((b < B_SELECT ? 0.047f : 0.0235f) * unit), 1)); /* the menus' letters by touch, twice the size on the large ones */
+        mm_pad_shape(r, b == B_L ? MM_PAD_LEFT : b == B_R ? MM_PAD_RIGHT : b < B_L ? MM_PAD_ROUND : MM_PAD_BOX, bright(b));
+        mm_pad_face(b, r, SDL_max((int)((b < B_SELECT ? 0.047f : 0.0235f) * unit * grown[b]), 1)); /* the menus' letters by touch, twice the size on the large ones */
     }
     for (size_t i = 0; i < SDL_arraysize(fingers); i++) {
         if (fingers[i].role != ROLE_STICK) continue;
@@ -321,6 +467,30 @@ static void make_labels(SDL_Renderer *ren) {
     SDL_SetTextureScaleMode(label_tex, SDL_SCALEMODE_NEAREST);
 }
 
+static void draw_classic(SDL_Renderer *ren, float o);
+
+static void draw_edit(SDL_Renderer *ren) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(ren, 16, 16, 20, 255);
+    SDL_RenderClear(ren);
+    if (strip > 0) { /* upright: where the screens are */
+        SDL_SetRenderDrawColor(ren, 34, 34, 42, 255);
+        SDL_RenderFillRect(ren, &(SDL_FRect){0, 0, out_w, strip});
+    }
+    (modern_look() ? draw_modern : draw_classic)(ren, 1);
+    mm_want_letters();
+    mm_pad_begin(ren, SDL_min(out_w, out_h) / 288, 1);
+    if (chosen >= 0 && shapes[chosen].shown) {
+        SDL_FPoint d = dot_of(&shapes[chosen]);
+        mm_pad_shape((SDL_FRect){d.x - 0.17f * unit, d.y - 0.17f * unit, 0.34f * unit, 0.34f * unit}, MM_PAD_ROUND, 1);
+    }
+    for (int i = 0; i < 4; i++) {
+        SDL_FRect r = tool_box(i);
+        if (i >= 2) mm_pad_shape(r, MM_PAD_BOX, grab.what == GRAB_RESET + i - 2);
+        mm_pad_face(MM_PAD_WORDS + i, r, SDL_max((int)(0.0235f * unit), 1));
+    }
+}
+
 void vpad_draw(SDL_Renderer *ren, float scale) {
     int w, h;
     if (!vpad_enabled() || !SDL_GetRenderOutputSize(ren, &w, &h)) return;
@@ -329,20 +499,25 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
     unit = SDL_min(UNIT_DP * (scale > 0 ? scale : 1), strip_y < 0 ? out_h / 6 : out_w / 7.5f); /* upright: 7.5 across */
     /* Buttons size: bigger only while the pad still fits (A/B/X/Y below L/R; upright, SELECT/START beside them) */
     unit = SDL_min(unit * display_pad_size(), strip_y < 0 ? out_h / 4.8f : out_w / 6.5f);
-    if (in_battle()) vpad_lay_out_battle(out_w, out_h, unit);
+    if (editing && !sysmenu_is_open()) vpad_edit_end(); /* the game left the place the menu was opened in */
+    if (in_battle() && !editing) vpad_lay_out_battle(out_w, out_h, unit);
     else vpad_lay_out(out_w, out_h, unit, strip_y);
+    if (editing) {
+        draw_edit(ren);
+        return;
+    }
     if (!shown()) {
         for (size_t i = 0; i < SDL_arraysize(fingers); i++) fingers[i].role = ROLE_NONE;
         return;
     }
-    if (mm_modern()) {
-        draw_modern(ren);
-        return;
-    }
+    (modern_look() ? draw_modern : draw_classic)(ren, display_pad_opacity());
+}
+
+/* Grey, with words. */
+static void draw_classic(SDL_Renderer *ren, float o) {
     if (label_tex && label_ren != ren) SDL_DestroyTexture(label_tex), label_tex = NULL;
     if (!label_tex) make_labels(ren), label_ren = ren;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    float o = display_pad_opacity();
     const SDL_FColor rim = {1, 1, 1, 0.45f * o}, body = {0.1f, 0.1f, 0.12f, 0.45f * o}, lit = {0.85f, 0.85f, 0.9f, 0.6f * o};
     for (int b = 0; b < B_COUNT; b++) {
         const Shape *s = &shapes[b];
@@ -351,9 +526,9 @@ void vpad_draw(SDL_Renderer *ren, float scale) {
         fill(ren, s, 0, rim);
         Shape in = *s;
         in.w -= 2 * edge, in.h -= 2 * edge;
-        fill(ren, &in, 0, held(b) ? lit : body);
+        fill(ren, &in, 0, bright(b) ? lit : body);
         if (!label_tex) continue;
-        float k = SDL_max(1.0f, SDL_floorf((b < B_L ? 0.42f : 0.3f) * unit / UI_FONT_H));
+        float k = SDL_max(1.0f, SDL_floorf((b < B_L ? 0.42f : 0.3f) * unit * grown[b] / UI_FONT_H));
         while (label_w[b] * k > s->w * 0.85f && k > 1) k -= 1;
         SDL_FRect src = {0, (float)(b * LABEL_ROW), (float)label_w[b], UI_FONT_H};
         SDL_FRect dst = {SDL_roundf(s->x - label_w[b] * k / 2), SDL_roundf(s->y - UI_FONT_H * k / 2), label_w[b] * k, UI_FONT_H * k};

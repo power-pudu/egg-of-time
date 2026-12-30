@@ -62,6 +62,7 @@
 #include "ui_panel.h"
 #include "ui_text.h"
 #include "video.h"
+#include "vpad.h"
 
 #define REPEAT_DELAY_MS 400
 #define REPEAT_MS 110
@@ -77,7 +78,8 @@
 #define ROW_QUIT (SET_COUNT + 7)   /* Quit to title */
 #define ROW_EXIT (SET_COUNT + 8)   /* Exit game: the last row */
 #define ROW_AUDIO (SET_COUNT + 9)  /* listed after Language (page_rows) */
-#define ROW_COUNT (SET_COUNT + 10)
+#define ROW_PAD_EDIT (SET_COUNT + 10) /* Customize: the last of the touch pad's */
+#define ROW_COUNT (SET_COUNT + 11)
 #define ROW_ICONS CTL_COUNT        /* the Controls page's button icons, Left/Right to change */
 #define ROW_RESET (CTL_COUNT + 1) /* the Controls page's last row */
 #define ROWS_SHOWN 8        /* between the header and the footer */
@@ -131,6 +133,8 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_UI_OPACITY] = "How solid the panels of the menus and texts are.",
     [SET_UI_CLOCK] = "The clock behind the menus moves.",
     [SET_UI_ELEMENTS] = "How lightning, water, fire and shadow are shown.",
+    [SET_PAD_LAYOUT] = "The look of the touch buttons.",
+    [ROW_PAD_EDIT] = "Move and resize each touch button.",
     [SET_PAD_SIZE] = "How big the touch buttons are.",
     [SET_PAD_OPACITY] = "How solid the touch buttons are drawn.",
     [SET_PAD_SAVE] = "A touch button that saves a state, as F5.",
@@ -186,6 +190,7 @@ static int row_shown(int i) {
     if (cheats_page) return i >= SET_CHEATS && i < SET_COUNT;
     if (audio_page) return is_volume(i);
     if (steam_page) return i == ROW_STEAM_PATH || (i >= SET_STEAMS && i < SET_CHEATS && display_setting_shown(i));
+    if (i == ROW_PAD_EDIT) return vpad_enabled();
     return (i >= SET_COUNT && i != ROW_STEAM_PATH) || (i < SET_AUDIOS && display_setting_shown(i));
 }
 
@@ -516,6 +521,8 @@ static void apply(uint32_t act, uint32_t keys, int left, Uint64 now) {
         if ((act & KEY_A) && !se_available()) display_steam_pick();
     } else if (cursor == ROW_CONTROLS) {
         if (act & KEY_A) controls_page = 1, ctl_cursor = ctl_pad = ctl_top = 0;
+    } else if (cursor == ROW_PAD_EDIT) {
+        if (act & KEY_A) vpad_edit_start(); /* the menu stays open under it, and is back after it */
     } else if (cursor == ROW_CHEATS) {
         if (act & KEY_A) settings_cursor = cursor, settings_top = top, cheats_page = 1, cursor = SET_CHEATS, top = 0;
     } else if (cursor == ROW_CHEEVOS) {
@@ -631,6 +638,7 @@ static const char *row_title(int i) {
     if (i == ROW_STEAM_PATH) return ui_text("Steam version path");
     if (i == ROW_AUDIO) return ui_text("Audio settings");
     if (i == ROW_CONTROLS) return ui_text("Controls");
+    if (i == ROW_PAD_EDIT) return ui_text("Customize");
     if (i == ROW_CHEATS) return ui_text("Cheats");
     if (i == ROW_CHEEVOS) return ui_text("Achievements");
     if (i == ROW_DUMP_AUDIO) return ui_text("Dump audio");
@@ -645,7 +653,7 @@ static const char *row_value(int i, int w) {
     float share;
     if (i == ROW_STEAM || i == ROW_AUDIO) return ui_text("{A} Go to Config");
     if (i == ROW_STEAM_PATH) return fit(ui_text(se_available() ? "Connected!" : "{A} Search folder"), w);
-    if (i == ROW_CONTROLS) return ui_text("{A} change");
+    if (i == ROW_CONTROLS || i == ROW_PAD_EDIT) return ui_text("{A} change");
     if (i == ROW_CHEATS) { /* On while any cheat is */
         int on = 0;
         for (int c = SET_CHEATS; c < SET_COUNT; c++) on |= display_setting_get(c);
@@ -947,6 +955,7 @@ int sysmenu_section_of(int row) {
     case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;
     case SET_VOL_MASTER: case SET_VOL_MUSIC: case SET_VOL_EFFECTS: case ROW_AUDIO:
     case SET_MODS: case SET_FF_MUSIC: case SET_FF_SOUND: return SM_SEC_SOUND;
+    case SET_PAD_LAYOUT: case ROW_PAD_EDIT:
     case SET_PAD_SIZE: case SET_PAD_OPACITY: case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
     case ROW_STEAM: return SM_SEC_STEAM;
     case ROW_CHEATS: return SM_SEC_CHEATS;

@@ -637,6 +637,10 @@ int main(int argc, char **argv) {
             }
             if (e.type == SDL_EVENT_QUIT) running = 0;
             else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
+            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && vpad_editing()) {
+                vpad_edit_end();
+                continue;
+            }
             else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && (sysmenu_is_open() || mm_is_open())) {
                 if (!mm_back()) tmenu_back(); /* the phone's Back, as B */
                 continue;
@@ -741,6 +745,10 @@ int main(int argc, char **argv) {
          * Back presses B; elsewhere a tap does nothing. Test taps: EGG_TOUCH_POS "b<x>,<y>", a point of its layer. */
         int battle_ui = display_battle_ui_shown() && !sysmenu_is_open(), bui_action = BUI_HIT_NONE, ax, ay, alayer;
         int auto_on = auto_touch_at(SDL_GetTicks(), &ax, &ay, &alayer);
+        static int edit_touch, edit_keys; /* the pad's Customize: its touches and keys not the menu's under it, up to their release */
+        if (vpad_editing()) edit_touch = edit_keys = 1;
+        else if (!down && !auto_on) edit_touch = 0;
+        if (edit_touch) down = auto_on = 0;
         float bwx = mx, bwy = my;
         if (battle_ui && auto_on && alayer && display_battle_layer_point(ax, ay, &bwx, &bwy)) down = 1;
         Uint64 now_ms = SDL_GetTicks();
@@ -998,6 +1006,11 @@ int main(int argc, char **argv) {
             if (runs) kept = in_keys, rt_touch_down = 0;
             else kept &= in_keys;
             in_keys &= ~kept;
+        }
+        if (edit_keys) {
+            if (vpad_editing()) vpad_edit_keys(in_keys);
+            else if (!in_keys) edit_keys = 0;
+            in_keys = 0;
         }
         static uint32_t menu_keys_prev;
         static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */
