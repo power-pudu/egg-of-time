@@ -51,6 +51,7 @@ void display_picture(SDL_Renderer *ren, SDL_Texture **t, const uint32_t *px, int
 /* Part `from` of the top screen at `to` of the renderer's target; lit: the lighter of it and what is there. */
 void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect *to, int lit);
 void display_modern_point(float wx, float wy, float *x, float *y); /* a point of the window in the pixels the modern menus are drawn in */
+void display_picture_point(float wx, float wy, float *x, float *y); /* of the picture in the window, 0 to 1 */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */
 void display_message(const char *text, unsigned ms);

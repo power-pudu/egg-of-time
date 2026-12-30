@@ -30,6 +30,7 @@
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
+#include "single_screen.h"
 #include "video.h"
 
 #define OPEN GAME_ADDR(0x02107b5cu, 0x02107b7cu)
@@ -240,7 +241,7 @@ uint32_t mm_letter_code(const MmLetter *l) { return l->glyph < GFXFONT_EXTRA ? l
 static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) {
     static Shown d;
     static int chosen = -1;
-    enum { COLUMNS = 240 }; /* the DS box's text's width */
+    enum { COLUMNS = 240 /* the DS box's text's width */, BESIDE_AUTO = 184 };
     static const uint32_t colors[] = {MM_WHITE, 0xb4b4b4, 0x7cc0ff, MM_UP, 0xf8f878, MM_DOWN}; /* the box's, light enough for every design */
     SDL_LockSpinlock(&lock);
     d = shown[kind];
@@ -250,6 +251,7 @@ static void draw(SDL_Renderer *ren, const SDL_Rect *area, int kind, float edge) 
     int left = kind == BOX ? 8 : 0, top = kind == BOX ? 9 : 7; /* the text's corner in the DS box, in a message's tiles */
     int lines = kind == BOX ? LINES_ALL : 1;
     float w = COLUMNS * SDL_max(k, 1.5f) + 32, h = kind == BOX ? (float)lines * LINE * k + 16 : SDL_max((float)MM_EDGE_H, LINE * k), x = (mmd.w - w) / 2, y = d.middle > SCREEN_H / 2 ? mmd.h - h - edge : edge;
+    if (kind == MESSAGE && ss_battle_touch()) y = x < BESIDE_AUTO ? 56 : 10; /* the battle's buttons are at the bottom, and two at the top left */
     float open = h * (float)d.opening / FULL;
     if (open >= 2) mmd_panel(x, y + (h - open) / 2, w, open);
     if (d.opening == FULL) {

@@ -64,11 +64,11 @@ int vpad_enabled(void) {
 int vpad_touching(void) { return vpad_enabled() && !SDL_GetAtomicInt(&device_used); }
 
 /* A DS-mode battle on one screen: the battle UI takes the screen, the pad keeps its Save/Load/Fast forward buttons. */
-static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && ss_battle_ui_wanted(); }
+static int in_battle(void) { return !second_display_tv() && !ss_pad_wanted() && (ss_battle_ui_wanted() || ss_battle_touch()); }
 static int shown(void) {
     if (attract_running()) return 0; /* a touch anywhere ends it */
     if (second_display_tv()) return vpad_enabled() && !SDL_GetAtomicInt(&device_used);
-    return vpad_enabled() && !SDL_GetAtomicInt(&device_used) && (ss_pad_wanted() || ss_battle_ui_wanted()) && !sysmenu_is_open() && !mm_is_open() && !mm_arena_battle_shown() && !mm_ages_shown();
+    return vpad_enabled() && !SDL_GetAtomicInt(&device_used) && (ss_pad_wanted() || ss_battle_ui_wanted() || ss_battle_touch()) && !sysmenu_is_open() && !mm_is_open() && !mm_arena_battle_shown() && !mm_ages_shown();
 }
 /* Extra button b is on (its setting; TV mode: System Settings always, the TV's menu having no other way in by touch). */
 static int extra_on(int b) { return display_setting_get(extra_setting[b]) != 0 || (b == B_MENU && second_display_tv()); }

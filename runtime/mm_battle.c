@@ -17,12 +17,16 @@
 #include <string.h>
 
 #include "attract.h"
+#include "auto_battle.h"
+#include "battle_ui.h"
 #include "dispatch.h"
 #include "mm_data.h"
 #include "mm_draw.h"
 #include "mm_rules.h"
 #include "mm_ui.h"
 #include "modern_menu.h"
+#include "single_screen.h"
+#include "ui_text.h"
 
 #define UPDATE 0x0219a780u /* overlays 3 and 14 are at the same addresses in both games */
 #define SHOW 0x0219ad38u
@@ -52,7 +56,7 @@
 enum { WINDOWS_STATE, WINDOWS_STEP = 4, COMING = 3, GOING = 4, GONE = 2 /* GOING's last step */, OURS = 0x4d4d /* a step of none of the game's: modern ones are up */ };
 enum { PLACES = 3, FOES = 3, IN_BAG = 256, IN_VIEW = 3 /* of the game's */, LAST_THEIRS = 0xfa, LIST_MAX = 20, NOBODY = 0x80 };
 enum { NO_LIST, TECH_LIST, ITEM_LIST };
-enum { LIST_FIT = 6 /* rows of a list */ };
+enum { LIST_FIT = 6 /* rows of a list */, FIGHTERS = 11 /* the party, then the enemies */ };
 
 typedef struct Member { int8_t there, c; uint8_t ready, combo; int hp, hp_max, mp, mp_max, wait /* 0 to 256, 0 ready */; } Member;
 typedef struct Row { uint16_t id; uint8_t count, off, cost[PLACES]; } Row; /* cost: bit 7 not in it */
@@ -60,9 +64,10 @@ typedef struct Windows {
     uint64_t frame; /* when it was last set, 0: not to be seen */
     int design, bottom, acting, command, list, aiming, target;
     int foe[FOES]; /* -1 none */
+    int kind[FIGHTERS - PLACES], can, aimed; /* the enemies' names; who can be aimed at, who is: a bit each */
     Member m[PLACES];
-    int rows, first, chosen; /* of the list: how many there are, the first of those in row, the one under the hand (of them all) */
-    Row row[LIST_FIT], pick;      /* pick: the tech or item chosen */
+    int rows, first, chosen; /* of the list: how many there are, the first in view, the one under the hand (of them all) */
+    Row row[IN_BAG], pick;      /* pick: the tech or item chosen */
 } Windows;
 static Windows shown;
 static SDL_SpinLock lock;
@@ -73,7 +78,8 @@ static int up; /* game thread */
 
 static int modern_now(void) { return mm_modern() && !attract_running(); }
 int mm_battle_modern(void) { return up && rt_overlay_resident(3) && rt_overlay_resident(14); }
-void mm_battle_reset(void) { up = 0, shown.frame = 0; }
+static SDL_AtomicInt wanted;
+void mm_battle_reset(void) { up = 0, shown.frame = 0, SDL_SetAtomicInt(&wanted, 0); }
 
 static Row tech_of(uint32_t r) {
     Row row = {.id = rt_r8(r), .off = rt_r8(r + 2) >> 7};
@@ -115,11 +121,12 @@ static void items_in_a_row(uint32_t b) {
     rt_w8(b + 0x14fb, (uint8_t)((at - top) << 1));
 }
 
-/* The list's rows about the chosen one: LIST_FIT of them, moved only as far as it takes. */
+static uint8_t tech_at[LIST_MAX]; /* the techs' places among the headings */
+
+/* The list's rows, and which is the first of LIST_FIT about the chosen one, moved only as far as it takes. */
 static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
     static int first, last_kind;
     static uint64_t last_frame;
-    uint8_t at[LIST_MAX];
     int cur;
     if (kind != last_kind || rt_frame_count - last_frame > LATE) first = 0; /* just opened */
     last_kind = kind, last_frame = rt_frame_count;
@@ -130,10 +137,10 @@ static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
             uint32_t id = rt_r8(b + 0x1470 + 0x28 * place + 2 * (uint32_t)i);
             if (id >= 0xf0) continue; /* a heading, or none */
             if (i <= cur) w->chosen = w->rows;
-            at[w->rows++] = (uint8_t)i;
+            tech_at[w->rows++] = (uint8_t)i;
         }
         if (!w->rows) return;
-        w->pick = tech_row(b, place, at[w->chosen]);
+        w->pick = tech_row(b, place, tech_at[w->chosen]);
     } else {
         cur = rt_r16(b + 0x14fc) + (rt_r8(b + 0x14fb) >> 1);
         while (w->rows < IN_BAG && item_there((uint32_t)w->rows)) w->rows++;
@@ -143,8 +150,72 @@ static void read_list(Windows *w, uint32_t b, uint32_t place, int kind) {
     first = SDL_clamp(first, SDL_max(w->chosen - LIST_FIT + 1, 0), w->chosen);
     first = SDL_max(SDL_min(first, w->rows - LIST_FIT), 0);
     w->first = first;
-    for (int i = 0; i < LIST_FIT && first + i < w->rows; i++) w->row[i] = kind == TECH_LIST ? tech_row(b, place, at[first + i]) : item_row((uint32_t)(first + i));
+    for (int i = 0; i < w->rows; i++) w->row[i] = kind == TECH_LIST ? tech_row(b, place, tech_at[i]) : item_row((uint32_t)i);
 }
+
+/* By touch: what was tapped, done with the menu's own bytes and keys. The keys are pressed again if nothing comes of them:
+ * the game takes none while a monster acts. */
+enum { TOUCH_NONE, TOUCH_CARD, TOUCH_COMMAND, TOUCH_ROW, TOUCH_TARGET, TOUCH_BACK, TOUCH_RUN, TOUCH_AUTO };
+/* wanted (by the host thread): TOUCH_* | what << 8 */
+static uint32_t press;       /* the game thread's */
+
+/* The key that takes the tap one step further, 0: it is done. */
+static uint32_t tap_key(int kind, int what, int *depth) {
+    uint32_t b = BATTLE, place = rt_r8(b + 0x14eb);
+    int aiming = rt_r8(b + 0x1509) != 0, list = aiming ? 0 : rt_r8(b + 0x14f1), deep = aiming ? 2 : list ? 1 : 0;
+    if (place >= PLACES || rt_r8(b + 0x1925) & NOBODY) return 0;
+    if (*depth < 0) *depth = deep;
+    switch (kind) {
+    case TOUCH_BACK: return deep && deep >= *depth ? KEY_B : 0;
+    case TOUCH_CARD: {
+        int ready = 0;
+        for (uint32_t i = 0; i < PLACES; i++) ready |= rt_r8(b + 0x1921 + i) == (uint32_t)what;
+        return !ready || place == (uint32_t)what ? 0 : deep ? KEY_B : KEY_RIGHT;
+    }
+    case TOUCH_COMMAND:
+        if (deep) return 0;
+        rt_w8(b + 0x14f2 + place, (uint8_t)what);
+        return KEY_A;
+    case TOUCH_ROW: {
+        if (deep != 1) return 0;
+        uint32_t at = list == TECH_LIST ? tech_at[SDL_min(what, LIST_MAX - 1)] : (uint32_t)what;
+        uint32_t last = list == TECH_LIST ? (uint32_t)SDL_max(rt_r8(b + 0x1622 + place) - IN_VIEW, 0) : rt_r16(b + ITEMS_LAST), top = SDL_min(at, last);
+        if (list == TECH_LIST) rt_w8(b + 0x14fe + place, (uint8_t)top), rt_w8(b + 0x14f5 + place, (uint8_t)(at - top));
+        else rt_w16(b + 0x14fc, (uint16_t)top), rt_w8(b + 0x14fb, (uint8_t)((at - top) << 1));
+        return (list == TECH_LIST ? tech_row(b, place, at) : item_row(at)).off ? 0 : KEY_A;
+    }
+    case TOUCH_TARGET: {
+        int sure = what >> 4;
+        if (!aiming) return 0;
+        for (uint32_t i = 0; i < FIGHTERS; i++) {
+            if (rt_r8(b + 0x15bd + i) != ((uint32_t)what & 15)) continue;
+            if (sure) return KEY_A;
+            rt_w8(b + 0x1513, (uint8_t)i);
+            if (rt_r8(b + 0x1910) & NOBODY) rt_w8(b + 0x190f, (uint8_t)(what & 15));
+        }
+        return 0;
+    }
+    default: return 0;
+    }
+}
+
+void mm_battle_vblank(void) {
+    enum { TRIES = 6, WAIT = 3 /* the game reads what the cursor is on first */, HOLD = 5, PERIOD = 16 };
+    static int kind, what, depth, tries, beat;
+    int w = SDL_SetAtomicInt(&wanted, 0);
+    if (w) kind = w & 255, what = w >> 8, depth = -1, tries = beat = 0;
+    if (!mm_battle_modern()) kind = TOUCH_NONE;
+    press = 0;
+    if (!kind) return;
+    uint32_t key = tap_key(kind, what, &depth);
+    if (!key || (beat == 0 && tries++ == TRIES)) {
+        kind = TOUCH_NONE;
+        return;
+    }
+    if (beat >= WAIT && beat < WAIT + HOLD) press = key;
+    beat = (beat + 1) % PERIOD;
+}
+uint32_t mm_battle_keys(uint32_t keys) { return keys | press; }
 
 static int combo(uint32_t b, uint32_t place) { /* overlay 0's 0x021102fc: its techs are with another one too */
     if (!rt_r8(b + 0x1501) || !(rt_r8(b + 0x15e3 + place) | rt_r8(b + 0x15e6 + place))) return 0;
@@ -173,13 +244,19 @@ static void take(void) {
     }
     uint32_t place = rt_r8(b + 0x14eb), at = rt_r8(b + 0x1925);
     w.acting = place < PLACES && !(at & NOBODY) ? (int)place : -1;
-    w.list = w.command = w.aiming = 0, w.target = -1;
+    w.list = w.command = w.aiming = w.can = w.aimed = 0, w.target = -1;
+    for (uint32_t i = 0; i < FIGHTERS - PLACES; i++) w.kind[i] = rt_r16(b + 0x1566 + 2 * i);
     if (w.acting >= 0) {
         w.command = SDL_min(rt_r8(b + 0x14f2 + place), 2);
         w.aiming = rt_r8(b + 0x1509) != 0;
         w.list = w.aiming ? w.command : SDL_min(rt_r8(b + 0x14f1), ITEM_LIST); /* the commands are in the order of the lists */
         if (w.aiming) {
             w.target = rt_r8(b + 0x190f);
+            for (uint32_t i = 0; i < FIGHTERS; i++) {
+                uint32_t can = rt_r8(b + 0x15bd + i), aimed = rt_r8(b + 0x190f + i);
+                if (can < FIGHTERS) w.can |= 1 << can;
+                if (aimed < FIGHTERS) w.aimed |= 1 << aimed;
+            }
             w.pick = w.list == TECH_LIST ? tech_of(b + 0x15d8) : (Row){.id = rt_r16(b + 0x15f2)};
         } else if (w.list) read_list(&w, b, place, w.list);
     }
@@ -344,7 +421,7 @@ static void list(const Windows *w, float x, float y) {
     if (w->bottom) y += PANELS_H - h;
     mmd_panel(x, y, LEFT_W, h);
     for (int i = 0; i < LIST_FIT && w->first + i < w->rows; i++) {
-        const Row *r = &w->row[i];
+        const Row *r = &w->row[w->first + i];
         float ry = y + 4 + (float)i * ROW, right = x + LEFT_W - 8 - (float)bar;
         uint32_t color = r->off ? mml.dim : MM_WHITE;
         if (w->first + i == w->chosen) mmd_lit(x + 3, ry, LEFT_W - 6 - (float)bar, ROW);
@@ -370,6 +447,152 @@ static void list(const Windows *w, float x, float y) {
     if (w->rows) mmd_cursor(x - 7, y + 8 + (float)(w->chosen - w->first) * ROW);
 }
 
+/* ---- by touch: the party at the left, what to do at the right, each a button (the stage for fingers) ---- */
+
+enum { HITS = 64, VIEW = 5 /* rows of a list */, VIEW_ROW = 31, LIST_W = 226, BUTTON = 38, FOOT = 32, BACK_W = 77, SIDE = 14, CARD_W = 180, CARD = 42 };
+static struct { struct { float x, y, w, h; int kind, what; } hit[HITS]; int n; float w, h; } laid;
+static struct { int down, kind, what, on_list; float offset, most; BuiScroll scroll; } finger;
+
+static int hit(int kind, int what, float x, float y, float w, float h) { /* returns whether the finger is on it */
+    if (laid.n < HITS) laid.hit[laid.n].x = x, laid.hit[laid.n].y = y, laid.hit[laid.n].w = w, laid.hit[laid.n].h = h, laid.hit[laid.n].kind = kind, laid.hit[laid.n++].what = what;
+    return finger.down && finger.kind == kind && finger.what == what;
+}
+static void button(int kind, int what, const uint32_t *t, float x, float y, float w, float h, int on) {
+    if (hit(kind, what, x, y, w, h) || on) mmd_lit(x, y, w, h);
+    else mmd_panel(x, y, w, h);
+    mmd_text(t, x + SDL_max((w - mmd_text_width(t)) / 2, 5), y + h / 2 - mmd_text_middle(), w - 10, MM_WHITE);
+}
+
+static void cards(const Windows *w, float bottom) {
+    const Row *pick = w->list ? &w->pick : NULL;
+    MmUse use = {0, 0, -1, 0};
+    if (w->aiming && w->list == ITEM_LIST) mmr_item_use(mm_data(), pick->id, &use);
+    int n = 0;
+    for (int i = 0; i < PLACES; i++) n += w->m[i].there;
+    float y = bottom - (float)n * (CARD + 4) + 4;
+    for (int i = 0; i < PLACES; i++) {
+        const Member *m = &w->m[i];
+        if (!m->there) continue;
+        int aimed = w->aiming && w->aimed >> i & 1, hp = m->hp, mp = m->mp, can = w->aiming ? w->can >> i & 1 : m->ready && i != w->acting;
+        float gx = SIDE + 53, gw = CARD_W - 61;
+        int held = can && hit(w->aiming ? TOUCH_TARGET : TOUCH_CARD, w->aiming ? i | aimed << 4 : i, SIDE, y, CARD_W, CARD);
+        if (aimed || held || (i == w->acting && !(w->aiming && w->aimed & 7))) mmd_lit(SIDE, y, CARD_W, CARD);
+        else mmd_panel(SIDE, y, CARD_W, CARD);
+        if (w->list == TECH_LIST && !(pick->cost[i] & 0x80)) mp = SDL_max(mp - pick->cost[i], 0);
+        if (aimed && hp) hp = SDL_min(hp + use.hp, m->hp_max), mp = SDL_min(mp + use.mp, m->mp_max);
+        mmd_tint(MM_WHITE, m->hp ? 1 : 0.5f);
+        mmd_art(MM_FACE + m->c, 0, SIDE + 1, y + 1);
+        mmd_tint(MM_WHITE, 1);
+        gauge(T_HP, gx, y + 4, 62, m->hp, hp, m->hp_max, HP_COLOR, !m->hp ? MM_DOWN : m->hp <= m->hp_max / 8 ? LOW_COLOR : MM_WHITE);
+        gauge(T_MP, gx + 70, y + 4, gw - 70, m->mp, mp, m->mp_max, MP_COLOR, MM_WHITE);
+        mmd_box(gx, y + 28, gw, 8, 0x141414, m->wait ? mml.edge : MM_WHITE);
+        mmd_fill(gx + 2, y + 30, (gw - 4) * (float)(256 - m->wait) / 256, 4, m->wait ? WAIT_COLOR : READY_COLOR);
+        y += CARD + 4;
+    }
+}
+
+static void touch_list(const Windows *w, float x, float bottom, float wide) {
+    static int kind, acting;
+    int n = SDL_clamp(w->rows, 1, VIEW), bar = w->rows > VIEW ? 8 : 0;
+    float h = (float)(n * VIEW_ROW + 4), y = bottom - h, in = h - 4;
+    finger.most = (float)SDL_max(w->rows - VIEW, 0) * VIEW_ROW;
+    if (!finger.on_list || kind != w->list || acting != w->acting) finger.offset = (float)(w->chosen - VIEW / 2) * VIEW_ROW, finger.scroll = (BuiScroll){0};
+    kind = w->list, acting = w->acting, finger.on_list = 1;
+    finger.offset = SDL_clamp(finger.offset, 0, finger.most);
+    mmd_panel(x, y, wide, h);
+    mmd_clip(x, y + 2, wide, in);
+    for (int i = (int)finger.offset / VIEW_ROW; i < w->rows; i++) {
+        const Row *r = &w->row[i];
+        float ry = y + 2 + (float)i * VIEW_ROW - finger.offset, ty = ry + VIEW_ROW / 2.0f - mmd_text_middle(), rw = wide - 4 - (float)bar, right = x + rw - 8;
+        if (ry >= y + 2 + in) break;
+        uint32_t color = r->off ? mml.dim : MM_WHITE;
+        float top = SDL_max(ry, y + 2), low = SDL_min(ry + VIEW_ROW, y + 2 + in);
+        int held = hit(TOUCH_ROW, i, x + 2, top, rw, low - top);
+        if (held || (i == w->chosen && !(finger.down && finger.kind == TOUCH_ROW))) mmd_lit(x + 2, ry, rw, VIEW_ROW);
+        else if (i) mmd_fill(x + 10, ry, rw - 16, 1, mml.lit);
+        if (w->list == ITEM_LIST) {
+            float c = mmd_number_right(r->count, right, ty, color);
+            mmd_text(mm_item_name(r->id), x + 14, ty, right - c - x - 18, color);
+            continue;
+        }
+        mmd_number_right(r->cost[w->acting] & 0x7f, right, ty, color);
+        right -= 18;
+        int others = 0;
+        for (int p = PLACES - 1; p >= 0; p--)
+            if (p != w->acting && !(r->cost[p] & 0x80) && w->m[p].there) right -= 19, others = 1, mmd_art(MM_SMALL + w->m[p].c, 0, right, ry + 7);
+        if (others) right -= 19, mmd_art(MM_SMALL + w->m[w->acting].c, 0, right, ry + 7);
+        mmd_text(mm_tech_plain(r->id), x + 14, ty, right - x - 18, color);
+    }
+    mmd_clip(0, 0, 0, 0);
+    if (bar) {
+        float all = (float)w->rows * VIEW_ROW;
+        mmd_fill(x + wide - 7, y + 4, 3, h - 8, 0x141414);
+        mmd_fill(x + wide - 7, y + 4 + (h - 8) * finger.offset / all, 3, (h - 8) * in / all, mml.edge);
+    }
+}
+
+static void touch_draw(const Windows *w) {
+    enum { ATTACK, TECH, COMBO, ITEM };
+    const char *run = ui_text("Run away");
+    float right = mmd.w - SIDE, bottom = mmd.h - 10, foot = bottom - FOOT - 5, wide = SDL_min(LIST_W, right - SIDE - CARD_W - 6); /* beside the cards */
+    laid.n = 0, laid.w = mmd.w, laid.h = mmd.h;
+    button(TOUCH_RUN, 0, mm_words(SDL_strcmp(run, "Run away") ? run : "Run"), SIDE, 10, 62, 30, 0);
+    button(TOUCH_AUTO, 0, mm_words(ui_text("Auto")), SIDE + 67, 10, 62, 30, auto_battle_on());
+    cards(w, bottom);
+    int listing = w->acting >= 0 && w->list && !w->aiming;
+    if (!listing) finger.on_list = 0;
+    if (w->acting < 0) return;
+    if (!w->list && !w->aiming) {
+        int words[] = {ATTACK, w->m[w->acting].combo ? COMBO : TECH, ITEM};
+        for (int i = 0; i < 3; i++) button(TOUCH_COMMAND, i, mm_text(MMT_BATTLE, words[i]), right - 124, bottom - (float)(3 - i) * (BUTTON + 5) + 5, 124, BUTTON, i == w->command);
+        return;
+    }
+    button(TOUCH_BACK, 0, T(T_BACK), right - BACK_W, bottom - FOOT, BACK_W, FOOT, 0);
+    if (w->list && w->rows + w->aiming && w->pick.id) { /* what it does */
+        const Row *r = listing && finger.down && finger.kind == TOUCH_ROW && finger.what >= 0 && finger.what < w->rows ? &w->row[finger.what] : &w->pick;
+        const uint32_t *line = mm_letters(w->list == TECH_LIST ? mm_text(MMT_TECH_MES, r->id) : mm_item_line(r->id));
+        float end = right - BACK_W - 5, least = wide - BACK_W - 5, lw = SDL_clamp(mmd_text_width(line) + 16, least, SDL_max(end - SIDE - CARD_W - 6, least));
+        mmd_panel(end - lw, bottom - FOOT, lw, FOOT);
+        mmd_text(line, end - lw + 8, bottom - FOOT / 2.0f - mmd_text_middle(), lw - 16, MM_WHITE);
+    }
+    if (listing) {
+        touch_list(w, right - wide, foot, wide);
+        return;
+    }
+    int n = 0, k = 0;
+    for (int i = PLACES; i < FIGHTERS; i++) n += w->can >> i & 1;
+    int two = n > 4, lines = two ? (n + 1) / 2 : n;
+    float bw = two ? SDL_min(130, (wide - 4) / 2) : SDL_min(160, wide);
+    for (int i = PLACES; i < FIGHTERS; i++) {
+        if (!(w->can >> i & 1)) continue;
+        int on = w->aimed >> i & 1, sure = i == w->target || (on && w->aimed == w->can);
+        button(TOUCH_TARGET, i | sure << 4, mm_text(MMT_FOE, w->kind[i - PLACES]), right - (float)(two && !(k & 1) ? 2 : 1) * (bw + 4) + 4,
+               foot - (float)(lines - (two ? k / 2 : k)) * (BUTTON + 4) + 4, bw, BUTTON, on);
+        k++;
+    }
+}
+
+/* A finger at (x, y), of the picture's width and height 1. A tap is done as it is lifted; Run is held. */
+uint32_t mm_battle_finger(int down, float x, float y, uint64_t ms) {
+    static int moved;
+    if (x < 0 && y < 0) x = -x, y = -y; /* in units (tests) */
+    else x *= laid.w, y *= laid.h;
+    int kind = TOUCH_NONE, what = 0;
+    for (int i = 0; i < laid.n; i++)
+        if (x >= laid.hit[i].x && x < laid.hit[i].x + laid.hit[i].w && y >= laid.hit[i].y && y < laid.hit[i].y + laid.hit[i].h) kind = laid.hit[i].kind, what = laid.hit[i].what;
+    if (down && !finger.down) {
+        finger.kind = kind, finger.what = what, moved = 0;
+        if (kind == TOUCH_AUTO) auto_battle_toggle();
+    }
+    int drags = finger.on_list && battle_ui_scroll(&finger.scroll, &finger.offset, finger.most, down && finger.kind == TOUCH_ROW, y, ms);
+    if (drags || (down && finger.kind != TOUCH_ROW && (kind != finger.kind || what != finger.what))) moved = 1;
+    if (!down && finger.down && !moved && finger.kind > TOUCH_NONE && finger.kind < TOUCH_RUN) SDL_SetAtomicInt(&wanted, finger.kind | finger.what << 8);
+    if (moved && finger.kind == TOUCH_ROW) finger.what = -1; /* still scrolls */
+    else if (moved) finger.kind = TOUCH_NONE;
+    finger.down = down;
+    return down && finger.kind == TOUCH_RUN ? KEY_L | KEY_R : 0;
+}
+
 void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static Windows w;
     static int acting = -1;
@@ -377,6 +600,11 @@ void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     SDL_LockSpinlock(&lock);
     w = shown;
     SDL_UnlockSpinlock(&lock);
+    if (is_up && ss_battle_touch()) {
+        mm_battle_edge(MM_EDGE_LINE, 0), acting = -1;
+        if (mmd_begin(ren, area, w.design, 1)) touch_draw(&w), mmd_end();
+        return;
+    }
     int choosing = is_up && w.acting >= 0 && w.list && !w.aiming, line = choosing && w.rows && w.pick.id;
     float edge = mm_battle_edge(MM_EDGE_LINE, line);
     if (!is_up) acting = -1;

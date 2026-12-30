@@ -61,6 +61,7 @@ int ss_battle_ui_wanted(void);
 /* Such a battle won: its results ("Earned 6 EXP."), with no menu left and no pad; a tap anywhere is the A button
  * (main.c), to hurry the messages. Set by ss_compose. */
 int ss_battle_results(void);
+int ss_battle_touch(void); /* a battle with the modern menus, played by touch: mm_battle.c's buttons, no pad */
 /* The Minimap setting (display.c) shows this rectangle of the bottom screen: the field's and the world map's
  * map panel. Any thread: the rows at the top of the main screen the map may cover now (0: it is not shown). */
 enum { SS_MAP_X = 26, SS_MAP_Y = 26, SS_MAP_W = 204, SS_MAP_H = 140 };

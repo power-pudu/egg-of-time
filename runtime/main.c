@@ -29,6 +29,7 @@
 #include "game_build.h"
 #include "mm_ages.h"
 #include "mm_arena_battle.h"
+#include "mm_battle.h"
 #include "mm_draw.h"
 #include "modern_menu.h"
 #include "movie.h"
@@ -935,6 +936,14 @@ int main(int argc, char **argv) {
             touching = (down || auto_on) && mm_arena_battle_touch(px, py, &tx_, &ty_);
             tap_select = 0, tap_keys = 0;
         }
+        uint32_t battle_keys = 0;
+        if (ss_battle_touch() && mm_battle_shown() && !menu_touch && !modern_touch) {
+            float px, py;
+            display_picture_point(mx, my, &px, &py);
+            if (auto_on) px = -(float)ax, py = -(float)ay; /* a test's: in the buttons' units */
+            battle_keys = mm_battle_finger(down || auto_on, px, py, now_ms);
+            touching = 0, tap_select = 0, tap_keys = 0;
+        } else mm_battle_finger(0, 0, 0, now_ms);
         if (touching) {
             rt_touch_x = tx_;
             rt_touch_y = ty_;
@@ -947,7 +956,7 @@ int main(int argc, char **argv) {
         if (bui_a_ms && (now_ms < bui_a_until || shown_serial < bui_a_from + HOLD_FRAMES)) bui_keys |= KEY_A;
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
-        uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | tap_keys | vpad_keys() | bui_keys;
+        uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | tap_keys | vpad_keys() | bui_keys | battle_keys;
         /* EGG_RECORD=<file>: log the keys by game frame (each change); EGG_REPLAY=<file>: play such a log back, by frame,
          * in place of the keys, and with EGG_SHOTS save the screens at each press of A (a place to compare). */
         {

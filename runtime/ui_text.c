@@ -993,6 +993,10 @@ static const Text texts[] = {
     {"Click again to skip", "Cliquez encore pour passer", "もう一度 クリックで スキップ",
      "Erneut klicken zum \xC3\x9C" "berspringen", "Clicca di nuovo per saltare", "Haz clic de nuevo para saltar",
      "한 번 더 클릭하면 건너뜁니다", "再点击一次 即可跳过", "再點擊一次 即可跳過"},
+    /* The button by touch to flee a battle (mm_battle.c) */
+    {"Run away", "Fuir", "にげる",
+     "Fliehen", "Fuga", "Huir",
+     "도망", "逃跑", "逃跑"},
     /* Auto Battle turned on or off (auto_battle.c) */
     {"Auto Battle: On", "Combat auto : activÃ©", "オート: ON",
      "Auto-Kampf: An", "Battaglia automatica: SÃ¬", "Combate automÃ¡tico: SÃ­",

@@ -1467,8 +1467,11 @@ the save page, the shops, the age selector and System Settings are the runtime's
   are an optional block of the save states, without which an open box is the DS one until it closes. `video_box_top` answers for
   both, for the minimap and the code hint. It stays up until the game closes it, also over frames the game is late for (a graphics mod's pictures being read). A battle's messages (attack names, rewards) go the same way: their text sprite gets no letters, and the panel stands where the bar was. The world map's place names and year stay the game's own. Panel opacity (50 to 100 %, 75 by default, listed with UI Style on Modern) is how solid every panel's fill is; its edge, its text and the questions over a page stay solid.
   Cost, a game frame: the renderer 3.6 ms against 4.0 with the DS box, the game's side 3 us against 9, the panel 15 us a window frame.
-- **The battles' windows** (`mm_battle.c`), in Classic mode, where they are an object of overlay 14. They are for keys and gamepads: with the modern menus on one screen, `hold_mode` (`single_screen.c`) sets Game Mode outside battles by
-  what is played with, DS by touch (the corner buttons of `battle_ui.c`), Classic otherwise; a battle keeps the interface it began with. Its update (`0x0219a780`) and its
+- **The battles' windows** (`mm_battle.c`), in Classic mode, where they are an object of overlay 14. With the modern menus on one screen, `hold_mode` (`single_screen.c`) keeps
+  Game Mode at Classic outside battles, so no bottom screen is drawn. Played by touch (`ss_battle_touch`) the same memory is drawn as buttons instead (`touch_draw`): the party's cards, the
+  commands, a list the finger scrolls, the fighters who can be aimed at (`BATTLE + 0x15bd`, eleven places; the chosen one's place at `+0x1513`), Run (L and R held) and Auto. The host thread queues a tap
+  (`mm_battle_finger`); at VBlank the game thread writes the menu's cursor and presses the key, again if nothing came of it, as the game takes none while a monster acts. The key
+  comes three frames after the cursor: the game copies the chosen tech or item once a frame, and aims by that copy. A tap on a target aims at it, on the one aimed at confirms. The first key or gamepad button brings the windows back. Its update (`0x0219a780`) and its
   show routine (`0x0219ad38`) are not run with modern windows: nothing is drawn into tiles, no sprite is placed. Overlay 3's menu, keys
   and choices go on as they were, and each game frame a copy of what is chosen, by whom and on whom is taken from the battle's memory
   for the display to draw. `0x0214433c`, which marks the usable techs, does all of them and not only the three in view; the

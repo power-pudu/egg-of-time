@@ -9,8 +9,11 @@
 /* Game thread. */
 int mm_battle_modern(void); /* the game is in a battle whose windows are drawn here */
 void mm_battle_reset(void); /* a state was loaded */
+void mm_battle_vblank(void); /* takes a tap further (mm_battle_finger) */
+uint32_t mm_battle_keys(uint32_t keys); /* with those the taps press */
 /* Host thread. */
 int mm_battle_shown(void);
+uint32_t mm_battle_finger(int down, float x, float y, uint64_t ms); /* by touch, each frame; of the picture, 0 to 1; returns keys to hold */
 void mm_battle_draw(SDL_Renderer *ren, const SDL_Rect *area); /* over the field's picture, which is at `area` */
 /* Where a box goes at the edge the windows are not at: how far from it. The first of the two to come has the edge, the
  * other goes beside it, and neither moves while it is up. Each frame, for both. */

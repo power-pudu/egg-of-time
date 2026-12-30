@@ -2155,6 +2155,12 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
     return BUI_HIT_NONE;
 }
 
+void display_picture_point(float wx, float wy, float *x, float *y) {
+    SDL_FRect d = dest_rect(&primary);
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
+    *x = (*x - d.x) / d.w, *y = (*y - d.y) / d.h;
+}
+
 void display_modern_point(float wx, float wy, float *x, float *y) {
     SDL_Rect a = output_area(primary.ren);
     SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);

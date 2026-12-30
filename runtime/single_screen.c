@@ -418,15 +418,17 @@ int ss_classic_only(void) { return ss_main_alone() && (!vpad_enabled() || attrac
 #endif
 
 /* Game Mode held at Classic while ss_classic_only (the attract mode's battles are the SNES's on a phone too), and with
- * the modern menus, which do not list it on one screen, by what is played with: DS by touch (battle_ui.c's buttons),
- * Classic by keys or gamepad (mm_battle.c's windows). Set each frame outside battle (overlay 3): a battle keeps the
+ * the modern menus, which do not list it on one screen: mm_battle.c draws its windows, or its buttons by touch. Set each frame outside battle (overlay 3): a battle keeps the
  * interface it was started in, and a Game Mode chosen with both screens shown goes back once the layout shows the main
  * screen alone again. */
 static void hold_mode(void) {
     uint32_t cfg = rt_r32(CONFIG);
-    int touch = !ss_classic_only();
-    if (!ss_main_alone() || (touch && !mm_modern()) || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
-    int classic = !touch || !vpad_touching();
+    static int was_modern;
+    int touch = !ss_classic_only(), modern = mm_modern();
+    if (!ss_main_alone() || rt_overlay_resident(3) || cfg >> 24 != 0x02) return;
+    int classic = !touch || modern, back = was_modern && !classic; /* the DS menus chosen: its touch menu again */
+    was_modern = modern;
+    if (!classic && !back) return;
     if (rt_r8(cfg + 2) >> 7 != classic) mm_config_write(MM_CFG_MODE, classic);
 }
 
@@ -2772,8 +2774,9 @@ static SDL_AtomicInt menu_place, minimap_rows, in_play;
 int ss_in_play(void) { return SDL_GetAtomicInt(&in_play); }
 
 int ss_menu_place(void) { return SDL_GetAtomicInt(&menu_place); }
-static SDL_AtomicInt pad_wanted, battle_ui_wanted, battle_results;
+static SDL_AtomicInt pad_wanted, battle_ui_wanted, battle_results, battle_touch;
 int ss_pad_wanted(void) { return SDL_GetAtomicInt(&pad_wanted); }
+int ss_battle_touch(void) { return SDL_GetAtomicInt(&battle_touch); }
 int ss_battle_ui_wanted(void) { return SDL_GetAtomicInt(&battle_ui_wanted); }
 int ss_battle_results(void) { return SDL_GetAtomicInt(&battle_results); }
 static SDL_AtomicInt select_drawn;
@@ -2859,13 +2862,15 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     SDL_SetAtomicInt(&in_play, play && !rt_overlay_resident(3));
     uint32_t cfg = rt_r32(CONFIG);
     int classic = cfg >> 24 == 0x02 && (rt_r8(cfg + 2) & 0x80u); /* Game Mode: a battle's interface */
-    SDL_SetAtomicInt(&pad_wanted, (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
+    int touch = ss_main_alone() && play && rt_overlay_resident(3) && classic && mm_modern() && vpad_touching() && !attract_running() && !second_display_tv();
+    SDL_SetAtomicInt(&battle_touch, touch);
+    SDL_SetAtomicInt(&pad_wanted, !touch && (ss_main_alone() || display_portrait() || display_second_display()) && play && (!rt_overlay_resident(3) /* a battle */ || classic));
     /* the results ("Earned 6 EXP."): no menu left. The flag can come before a menu is done with (an enemy felled by
      * a counter while a member's target choice was open: the game still takes it), so not while one is commanded. */
     int won = rt_overlay_resident(3) && rt_r8(BATTLE_WON) && rt_r8(BATTLE_ACTING) > 2;
     int ds_battle = ss_main_alone() && play && rt_overlay_resident(3) && !classic && cfg >> 24 == 0x02;
     SDL_SetAtomicInt(&battle_ui_wanted, ds_battle && !won);
-    SDL_SetAtomicInt(&battle_results, ds_battle && won);
+    SDL_SetAtomicInt(&battle_results, (ds_battle || touch) && won);
     if (play) { /* widescreen: the top screen with its margins (also with single screen mode off: the second window) */
         copy_all(main, wide, (size_t)wide_w * wide_h * 4, from, SS_FROM_WIDE);
         if (paused) pause_hint(main, wide_w, wide_h);
