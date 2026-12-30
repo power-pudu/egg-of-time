@@ -4,7 +4,7 @@
  * pictures and letters read from the ROM at their own size (the letters of a font mod at the window's), our shapes
  * (mm_art.inc) at the window's. A page is a list of quads over it, handed over in one call. The texture's pixels are
  * premultiplied, so its scaling mixes no black into the edges. When it is full it is emptied, and the next frame puts
- * back what that frame draws. */
+ * back what that frame draws; if one frame alone fills it (large windows) it is made taller. */
 #include "mm_draw.h"
 #include "display.h"
 
@@ -23,7 +23,7 @@
 #include "rt.h"
 #include "steam_edges.h"
 
-#define ATLAS 2048
+#define ATLAS 2048 /* the texture's width, and its height at first */
 #define QUADS 4096
 #define SLOTS 4096 /* a power of two */
 #define PI 3.14159265f
@@ -35,7 +35,7 @@ typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units t
 /* The texture and what it holds: one for the menu, one for the other screen's page (mmd_other), which has its own scale. */
 static struct Atlas {
     Sprite slots[SLOTS];
-    int used, pen_x, pen_y, pen_h, full;
+    int used, pen_x, pen_y, pen_h, full, fresh /* emptied for this frame */, tall;
     SDL_Texture *tex;
     float scale;
     int filter; /* the Color setting and Smooth the pictures were made with */
@@ -769,7 +769,7 @@ static Sprite *place(uint32_t key, const Image *m, int fine) {
     while (A->slots[i].key) i = (i + 1) & (SLOTS - 1);
     int f = !fine || !m || !display_smooth() ? 1 : m->w * m->h > 8192 ? 2 : 4, w = m ? m->w * f : 0, h = m ? m->h * f : 0;
     if (A->pen_x + w + 2 > ATLAS) A->pen_x = 0, A->pen_y += A->pen_h, A->pen_h = 0;
-    if (A->pen_y + h + 2 > ATLAS || w + 2 > ATLAS || A->used > SLOTS * 3 / 4) {
+    if (A->pen_y + h + 2 > A->tall || w + 2 > ATLAS || A->used > SLOTS * 3 / 4) {
         A->full = 1;
         return NULL;
     }
@@ -923,7 +923,7 @@ static void quad(float x0, float y0, float x1, float y1, float u0, float v0, flo
     if (x1 > clip_x1) u1 -= (x1 - clip_x1) * ku, x1 = clip_x1;
     if (y1 > clip_y1) v1 -= (y1 - clip_y1) * kv, y1 = clip_y1;
     SDL_Vertex *v = &vertices[quads++ * 4];
-    u0 /= ATLAS, u1 /= ATLAS, v0 /= ATLAS, v1 /= ATLAS;
+    u0 /= ATLAS, u1 /= ATLAS, v0 /= (float)A->tall, v1 /= (float)A->tall;
     v[0] = (SDL_Vertex){{x0, y0}, left, {u0, v0}}, v[1] = (SDL_Vertex){{x1, y0}, right, {u1, v0}};
     v[2] = (SDL_Vertex){{x1, y1}, right, {u1, v1}}, v[3] = (SDL_Vertex){{x0, y1}, left, {u0, v1}};
 }
@@ -995,8 +995,11 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
         for (int i = 0; i < 2; i++) atlases[i].tex = NULL, memset(atlases[i].picture, 0, sizeof atlases[i].picture);
         renderer = ren, mmd_drop();
     }
+    if (A->tex && A->full && A->fresh && A->tall < 2 * ATLAS) SDL_DestroyTexture(A->tex), A->tex = NULL, A->tall = 2 * ATLAS; /* as wide a window as 4K's */
+    A->fresh = 0;
     if (!A->tex) {
-        A->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
+        if (!A->tall) A->tall = ATLAS;
+        A->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, ATLAS, A->tall);
         if (!A->tex) return 0;
         SDL_SetTextureBlendMode(A->tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
         for (int i = 0; i < QUADS; i++) {
@@ -1012,7 +1015,7 @@ int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
         set_look(mmd.design);
         A->design = mmd.design, A->scale = mmd.scale, A->font = fonts, A->filter = filter;
         SDL_SetTextureScaleMode(A->tex, display_smooth() ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
-        empty();
+        empty(), A->fresh = 1;
         for (int i = 0; i < MM_PICTURES; i++) A->picture[i].is.w = 0;
     }
     SDL_SetRenderViewport(ren, area);
@@ -1126,7 +1129,7 @@ static void corners(const Sprite *s, const Corner *c, const int *of) {
     SDL_FColor color = color_of(tint, tint_dim, alpha);
     for (int i = 0; i < 4; i++) {
         const Corner *p = &c[of[i]];
-        v[i] = (SDL_Vertex){{p->x, p->y}, color, {((float)s->x + p->u * (float)s->fine) / ATLAS, ((float)s->y + p->v * (float)s->fine) / ATLAS}};
+        v[i] = (SDL_Vertex){{p->x, p->y}, color, {((float)s->x + p->u * (float)s->fine) / ATLAS, ((float)s->y + p->v * (float)s->fine) / (float)A->tall}};
     }
 }
 void mmd_art_turned(int a, float x, float y, float px, float py, float k, float turn) {
@@ -1360,11 +1363,12 @@ static void turned_part(int part, float x, float y, float turn) {
     SDL_Vertex *v = &vertices[quads++ * 4];
     for (int i = 0; i < 4; i++) {
         float dx = i == 1 || i == 2 ? hw : -hw, dy = i > 1 ? hh : -hh;
-        v[i] = (SDL_Vertex){{cx + (mx + dx) * c - (my + dy) * n, cy + (mx + dx) * n + (my + dy) * c}, {1, 1, 1, 1}, {(u + dx) / ATLAS, (w + dy) / ATLAS}};
+        v[i] = (SDL_Vertex){{cx + (mx + dx) * c - (my + dy) * n, cy + (mx + dx) * n + (my + dy) * c}, {1, 1, 1, 1}, {(u + dx) / ATLAS, (w + dy) / (float)A->tall}};
     }
 }
-/* The same for the clock's, (x, y) in its units from its middle. */
-static void clock_part(int part, float x, float y, float turn) { turned_part(part, mmd.w - 40 + x * CLOCK_K, mmd.h - 44 + y * CLOCK_K, turn); }
+/* The same for the clock's, (x, y) in its units from its middle. Its dial is cut where a page's foot begins: at the
+ * edge on the other screen's page, which has none. */
+static void clock_part(int part, float x, float y, float turn) { turned_part(part, mmd.w - 40 + x * CLOCK_K, mmd.h - (A == atlases ? 44 : 22) + y * CLOCK_K, turn); }
 
 void mmd_clock(uint32_t seconds, int running) {
     running &= display_setting_get(SET_UI_CLOCK);
