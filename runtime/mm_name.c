@@ -9,6 +9,7 @@
 
 enum { COLS = 10, ROWS = 5, TABS = 3, MOST = 6, SPACE = 0x8140, EPOCH = 7, TAB = 0x100 /* a touch: + which; else a key */, FADE_MS = 250 };
 static int tab, small, cx, cy; /* small: a Japanese tab's other page */
+static int alphabet;           /* the game's own order of the letters, else QWERTY; kept until the game is closed */
 static uint16_t name[MOST + 1];
 static int len;
 static uint32_t given_ms, over_ms; /* when it was accepted, and its animation ended */
@@ -16,7 +17,16 @@ static int gone;
 
 static int japanese(void) { return D->level == 0; }
 static int page_of(int t) { return japanese() ? 2 * t + small : 6 + t; }
-static uint16_t key_at(int x, int y) { return mm_name_key(page_of(tab), y * COLS + x); }
+/* QWERTY: the same keys of the ABC and abc tabs, elsewhere. A tab of accents and the Japanese ones have only the game's order. */
+static const char rows[ROWS][COLS + 1] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "........."}; /* .: the marks, in the game's order */
+static const int shift[ROWS] = {0, 0, 1, 3, 1};                                                             /* a row's start, in half keys */
+static int can_qwerty(void) { return !japanese() && tab < 2; }
+static int qwerty(void) { return can_qwerty() && !alphabet; }
+static uint16_t key_at(int x, int y) {
+    if (!qwerty()) return mm_name_key(page_of(tab), y * COLS + x);
+    char c = x < (int)SDL_strlen(rows[y]) ? rows[y][x] : 0;
+    return !c ? SPACE : mm_name_key(page_of(tab), c == '.' ? 40 + x : c <= '9' ? 30 + c - '0' : c - 'a');
+}
 
 static void start_with(const uint8_t *s) {
     for (len = 0; len < MOST && s[2 * len]; len++) name[len] = (uint16_t)(s[2 * len] << 8 | s[2 * len + 1]);
@@ -25,7 +35,7 @@ static void start_with(const uint8_t *s) {
 static void default_name(void) { start_with(D->again & 2 ? mm_name_default(japanese() ? 0 : D->level == 3 ? 2 : 1, D->mode) : mm_name_given(D->mode)); }
 
 static void name_open(void) {
-    tab = small = cx = cy = gone = 0, given_ms = over_ms = 0;
+    tab = small = cx = gone = 0, cy = qwerty() /* on Q, or A */, given_ms = over_ms = 0;
     default_name();
 }
 /* Off a place without a letter. */
@@ -36,6 +46,18 @@ static void settle(void) {
     }
 }
 static void to_tab(int t) { tab = t, small = 0, settle(); }
+/* The other order, the hand still on its letter. */
+static void switch_order(void) {
+    uint16_t c = key_at(cx, cy);
+    alphabet ^= 1;
+    for (int i = 0; i < COLS * ROWS; i++) if (key_at(i % COLS, i / COLS) == c) cx = i % COLS, cy = i / COLS;
+}
+/* To the key below or above, as the rows are drawn. */
+static void to_row(int down) {
+    int from = cy;
+    cy = (cy + (down ? 1 : ROWS - 1)) % ROWS;
+    cx = SDL_clamp((2 * cx + shift[from] - shift[cy] + down) / 2, 0, COLS - 1), settle();
+}
 static void type(uint16_t c) {
     if (len == MOST) len--; /* the last one is replaced, as in the game */
     name[len++] = c, name[len] = 0;
@@ -49,10 +71,12 @@ static void name_key(uint32_t k) {
         ui_ask((MmReq){MM_REQ_NAME, c[0], c[1], c[2]});
         return;
     }
-    if (has(k, KEY_UP | KEY_DOWN)) do cy = (cy + (has(k, KEY_DOWN) ? 1 : ROWS - 1)) % ROWS; while (key_at(cx, cy) == SPACE);
+    if (has(k, KEY_UP | KEY_DOWN) && qwerty()) to_row(has(k, KEY_DOWN) != 0);
+    else if (has(k, KEY_UP | KEY_DOWN)) do cy = (cy + (has(k, KEY_DOWN) ? 1 : ROWS - 1)) % ROWS; while (key_at(cx, cy) == SPACE);
     else if (has(k, KEY_LEFT | KEY_RIGHT)) do cx = (cx + (has(k, KEY_RIGHT) ? 1 : COLS - 1)) % COLS; while (key_at(cx, cy) == SPACE);
     else if (has(k, KEY_L | KEY_R)) to_tab((tab + (has(k, KEY_R) ? 1 : TABS - 1)) % TABS);
     else if (has(k, KEY_X) && japanese()) small ^= 1, settle();
+    else if (has(k, KEY_X) && can_qwerty()) switch_order();
     else if (has(k, KEY_A)) type(key_at(cx, cy));
     else if (has(k, KEY_Y)) type(SPACE);
     else if (has(k, KEY_SELECT)) default_name();
@@ -111,12 +135,12 @@ static void places(float x, float y, float k) {
     }
 }
 static void keys(float x, float y, float w, float h) {
-    float gap = mmd.touch ? 4 : 3, mid = 8, kw = (w - 9 * gap - mid) / COLS, kh = (h - 4 * gap) / ROWS;
+    float gap = mmd.touch ? 4 : 3, mid = qwerty() ? 0 : 8, kw = (w - 9 * gap - mid) / COLS, kh = (h - 4 * gap) / ROWS;
     for (int i = 0; i < COLS * ROWS; i++) {
         int c = i % COLS, r = i / COLS, on = c == cx && r == cy && !mmd.touch;
         uint16_t letter = key_at(c, r);
         if (letter == SPACE) continue;
-        float kx = x + (float)c * (kw + gap) + (c >= COLS / 2 ? mid : 0), ky = y + (float)r * (kh + gap);
+        float kx = x + (float)c * (kw + gap) + (c >= COLS / 2 ? mid : 0) + (qwerty() ? (float)shift[r] * (kw + gap) / 2 : 0), ky = y + (float)r * (kh + gap);
         const uint32_t *t = mm_name_letter(letter);
         ui_touch(i, kx - gap / 2, ky - gap / 2, kw + gap, kh + gap);
         if (on) mmd_lit(kx, ky, kw, kh);
@@ -171,6 +195,7 @@ static void name_draw(void) {
     f = ui_foot_key("B", mm_words(ui_text("Delete")), f, 0);
     f = ui_foot_key("Y", mm_words(ui_text("Space")), f, 0);
     if (japanese()) f = ui_foot_key("X", mm_words(tab == 2 ? "A/a" : ui_text("Marks/Small")), f, 0);
+    if (can_qwerty()) f = ui_foot_key("X", mm_words(alphabet ? "QWERTY" : "A-Z"), f, 0);
     ui_foot_key("SELECT", mm_words(ui_text("Default")), f, 0);
     mmd_page(1);
     float x = page_x(), w = mmd.pw - 2 * x, y = (float)TOP, h = (float)FULL_H;

@@ -1470,7 +1470,8 @@ the save page, the shops, the age selector, the name entry and System Settings a
   0x020708dc's +0x13 (7 the Epoch). The letters of each tab and the names the game proposes are read from overlay 12 in the ROM's file. The ground
   is the game's (`menu/bg/bg_name_back_*`), and so is what they do once the name is accepted: animations of `Chara_Trans`, whose cells are
   drawn from `Chara` (the same numbers, but there the tiles are where the cells say). The name is written as the game does: its record,
-  Crono's short name, Marle's at the castle, and the bit of those named. An empty name, or another's, is refused. With both screens shown
+  Crono's short name, Marle's at the castle, and the bit of those named. An empty name, or another's, is refused.
+  The ABC and abc tabs open in QWERTY order; X (or its button) switches to the game's, until the game is closed. With both screens shown
   the character and the name so far are on the main one, centered by its real width.
 - **The Extras** (`mm_extras.c`). Main 0x0204baa8 (JP 0x0204bad8) is the whole of the Extras, loop and all, so its wrapper
   (`rt_ct_extras_door`) stays in its place until the player leaves, and none of overlay 9 runs: its tables are read from the ROM's file, the
