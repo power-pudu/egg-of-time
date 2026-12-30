@@ -8,6 +8,7 @@
 #include "mm_ages.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "attract.h"
@@ -278,7 +279,7 @@ int mm_ages_touch(float x, float y, int down, int *key, int *row) {
     int pressed = down && !was;
     was = down;
     if (!down) return SS_TAP_NONE;
-    if (y >= mmd.h - FOOT_H - 4) return *key = x >= back_x + 6 ? KEY_B : KEY_A, x >= warp_x ? SS_TAP_KEYS : SS_TAP_NONE;
+    if (y >= mmd.h - FOOT_H) return *key = x >= back_x + 6 ? KEY_B : KEY_A, x >= warp_x ? SS_TAP_KEYS : SS_TAP_NONE;
     if (pressed) {
         on_button = 0;
         for (int i = 0; i < AGES && vpad_touching(); i++) {

@@ -371,15 +371,18 @@ static int item_string(int item) { return (int)rt_r16(ITEM_BASE + 2u * (uint32_t
 const uint32_t *mm_item_name(int item) { return mm_text(MMT_ITEM, item_string(item)); }
 const uint32_t *mm_item_line(int item) { return mm_text(MM_KIND(item) == MM_KEY_ITEM ? MMT_ITEM_MES2 : MMT_ITEM_MES, item_string(item)); }
 
-const uint32_t *mm_tech_plain(int id) {
+static int starred(const uint32_t *name) {
     enum { CURE = 12 }; /* magic in every language: its first letter is the star */
     uint32_t star = mm_text(MMT_TECH, CURE)[0];
+    return star != MMT_END && name[0] == star;
+}
+const uint32_t *mm_tech_plain(int id) {
     const uint32_t *name = mm_text(MMT_TECH, id);
-    return name + (star != MMT_END && name[0] == star);
+    return name + starred(name);
 }
 const uint32_t *mm_tech_name(int id) {
-    const uint32_t *name = mm_text(MMT_TECH, id), *plain = mm_tech_plain(id);
-    if (plain == name) return name;
+    const uint32_t *name = mm_text(MMT_TECH, id);
+    if (!starred(name)) return name;
     uint32_t *t = buffer();
     int n = 0;
     t[n++] = *name++, t[n++] = letter_of(' ');
