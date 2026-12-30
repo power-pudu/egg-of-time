@@ -82,7 +82,6 @@ int mm_ages_shown(void) { return SDL_GetAtomicInt(&up) && mm_ready(); }
 
 static Shown s;
 static SDL_Renderer *renderer;
-static const SDL_Rect *window;
 static float ring_k, pivot_x, pivot_y, map_k, map_x, warp_x, back_x; /* where the page has them, for the touch too */
 static int wanted = -1; /* the age of the button tapped, until the ring turns to it */
 
@@ -95,7 +94,7 @@ static void band(SDL_FPoint a, float half_a, SDL_FPoint b, float half_b, uint32_
     for (int i = 0; i < 8; i++) {
         SDL_FPoint p = i < 4 ? a : b;
         float half = (i < 4 ? half_a : half_b) * k, side = i % 4 == 0 ? -half - 0.5f : i % 4 == 1 ? SDL_min(0.5f - half, 0) : i % 4 == 2 ? SDL_max(half - 0.5f, 0) : half + 0.5f;
-        v[i] = (SDL_Vertex){.position = {(float)window->x + p.x * k - dy / l * side, (float)window->y + p.y * k + dx / l * side},
+        v[i] = (SDL_Vertex){.position = {p.x * k - dy / l * side, p.y * k + dx / l * side},
                             .color = {(float)(color >> 16 & 0xff) * f, (float)(color >> 8 & 0xff) * f, (float)(color & 0xff) * f, i % 4 % 3 ? alpha : 0}};
     }
     SDL_RenderGeometry(renderer, NULL, v, 8, index, 18);
@@ -200,7 +199,7 @@ static SDL_Texture *read_map(int n, SDL_Texture *t) {
 static void picture(SDL_Texture *t, float x, float y, float w, float h, float f) { /* f: how much of it, 0 to 1 */
     if (!t) return;
     SDL_SetTextureColorModFloat(t, f, f, f);
-    SDL_RenderTexture(renderer, t, NULL, &(SDL_FRect){(float)window->x + x * mmd.scale, (float)window->y + y * mmd.scale, w * mmd.scale, h * mmd.scale});
+    SDL_RenderTexture(renderer, t, NULL, &(SDL_FRect){x * mmd.scale, y * mmd.scale, w * mmd.scale, h * mmd.scale});
 }
 
 static const uint32_t *title(void) { /* the age the party is in, whichever is chosen */
@@ -217,7 +216,6 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static SDL_Texture *swirl, *ring, *map[2]; /* the map shown, the next one */
     static int map_is[2], made;
     if (ren != renderer) swirl = ring = map[0] = map[1] = NULL, SDL_SetAtomicInt(&fresh, 1), renderer = ren; /* they went with the old one */
-    window = area;
     D = mm_data(); /* takes the texts just read, and with them the font */
     SDL_LockMutex(lock);
     s = shown;
@@ -236,7 +234,7 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     for (int i = 0; i < 1 + (s.map != s.map_to); i++) if (!map[i] || map_is[i] != want[i]) map[i] = read_map(want[i], map[i]), map_is[i] = want[i];
     if (!mmd_begin(ren, area, s.design, 1)) return;
     place();
-    SDL_SetRenderClipRect(ren, area);
+    SDL_SetRenderClipRect(ren, &(SDL_Rect){0, 0, area->w, area->h}); /* from the viewport's corner */
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     float k = SDL_max(mmd.w / (float)s.w, mmd.h / 192);
     picture(swirl, (mmd.w - (float)s.w * k) / 2, (mmd.h - 192 * k) / 2, (float)s.w * k, 192 * k, 1); /* faded by the game */
@@ -270,9 +268,11 @@ void mm_ages_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     }
     mmd_alpha(was);
     mmd_end();
+    SDL_SetRenderViewport(ren, area); /* over the words */
     if (!s.here) endless(x, BAR_Y - 1, MM_WHITE);
     if (touch) endless(button_of(0).x + 8, button_of(0).y + 18, (wanted >= 0 ? wanted : s.to) ? mml.dim : MM_WHITE);
     SDL_SetRenderClipRect(ren, NULL);
+    SDL_SetRenderViewport(ren, NULL);
 }
 
 int mm_ages_touch(float x, float y, int down, int *key, int *row) {
