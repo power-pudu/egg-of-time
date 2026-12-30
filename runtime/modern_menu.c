@@ -326,6 +326,17 @@ static int front_page(uint32_t table) {
 }
 
 static int title_menu; /* the next title comes up with its menu */
+static int new_kept;   /* 4 and New Game's choices (bit 0 Wait, bit 1 movies off), as UI Style changes on it */
+
+void mm_new_keep(int of_ds) {
+    uint32_t c = rt_r32(GAME_ADDR(0x020708d0u, 0x020708f0u));
+    new_kept = 4 | (of_ds ? (rt_r8(c) >> 6 & 1) | ((rt_r8(c + 2) >> 3 & 3) != 0) << 1 : mm_new_picked());
+}
+void mm_new_put(void) {
+    if (!new_kept) return;
+    mm_config_write(MM_CFG_BATTLE, new_kept & 1), mm_config_write(MM_CFG_MOVIES, new_kept >> 1 & 1);
+    new_kept = 0;
+}
 
 RT_API void rt_ct_scene_run(CPU *cpu);
 void rt_ct_scene_run(CPU *cpu) {
@@ -347,11 +358,13 @@ void rt_ct_scene_run(CPU *cpu) {
     mm_front = (struct MmFront){page, rt_r8(result + 1), rt_r8(SAVED + 0x58), rt_r8(result) == 4};
     if (page == MM_TITLE && title_menu) mm_front.again = 1, mm_front.mode = mm_front.level != 0; /* on Load Game, if there is one */
     if (page == MM_TITLE) title_menu = 0;
+    if (page == MM_NEW) mm_front.again = new_kept, new_kept = 0;
     MmReq r = wait(cpu, &entry, SCENE_RUN, result);
     if (page == MM_TITLE) rt_call_game(cpu, MUSIC_STOP, 0, 0, 0);
     put_back(cpu, &entry);
     if (r.kind != MM_REQ_CLOSE) { /* UI Style was set to DS: the game's own scene, the title with its menu */
         SDL_SetAtomicInt(&holding, HOLD_NO);
+        if (page == MM_NEW) mm_new_keep(0);
         rt_ret_push(cpu, entry.lr);
         rt_call_wrapped(cpu, "main", SCENE_RUN);
         rt_ret_pop(cpu);

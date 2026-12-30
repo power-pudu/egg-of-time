@@ -463,10 +463,20 @@ uint32_t ss_movie_skip_keys(void) {
     return ss_enabled() && scene_before_movie == SCENE_THEATER ? KEY_B : 0u;
 }
 
+/* UI Style set to a modern one on the DS's Game Settings: B leaves it, and its result is read as that page's own state
+ * (ss_restyled, patches.c): the front end makes it again, now ours. */
+static int restyling;
+int ss_restyled(void) { return restyling ? restyling = 0, 1 : 0; }
+
 uint32_t ss_game_keys(uint32_t keys) {
     static int seen = SCENE_OTHER;
     hold_mode();
     Scene sc = current();
+    if (sc.kind == SCENE_SETTINGS && (restyling || (mm_modern() && !sysmenu_is_open()))) {
+        if (!restyling) mm_new_keep(1);
+        restyling = 1;
+        return rt_frame_count & 2 ? KEY_B : 0;
+    }
     if (!ss_enabled()) sc.kind = SCENE_OTHER;
     static uint32_t movie_held; /* B that stopped a movie: the game's again once let go (not to play it anew) */
     movie_held &= keys;
@@ -683,12 +693,12 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
 
 /* Game Settings: top screen, the highlighted option's title and description box; bottom screen, the options
  * (Game Mode, Battle Mode, Movies), SELECT "Defaults" / START "Accept" and the footer. The main screen stacks
- * full-width bands of both: header, Battle Mode, Movies with the description box under the highlighted one,
- * the buttons with SELECT relabelled, footer (26 + 27 + 27 + 66 + 20 + 26 = 192 rows). */
+ * full-width bands of both: UI Style (draw_style_row), Battle Mode, Movies with the description box under the
+ * highlighted one, the buttons with SELECT relabelled, footer. */
 typedef struct Band { int screen, y0, h; } Band;
-static const Band SET_HEADER = {0, 0, 26}, SET_MODE = {1, 18, 27}, SET_BATTLE = {1, 58, 27}, SET_MOVIES = {1, 98, 27},
+static const Band SET_STYLE = {1, 0, 18}, SET_GAP = {1, 127, 8}, SET_BUTTONS_CLOSE = {1, 143, 17}, SET_MODE = {1, 18, 27}, SET_BATTLE = {1, 58, 27}, SET_MOVIES = {1, 98, 27},
                   SET_DESC = {0, 119, 66}, SET_DESC_SHORT = {0, 119, 65},
-                  SET_DESC_MODE = {0, 89, 91}, SET_BUTTONS = {1, 142, 20}, SET_FOOTER = {1, 166, 26};
+                  SET_DESC_MODE = {0, 93, 85}, SET_BUTTONS = {1, 142, 20}, SET_FOOTER = {1, 166, 26};
 #define SELECT_BUTTON_X0 16 /* the game's SELECT button (x 16-119 of its row of buttons) */
 #define SELECT_BUTTON_X1 120
 #define SELECT_LABEL_X0 46 /* the "Defaults" label (x 48-84 of the SELECT button, x 16-119)... */
@@ -703,6 +713,15 @@ static int put_band(uint32_t *main, int y, Band b, const uint32_t *top, const ui
     return y + b.h;
 }
 
+/* The bottom screen's fade to black (master brightness): 16 with none, 0 all black. */
+static uint32_t bottom_light(void) {
+    int f = io_get16(bottom_io() + 0x6C);
+    return f >> 14 == 2 ? 16 - (uint32_t)SDL_min(f & 31, 16) : 16;
+}
+static uint32_t lit_by(uint32_t p, uint32_t light) {
+    return BLACK | ((p >> 16 & 255) * light / 16) << 16 | ((p >> 8 & 255) * light / 16) << 8 | (p & 255) * light / 16;
+}
+
 /* The SELECT button's "Defaults" relabelled "System settings" (the runtime's menu), the button's top at row y of the
  * bottom screen: every layout shows it, and SELECT opens the menu in all of them. */
 static void relabel_select(uint32_t *main, int y) {
@@ -712,7 +731,7 @@ static void relabel_select(uint32_t *main, int y) {
             row[x] = row[SELECT_FILL_X + (x - SELECT_LABEL_X0) % SELECT_FILL_W];
         }
     }
-    ui_draw_text(main, ui_text_in(ui_game_language(), "System settings"), SELECT_LABEL_X0 + 2, y + 6, 0xFFFFFFFFu);
+    ui_draw_text(main, ui_text_in(ui_game_language(), "System settings"), SELECT_LABEL_X0 + 2, y + 6, lit_by(UI_WHITE, bottom_light()));
 }
 
 /* Game Settings' DS mode named "Touch" on phones (the virtual pad), where it is the one-screen battle UI (battle_ui.c)
@@ -773,6 +792,28 @@ static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) 
     }
 }
 
+/* UI Style over the options, which the DS leaves free: rows 2-16, as its SELECT and START buttons below them. Drawn on the
+ * bottom screen, so every layout has it; with the scene's fade. */
+enum { STYLE_Y = 2, STYLE_H = 15, STYLE_ROWS = 18, STYLE_X = 136, STYLE_X1 = 247 };
+static SDL_AtomicInt style_row;
+int ss_style_row(void) { return SDL_GetAtomicInt(&style_row); }
+uint32_t ss_style_touch(int x, int y) { return !ss_style_row() || y >= STYLE_ROWS ? 0 : x < STYLE_X ? 0 : x < (STYLE_X + STYLE_X1) / 2 ? KEY_L : KEY_R; }
+static void draw_style_row(uint32_t *bottom) {
+    int lang = ui_game_language(), y = STYLE_Y + 4;
+    uint32_t light = bottom_light();
+    const char *value = ui_text_in(lang, display_setting_label(SET_UI_STYLE, display_setting_get(SET_UI_STYLE)));
+    ui_panel(bottom, (UiRect){8, STYLE_Y, 119, STYLE_H}, &UI_BUTTON_LIT);
+    ui_panel(bottom, (UiRect){STYLE_X, STYLE_Y, STYLE_X1 - STYLE_X, STYLE_H}, &UI_BUTTON_LIT);
+    ui_draw_text(bottom, ui_text_in(lang, "UI Style"), 16, y, UI_WHITE);
+    ui_draw_text(bottom, "{L}", STYLE_X + 5, y, UI_WHITE);
+    ui_draw_text(bottom, value, (STYLE_X + STYLE_X1 - ui_text_width(value)) / 2, y, UI_YELLOW);
+    ui_draw_text(bottom, "{R}", STYLE_X1 - 5 - ui_text_width("{R}"), y, UI_WHITE);
+    for (int i = STYLE_Y * SCREEN_W; light < 16 && i < (STYLE_Y + STYLE_H) * SCREEN_W; i++) {
+        int x = i % SCREEN_W;
+        if ((x >= 8 && x < 127) || (x >= STYLE_X && x < STYLE_X1)) bottom[i] = lit_by(bottom[i], light);
+    }
+}
+
 /* A Game Mode button's label (rows TOUCH_BTN_Y0-Y1, button x x0 to x1) redrawn: painted over from the plain texture at
  * x fill to fill + fill_w - 1 (left of the game's label), the text in the label's own colour (yellow while chosen). */
 static void relabel_button(uint32_t *bottom, int x0, int x1, int fill, int fill_w, const char *en) {
@@ -819,23 +860,30 @@ static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
                  (TOUCH_DESC_X0 + TOUCH_DESC_X1) / 2, TOUCH_DESC_Y0 + 9, TOUCH_DESC_X1 - TOUCH_DESC_X0);
 }
 
-/* With the Game Mode row (ss_classic_only off, Android):Game Mode, Battle Mode and Movies with the description under
- * the highlighted one, the header left out and the description one row shorter (27 + 27 + 27 + 65 + 20 + 26). Game
- * Mode's description is a taller box (top rows 84-185, its text 94-177 in English) beside a picture of a DS-mode
- * battle: shown from row 89 to 179, without the footer (27 + 91 + 27 + 27 + 20). */
+/* UI Style's rows are first, in the header's place (18 + 27 + 27 + 66 + 20 + 26, and 8 of backdrop). With the Game Mode
+ * row (ss_classic_only off, Android): Game Mode, Battle Mode and Movies with the description under the highlighted one,
+ * without the footer (18 + 27 + 27 + 27 + 65 + 20 + 8). Game Mode's description is a taller box (top rows 84-185, its
+ * text 94-177 in English) beside a picture of a DS-mode battle: shown from row 93 to 177 between closer rows
+ * (18 + 24 + 85 + 24 + 24 + 17). */
 static void compose_settings(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     int shown = rt_r8(sc.obj + SETTINGS_ROW_SHOWN), mode_row = !ss_classic_only();
     Band desc = !mode_row ? SET_DESC : shown == 0 ? SET_DESC_MODE : SET_DESC_SHORT;
-    int y = mode_row ? 0 : put_band(main, 0, SET_HEADER, top, bottom);
-    if (mode_row) y = put_band(main, y, SET_MODE, top, bottom);
+    int close = mode_row && shown == 0;
+    Band rows[] = {SET_MODE, SET_BATTLE, SET_MOVIES}, buttons = close ? SET_BUTTONS_CLOSE : SET_BUTTONS;
+    for (int i = 0; close && i < 3; i++) rows[i].y0 += 2, rows[i].h = 24;
+    int y = put_band(main, 0, SET_STYLE, top, bottom);
+    if (mode_row) y = put_band(main, y, rows[0], top, bottom);
     if (mode_row && shown == 0) y = put_band(main, y, desc, top, bottom);
-    y = put_band(main, y, SET_BATTLE, top, bottom);
+    y = put_band(main, y, rows[1], top, bottom);
     if (shown == 1 || (!mode_row && shown == 0)) y = put_band(main, y, desc, top, bottom);
-    y = put_band(main, y, SET_MOVIES, top, bottom);
+    y = put_band(main, y, rows[2], top, bottom);
     if (shown == 2) y = put_band(main, y, desc, top, bottom);
-    add_tap(SELECT_BUTTON_X0, y, SELECT_BUTTON_X1, y + SET_BUTTONS.h, SS_TAP_MENU, 0, 0);
-    y = put_band(main, y, SET_BUTTONS, top, bottom);
-    if (!(mode_row && shown == 0)) put_band(main, y, SET_FOOTER, top, bottom);
+    if (!close) y = put_band(main, y, SET_GAP, top, bottom);
+    add_tap(STYLE_X, 0, (STYLE_X + STYLE_X1) / 2, STYLE_ROWS, SS_TAP_KEYS, KEY_L, 0);
+    add_tap((STYLE_X + STYLE_X1) / 2, 0, STYLE_X1, STYLE_ROWS, SS_TAP_KEYS, KEY_R, 0);
+    add_tap(SELECT_BUTTON_X0, y, SELECT_BUTTON_X1, y + buttons.h, SS_TAP_MENU, 0, 0);
+    y = put_band(main, y, buttons, top, bottom);
+    if (!mode_row) put_band(main, y, SET_FOOTER, top, bottom);
 }
 
 /* Field menu, Main Menu page (see the top). Top screen: title rows 0-22, party panels 127x47 at x 0, y 24 + 48 n
@@ -2786,6 +2834,7 @@ void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (i
  * from before the flag was kept: on Settings, the game drew it, unless it never does (the Japanese game). */
 void ss_state(RtStateIO *s) {
     int v = SDL_GetAtomicInt(&select_drawn);
+    if (rt_state_loading(s)) restyling = 0;
     if (rt_state_optional(s, "ss_select_drawn", &v, sizeof v)) {
         if (rt_state_loading(s)) SDL_SetAtomicInt(&select_drawn, v);
     } else if (rt_state_loading(s)) {
@@ -2848,6 +2897,8 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     /* SELECT relabelled "System settings" (off, it stays the game's "Defaults") */
     int settings = ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);
     if (settings && (uint32_t)SDL_GetAtomicInt(&select_drawn) != sc.obj) relabel_select(bottom, sc.kind == SCENE_OPTIONS ? OPTIONS_SELECT_Y : SET_BUTTONS.y0);
+    SDL_SetAtomicInt(&style_row, sc.kind == SCENE_SETTINGS);
+    if (sc.kind == SCENE_SETTINGS) draw_style_row(bottom);
     if (settings && sc.kind == SCENE_SETTINGS && vpad_enabled() && !ss_classic_only())
         relabel_touch(top, bottom, rt_r8(sc.obj + SETTINGS_ROW_SHOWN) == 0);
     SDL_SetAtomicInt(&menu_place, settings     ? SS_MENU_GAME_SETTINGS

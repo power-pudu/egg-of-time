@@ -197,7 +197,7 @@ static int same(const uint32_t *a, const uint32_t *b) {
 }
 float ui_foot_key(const char *key, const uint32_t *word, float x, int off) {
     if (mmd.touch && *key == 'A' && same(word, T(T_ACCEPT))) return x; /* what it accepts is touched */
-    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : KEY_SELECT;
+    int does = *key == 'A' ? KEY_A : *key == 'B' ? KEY_B : *key == 'Y' ? KEY_Y : SDL_strcmp(key, "START") ? KEY_SELECT : KEY_START;
     if (mmd.touch) { /* a button */
         float w = SDL_max(mmd_text_width(word) + 20, 72), y = mmd.h - FOOT_H + 3, a = mmd_alpha(off ? 0.35f : 1);
         mmd_box(x - w, y, w, FOOT_H - 6, mml.lit, mml.edge);

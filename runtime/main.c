@@ -873,6 +873,8 @@ int main(int argc, char **argv) {
         static Uint64 pulse_until, pulse_next;
         static uint32_t pulse_key;
         uint32_t tap_keys = tap_got == SS_TAP_KEYS ? (uint32_t)(uint16_t)tx_ : 0;
+        uint32_t style_key = touching ? ss_style_touch(tx_, ty_) : 0;
+        if (style_key) touching = 0, tap_keys |= style_key;
         if (tap_got != SS_TAP_DRAG) {
             drag_on = 0;
         } else if (!drag_on) {
@@ -1020,6 +1022,13 @@ int main(int argc, char **argv) {
             else if (!in_keys) edit_keys = 0;
             in_keys = 0;
         }
+        static uint32_t style_prev; /* the DS's Game Settings: UI Style */
+        uint32_t style_keys = in_keys & (KEY_L | KEY_R);
+        if (ss_style_row() && !menu_touch && !modern_touch) {
+            int n = display_setting_count(SET_UI_STYLE), v = display_setting_get(SET_UI_STYLE);
+            if (style_keys & ~style_prev) display_setting_set(SET_UI_STYLE, (v + (style_keys & KEY_L ? n - 1 : 1)) % n), rt_menu_cursor_sound();
+        }
+        style_prev = style_keys;
         static uint32_t menu_keys_prev;
         static int was_capturing; /* a key bound in Controls (this frame's or the last's) is not a section step */
         int capturing = controls_capturing();

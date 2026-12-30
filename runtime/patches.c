@@ -22,6 +22,7 @@ static void game_settings_defaults(CPU *cpu) { rt_call_wrapped(cpu, "ov007", GAM
 void rt_ct_settings_defaults(CPU *cpu) {
     if (!ss_classic_only()) {
         game_settings_defaults(cpu);
+        mm_new_put();
         return;
     }
     uint32_t cfg = rt_r32(GAME_ADDR(0x020708d0u, 0x020708f0u));
@@ -29,6 +30,7 @@ void rt_ct_settings_defaults(CPU *cpu) {
     rt_w8(cfg + 2, (rt_r8(cfg + 2) & ~0x18u) | 0x80u);
     /* The cursor column (+0x3f02) shows the value of the option on the cursor row (+0x3f00, kept by "Defaults"). */
     rt_w8(R[0] + 0x3f02, rt_r8(R[0] + 0x3f00) == 0);
+    mm_new_put();
     rt_w8(R[0] + 0x3f06, 1); /* redraw the description panel, which the scene first draws for DS */
 }
 
@@ -62,6 +64,7 @@ void rt_ct_scene_result(CPU *cpu) {
     rt_call_wrapped(cpu, "ov007", 0x02121704u);
     if (check_result && (R[0] & 0xFFu) == 1 && (attract_running() || display_setting_get(SET_SKIP_LOGOS))) R[0] = (R[0] & ~0xFFu) | 2;
     check_result = 0;
+    if (ss_restyled()) R[0] = (R[0] & ~0xFFu) | 5; /* New Game's settings again, in the other style */
 }
 
 void rt_ct_intro(CPU *cpu) {

@@ -960,16 +960,15 @@ original bytes, and caches the result per region until the region is written.
     the X/Y buffer), which opens the menu, as a touch does.
   - Game Settings (after New Game): options on the bottom screen (rows: 0 Game Mode, 1 Battle Mode, 2 Movies;
     cursor row at scene + 0x3f00, the row shown +0x3f01, the column +0x3f02), the highlighted option's title and
-    description box on the top screen. The main screen stacks full-width bands: the header, Battle Mode and
+    description box on the top screen. The main screen stacks full-width bands: UI Style (below), Battle Mode and
     Movies with the description box (top rows 119-184) under the highlighted one, the SELECT/START buttons and
     the footer. Game Mode is left out, since single screen mode plays Classic: while the cursor is on row 0
     the game gets a pulsed Down, and Up/Down wrap between rows 1 and 2 (the direction is decided when a press
     starts). SELECT, the game's "Defaults", is withheld from the game and its button reads "System settings"
     (painted over with the button's own texture, built-in font, on the bottom screen, so in every layout): it opens
     the System Settings menu. On Android Game Mode is the player's (the one-screen DS-mode battle interface comes
-    with the touch work): its row is shown, the header left out and the description one row shorter; Game Mode's own
-    description, a taller box beside a picture of a DS-mode battle, is shown from top row 89 to 179, without the
-    footer. The field menu's Settings page likewise keeps the row there.
+    with the touch work): its row is shown and the footer left out; Game Mode's own description, a taller box beside a
+    picture of a DS-mode battle, is shown from top row 93 to 177. The field menu's Settings page likewise keeps the row there.
   - Name entry (ov012, vtable 0x02156880, built only at 0x021224cc): the character on a patch of grass on the
     top screen; the name, portrait, keyboard and buttons fill the bottom screen. The word at scene + 0x4e48 is
     the scene's state: 0 while the character, the floor and the keyboard fade in, 1 entering the name, 2 after
@@ -1425,6 +1424,13 @@ the save page, the shops, the age selector and System Settings are the runtime's
   leaves its own: the next state at `+0x19c4`, the entry chosen at `+0x19c5`. The file list is a menu behind the door,
   number 8. From one of these pages to the next the last picture stays up (`holding`) until
   `0x0207088c` has a scene again, so no DS screen shows between.
+- **UI Style on New Game's settings**, for those who do not like the one they got: both screens have it and it changes at
+  once, by the setting's own list (a third style needs nothing more here). The modern page has it as its first row. On
+  the DS's it is drawn in the rows that screen leaves free over its options (`draw_style_row`, bottom rows 2-16, so in
+  every layout; one screen shows them in the header's place), changed with L and R or a touch (`main.c`). From modern to
+  DS `wait` ends and the scene runs as the game's. From DS to modern, however it was set (System Settings, a state loaded
+  there), B leaves the scene and `rt_ct_scene_result` reads 5 as the next state, that same page's, made again as ours
+  (`restyling`, `ss_restyled`). Battle Mode and Movies go along (`mm_new_keep`, `mm_new_put`).
 - **The title** (`mm_title.c`) is a function of the time since it began, in thirtieths of a second as the classic one was
   drawn, so it moves at the window's rate; one late frame counts 50 ms at most.
   While it forms, that time is the music's: `snd_music_ms()` says how far into it the player hears (the output still

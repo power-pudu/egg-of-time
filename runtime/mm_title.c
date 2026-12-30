@@ -252,14 +252,22 @@ const Page title_page = {title_open, title_key, title_draw, NULL, title_touch, N
 
 /* ---- New Game: the game's own two settings, and what each means ---- */
 
-enum { BATTLE, MOVIES, BEGIN, ROWS };
-static int row, picked[2];
+enum { STYLE, BATTLE, MOVIES, BEGIN, ROWS }; /* STYLE is ours: UI Style, at once */
+static int row, picked[BEGIN];
+int mm_new_picked(void) { return picked[BATTLE] | picked[MOVIES] << 1; }
 
-static void new_open(void) { row = BEGIN, picked[BATTLE] = picked[MOVIES] = 0, gone = 0; }
+static void new_open(void) { row = D->again ? STYLE : BEGIN, picked[BATTLE] = D->again & 1, picked[MOVIES] = D->again >> 1 & 1, gone = 0; }
+static void new_style(int v) {
+    if (v == display_setting_get(SET_UI_STYLE)) return;
+    display_setting_set(SET_UI_STYLE, v), mm_sound(MM_SOUND_CURSOR);
+}
 static void new_key(uint32_t k) {
     if (gone) return;
     if (has(k, KEY_UP | KEY_DOWN)) row = (row + (has(k, KEY_DOWN) ? 1 : ROWS - 1)) % ROWS;
-    else if (has(k, KEY_LEFT | KEY_RIGHT) && row != BEGIN) {
+    else if (has(k, KEY_LEFT | KEY_RIGHT) && row == STYLE) {
+        new_style(SDL_clamp(display_setting_get(SET_UI_STYLE) + (has(k, KEY_RIGHT) ? 1 : -1), 0, display_setting_count(SET_UI_STYLE) - 1));
+        return;
+    } else if (has(k, KEY_LEFT | KEY_RIGHT) && row != BEGIN) {
         int v = has(k, KEY_RIGHT) != 0;
         if (picked[row] == v) return;
         picked[row] = v;
@@ -273,8 +281,9 @@ static void new_key(uint32_t k) {
 }
 static uint32_t new_touch(int id, float across) {
     (void)across;
-    row = id >> 1;
+    row = id >> 4;
     if (row == BEGIN) return KEY_A;
+    if (row == STYLE) return new_style(id & 15), 0;
     picked[row] = id & 1, mm_sound(MM_SOUND_CURSOR);
     return 0;
 }
@@ -285,17 +294,32 @@ static void new_draw(void) {
     float tx = ui_separator(ui_top(ui_entry_name(D->mode)));
     mmd_text(S(S_GAME_SETTINGS), tx, BAR_Y, 0, MM_WHITE);
     mmd_page(1);
-    for (int r = 0; r < 2; r++) {
-        int first = r ? S_MOVIES : S_BATTLE_MODE; /* its name, its two values, what they mean */
+    int styles = display_setting_count(SET_UI_STYLE);
+    float sx = x + SDL_min(w / 3, 160), sw = (x + w - sx + 4) / (float)styles; /* UI Style: one line, however many there are */
+    mmd_text(mm_words(ui_text("UI Style")), x + 1, y + 9, sx - x - 6, mml.dim);
+    for (int v = 0; v < styles; v++) {
+        int on = display_setting_get(SET_UI_STYLE) == v;
+        float cx = sx + (float)v * sw;
+        ui_touch(STYLE << 4 | v, cx, y - 2, sw - 4, 32);
+        if (on && row == STYLE) mmd_lit(cx, y, sw - 4, 28);
+        else mmd_box(cx, y, sw - 4, 28, on ? mml.lit : mml.panel, mml.edge);
+        mmd_box(cx + pad, y + 10, 7, 7, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
+        mmd_text(mm_words(ui_text(display_setting_label(SET_UI_STYLE, v))), cx + pad + 12, y + 9, sw - pad - 18, on ? MM_WHITE : mml.dim);
+    }
+    if (row == STYLE) hand_x = sx + (float)display_setting_get(SET_UI_STYLE) * sw, hand = y + 8;
+    y += 34;
+    for (int r = BATTLE; r <= MOVIES; r++) {
+        int first = r == MOVIES ? S_MOVIES : S_BATTLE_MODE; /* its name, its two values, what they mean */
+        float ch = mmd.touch && r == MOVIES ? 60 : 74;
         mmd_text(S(first), x + 1, y + 2, 0, mml.dim);
         y += 17;
         for (int v = 0; v < 2; v++) {
             int on = picked[r] == v;
             float cx = x + (float)v * (cw + 4), ty = y + 24;
             uint32_t color = on ? MM_WHITE : mml.dim;
-            ui_touch(r << 1 | v, cx, y, cw, 74);
-            if (on && row == r) mmd_lit(cx, y, cw, 74);
-            else mmd_box(cx, y, cw, 74, on ? mml.lit : mml.panel, mml.edge);
+            ui_touch(r << 4 | v, cx, y, cw, ch);
+            if (on && row == r) mmd_lit(cx, y, cw, ch);
+            else mmd_box(cx, y, cw, ch, on ? mml.lit : mml.panel, mml.edge);
             mmd_box(cx + pad, y + 8, 7, 7, on ? MM_WHITE : mml.panel, on ? MM_WHITE : mml.edge);
             mmd_text(S(first + 1 + v), cx + pad + 12, y + 7, 0, color);
             for (const uint32_t *t = S(first + 3 + v); *t != MMT_END; t++) { /* its lines; some are empty */
@@ -305,14 +329,19 @@ static void new_draw(void) {
             }
         }
         if (row == r) hand = y + 31;
-        y += 78;
+        y += ch + 4;
+    }
+    const uint32_t *t = mm_words(ui_text("Begin"));
+    if (mmd.touch) { /* no room for its button but in the bar */
+        float end = ui_foot_key("START", t, ui_foot_key("B", T(T_BACK), ui_foot(), 0), 0);
+        ui_foot_line(S(S_LATER), end);
+        return;
     }
     float bx = (width() - 122) / 2;
     y += 3;
-    ui_touch(BEGIN << 1, bx, y, 122, 28);
+    ui_touch(BEGIN << 4, bx, y, 122, 28);
     if (row == BEGIN) mmd_lit(bx, y, 122, 28), hand_x = bx, hand = y + 8;
     else mmd_panel(bx, y, 122, 28);
-    const uint32_t *t = mm_words(ui_text("Begin"));
     mmd_text(t, bx + (122 - mmd_text_width(t)) / 2, y + 9, 0, MM_WHITE);
     mmd_cursor(hand_x - 15, hand);
     ui_foot_usual(S(S_LATER), 0);

@@ -14,6 +14,7 @@ void mm_pages_draw(const MmData *d);
 const uint32_t *mm_pages_name(void); /* the menu's; NULL: the logos */
 int mm_pages_above(uint32_t *key);     /* the page has something for the other screen (Page.above) */
 void mm_pages_above_draw(const MmData *d);
+int mm_new_picked(void); /* New Game's choices: bit 0 Wait, bit 1 movies off */
 int mm_pages_black(void);              /* the page is over black, not the menus' backdrop */
 void mm_pages_above_finger(int down, int fresh);  /* a finger there: a tap goes on where one anywhere does */
 /* System Settings' Toggle on the other screen, small: it is brought back from there by touch too. */
