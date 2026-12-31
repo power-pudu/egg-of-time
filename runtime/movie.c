@@ -61,7 +61,6 @@ static SDL_AtomicInt playing;
 static SDL_AtomicInt game_playing; /* the game's own player is running (rt_movie_play, rt_movie_play_scene) */
 
 int movie_running(void) { return SDL_GetAtomicInt(&playing) || SDL_GetAtomicInt(&game_playing); }
-void movie_reset(void) { SDL_SetAtomicInt(&game_playing, 0); }
 static AVFrame *latest;  /* latest frame to show: YUV420P or NV12 (under lock) */
 static uint64_t serial;  /* counts published frames (under lock) */
 static uint64_t first;   /* the serial of the playing movie's first frame (under lock): one before shows black */
@@ -183,19 +182,28 @@ typedef struct Player {
     Uint64 clock_ns;           /* and when */
     uint32_t skip_keys, prev_keys; /* skip_keys: the buttons that skip */
     int prev_touch, skipped;
-    CPU *cpu;                  /* a scene's movie (rt_movie_play_scene): the game thread, its per-frame callback, */
-    uint32_t scene_frame, scene_data; /* called with the frame's number and the scene's data (scene_tick) */
+    CPU *cpu;                  /* the game thread */
+    uint32_t scene_frame, scene_data; /* a scene's movie (rt_movie_play_scene; else 0): its per-frame callback, called
+                                       * with the frame's number and the scene's data (scene_tick) */
     uint16_t scene_count;
     uint64_t scene_vblank;     /* the VBlank it was last called for */
+    AVPacket *pkt, *vpkt;      /* the packet read, and the video packet being decoded */
+    AVFrame *frame, *out;      /* the frame decoded, and the one waiting for its time */
+    AVFifo *ahead;             /* video packets read ahead of decoding, so the audio, decoded as it is read, stays AUDIO_AHEAD queued */
 } Player;
 
 /* A scene's movie keeps the DS running beside it, as the game's player does: the bottom screen's own animation
  * ("Touch to start" under the intro, the Theater's buttons) is drawn by the scene's per-frame callback, once a
  * VBlank, and shows on a second screen while the movie fills the main one. Without it the emulated machine stood
  * still and that screen stayed black. The scheduler is polled as the BIOS's VBlank wait polls it (the game's
- * interrupts delivered); the callback's own skip test is left to skip_pressed. */
+ * interrupts delivered); the callback's own skip test is left to skip_pressed.
+ * Beside any other movie the machine stands still, but a state load or a reboot is taken at once. Either one does
+ * not return here: movie_reset ends the movie. */
 static void scene_tick(Player *p) {
-    if (!p->cpu) return;
+    if (!p->scene_frame) {
+        if (rt_state_request) rt_state_poll(p->cpu);
+        return;
+    }
     rt_poll(p->cpu);
     if (rt_frame_count == p->scene_vblank) return;
     p->scene_vblank = rt_frame_count;
@@ -301,13 +309,10 @@ static void show_video(Player *p, AVFrame *f) {
     /* Too late to show: dropped here, before the copy and conversion (a 4K copy takes most of a frame's time, and
      * dropping after it kept decoding behind). */
     if (t - clock_now(p) <= -LATE_DROP) return;
-    AVFrame *out = av_frame_alloc();
-    if (!out) return;
+    AVFrame *out = p->out;
+    av_frame_unref(out);
     if (f->format == p->hw_fmt) { /* copy back from the GPU (NV12, or P010 for 10-bit) */
-        if (av_hwframe_transfer_data(out, f, 0) < 0 || av_frame_copy_props(out, f) < 0) {
-            av_frame_free(&out);
-            return;
-        }
+        if (av_hwframe_transfer_data(out, f, 0) < 0 || av_frame_copy_props(out, f) < 0) return;
         av_frame_unref(f);
         av_frame_move_ref(f, out);
     }
@@ -321,7 +326,6 @@ static void show_video(Player *p, AVFrame *f) {
         out->height = f->height;
         if (!p->sws || av_frame_get_buffer(out, 0) < 0 || av_frame_copy_props(out, f) < 0 ||
             sws_scale(p->sws, (const uint8_t *const *)f->data, f->linesize, 0, f->height, out->data, out->linesize) < 0) {
-            av_frame_free(&out);
             return;
         }
     }
@@ -335,7 +339,6 @@ static void show_video(Player *p, AVFrame *f) {
         }
         SDL_DelayPrecise((Uint64)(SDL_min(wait, 0.002) * 1e9));
     }
-    av_frame_free(&out);
 }
 
 static void play_audio(Player *p, AVFrame *f) {
@@ -383,6 +386,10 @@ static void decode(Player *p, AVCodecContext *c, const AVPacket *pkt, AVFrame *f
 }
 
 static void close_player(Player *p) {
+    for (AVPacket *v; p->ahead && av_fifo_read(p->ahead, &v, 1) >= 0;) av_packet_free(&v); /* skipped */
+    av_fifo_freep2(&p->ahead);
+    av_packet_free(&p->pkt), av_packet_free(&p->vpkt);
+    av_frame_free(&p->frame), av_frame_free(&p->out);
     if (p->audio) SDL_DestroyAudioStream(p->audio);
     swr_free(&p->swr);
     sws_freeContext(p->sws);
@@ -393,6 +400,23 @@ static void close_player(Player *p) {
     if (p->avio) av_freep(&p->avio->buffer);
     avio_context_free(&p->avio);
     if (p->masked.io) SDL_CloseIO(p->masked.io);
+}
+
+static Player *current; /* the movie playing (game thread) */
+
+static void end_movie(void) {
+    SDL_SetAtomicInt(&playing, 0);
+    SDL_LockMutex(lock);
+    av_frame_unref(latest);
+    SDL_UnlockMutex(lock);
+    close_player(current);
+    current = NULL;
+}
+
+/* The game thread's stack, the Player on it, is still there: it is dropped after this. */
+void movie_reset(void) {
+    if (current) end_movie();
+    SDL_SetAtomicInt(&game_playing, 0);
 }
 
 /* Opens the file for p->fmt: a Steam movie (steam, closed with p) read through read_masked. */
@@ -417,7 +441,7 @@ static int open_input(Player *p, const char *path, SDL_IOStream *steam) {
  * its own movie). */
 static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys, CPU *cpu, uint32_t frame, uint32_t data) {
     Player p = {0};
-    p.cpu = frame ? cpu : NULL, p.scene_frame = frame, p.scene_data = data;
+    p.cpu = cpu, p.scene_frame = frame, p.scene_data = data;
     p.skip_keys = skip_keys;
     p.vstream = p.astream = -1;
     if (!open_input(&p, path, steam)) {
@@ -438,6 +462,12 @@ static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys, 
         return 0;
     }
     if (p.astream >= 0) p.adec = open_decoder(&p, p.astream, 0);
+    p.pkt = av_packet_alloc(), p.frame = av_frame_alloc(), p.out = av_frame_alloc();
+    p.ahead = av_fifo_alloc2(VIDEO_AHEAD, sizeof(AVPacket *), 0);
+    if (!p.pkt || !p.frame || !p.out || !p.ahead) {
+        close_player(&p);
+        return 0;
+    }
     rt_log("movie: playing %s (%dx%d %s)", path, p.vdec->width, p.vdec->height, p.vdec->codec->name);
 
     if (!lock) {
@@ -453,50 +483,37 @@ static int play_file(const char *path, SDL_IOStream *steam, uint32_t skip_keys, 
     SDL_LockMutex(lock);
     first = serial + 1;
     SDL_UnlockMutex(lock);
+    current = &p;
     SDL_SetAtomicInt(&playing, 1);
-    AVPacket *pkt = av_packet_alloc();
-    AVFrame *f = av_frame_alloc();
-    /* Video packets read ahead of decoding, so the audio, decoded as it is read, stays AUDIO_AHEAD queued. */
-    AVFifo *ahead = av_fifo_alloc2(VIDEO_AHEAD, sizeof(AVPacket *), 0);
-    int eof = !ahead;
+    int eof = 0;
     while (!skip_pressed(&p)) {
         scene_tick(&p);
-        size_t queued = ahead ? av_fifo_can_read(ahead) : 0;
+        size_t queued = av_fifo_can_read(p.ahead);
         int audio_low = p.adec && (!p.audio || SDL_GetAudioStreamQueued(p.audio) < p.audio_rate * 8 * AUDIO_AHEAD);
-        if (!eof && (!queued || (audio_low && av_fifo_can_write(ahead)))) {
-            if (av_read_frame(p.fmt, pkt) < 0) {
+        if (!eof && (!queued || (audio_low && av_fifo_can_write(p.ahead)))) {
+            if (av_read_frame(p.fmt, p.pkt) < 0) {
                 eof = 1;
-            } else if (pkt->stream_index == p.vstream) {
-                AVPacket *v = av_packet_clone(pkt);
-                if (v) av_fifo_write(ahead, &v, 1);
-            } else if (pkt->stream_index == p.astream) {
-                decode(&p, p.adec, pkt, f);
+            } else if (p.pkt->stream_index == p.vstream) {
+                AVPacket *v = av_packet_clone(p.pkt);
+                if (v) av_fifo_write(p.ahead, &v, 1);
+            } else if (p.pkt->stream_index == p.astream) {
+                decode(&p, p.adec, p.pkt, p.frame);
             }
-            av_packet_unref(pkt);
+            av_packet_unref(p.pkt);
         } else if (queued) {
-            AVPacket *v;
-            av_fifo_read(ahead, &v, 1);
-            decode(&p, p.vdec, v, f);
-            av_packet_free(&v);
+            av_fifo_read(p.ahead, &p.vpkt, 1);
+            decode(&p, p.vdec, p.vpkt, p.frame);
+            av_packet_free(&p.vpkt);
         } else {
             break; /* read and decoded to the end */
         }
     }
-    for (AVPacket *v; ahead && av_fifo_read(ahead, &v, 1) >= 0;) av_packet_free(&v); /* skipped */
-    av_fifo_freep2(&ahead);
-    decode(&p, p.vdec, NULL, f);
-    decode(&p, p.adec, NULL, f);
+    decode(&p, p.vdec, NULL, p.frame);
+    decode(&p, p.adec, NULL, p.frame);
     if (p.audio) SDL_FlushAudioStream(p.audio); /* the resampler's last samples too */
     while (p.audio && !skip_pressed(&p) && SDL_GetAudioStreamQueued(p.audio) > 0) scene_tick(&p), SDL_Delay(5);
-    SDL_SetAtomicInt(&playing, 0);
-    SDL_LockMutex(lock);
-    av_frame_unref(latest);
-    SDL_UnlockMutex(lock);
-    av_frame_free(&f);
-    av_packet_free(&pkt);
-    int skipped = p.skipped;
-    close_player(&p);
-    if (skipped) rt_w8(SKIPPED_FLAG, 1);
+    end_movie();
+    if (p.skipped) rt_w8(SKIPPED_FLAG, 1);
     return 1;
 }
 

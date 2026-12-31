@@ -154,7 +154,15 @@ static int thread_resume_point(const RtThread *t, CPU *cpu, uint32_t *pc) {
     memcpy(cpu, &t->cpu, offsetof(CPU, ret_stack));
     if (t->resume_pc && !t->started) {
         *pc = t->resume_pc; /* loaded from a state and not run since */
-    } else if (t == cur) {
+        cpu->resume_pc = cpu->poll_pc = 0;
+        return 1;
+    }
+    /* In a call from the runtime (rt_call_game: a replaced movie's per-frame callback, the modern Theater): what called
+     * it is not in the state, and the loaded thread would return to nowhere. Not the thread's own base, entry 0. */
+    for (uint32_t i = 1; i < t->cpu.ret_depth; i++) {
+        if (t->cpu.ret_stack[i] == HOST_RETURN) return 0;
+    }
+    if (t == cur) {
         if (cpu->irq_depth) return 0;
         *pc = cpu->poll_pc; /* the poll that is saving */
     } else if (!t->susp_irq) {
