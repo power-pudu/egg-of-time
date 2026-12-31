@@ -4,16 +4,25 @@
 <a href="https://recomplauncher.com/game/egg-of-time"><img alt="Get it on RecompStore" src="https://recompstore.com/assets/press/badge-dark.svg" height="30"></a>
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/943-chrono-trigger/)
 
-**A native PC port of *Chrono Trigger* DS**, for Windows, Linux, macOS and Android.
+**A native port of *Chrono Trigger* DS** for Android, Windows, Linux and macOS: phones, dual-screen handhelds, TVs and
+computers.
 
 Egg of Time is not an emulator. It is a **static recompilation**: every function of the game's code is translated
 into C and compiled into a native program, with a small runtime standing in for the DS hardware. You get the DS
-version of the game running at native speed, with widescreen, high resolutions, high framerates, gamepad support
-and mods.
+version of the game running at native speed, with widescreen, high resolutions, high framerates, touch and gamepad
+controls, and mods.
+
+| Play on | Download | Screens |
+|---|---|---|
+| [Android phone or tablet](#playing-on-android) | `.apk` | One, or both upright (Portrait), by touch or gamepad |
+| [Dual-screen handheld](#dual-screen-handhelds) | the same `.apk` | Top and bottom screens, each on its own |
+| [Windows](#playing-on-windows) | `.zip` | One, both in a window, or a second monitor |
+| [Linux, Steam Deck](#playing-on-linux) | `.AppImage` or `.tar.gz` | as Windows |
+| [macOS](#playing-on-macos) (Apple Silicon) | `.zip` | as Windows |
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** Egg of Time contains no ROM, no game code and no game assets. The game
-> is built on your computer from your own ROM dump of *Chrono Trigger*. See [Your ROM](#your-rom).
+> is built on your own device from your ROM dump of *Chrono Trigger*. See [Your ROM](#your-rom).
 
 ## Disclaimers
 
@@ -27,13 +36,50 @@ and mods.
 
 ## Save Editor
 
-To edit your in-game saves (`rom\CT.sav`), use **[EoT Save Editor](https://github.com/power-pudu/eot-save-editor)**.
+To edit your in-game saves (`rom/CT.sav`), use **[EoT Save Editor](https://github.com/power-pudu/eot-save-editor)**.
 
-## Easiest: RecompLauncher
+## On a computer, the easiest: RecompLauncher
 
 Install Egg of Time from **[RecompLauncher](https://recomplauncher.com/game/egg-of-time)**, pick your
 *Chrono Trigger* ROM when it asks for your copy of the game, and press Play. The launcher checks the ROM, keeps
 the game up to date, shows the settings on the game's page, and backs up your saves.
+
+## Playing on Android
+
+The game is built on the device itself from your ROM, so the APK is all you need: no computer involved. It needs
+Android 8.0 or newer.
+
+1. Download the latest `EggOfTime-<version>-android.apk` from the
+   [Releases page](https://github.com/power-pudu/egg-of-time/releases) and install it (allow installs from your
+   browser or file manager when Android asks).
+2. Open it, give it access to files when it asks, and choose your ROM (a `.nds` file). Frontends can also open the ROM
+   with Egg of Time.
+3. Wait for the first-start build: a few seconds on a recent device.
+
+Your ROM, saves, settings and mods go in the `EggOfTime` folder of the device's storage, laid out as in
+[Where your files are](#where-your-files-are). **Updating:** install the new APK over the old one; everything is kept.
+
+**Touch.** Menus, shops and lists are tapped and dragged directly. In the field a virtual pad appears, with an analog
+stick wherever you put your thumb, and it hides as soon as you use a gamepad. System Settings > Touch pad sets its look,
+size and opacity, adds buttons for Quick save, Quick load, System Settings and Fast forward (all off at first), and
+Customize moves and resizes every button.
+
+**Portrait.** System Settings > Layout > Portrait shows both DS screens one above the other, with the pad below.
+
+### Dual-screen handhelds
+
+On a device with a second screen, the game uses both, as the DS did: the world, battles and cutscenes on the top one; the
+map, the menus and everything you touch on the bottom one. With the Modern menus, the main menu and the
+Bestiary spread over both screens: lists and buttons under your fingers, stats and pictures above.
+
+System Settings > Second display says what the other screen is for:
+
+| Second display | What it does |
+|---|---|
+| Auto (default) | Bottom screen on a built-in second screen, Game (TV) on an external one |
+| Bottom screen | The second screen is the touch screen. Choose it if your handheld's own second screen is taken for a TV |
+| Top screen | For a screen added above the device: the top screen goes there, the bottom one stays on the device |
+| Game (TV) | The game on a TV; the device shows the bottom screen and the pad |
 
 ## Playing on Windows
 
@@ -52,16 +98,6 @@ the game up to date, shows the settings on the game's page, and backs up your sa
 > [!NOTE]
 > Nothing is installed and nothing is downloaded: the tools the build uses (dsd, Python, clang) come in the zip's
 > `kit\` folder. If the build fails, `game\build.log` has the details.
-
-**Where your files are.** Everything stays in the Egg of Time folder:
-
-| What | Where |
-|---|---|
-| Your ROM (copied there on first start) | `rom\CT.nds` |
-| In-game saves | `rom\CT.sav` |
-| Save state (F5 / F7) | `rom\CT.state` |
-| Settings | `eggoftime.ini`, `controls.ini` |
-| Mods | `mods\cutscenes\`, `mods\music\`, `mods\translation\` |
 
 > [!TIP]
 > **Updating:** unzip the new version over the old folder. Your ROM, saves and settings are kept. If the new
@@ -108,20 +144,20 @@ Apple Silicon Macs, macOS 13 or newer. Tested on a real Mac: the first-start bui
 Your ROM, game build, saves, settings and mods go in `~/Library/Application Support/EggOfTime/`. To use
 your Steam copy of the game, see [Your Steam copy on a Mac or Android device](#your-steam-copy-on-a-mac-or-android-device).
 
-## Playing on Android
+## Where your files are
 
-The game code is built on the device itself from your ROM, so the APK is all you need: no PC
-step.
+Everything stays in one folder: Egg of Time's own on Windows (and with the Linux `.tar.gz`), `EggOfTime` in the device's
+storage on Android, `~/.local/share/EggOfTime/` with the AppImage, `~/Library/Application Support/EggOfTime/` on macOS.
 
-1. Download the latest `EggOfTime-<version>-android.apk` from the
-   [Releases page](https://github.com/power-pudu/egg-of-time/releases) and install it (allow installs from your
-   browser or file manager when Android asks).
-2. Open it, give it access to files when it asks, choose your ROM, and wait for the first-start build (a few
-   seconds on a recent device).
+| What | Where |
+|---|---|
+| Your ROM (copied there on first start) | `rom/CT.nds` |
+| In-game saves | `rom/CT.sav` |
+| Save state | `rom/CT.state` |
+| Settings | `eggoftime.ini`, `controls.ini` |
+| Mods | `mods/cutscenes/`, `mods/music/`, `mods/sounds/`, `mods/translation/` |
 
-Your ROM, game build, saves, settings and mods go in the `EggOfTime` folder of the device's storage. Play by touch
-with the on-screen pad, which hides itself once a gamepad is used. Layout offers Portrait, and a second screen (a
-TV, or the bottom screen of a dual-screen handheld) is set in System Settings > Second display.
+Saves and save states work on every platform: copy them to go on playing on another device.
 
 ## Your Steam copy on a Mac or Android device
 
@@ -150,8 +186,8 @@ Egg of Time builds the game from your dump of *Chrono Trigger* for Nintendo DS, 
 | Europe | `YQUP` | English, French | `a6c69d789a6f2e31b27fba950423bea3c2f30a37` |
 | Japan | `YQUJ` | Japanese, English | `afc91a3f1f6c1bd02845b76416239e4dabfae19f` |
 
-The game is built for the version you choose. To change version, delete `rom\CT.nds` (or start the game with
-another ROM as its argument): the game is built again. `rom\CT.sav` stays, so keep a copy of it if you go back and
+The game is built for the version you choose. To change version, delete `rom/CT.nds` (or start the game with
+another ROM as its argument): the game is built again. `rom/CT.sav` stays, so keep a copy of it if you go back and
 forth. RetroAchievements only knows the versions the achievement set lists.
 
 > [!CAUTION]
@@ -160,28 +196,31 @@ forth. RetroAchievements only knows the versions the achievement set lists.
 
 ## Features
 
-### Made for one screen
+### One screen or two
 
-The DS shows the game on two screens. Egg of Time shows it on one by default:
+The DS shows the game on two screens. Egg of Time makes it work on one, and still uses two where you have them:
 
 - The boot logos, title screen, Game Settings and name entry are laid out on a single screen. Any button
   starts the game from the title screen.
-- New games use the game's own Classic battle mode, the one-screen layout of the original SNES game.
+- On one screen, new games on a computer use the game's own Classic battle mode, the layout of the original SNES game. On
+  Android the DS mode can be chosen too (Game Mode), its battle buttons laid out for thumbs on the one screen.
 - **Modern menus**: the game's menu, the Bestiary, the Extras and System Settings in one new design for wide screens, with
   keyboard, controller, mouse and touch. It follows the game's Window Design colours. System Settings > General >
   UI Style brings the original menus back (DS) or gives the main menu the look of the SNES version (SNES), its icons drawn
   like that version's or the DS ones; there, too, the clock can be stopped and the elements shown as kanji.
-- The two-screen layouts are still there (F2, or System Settings > Layout): stacked, side by side, or swapped (F3).
-- **Second monitor**: System Settings > Second screen window shows the other DS screen in a window of its own.
-- **Minimap**: System Settings > Minimap shows the bottom screen's map at the top left of the one screen, in
-  towns, dungeons and on the world map; hidden in battles and while a text box would be under it. Minimap size
-  makes it big, medium or small; Minimap background adds the parchment, or a
-  translucent black rounded square (Shadow), behind the map.
+- The two-screen layouts are still there (System Settings > Layout, or F2): stacked, side by side, Portrait on Android, or swapped (F3).
+- **Two screens on Android**: a handheld's second screen, an added one or a TV, see
+  [Dual-screen handhelds](#dual-screen-handhelds).
+- **Second monitor** (computers): System Settings > Second screen window shows the other DS screen in a window of its own.
   Drag it to your second monitor: it goes fullscreen there with the Window mode setting, and opens there again
   next time. The game then shows both DS screens as the DS does, without the one-screen layouts: the main
   window shows the top screen (widescreen in the field with the Aspect ratio setting), the second window the
   bottom one, and F3 swaps them.
   You can touch the bottom screen with the mouse in either window. Shaders apply to the main window only.
+- **Minimap**: System Settings > Minimap shows the bottom screen's map at the top left of the one screen, in
+  towns, dungeons and on the world map; hidden in battles and while a text box would be under it. Minimap size
+  makes it big, medium or small; Minimap background adds the parchment, or a
+  translucent black rounded square (Shadow), behind the map.
 
 ### Graphics
 
@@ -198,13 +237,13 @@ The DS shows the game on two screens. Egg of Time shows it on one by default:
   Endings your save had already seen unlock too, once it loads.
 - **Steam cutscenes** (with your Steam copy connected): System Settings > Connect Steam version > Override
   cutscenes plays the Steam release's HD cutscenes in place of the DS movies it has (all but two), read from your
-  copy as they play; nothing is copied or saved. Your own cutscene mods (`mods\cutscenes\`) still come first.
+  copy as they play; nothing is copied or saved. Your own cutscene mods (`mods/cutscenes/`) still come first.
 - **Steam music** (with your Steam copy connected): System Settings > Connect Steam version > Override music plays
   the Steam release's version of each music track it has (all but the DS-only ones), read from your copy into
-  memory; nothing is copied or saved. Your own music mods (`mods\music\`) still come first.
+  memory; nothing is copied or saved. Your own music mods (`mods/music/`) still come first.
 - **Steam sound effects** (with your Steam copy connected): System Settings > Connect Steam version > Override sounds
   plays the Steam release's version of each sound effect it has (417 of the 512), read from your copy into memory and
-  each brought to the loudness the DS plays it at; nothing is copied or saved. Your own effect files and sample files (`mods\sounds\`) still come first.
+  each brought to the loudness the DS plays it at; nothing is copied or saved. Your own effect files and sample files (`mods/sounds/`) still come first.
 - **Steam translations** (with your Steam copy connected): System Settings > Connect Steam version > Use Steam
   translation shows the game's text in a language of the Steam release (Translation language), Chinese, Japanese and
   Korean included. System Settings > Language lists them too, after the game's own languages, as "<language>
@@ -216,47 +255,48 @@ The DS shows the game on two screens. Egg of Time shows it on one by default:
 - **Zoom out** (System Settings; Off by default, 85% or 77%, which is 80% above 60 fps): shows more of the world while exploring, in battle and
   on the world map, in single screen mode. Text boxes and battle menus keep their size and place. Very wide aspect
   ratios zoom out less. Pixel art looks best with a high internal resolution or the Sharp filter.
-- **Resolution**: 1x (256Ã—192) up to 11x (2816Ã—2112), or Auto.
+- **Resolution**: 1x (256×192) up to 11x (2816×2112), or Auto.
 - **Framerate**: 30 to 144 fps or unlimited. Above 60 fps, scrolling is smoothed: the camera glides between the
   game's frames. The game itself still runs at 60, so timing, animation, sound and input are unchanged.
 - **Filters**: Pixel, Sharp (default), Smooth, or LCD (the DS screen's pixel grid).
-- **Colour**: the DS version's colours look washed out on a PC screen. The SNES settings (light, the default;
+- **Colour**: the DS version's colours look washed out on other screens. The SNES settings (light, the default;
   moderate; strong) bring them closer to the SNES look. Original keeps the DS colours.
-- **Window**: windowed, borderless (default) or fullscreen; V-Sync on or off.
+- **Window** (computers): windowed, borderless (default) or fullscreen; V-Sync on or off.
 
 ### Mods
 
-- **Cutscenes**: put an MP4 video (H.264 or H.265, up to 4K) in `mods\cutscenes\` to replace one of the anime
+- **Cutscenes**: put an MP4 video (H.264 or H.265, up to 4K) in `mods/cutscenes/` to replace one of the anime
   cutscenes, for example `op_ds.mp4` for the opening. The `readme.txt` there lists the file names.
-- **Music**: put an audio file in `mods\music\` to replace a music track, for example `BGM_18.ogg` for
+- **Music**: put an audio file in `mods/music/` to replace a music track, for example `BGM_18.ogg` for
   "Chrono Trigger". Use OGG, Opus, FLAC, MP3, WAV or M4A, looped with `LOOPSTART`/`LOOPEND` tags, or MSU-1
   `.pcm` files. The `readme.txt` there lists every track with its Music Box title.
-- **Sounds**: put an audio file in `mods\sounds\` to replace a sound effect, for example `SE_0A3.wav`, or in a
+- **Sounds**: put an audio file in `mods/sounds/` to replace a sound effect, for example `SE_0A3.wav`, or in a
   wave archive's folder to replace one of the instruments' samples wherever it plays, for example
   `WAVE_SE_01.wav` (the game still plays its notes on it). The same formats as music. System Settings >
-  Dump audio saves every effect and sample as WAV files in `mods\sounds\dump`, under these names. The
+  Dump audio saves every effect and sample as WAV files in `mods/sounds/dump`, under these names. The
   `readme.txt` there has the details.
-- **Translations**: put a translation patch in `mods\translation\`: IPS (`.ips`), BPS (`.bps`), xdelta
+- **Translations**: put a translation patch in `mods/translation/`: IPS (`.ips`), BPS (`.bps`), xdelta
   (`.xdelta`, `.vcdiff`, `.xdelta3`) or xdelta 1 (`.delta`). It is applied to your ROM when the game is built,
-  so `rom\CT.nds` stays the unmodified dump. Patches apply in file-name order, so a translation split into
+  so `rom/CT.nds` stays the unmodified dump. Patches apply in file-name order, so a translation split into
   several files works, and so does a base patch followed by a fix. A translation made for another version
   works on a USA or European game too: put your dump of that version next to it (`.nds`), and its text, fonts and
-  graphics are carried over. The Japanese game takes only patches made for it. The `readme.txt` there has the details. Changing a patch rebuilds
+  graphics are carried over. That conversion needs a computer, not Android. The Japanese game takes only patches made for it. The `readme.txt` there has the details. Changing a patch rebuilds
   the game on the next start.
 - Cutscene, music and sound mods can be turned off in System Settings > Mods.
 
 ### System Settings
 
-Open it with **SELECT** on the title menu or the Game Settings screen, or while the game is paused (START). Close
-it with B or SELECT. Changes apply immediately and are saved in `eggoftime.ini`. Language (English or French on the USA
+Open it from Settings on the title menu or in the main menu, with **SELECT** on the title menu or the Game Settings
+screen or while the game is paused (START), or with F1. By touch, the pad can have a button for it. Close it with B, SELECT
+or the Back button on screen. Changes apply immediately and are saved in `eggoftime.ini`. Language (English or French on the USA
 and European games, Japanese or English on the Japanese one, then the Steam release's languages with your Steam copy
 connected) also sets the language of this menu, at once; the game
 needs a restart for it: the menu asks whether to restart now (unsaved progress is lost) or keep the change for the
 next start.
 
-**Audio settings** (below Language) has three sliders from 0 to 100%: Master volume, Music volume (music and cutscenes) and
-Effects volume. Left/Right move them 5% at a time, faster while held. On Android they are in the menu's Sound section,
-set by touch. In `eggoftime.ini` they are `volumemaster`, `volumemusic` and `volumeeffects`, in multiples of 5.
+**Sound** (Audio settings with UI Style DS) has three sliders from 0 to 100%: Master volume, Music volume (music and cutscenes) and
+Effects volume. Left/Right move them 5% at a time, faster while held; by touch, drag them. In `eggoftime.ini`
+they are `volumemaster`, `volumemusic` and `volumeeffects`, in multiples of 5.
 
 **Controls** remaps the buttons: each DS button, fast forward, Save state, Load state and Exit game has a keyboard key and
 a gamepad button. Left/Right pick the column, A waits for the new key or button (Escape cancels). Choosing one that
@@ -283,7 +323,7 @@ must be a dump the set knows; Egg of Time identifies it the way RetroAchievement
 
 ### Egg of Time achievements
 
-While you are not logged in to RetroAchievements, Egg of Time keeps 31 achievements of its own, on this computer
+While you are not logged in to RetroAchievements, Egg of Time keeps 31 achievements of its own, on this device
 only: story milestones, the main side quests, the Black Omen and the 13 endings. They pop up like
 RetroAchievements' unlocks, with badges drawn from the game's own art. Loading a save that is already further
 along unlocks what it has done at once, in one summary popup. System Settings > **Achievements** lists them
@@ -292,7 +332,7 @@ beside `eggoftime.ini`. Logged in, only RetroAchievements counts, so a scene nev
 
 ### Fast forward
 
-Hold **Left Shift** (or the gamepad's right trigger; remappable under Controls) to run the game at 2x speed. System Settings > Fast forward
+Hold **Left Shift**, the gamepad's right trigger (both remappable under Controls) or the touch pad's FF button to run the game at 2x speed. System Settings > Fast forward
 music picks how the music sounds meanwhile: Sped up (the default) plays it faster and higher, as emulators do;
 Normal speed keeps it at its own tempo and pitch. With Normal speed the music falls behind the game, so anything
 that waits for a piece of music to end (a fanfare, say) still takes its usual time. Fast forward sound at Music only
@@ -308,12 +348,12 @@ is closed. It stays on from battle to battle until it is turned off, and works i
 
 ### Save states
 
-**F5** saves and **F7** loads, plus any key or gamepad button you assign under System Settings > Controls (none by
+**F5** saves and **F7** loads, as do the touch pad's Save and Load buttons, plus any key or gamepad button you assign under System Settings > Controls (none by
 default; F5 and F7 keep working). A message says when the state is saved or loaded,
-or that it could not be. There is one slot, `rom\CT.state`, next to your in-game saves. States keep working
-after updates and move between Windows and Linux.
+or that it could not be. There is one slot, `rom/CT.state`, next to your in-game saves. States keep working
+after updates and move between platforms.
 
-Apart from that slot, the game keeps a resume point (`rom\CT.resume`): written every minute of play, when the game
+Apart from that slot, the game keeps a resume point (`rom/CT.resume`): written every minute of play, when the game
 saves, and on quit, and offered at the next start. System Settings > Resume point Off writes none and always starts at
 the title screen.
 
@@ -322,7 +362,7 @@ closes the game, the resume point saved. Both ask first.
 
 ## Controls
 
-Gamepads work out of the box. The DS face buttons map by position: A is the right button, B the bottom one.
+Gamepads work out of the box, on Android too; for touch see [Playing on Android](#playing-on-android). The DS face buttons map by position: A is the right button, B the bottom one.
 The defaults below can be changed in System Settings > Controls.
 
 | DS | Keyboard | Gamepad |
@@ -332,11 +372,11 @@ The defaults below can be changed in System Settings > Controls.
 | X / Y | S / A | North / West button |
 | L / R | Q / W | Shoulder buttons |
 | START / SELECT | Enter / Backspace | Start / Back |
-| Touch screen | Mouse, when the bottom screen is shown | â€” |
+| Touch screen | Mouse or finger, when the bottom screen is shown | — |
 | Fast forward (hold) | Left Shift | Right trigger |
 | Exit game (hold 3 seconds) | Esc | Back |
 
-| Key | Action |
+| Key (computers) | Action |
 |---|---|
 | F1 | System Settings, anywhere (the game keeps running) |
 | F2 | Layout: top screen only / stacked / side by side |
@@ -349,22 +389,24 @@ The defaults below can be changed in System Settings > Controls.
 
 - Fully playable: a complete run from the opening to the ending has been played. Battles, sound, music and
   cutscenes work. Some minor issues may remain.
-- Windows (clang) and Linux (gcc) are tested. macOS compiles but is untested.
+- Tested on Windows, Linux, macOS (Apple Silicon) and Android phones. Dual-screen modes were tested on a phone with a
+  simulated second display, not on a real dual-screen handheld: reports are welcome.
 - Not implemented: Wi-Fi, the microphone, and the 3D engine's textures, lighting and effects (the game's only 3D
   seen so far, the needle of the Epoch's ring of ages, uses none).
 
 > [!TIP]
-> Found a bug? Open an issue. A save state (`rom\CT.state`) taken just before the bug helps a lot.
+> Found a bug? Open an issue. A save state (`rom/CT.state`) taken just before the bug helps a lot.
 
 ## How it works
 
 The release contains a runtime (the DS hardware, written for this project) and a toolkit, but none of the game.
-On the first start:
+On the first start (on Android, with versions of these tools that run on the device):
 
 1. [ds-decomp](https://github.com/AetiasHax/ds-decomp) extracts the game's code from your ROM.
 2. The recompiler (`tools/recomp/`) translates each of the game's ~9,000 ARM and Thumb functions into one C
    function.
-3. clang compiles them into the game library, `game\eggoftime_game.dll`, which the runtime loads.
+3. A C compiler (clang on Windows, Zig on Linux and macOS, TinyCC on Android) builds them into the game library, which the
+   runtime loads.
 
 The runtime provides what the code expects from a DS:
 
@@ -378,7 +420,7 @@ The game's anime cutscenes play through its own recompiled decoder.
 
 ## Building from source
 
-For development, or to play on Linux and macOS.
+For development. The steps are for a computer; for the APK see [Android](#android).
 
 ### Requirements
 
@@ -438,10 +480,22 @@ For development, or to play on Linux and macOS.
 - `-DEGG_RUNTIME_ONLY=ON` builds only the runtime, without the game, which needs no ROM. CI and the release
   use it.
 
+### Android
+
+Needs the Android SDK and NDK. Build FFmpeg once with `android/build_ffmpeg.sh`, configure and build one folder per ABI
+with CMake and the NDK's toolchain file (`-DANDROID_ABI=arm64-v8a` or `armeabi-v7a`), then pack them:
+
+```sh
+python android/build_apk.py --out EggOfTime.apk <build folder>...
+```
+
+No ROM is needed: the APK never holds the game's code.
+
 ### Making a release
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds the runtime for Windows and Linux, packages
-each with the toolkit (`scripts/package.py`) and publishes the Windows zip and the Linux tar.gz. The packager refuses ROMs, extracted files and generated code.
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds the runtime for Windows, Linux and macOS,
+packages each with the toolkit (`scripts/package.py`) and publishes them. The APK is built with `android/build_apk.py`
+and added by hand. The packager refuses ROMs, extracted files and generated code.
 
 ## License
 
