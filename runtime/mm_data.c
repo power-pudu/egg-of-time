@@ -16,6 +16,7 @@
 #include "modern_menu.h"
 #include "rt.h"
 #include "steam_text.h"
+#include "ui_font.h"
 #include "ui_text.h"
 
 #define STATE GAME_ADDR(0x02072088u, 0x020720a8u)
@@ -52,7 +53,7 @@ static Texts *fresh_texts, *texts; /* the first until the host has taken it */
 static int has_fresh, loaded_language = -1;
 static char loaded_served[16];
 static GfxBlob font_blob;
-static GfxFont font;
+static GfxFont font = {.height = UI_FONT_H + 3}; /* until it is read: a line of the runtime's own letters (mm_draw.c) */
 
 /* ---- game thread ---- */
 
@@ -108,11 +109,20 @@ void mm_file_read(int i, int state, uint32_t at) {
     for (uint32_t b = 0; b < 128; b++) f->names[b / 16][b % 16] = (uint8_t)rt_r8(more + b);
 }
 
+void mm_font_load(void) {
+    if (font.data) return;
+    if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
+    const GfxFile *f = gfx_find("msg/big/msgcmn.fnt");
+    if (f) font_blob = gfx_open(f), gfx_read_font(&font_blob, &font), mmd_drop();
+}
+void mm_font_drop(void) {
+    if (font.data) gfx_close(&font_blob);
+    font = (GfxFont){.height = UI_FONT_H + 3}, mmd_drop();
+}
+
 static void prepare(void) {
     if (!lock) {
-        if (!gfx_find("msg/big/msgcmn.fnt")) gfx_list_files();
-        const GfxFile *f = gfx_find("msg/big/msgcmn.fnt");
-        if (f) font_blob = gfx_open(f), gfx_read_font(&font_blob, &font);
+        mm_font_load();
         lock = SDL_CreateMutex();
     }
     load_texts();
@@ -307,20 +317,20 @@ static uint32_t *buffer(void) {
 }
 
 static uint32_t letter_of(uint32_t c) {
-    if (c < 128) {
+    if (font.data && c < 128) {
         uint32_t g = gfx_le16(font.data + 12 + 2 * c);
         if (g < (uint32_t)font.count) return g;
     }
     /* the USA and European font's French letters */
     static const struct { uint16_t c, g; } more[] = {{0xe9, 25}, {0xe8, 59}, {0xea, 64}, {0xe2, 74}, {0xf4, 79}, {0xc2, 95}, {0xb0, 103}};
-    for (size_t i = 0; !RT_JAPAN && i < SDL_arraysize(more); i++) if (more[i].c == c) return more[i].g;
+    for (size_t i = 0; font.data && !RT_JAPAN && i < SDL_arraysize(more); i++) if (more[i].c == c) return more[i].g;
     return MMT_CHAR + c;
 }
 
 const uint32_t *mm_words(const char *s) {
     uint32_t *t = buffer();
     int n = 0;
-    for (uint32_t c; font.data && n < MMT_CAP && (c = SDL_StepUTF8(&s, NULL)) != 0;) t[n++] = c == '\n' ? MMT_BREAK : letter_of(c);
+    for (uint32_t c; n < MMT_CAP && (c = SDL_StepUTF8(&s, NULL)) != 0;) t[n++] = c == '\n' ? MMT_BREAK : letter_of(c);
     t[n] = MMT_END;
     return t;
 }

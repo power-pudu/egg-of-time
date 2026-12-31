@@ -866,13 +866,13 @@ static int letter_pixels(uint32_t c, int k, uint8_t *px) {
         static uint32_t screen[256 * 192]; /* the System Settings' letters have it */
         char u[8] = "";
         *SDL_UCS4ToUTF8(c - MMT_CHAR, u) = 0;
-        memset(screen, 0, 256 * 4 * UI_FONT_H);
-        ui_draw_text_flat(screen, u, 0, 0, 0xffffffffu);
+        memset(screen, 0, 256 * 4 * (UI_FONT_H + 2));
+        ui_draw_text_flat(screen, u, 0, 1, /* Japanese and the like start a row higher */  0xffffffffu);
         adv = SDL_min(ui_text_width(u) + 1, 15);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
-                int sx = x / k, sy = y / k - 1;
-                #define AT(X, Y) ((X) >= 0 && (Y) >= 0 && (X) < adv && (Y) < UI_FONT_H && screen[(Y) * 256 + (X)])
+                int sx = x / k, sy = y / k;
+                #define AT(X, Y) ((X) >= 0 && (Y) >= 0 && (X) < adv && (Y) < UI_FONT_H + 2 && screen[(Y) * 256 + (X)])
                 px[y * w + x] = AT(sx, sy) ? 1 : AT(sx - 1, sy) || AT(sx, sy - 1) || AT(sx - 1, sy - 1) ? 3 : 0;
                 #undef AT
             }
@@ -1041,7 +1041,7 @@ float mmd_unit(float w, float h, int pages) { return stage_w = w, stage_h = h, m
 
 int mmd_begin(SDL_Renderer *ren, const SDL_Rect *area, int design, int pages) {
     int w = area->w, h = area->h;
-    if (w < 16 || h < 16 || !mm_font()->data) return 0;
+    if (w < 16 || h < 16) return 0;
     if (ren != renderer) { /* its textures went with the old one */
         for (int i = 0; i < 2; i++) atlases[i].tex = NULL, memset(atlases[i].picture, 0, sizeof atlases[i].picture);
         renderer = ren, mmd_drop();
@@ -1344,6 +1344,7 @@ float mmd_text_middle(void) {
     static const void *of;
     static float middle;
     const GfxFont *f = mm_font();
+    if (!f->data) return 4.5f; /* the runtime's own letters */
     if (of == f->data) return middle;
     const uint8_t *glyph = gfx_font_glyph(f, (int)mm_letter('H'));
     int top = f->height, foot = 0;
@@ -1433,11 +1434,13 @@ static void turned_part(int part, float x, float y, float turn) {
         v[i] = (SDL_Vertex){{cx + (mx + dx) * c - (my + dy) * n, cy + (mx + dx) * n + (my + dy) * c}, {1, 1, 1, 1}, {(u + dx) / ATLAS, (w + dy) / (float)A->tall}};
     }
 }
-/* The same for the clock's, (x, y) in its units from its middle. Its dial is cut where a page's foot begins: at the
- * edge on the other screen's page, which has none. */
-static void clock_part(int part, float x, float y, float turn) { turned_part(part, mmd.w - 40 + x * CLOCK_K, mmd.h - (A == atlases ? 44 : 22) + y * CLOCK_K, turn); }
+/* The same for the clock's, (x, y) in its units from its middle. Its dial is cut where a page's foot begins, or at
+ * the window's edge on a page without one. */
+static float clock_y;
+static void clock_part(int part, float x, float y, float turn) { turned_part(part, mmd.w - 40 + x * CLOCK_K, clock_y + y * CLOCK_K, turn); }
 
-void mmd_clock(uint32_t seconds, int running) {
+void mmd_clock(uint32_t seconds, int running, int foot) {
+    clock_y = mmd.h - (foot ? 44 : 22);
     running &= display_setting_get(SET_UI_CLOCK);
     static uint32_t last, turned; /* ms the wheels have turned */
     static uint32_t ticks, tick_ms;

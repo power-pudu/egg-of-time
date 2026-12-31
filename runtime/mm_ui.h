@@ -103,6 +103,9 @@ float ui_monster(float x, float y, float w, float stage, int item, int hp);
 /* Touch: what is drawn at a box, the last given on top. Acted on when let go there; UI_LIVE at once, and following the
  * finger (at: how far across it is, 0 to 1). A press that moves on a UI_LIST drags the page's list. */
 enum { UI_KEYS = 1 << 24 /* | keys: as those pressed */, UI_FACE = 1 << 25 /* | a member */, UI_LIST = 1 << 26, UI_YES = 1 << 27, UI_NO = UI_YES | 1, UI_LIVE = 1 << 28, UI_BAR = 1 << 29 /* a list's */ };
+enum { UI_PAGE, UI_BARE /* without the bar below */, UI_OVER /* what is there already, dimmed */ };
+void ui_page(int kind); /* a page's backdrop, with nothing to touch yet */
+int ui_touched(float x, float y); /* the id there (the menu's pixels), or -1 */
 void ui_touch(int id, float x, float y, float w, float h);
 void ui_list_drag(UiList *l, int fit, int rows);
 

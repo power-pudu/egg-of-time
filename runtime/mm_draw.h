@@ -132,6 +132,6 @@ float mmd_number_right(int v, float x, float y, uint32_t color); /* ending at x 
 void mmd_cursor(float x, float y); /* the hand, its tip at x, swaying; glides to a new place */
 void mmd_cursor_more(float x, float y); /* one more, of what else is chosen with it: comes and goes as the battles' do */
 void mmd_cursor_jump(void);        /* the next place at once (another page) */
-void mmd_clock(uint32_t seconds, int running); /* the clockwork at the window's bottom right, and the great one at its left edge */
+void mmd_clock(uint32_t seconds, int running, int foot); /* the clockwork at the window's bottom right (foot: over the page's bar below), and the great one at its left edge */
 
 int mmd_quads(void); /* drawn in the last frame */

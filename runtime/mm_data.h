@@ -78,6 +78,10 @@ uint16_t mm_name_key(int page, int i); /* letter i of the ten by five: the Japan
 const uint32_t *mm_name_letter(uint16_t c);
 const uint8_t *mm_name_given(int c); /* 7: the Epoch's */
 int mm_texts_old(void); /* game thread: a Steam language was chosen since they were read */
+/* The big font, from the ROM in memory: for the start-up's screens, before the game runs. mm_font_drop: the ROM's files are
+ * about to change (mods); without it the letters are the runtime's own (ui_font.h). */
+void mm_font_load(void);
+void mm_font_drop(void);
 int mm_ready(void); /* there is a copy, and the texts */
 
 /* The game's text files. */

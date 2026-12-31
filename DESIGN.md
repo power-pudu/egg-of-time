@@ -1486,6 +1486,11 @@ the save page, the shops, the age selector, the name entry, the page after the c
 - **The whole era map and the pause** (`mm_hint.c`). Both pictures stay the game's; ours are the words on them: Back at the
   bottom right by touch, and "SELECT System Settings" (a button by touch, above the pad's Select and Start). With both screens shown the touch
   screen's page stays, dimmed, while paused, and has the year and Back on the era map (`mm_touch.c`), whose DS touch screen is not drawn.
+- **The port's own questions** (`mm_start.c`): the start-up's (`game_build.c` and `android_files.c`: the ROM, file access, the
+  first build; `resume.c`) and Quick load's. The start-up's are drawn by `display_frame` in the frame's place, on the main thread, before the
+  game's thread exists. Until the ROM is read their letters are the runtime's own, which `letter_pixels` gives for any the game's font
+  lacks; the first build and the resume question have the game's (`mm_font_load`; dropped after the build, as mods move the ROM's files).
+  With both screens shown the question is on the touch screen, over a dimmed game on the other for Quick load. The DS style keeps the old ones.
 - **The Extras** (`mm_extras.c`). Main 0x0204baa8 (JP 0x0204bad8) is the whole of the Extras, loop and all, so its wrapper
   (`rt_ct_extras_door`) stays in its place until the player leaves, and none of overlay 9 runs: its tables are read from the ROM's file, the
   same addresses in both games. What is found is the game's own record (0x2486 of its state; movies, art, music, techs, items, endings, eras). The
@@ -1503,8 +1508,8 @@ the save page, the shops, the age selector, the name entry, the page after the c
   then its line goes back while the new one comes out of the ring, and the new name shows when the game shows its own (+0x739c). The title
   is the age the party is in (+0x739f), which the game passes over when the ring turns. By touch (`vpad_touching`: until a key or gamepad is used)
   every age is a button beside the ring, in place of the line and the name; a tap holds Up or Down until the ring is turning to that age
-  (`mm_ages_keys`), so the game does the turning. A drag at the ring turns it too; Warp and Back are in the foot. The layouts
-  with both screens keep the DS page.
+  (`mm_ages_keys`), so the game does the turning. A drag at the ring turns it too; Warp and Back are in the foot. With both
+  screens shown it is on the touch screen.
 - **The Arena's battles** (`mm_arena_battle.c`), against the game's own monsters. The three scenes (preparing, battle, prize) run as ever; which one
   is on is read from the current scene's table each VBlank, so a style change or a loaded state needs nothing else. `video.c` draws only the top
   screen's lines with the pit (0-127) or the prize's picture (0-141), and nothing while preparing. The routines that draw the bottom screen's names, HP,

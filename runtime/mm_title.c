@@ -176,7 +176,7 @@ static void title_menu(void) {
 /* Alone on the touch screen: two a row, as large as three rows leave them. */
 static void title_buttons(void) {
     int flash = enter_ms && mmd.now - enter_ms < ENTER_MS / 2;
-    mmd_backdrop(), mmd_clock((uint32_t)D->seconds, 1);
+    mmd_backdrop(), mmd_clock((uint32_t)D->seconds, 1, 1);
     mmd_page(1);
     float y0 = 16, w = (page_w() - 14) / 2, step = ((mmd.touch ? mmd.ph : 360) - (float)FOOT_H - 2 * y0 + 12) / 3, h = step - 12;
     for (int i = 0; i < entries; i++) {

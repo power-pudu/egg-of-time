@@ -43,6 +43,10 @@
 #include "dispatch.h"
 #include "display.h"
 #include "game_build.h"
+#include "mm_data.h"
+#include "mm_draw.h"
+#include "mm_start.h"
+#include "modern_menu.h"
 #include "recomp_gen.h"
 #include "rom_extract.h"
 #include "rt.h"
@@ -133,8 +137,20 @@ static void sha1_hex(const uint8_t *data, size_t n, char out[41]) {
 
 static uint32_t screen[SCREEN_W * SCREEN_H], blank[SCREEN_W * SCREEN_H];
 
+/* UI Style Modern: the screen is drawn by mm_start.c, in the frame's place. */
+static void show_modern(const char *const *lines, int count, const char *const *choices, int n, int at, float progress) {
+    static const uint32_t *const screens[3] = {blank, blank, blank};
+    mm_start_set(lines, count, choices, n, at, progress);
+    display_frame(screens, NULL, NULL, NULL, SCREEN_W, SCREEN_H, 1, 0, 0, NULL, NULL);
+    mm_start_set(NULL, 0, NULL, 0, 0, -1);
+}
+
 /* Shows lines of text centred on the screen, and a progress bar when progress >= 0 (0..1). */
 static void show(const char *const *lines, int count, float progress) {
+    if (mm_modern()) {
+        show_modern(lines, count, NULL, 0, -1, progress);
+        return;
+    }
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) screen[i] = blank[i] = 0xFF000000u;
     int y = (SCREEN_H - count * (UI_FONT_H + 6)) / 2 - (progress >= 0 ? 8 : 0);
     for (int i = 0; i < count; i++, y += UI_FONT_H + 6) {
@@ -154,6 +170,7 @@ static void show(const char *const *lines, int count, float progress) {
 /* A tap (left click; Android makes taps clicks) pump saw on the screen the start-up screens are drawn on, pressed
  * at or after tap_since (ns): its DS pixels. */
 static int tapped, tap_x, tap_y;
+static float touch_x, touch_y; /* the same in a modern screen's own pixels */
 static Uint64 tap_since = ~(Uint64)0;
 
 /* Handles window events; 0 when the player closes the window. *key is set on a key press or click. */
@@ -163,7 +180,7 @@ static int pump(int *key) {
         display_event(&e);
         if (e.type == SDL_EVENT_QUIT) return 0;
         if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && e.button.timestamp >= tap_since &&
-            display_screen_point(e.button.x, e.button.y, 0, &tap_x, &tap_y))
+            (mm_modern() ? display_modern_finger(e.button.x, e.button.y, 1, &touch_x, &touch_y) : display_screen_point(e.button.x, e.button.y, 0, &tap_x, &tap_y)))
             tapped = 1;
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             if (display_key(e.key.scancode)) continue;
@@ -254,6 +271,7 @@ static int button_at(int x, int y, int n) {
 
 int game_build_choose(const char *const *text, int count, const char *const *choices, int n, int cancel,
                       uint32_t (*extra_keys)(Uint64 now)) {
+    int modern = mm_modern();
     if (n > 4) n = 4;
     char lines[16][160];
     const char *shown[16];
@@ -289,26 +307,30 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         }
         uint32_t keys = controls_read(pad) | (extra_keys ? extra_keys(SDL_GetTicks()) : 0), pressed = keys & ~held;
         held = keys;
-        int tx, ty, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
+        int tx = 0, ty = 0, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
+        if (modern && touching) touch_x = (float)tx / SCREEN_W * mmd.w * mmd.scale, touch_y = (float)ty / SCREEN_H * mmd.h * mmd.scale;
+        else if (modern) touching = display_modern_finger(0, 0, 0, &touch_x, &touch_y); /* a second display's, which gives no events */
         if (touching && !touch_held && SDL_GetTicksNS() >= tap_since) tapped = 1, tap_x = tx, tap_y = ty;
         touch_held = touching;
         if (tapped) {
             tapped = 0;
-            int hit = button_at(tap_x, tap_y, n);
+            int hit = modern ? mm_start_choice(touch_x, touch_y) : button_at(tap_x, tap_y, n);
             if (hit >= 0) at = chosen = hit;
         }
         if (chosen != -2) break;
         /* Held at the ends, not wrapped: with two choices a second DOWN (or a stick bouncing past its threshold) went
          * back to the first, and "Go to the title screen" resumed the game (#60). */
+        if (modern) pressed |= (pressed & KEY_LEFT ? KEY_UP : 0) | (pressed & KEY_RIGHT ? KEY_DOWN : 0); /* side by side there */
         if ((pressed & KEY_UP) && at > 0) at--;
         if ((pressed & KEY_DOWN) && at < n - 1) at++;
         if (pressed & KEY_A) chosen = at;
         else if ((pressed & KEY_B) && cancel >= 0) chosen = cancel;
-        show_choices(shown, k, choices, n, at);
+        if (modern) show_modern(text, count, choices, n, at, -1);
+        else show_choices(shown, k, choices, n, at);
         float wx = 0, wy = 0; /* tests tap the buttons' window centres: logged again when the window changes */
         UiRect b0 = button_rect(0, n);
         display_window_point(0, b0.x + b0.w / 2, b0.y + b0.h / 2, &wx, &wy);
-        if (wx != logged_x || wy != logged_y) {
+        if (!modern && (wx != logged_x || wy != logged_y)) {
             logged_x = wx, logged_y = wy;
             for (int i = 0; i < n; i++) {
                 UiRect b = button_rect(i, n);
@@ -321,7 +343,8 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         if (shots && shots_taken == shot_at) {
             char path[512];
             SDL_snprintf(path, sizeof path, "%s/choose_%d.bmp", shots, shots_taken++);
-            SDL_Surface *sf = SDL_CreateSurfaceFrom(SCREEN_W, SCREEN_H, SDL_PIXELFORMAT_ABGR8888, screen, SCREEN_W * 4);
+            SDL_Surface *sf = modern ? NULL : SDL_CreateSurfaceFrom(SCREEN_W, SCREEN_H, SDL_PIXELFORMAT_ABGR8888, screen, SCREEN_W * 4);
+            if (modern) display_capture(path);
             if (sf) SDL_SaveBMP(sf, path), SDL_DestroySurface(sf);
         }
         SDL_Delay(16);
@@ -768,6 +791,7 @@ static int build(const char *log_path, const char *rom_path) {
     snprintf(b.rom, sizeof b.rom, "%s", rom_path);
     SDL_Thread *t = SDL_CreateThread(build_thread, "build", NULL);
     int quit = 0;
+    mm_font_load(); /* the ROM is read by now */
     while (!SDL_GetAtomicInt(&b.done)) {
         if (!quit && !pump(NULL)) { /* stop the tools, then leave */
             quit = 1;
@@ -794,6 +818,7 @@ static int build(const char *log_path, const char *rom_path) {
         SDL_Delay(33);
     }
     SDL_WaitThread(t, NULL);
+    mm_font_drop();
     char line[128];
     int n = snprintf(line, sizeof line, "build %s after %u s\n", SDL_GetAtomicInt(&b.failed) ? "failed" : "done",
                      (unsigned)((SDL_GetTicks() - start) / 1000));

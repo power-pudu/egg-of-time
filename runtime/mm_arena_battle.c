@@ -312,7 +312,7 @@ void mm_arena_battle_draw(SDL_Renderer *ren, const SDL_Rect *area) {
         mmd_end();
         return;
     }
-    mmd_clock((uint32_t)D->seconds, 1);
+    mmd_clock((uint32_t)D->seconds, 1, 1);
     float bar = ui_separator(ui_top(A(A_TITLE))), foot = ui_foot();
     mmd_text(monster(&s.f[0]), bar, BAR_Y, 0, MM_WHITE);
     float x = (mmd.w - 280) / 2, y = mmd.h / 2;

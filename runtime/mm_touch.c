@@ -269,7 +269,7 @@ void mm_touch_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     if (!mmd_begin(ren, area, s.design, s.page == MM_TOUCH_ERA)) return;
     mmd_backdrop();
     if (s.page == MM_TOUCH_ERA) {
-        mmd_clock((uint32_t)D->seconds, 0);
+        mmd_clock((uint32_t)D->seconds, 0, 0);
         ui_top(mm_words(""));
         const uint32_t *t = s.year < 0 ? mm_words("") : T(s.year);
         mmd_text_big(t, mmd.w / 2 - mmd_text_width(t), mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);

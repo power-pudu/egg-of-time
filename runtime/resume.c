@@ -17,6 +17,7 @@
 
 #include "display.h"
 #include "game_build.h"
+#include "mm_data.h"
 #include "resume.h"
 #include "rt.h"
 #include "single_screen.h"
@@ -97,6 +98,7 @@ int resume_offer(uint32_t (*extra_keys)(Uint64 now)) {
         return 1;
     }
     if (start != RESUME_ASK) return 1;
+    mm_font_load();
     const char *const question[] = {"Egg of Time"};
     const char *const choices[] = {ui_text("Resume where you left off"), ui_text("Go to the title screen")};
     const char *const warning[] = {ui_text("Warning!"), ui_text("Going to the title screen deletes your resume point."),

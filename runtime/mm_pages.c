@@ -37,6 +37,17 @@ static int hit_at(float x, float y, int list) { /* the topmost there; or the lis
         if ((hit[i].id == UI_LIST) == list && SDL_PointInRectFloat(&(SDL_FPoint){x, y}, &hit[i].r)) return i;
     return -1;
 }
+int ui_touched(float x, float y) {
+    int i = hit_at(x, y, 0);
+    return i < 0 ? -1 : hit[i].id;
+}
+void ui_page(int kind) {
+    hits = 0, mmd_page(0);
+    if (kind == UI_OVER) {
+        float a = mmd_alpha(0.6f);
+        mmd_fill(0, 0, mmd.w, mmd.h, 0), mmd_alpha(a);
+    } else mmd_backdrop(), mmd_clock((uint32_t)D->seconds, D->area != AREA_END_OF_TIME, kind == UI_PAGE);
+}
 static void drag(int rows);
 
 /* A list follows the finger, and goes on by itself when let go of in a swipe. The rows are the page's (drag), what is left
@@ -355,10 +366,7 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
             if (n < 0 || *t++ == MMT_END) break;
         }
     }
-    mmd_page(0);
-    float a = mmd_alpha(0.6f);
-    mmd_fill(0, 0, mmd.w, mmd.h, 0), mmd_alpha(a);
-    hits = 0; /* nothing under it is touched */
+    ui_page(UI_OVER);
     if (yes < 0) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     w = SDL_min(w + 32, mmd.w);
     float bw = mmd.touch ? 76 : 50, bh = mmd.touch ? 30 : 18;
@@ -722,12 +730,9 @@ const uint32_t *mm_pages_name(void) {
 }
 
 void mm_pages_draw(const MmData *d) {
-    D = d, hits = 0;
-    if (mm_pages_black()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
-    else {
-        mmd_backdrop();
-        mmd_clock((uint32_t)d->seconds, d->area != AREA_END_OF_TIME);
-    }
+    D = d;
+    if (mm_pages_black()) hits = 0, mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    else ui_page(page == MM_CLEAR ? UI_BARE : UI_PAGE);
     pages[page]->draw();
     mm_settings_question();
 }

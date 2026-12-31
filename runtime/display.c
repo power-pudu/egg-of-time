@@ -64,6 +64,7 @@
 #include "mm_touch.h"
 #include "mm_draw.h"
 #include "mm_hint.h"
+#include "mm_start.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
@@ -1641,7 +1642,7 @@ static void draw_menu(SDL_Renderer *ren, ModernDraw *draw, int covered) {
     if (covered && menu_split()) draw_cover(ren);
     if (!menu_away()) {
         SDL_Rect area = modern_area(menu_split() && !menu_moved());
-        if (covered) draw_modern(ren, &area, draw);
+        if (covered || menu_split()) draw_modern(ren, &area, draw);
         else modern_k = 1, draw(ren, &area);
         return;
     }
@@ -2075,7 +2076,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     int movie = draw_movie(ren), movie_there = movie && movie_away(); /* a second display keeps the bottom screen meanwhile, as the DS does ("Touch to start") */
-    if (!movie && (modern || arena || ages)) draw_menu(ren, modern ? mm_draw : ages ? mm_ages_draw : mm_arena_battle_draw, 1);
+    if (!movie && (modern || arena || ages)) draw_menu(ren, modern ? mm_start_shown() ? mm_start_draw : mm_draw : ages ? mm_ages_draw : mm_arena_battle_draw, 1);
     else if (!movie || (movie_there && !modern && !arena && !ages)) {
         SDL_Rect area = modern_area(0);
         draw_screens(&primary);
@@ -2083,6 +2084,12 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         if (mm_hint_shown(MM_HINT_BACK) && !asks) draw_modern(ren, &area, mm_hint_draw);
         if (demo_on) draw_cover(ren);
         if (screen_slot(&primary, 0, &sx, &sy)) attract_wipe(ren, &area);
+        if (asks && menu_split() && screen_slot(&primary, 0, &sx, &sy)) { /* the game, dimmed as under it on one screen */
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 153);
+            SDL_RenderFillRect(ren, &(SDL_FRect){(float)area.x, (float)area.y, (float)area.w, (float)area.h});
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        }
         if (asks) draw_menu(ren, mm_draw, 0);
     }
     vpad_phone_frame(); /* TV mode: the pad on the phone (the TV has no touch); else its canvas freed */

@@ -9,6 +9,7 @@
 #include "mm_draw.h"
 #include "mm_game.h"
 #include "mm_pages.h"
+#include "mm_start.h"
 #include "mm_ui.h"
 #include "mm_ages.h"
 #include "movie.h"
@@ -413,7 +414,7 @@ void mm_vblank(void) {
 
 int mm_covers(void) { return sysmenu_is_open() && (mm_is_open() || mm_modern()); }
 static int held_black(void) { return !mm_is_open() && SDL_GetAtomicInt(&holding) == HOLD_BLACK; }
-int mm_shown(void) { return attract_shown() || mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
+int mm_shown(void) { return mm_start_shown() || attract_shown() || mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
 int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
 
 int mm_request(MmReq r) {
@@ -466,6 +467,7 @@ uint32_t mm_input(uint32_t keys) {
 }
 
 static const uint32_t *cover_name(void) {
+    if (mm_start_shown()) return mm_words("Egg of Time");
     if (mm_ready() && attract_running()) return mm_words(ui_text("Playing demo mode"));
     if (!mm_ready() || (held_black() && !mm_covers())) return NULL;
     if (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding)) return mm_pages_name();
@@ -480,7 +482,7 @@ uint32_t mm_cover_key(void) {
     const uint32_t *t = cover_name();
     size_t n = 0;
     while (t && t[n] != MMT_END) n++;
-    return SDL_crc32(mm_ready() ? (uint32_t)d->design + 1 : 0, t, n * 4);
+    return SDL_crc32(mm_ready() || t ? (uint32_t)d->design + 1 : 0, t, n * 4);
 }
 void mm_cover_finger(int down, float x, float y) { mm_pages_toggle_finger(down && mm_covers(), x, y), mm_pages_above_finger(down && mm_is_open(), has_input() != seen_open); }
 void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
@@ -490,7 +492,7 @@ void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     int own = cover_page(&key);
     if ((t || own) && mmd_begin(ren, area, d->design, 0)) {
         if (own && mm_pages_black()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
-        else mmd_backdrop(), mmd_clock((uint32_t)d->seconds, 0);
+        else mmd_backdrop(), mmd_clock((uint32_t)d->seconds, 0, 0);
         if (own) mm_pages_above_draw(d);
         else {
             ui_top(mm_words("")), ui_foot(); /* the page's bars, empty */
@@ -510,7 +512,7 @@ void mm_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     if (attract_shown()) attract_draw();
     else if (held_black() && mm_shown() && !mm_covers()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else if (mm_shown()) mm_pages_draw(d);
-    else mm_settings_question(); /* Quick load's, over the game */
+    else mm_start_ask(); /* Quick load's */
     mmd_end();
     total += SDL_GetPerformanceCounter() - t;
     if (++frames == 240) {
