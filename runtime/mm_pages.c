@@ -637,7 +637,7 @@ static const Page *const pages[MM_PAGES] = {
     [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page, [MM_NAME] = &name_page, [MM_CLEAR] = &clear_page,
 };
 
-/* The SNES style's; the pages that version did not have, or not yet, are Modern's. */
+/* The SNES style's; for what is not here the game's own DS screens are used (modern_menu.c). */
 static const Page *const snes_pages[MM_PAGES] = {
     [MM_MAIN] = &snes_main_page, [MM_EQUIPMENT] = &snes_status_page, [MM_INVENTORY] = &snes_items_page, [MM_TECHS] = &snes_techs_page, [MM_CONFIG] = &snes_config_page,
     [MM_PARTY] = &snes_party_page, [MM_BESTIARY] = &snes_bestiary_page, [MM_SAVE] = &snes_save_page, [MM_LOAD] = &snes_save_page, [MM_SETTINGS] = &snes_settings_page,
@@ -647,6 +647,7 @@ const Page *ui_page_of(int p) {
     const Page *s = snes_page(p);
     return s ? s : pages[p] ? pages[p] : &main_page; /* MM_CONFIG, with the style changed since */
 }
+int mm_pages_snes_has(int number) { return (number < MM_PAGES && snes_pages[number]) || number == MM_TITLE || number == MM_LOGOS; } /* the title draws both styles */
 int mm_pages_snes(void) { return snes_page(page) != NULL; }
 
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }

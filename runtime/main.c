@@ -1024,7 +1024,7 @@ int main(int argc, char **argv) {
             static int demo, finger;
             int press = down || auto_on || touching, runs = attract_running();
             if (runs && demo && ((in_keys & ~kept) || (press && !finger))) attract_leave();
-            if (!runs && settings_after && (mm_is_open() || !mm_modern())) settings_after = 0, sysmenu_f1();
+            if (!runs && settings_after && (mm_is_open() || !mm_ours())) settings_after = 0, sysmenu_f1();
             demo = runs, finger = press;
             if (runs) kept = in_keys, rt_touch_down = 0;
             else kept &= in_keys;

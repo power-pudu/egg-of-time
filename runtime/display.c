@@ -2030,7 +2030,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
     still_over = moved == 1, still_slid = moved == 2, still_x = moved ? still_at->x : 0, still_y = moved ? still_at->y : 0;
     int bottom_away = second_display_on() || top_away();
     SDL_SetAtomicInt(&both_shown, view_layout(&primary) == LAYOUT_PORTRAIT || screen_elsewhere());
-    movie_on = mm_modern() && movie_running();
+    movie_on = mm_ours() && movie_running();
     int modern = mm_shown(); /* a modern menu has the window: no screen is composed or uploaded */
     int arena = !modern && mm_arena_battle_shown(); /* its battle takes only the top screen */
     int ages = !modern && mm_ages_shown(); /* it has pictures of its own */
@@ -2233,8 +2233,8 @@ int display_setting_shown(int id) {
 #endif
     case SET_STEAM_TEXT: return se_available();
     case SET_STEAM_LANG: return se_available() && SETTING(SET_STEAM_TEXT);
-    case SET_UI_CLOCK: return SETTING(SET_UI_STYLE) == UI_MODERN;
-    case SET_UI_OPACITY:
+    case SET_UI_CLOCK:
+    case SET_UI_OPACITY: return SETTING(SET_UI_STYLE) == UI_MODERN;
     case SET_UI_ELEMENTS: return SETTING(SET_UI_STYLE) != UI_DS;
     case SET_UI_ICONS: return SETTING(SET_UI_STYLE) == UI_SNES;
     case SET_MINIMAP: return minimap_allowed(&primary);

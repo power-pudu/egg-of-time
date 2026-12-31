@@ -89,7 +89,7 @@ static int game_rows(int *out) {
                                  G_HEAD + 2, MM_CFG_MOVIES, MM_CFG_DESIGN};
     int k = 0, two = !ss_main_alone();
     for (size_t i = 0; i < SDL_arraysize(all); i++) {
-        if (!two && (all[i] == MM_CFG_MODE || all[i] == MM_CFG_BARS || all[i] == G_SHORTCUTS)) continue;
+        if (!two && ((all[i] == MM_CFG_MODE && (ss_classic_only() || mm_modern())) || all[i] == MM_CFG_BARS || all[i] == G_SHORTCUTS)) continue;
         if (all[i] == G_SHORTCUTS && !mm_is_open()) continue; /* the game's own page */
         out[k++] = all[i];
     }

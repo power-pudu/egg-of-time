@@ -75,9 +75,11 @@ void mm_reset(void) {
 int mm_modern(void) {
     static int forced = -1;
     if (forced < 0) forced = SDL_getenv("EGG_MODERN_UI") ? SDL_atoi(SDL_getenv("EGG_MODERN_UI")) + 1 : 0;
-    return forced ? forced - 1 : display_setting_get(SET_UI_STYLE) != UI_DS;
+    return forced ? forced - 1 : display_setting_get(SET_UI_STYLE) == UI_MODERN;
 }
-int mm_snes(void) { return mm_modern() && display_setting_get(SET_UI_STYLE) == UI_SNES; }
+int mm_snes(void) { return !mm_modern() && display_setting_get(SET_UI_STYLE) == UI_SNES; }
+int mm_ours(void) { return mm_modern() || mm_snes(); }
+static int ours(int number) { return mm_modern() || (mm_snes() && mm_pages_snes_has(number)); }
 
 /* The registers a function may change: put back, the game is as it was when it called the menu. */
 typedef struct Entry { uint32_t r[4], r12, lr; } Entry;
@@ -236,7 +238,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
             rt_w8(MENU_NUMBER, (uint8_t)number);
             mm_snapshot(cpu);
             done(1);
-            if (mm_modern()) show();
+            if (ours(number)) show();
             else open = 0; /* turned off there */
             break;
         default: {
@@ -245,7 +247,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
             done(ok);
         }
         }
-        if (open && !mm_modern() && !sysmenu_is_open()) { /* UI Style set to DS: the DS's own instead */
+        if (open && !ours(number) && !sysmenu_is_open()) { /* UI Style set to one without this page: the DS's own instead */
             open = 0;
             if (!result) {
                 SDL_SetAtomicInt(&is_open, 0);
@@ -270,7 +272,7 @@ RT_API void rt_ct_menu_door(CPU *cpu);
 void rt_ct_menu_door(CPU *cpu) {
     int number = (int)rt_r8(MENU_NUMBER);
     int naming = number == NAME_ENTRY && rt_r8(rt_r32(MENU_KEEPS) + 0x13) < 8;
-    if (cpu->resume_pc || !mm_modern() || (number >= MM_DOORS && number != MM_SHOP && !(naming && mm_name_read()))) { /* resume_pc: loaded from a state saved in the DS menu */
+    if (cpu->resume_pc || !ours(naming ? MM_NAME : number) || (number >= MM_DOORS && number != MM_SHOP && !(naming && mm_name_read()))) { /* resume_pc: loaded from a state saved in the DS menu */
         rt_call_wrapped(cpu, "main", DOOR);
         return;
     }
@@ -362,8 +364,8 @@ void mm_new_put(void) {
 
 RT_API void rt_ct_scene_run(CPU *cpu);
 void rt_ct_scene_run(CPU *cpu) {
-    int page = cpu->resume_pc || !mm_modern() ? 0 : front_page(rt_r32(R[0]));
-    if (!page) {
+    int page = cpu->resume_pc ? 0 : front_page(rt_r32(R[0]));
+    if (!page || !ours(page)) {
         rt_call_wrapped(cpu, "main", SCENE_RUN);
         return;
     }
@@ -411,7 +413,7 @@ void rt_ct_scene_run(CPU *cpu) {
 }
 
 void mm_title_menu(int on) { title_menu = on; }
-void mm_black(void) { if (mm_modern()) SDL_SetAtomicInt(&holding, HOLD_BLACK); }
+void mm_black(void) { if (mm_ours()) SDL_SetAtomicInt(&holding, HOLD_BLACK); }
 
 void mm_vblank(void) {
     if (SDL_GetAtomicInt(&holding) && rt_r32(SCENE_NOW)) SDL_SetAtomicInt(&holding, HOLD_NO); /* the DS has a scene again */
@@ -423,9 +425,9 @@ void mm_vblank(void) {
 
 /* ---- host thread ---- */
 
-/* A page of ours is open and seen: not while UI Style is DS, chosen in its System Settings. */
-static int page_here(void) { return mm_modern() ? mm_is_open() : 0; }
-int mm_covers(void) { return sysmenu_is_open() && mm_modern(); }
+/* A page of ours is open and seen: not while UI Style is one without it, chosen in its System Settings. */
+static int page_here(void) { return ours(mm_data()->number) ? mm_is_open() : 0; }
+int mm_covers(void) { return sysmenu_is_open() && mm_ours(); }
 static int held_black(void) { return !mm_is_open() && SDL_GetAtomicInt(&holding) == HOLD_BLACK; }
 int mm_shown(void) { return mm_start_shown() || attract_shown() || page_here() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
 int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
