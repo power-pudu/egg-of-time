@@ -96,6 +96,9 @@ void mmd_beast(int k, float x, float y);
  * or of what they do once named, by how long ago that was (-1: it is over). */
 void mmd_named(int c, int frame, float x, float y, float k);
 int mmd_named_frame(int c, uint32_t ms);
+/* The pose a character wins with, over and over; which of its frames it is at. */
+void mmd_victory(int c, uint32_t ms, float x, float y, float k);
+int mmd_victory_frame(int c, uint32_t ms);
 /* One of the game's own pictures, too large for the texture the rest is in: its files (its tiles, the screen they make up,
  * or none: `row` tiles a row, one after the other; its colours) and which part of it. The last one of each slot is kept. */
 typedef struct MmPicture { char tiles[56], screen[56], colors[56]; int x, y, w, h, row, clear; /* its black is clear */ } MmPicture;

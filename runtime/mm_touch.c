@@ -11,6 +11,7 @@
 
 #include "attract.h"
 #include "dispatch.h"
+#include "discord_presence.h"
 #include "display.h"
 #include "mm_battle.h"
 #include "mm_data.h"
@@ -36,6 +37,7 @@
 #define RIDING (rt_r32(GAME_ADDR(0x0207b520u, 0x0207b540u)) + 0x27e) /* on the world map; 2: the Epoch, in flight */
 #define SCENE GAME_ADDR(0x0210c2f8u, 0x0210c318u) /* returns the scene */
 #define SCENE_CHOICE 0x10080 /* of it: 2 the lines are buttons, +1 the one chosen, +3 the last, +4 the first */
+#define PLACE GAME_ADDR(0x020720a0u, 0x020720c0u) /* the location */
 #define DESIGN GAME_ADDR(0x02072909u, 0x02072929u)
 
 /* The object: what it shows, the frames left of its panels' way in or out, what is held and whether the finger is still on it. */
@@ -46,7 +48,7 @@ enum { PLACES = 3, ENTRIES = 8, MEMBER = ENTRIES, WARP = MEMBER + PLACES, LINES 
 
 typedef struct Member { int16_t c /* -1 none */, hp, hp_max, mp, mp_max; } Member;
 typedef struct Seen {
-    int page, design, lit, away /* 0 to MOVE: the panels */, held /* a button, MEMBER + one, WARP; -1 */, no_save, warp;
+    int page, year /* MM_TOUCH_ERA's: a string of MMT_MENU, -1 none */, design, lit, away /* 0 to MOVE: the panels */, held /* a button, MEMBER + one, WARP; -1 */, no_save, warp;
     uint8_t place[ENTRIES]; /* 0 to 3 at the left, to 7 at the right, 0xff not there */
     Member m[PLACES];
     int foe[PLACES]; /* -1 none */
@@ -69,16 +71,20 @@ static void read_party(void) {
     }
 }
 
+static void read_places(void) {
+    for (uint32_t i = 0; i < ENTRIES; i++) {
+        uint32_t place = rt_r8(BUTTONS + 3 + 2 * i);
+        now.place[i] = !rt_r8(BUTTONS + 2 + 2 * i) ? 0xff : place < ENTRIES ? (uint8_t)place : (uint8_t)i;
+    }
+}
+
 static void follow(CPU *cpu, uint32_t o, int world) {
     int state = (int16_t)rt_r16(o + STATE), left = SDL_clamp((int16_t)rt_r16(o + LEFT), 0, (int)MOVE);
     memset(&now, 0, sizeof now); /* its gaps too: it is compared whole */
     now.away = state == SHOWN ? 0 : state == COMING ? left : state == GOING ? MOVE - left : state == ASKING && !world ? MOVE - left : MOVE;
     now.no_save = (rt_r32(o + SAVE_LOOK) & 0xff) == 1;
     now.warp = world && rt_r8(RIDING) == 2 && !rt_r8(o + NO_FLIGHT);
-    for (uint32_t i = 0; i < ENTRIES; i++) {
-        uint32_t place = rt_r8(BUTTONS + 3 + 2 * i);
-        now.place[i] = !rt_r8(BUTTONS + 2 + 2 * i) ? 0xff : place < ENTRIES ? (uint8_t)place : (uint8_t)i;
-    }
+    read_places();
     int which = rt_r16(o + HELD_WHICH);
     now.held = !rt_r8(o + HELD_ON) ? -1 : rt_r8(o + HELD_BUTTON) ? which : rt_r8(o + HELD_MEMBER) ? MEMBER + which : world && rt_r8(o + HELD_WARP) ? WARP : -1;
     read_party();
@@ -116,9 +122,27 @@ void rt_ct_touch_sprites(CPU *cpu) {
     RT_RETURN(lr);
 }
 
+/* The field is paused: its object is not seen meanwhile, and all stays as it was; from a state loaded there, as it begins. */
+static void still(void) {
+    if (!followed || rt_frame_count - followed > LATE) {
+        memset(&now, 0, sizeof now);
+        now.held = -1;
+        read_places(), read_party();
+    }
+    followed = rt_frame_count;
+}
+
+static int year_of_place(void) { /* Prehistory's to the Future's, by the names the menus have of their eras */
+    enum { FIRST = 0x27, LAST = 0x2b, YEARS = 182 };
+    int era, area;
+    return location_strings((int)rt_r16(PLACE), &era, &area) && era >= FIRST && era <= LAST ? YEARS + era - FIRST : -1;
+}
+
 int mm_touch_page(void) {
     if (!modern_now()) return MM_TOUCH_NONE;
     if (rt_overlay_resident(3)) return rt_overlay_resident(14) && rt_r8(CONFIG + 2) & 0x80 ? mm_battle_paged() ? MM_TOUCH_BATTLE_MENU : MM_TOUCH_BATTLE : MM_TOUCH_NONE;
+    if (ss_in_map_view()) return MM_TOUCH_ERA;
+    if (ss_paused() && rt_overlay_resident(16)) still();
     return followed && rt_frame_count - followed <= LATE && rt_overlay_resident(16) ? now.lines ? MM_TOUCH_CHOICE : MM_TOUCH_MAP : MM_TOUCH_NONE;
 }
 
@@ -130,6 +154,7 @@ void mm_touch_frame(int page, int lit) {
         now.away = 0, now.held = -1;
     }
     if (page && !mm_ready()) mm_refresh(); /* the font */
+    now.year = page == MM_TOUCH_ERA ? year_of_place() : 0;
     now.page = page, now.lit = lit, now.design = rt_r8(DESIGN) & 7;
     SDL_LockSpinlock(&lock);
     shown = now;
@@ -240,16 +265,22 @@ void mm_touch_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     static SDL_Renderer *of;
     static int looks;
     int look = 1 + (display_setting_get(SET_COLOR) << 1 | display_smooth());
-    mm_data(); /* takes the texts just read, and with them the font */
-    if (!mmd_begin(ren, area, s.design, 0)) return;
+    D = mm_data(); /* takes the texts just read, and with them the font */
+    if (!mmd_begin(ren, area, s.design, s.page == MM_TOUCH_ERA)) return;
     mmd_backdrop();
-    if (s.page == MM_TOUCH_BATTLE) draw_foes();
+    if (s.page == MM_TOUCH_ERA) {
+        mmd_clock((uint32_t)D->seconds, 0);
+        ui_top(mm_words(""));
+        const uint32_t *t = s.year < 0 ? mm_words("") : T(s.year);
+        mmd_text_big(t, mmd.w / 2 - mmd_text_width(t), mmd.h / 2 - 2 * mmd_text_middle(), MM_WHITE);
+        ui_foot_key("B", T(T_BACK), ui_foot(), 0);
+    } else if (s.page == MM_TOUCH_BATTLE) draw_foes();
     else if (s.page == MM_TOUCH_BATTLE_MENU) mm_battle_page_draw();
     else mmd_panel(PANEL_X, TOP_Y, PANEL_W, PANEL_H);
     if (s.page == MM_TOUCH_CHOICE) draw_lines();
-    if (s.away < MOVE && s.page != MM_TOUCH_BATTLE_MENU) draw_party();
+    if (s.away < MOVE && s.page != MM_TOUCH_BATTLE_MENU && s.page != MM_TOUCH_ERA) draw_party();
     if (s.page == MM_TOUCH_MAP && s.away < MOVE) draw_buttons();
-    if (s.warp && !s.away) {
+    if (s.warp && !s.away && s.page != MM_TOUCH_ERA) {
         SDL_FRect b = warp_box();
         box(b, s.held == WARP);
         centred(mm_words(ui_text("Warp")), W / 2.0f, b.y + b.h / 2 - mmd_text_middle(), b.w - 12);
@@ -268,6 +299,7 @@ static int in(SDL_FRect b, float x, float y) { return x >= b.x - 3 && x < b.x + 
 
 int mm_touch_point(int px, int py, int *tx, int *ty) {
     float x = ((float)px + 0.5f) * W / SCREEN_W, y = ((float)py + 0.5f) * H / SCREEN_H;
+    if (s.page == MM_TOUCH_ERA) return *tx = 240, *ty = 180, x > W * 0.7f && y > H * 0.86f; /* the DS's B */
     if (s.page != MM_TOUCH_MAP && s.page != MM_TOUCH_CHOICE) return 0;
     for (int i = 0; i < s.lines; i++) { /* the DS's are 162 x 40, one below the other */
         static const uint8_t top[LINES + 1][LINES] = {[2] = {0x30, 0x68}, [3] = {0x18, 0x4c, 0x80}, [4] = {0x0c, 0x38, 0x64, 0x90}};

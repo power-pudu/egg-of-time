@@ -479,23 +479,28 @@ static int step_at(const Steps *s, int t) {
 /* Who is named, where they stand at NAMED_X, NAMED_Y of the picture: standing, then the steps of what they do. Those are
  * told in Chara_Trans; its cells are the same as Chara's, but there their tiles are not where the cells say. */
 enum { NAMED_W = 96, NAMED_H = 80, NAMED_X = 48, NAMED_Y = 56, SHIP_W = 240, SHIP_H = 180 };
-static struct { int c; Steps steps; } named = {.c = -1};
+enum { LUCCA = 2, LUCCA_WINS = 9 /* she has another one when named */ };
+static Steps named[LUCCA_WINS + 1];
 static void named_read(int c) {
     char path[40];
-    if (named.c == c) return;
-    named.c = c, named.steps.n = 0;
+    if (named[c].n) return;
+    int steps = c == LUCCA ? 10 : 11, of = c;
+    if (c == LUCCA_WINS) c = LUCCA;
     SDL_snprintf(path, sizeof path, "Chara_Trans/Chara_%04d.NANR", c);
-    if (c < 7) read_steps(&named.steps, path, c == 2 ? 10 : 11, 1);
+    if (c < 7) read_steps(&named[of], path, steps, 1);
 }
 static int named_image(Image *m, int c, int frame) {
     static const uint8_t standing[] = {0, 1, 1, 0, 1, 2, 0};
     char path[40], palette[40];
     Image a;
-    int x, y, ship = c >= 7, w = ship ? SHIP_W : NAMED_W, h = ship ? SHIP_H : NAMED_H;
+    const Steps *steps = &named[c];
+    int x, y;
     named_read(c);
+    if (c == LUCCA_WINS) c = LUCCA;
+    int ship = c >= 7, w = ship ? SHIP_W : NAMED_W, h = ship ? SHIP_H : NAMED_H;
     SDL_snprintf(path, sizeof path, ship ? "menu/obj/obj_slv_name_%02d" : "Chara/Chara_%04d", ship ? c - 7 : c);
     SDL_snprintf(palette, sizeof palette, ship ? "menu/obj/obj_slv_name.NCLR" : "Chara/ObjPlt_%04d.NCLR", c);
-    if (!cell_image_at(&a, path, palette, ship ? 0 : frame ? named.steps.cell[frame - 1] : standing[c], 0, &x, &y)) return 0;
+    if (!cell_image_at(&a, path, palette, ship ? 0 : frame ? steps->cell[frame - 1] : standing[c], 0, &x, &y)) return 0;
     x += ship ? w / 2 : NAMED_X, y += ship ? h / 2 : NAMED_Y;
     int ok = image(m, w, h);
     for (int i = 0; ok && i < a.w * a.h; i++) {
@@ -744,7 +749,7 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_SMALL && art < MM_SMALL + 7) return cell_image(m, "menu/obj/chricon", "menu/obj/chara_00.NCLR", c, c);
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
-    if (art >= MM_NAMED && art < MM_NAMED + 9) return named_image(m, c, frame);
+    if (art >= MM_NAMED && art <= MM_NAMED + LUCCA_WINS) return named_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
     if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (c != 2 || no_shine(m)) && (frame ? stand_out(m) : c != 3 || no_rim(m));
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
@@ -1297,7 +1302,15 @@ void mmd_picture(int slot, const MmPicture *p, float x, float y, float k) {
 int mmd_named_frame(int c, uint32_t ms) {
     named_read(c);
     uint64_t t = (uint64_t)ms * 60 / 1000;
-    return t >= (uint64_t)named.steps.total ? -1 : 1 + step_at(&named.steps, (int)t);
+    return t >= (uint64_t)named[c].total ? -1 : 1 + step_at(&named[c], (int)t);
+}
+int mmd_victory_frame(int c, uint32_t ms) {
+    if (c == LUCCA) c = LUCCA_WINS;
+    named_read(c);
+    return named[c].total ? 1 + step_at(&named[c], (int)((uint64_t)ms * 60 / 1000 % (uint64_t)named[c].total)) : 0;
+}
+void mmd_victory(int c, uint32_t ms, float x, float y, float k) {
+    mmd_art_scaled(MM_NAMED + (c == LUCCA ? LUCCA_WINS : c), mmd_victory_frame(c, ms), x - (float)NAMED_X * k, y - (float)NAMED_Y * k, k);
 }
 void mmd_named(int c, int frame, float x, float y, float k) {
     mmd_art_scaled(MM_NAMED + c, frame, x - (float)(c < 7 ? NAMED_X : SHIP_W / 2) * k, y - (float)(c < 7 ? NAMED_Y : SHIP_H / 2) * k, k);

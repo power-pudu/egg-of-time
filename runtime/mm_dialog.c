@@ -29,6 +29,7 @@
 #include "mm_battle.h"
 #include "mm_data.h"
 #include "mm_draw.h"
+#include "mm_hint.h"
 #include "modern_menu.h"
 #include "single_screen.h"
 #include "video.h"
@@ -249,7 +250,7 @@ void rt_ct_message_window(CPU *cpu) { mm_message_unseen(cpu, "ov000", MESSAGE_WI
 
 /* ---- host thread ---- */
 
-int mm_dialog_shown(void) { return (seen(BOX) || seen(MESSAGE) || mm_battle_shown()) && mm_ready(); }
+int mm_dialog_shown(void) { return ((seen(BOX) || seen(MESSAGE) || mm_battle_shown()) && mm_ready()) || mm_hint_shown(MM_HINT_PAUSE); }
 
 uint32_t mm_letter_code(const MmLetter *l) { return l->glyph < GFXFONT_EXTRA ? l->glyph : MMT_CHAR + (l->glyph >= 0xe000 ? l->glyph - 0xe000u : l->glyph); }
 
@@ -298,4 +299,5 @@ void mm_dialog_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     mm_battle_draw(ren, area);
     float edge = mm_battle_edge(MM_EDGE_MESSAGE, seen(MESSAGE));
     for (int kind = 0; kind < KINDS; kind++) if (seen(kind)) draw(ren, area, kind, kind == MESSAGE ? edge : 10);
+    if (mm_hint_shown(MM_HINT_PAUSE)) mm_hint_draw(ren, area);
 }

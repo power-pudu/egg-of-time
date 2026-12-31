@@ -598,7 +598,7 @@ static const Page *const pages[MM_PAGES] = {
     [MM_SAVE] = &save_page, [MM_LOAD] = &save_page, [MM_LOGOS] = &logos_page, [MM_TITLE] = &title_page, [MM_NEW] = &new_page,
     [MM_BESTIARY] = &bestiary_page, [MM_SETTINGS] = &settings_page, [MM_SHOP] = &shop_page, [MM_ARENA] = &arena_page, [MM_ARENA_SHOP] = &shop_page,
     [MM_EXTRAS] = &extras_page, [MM_THEATER] = &theater_page, [MM_ART_GALLERY] = &art_page, [MM_MUSIC_BOX] = &music_page, [MM_DOJO] = &dojo_page, [MM_ITEMS] = &items_page,
-    [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page, [MM_NAME] = &name_page,
+    [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page, [MM_NAME] = &name_page, [MM_CLEAR] = &clear_page,
 };
 
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
@@ -716,6 +716,7 @@ const uint32_t *mm_pages_name(void) {
     case MM_EXTRAS: case MM_THEATER: case MM_ART_GALLERY: case MM_MUSIC_BOX: case MM_DOJO: case MM_ITEMS: case MM_ENDING_LOG: case MM_ATLAS: return mm_extras_name(page);
     case MM_ARENA: return mm_text(MMT_ARENA, 0x15);
     case MM_NAME: return mm_words(ui_text("Name"));
+    case MM_CLEAR: return mm_text(MMT_START, 0x5d);
     default: return title_text(page);
     }
 }

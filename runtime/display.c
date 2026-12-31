@@ -63,6 +63,7 @@
 #include "mm_dialog.h"
 #include "mm_touch.h"
 #include "mm_draw.h"
+#include "mm_hint.h"
 #include "modern_menu.h"
 #include "touch_menu.h"
 #include "screen_fit.h"
@@ -2079,6 +2080,7 @@ void display_frame(const uint32_t *const screens[3], const uint32_t *party, cons
         SDL_Rect area = modern_area(0);
         draw_screens(&primary);
         if (touch_on) draw_touch(ren, new_frame);
+        if (mm_hint_shown(MM_HINT_BACK) && !asks) draw_modern(ren, &area, mm_hint_draw);
         if (demo_on) draw_cover(ren);
         if (screen_slot(&primary, 0, &sx, &sy)) attract_wipe(ren, &area);
         if (asks) draw_menu(ren, mm_draw, 0);
@@ -2389,6 +2391,21 @@ int display_battle_tap(float wx, float wy, int *bx, int *by, int *lit, float *ro
         return h->action;
     }
     return BUI_HIT_NONE;
+}
+
+void display_hint_point(float wx, float wy, int whole, float *x, float *y) {
+    int cw, ch, sx, sy;
+    SDL_RenderCoordinatesFromWindow(primary.ren, wx, wy, x, y);
+    if (whole || !screen_slot(&primary, 0, &sx, &sy)) {
+        SDL_Rect a = output_area(primary.ren);
+        *x = (*x - (float)a.x) / (float)a.w, *y = (*y - (float)a.y) / (float)a.h;
+        return;
+    }
+    content_size(&primary, &cw, &ch);
+    SDL_FRect d = dest_rect(&primary);
+    int wide = main_shown(&primary); /* alone, all of the content */
+    *x = ((*x - d.x) * (float)cw / d.w - (float)sx) / (float)(wide ? cw : SCREEN_W);
+    *y = ((*y - d.y) * (float)ch / d.h - (float)sy) / (float)(wide ? ch : SCREEN_H);
 }
 
 void display_picture_point(float wx, float wy, float *x, float *y) {

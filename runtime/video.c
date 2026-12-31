@@ -2984,7 +2984,7 @@ static void bottom_rows(const Engine *e, int *y0, int *y1) {
             if (odd ^= 1) *y0 = SCREEN_H, *y1 = -1;
             return;
         }
-        if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride() && !ss_in_lavos_fall()) return;
+        if (!ss_in_field() && !ss_in_warp() && !ss_in_overworld() && !ss_in_race() && !ss_in_epoch_ride() && !ss_in_lavos_fall() && !(mm_modern() && ss_in_map_view())) return;
     }
     *y0 = SCREEN_H, *y1 = -1;
 }

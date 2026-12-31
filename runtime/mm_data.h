@@ -39,6 +39,9 @@ typedef struct MmMonster {
     int hp, hp_was, trait[MM_TRAITS], was[MM_TRAITS]; /* was: before that, -1 the same */
     struct { int name, element; } tech[3]; /* name: of MMT_ARENA_TECH, 0 none */
 } MmMonster;
+/* What the page after the credits is at, as the game numbers it: three things told, the questions, the saving; and the
+ * Dreamseeker, told after the thirteenth ending. */
+enum { MM_CLEAR_VORTEX, MM_CLEAR_ENDING, MM_CLEAR_EXTRAS, MM_CLEAR_SAVE, MM_CLEAR_OVERWRITE, MM_CLEAR_TITLE, MM_CLEAR_SAVING, MM_CLEAR_SAVED, MM_CLEAR_OVER = 0xb, MM_CLEAR_FAILED, MM_CLEAR_SWORD };
 typedef struct MmData {
     MmChar ch[MM_CHARACTERS];
     int place[9];     /* the character in each place (0 to 2 the party), -1 nobody */
@@ -53,12 +56,15 @@ typedef struct MmData {
     int last_file;
     uint16_t stock[MM_STOCK]; /* what the shop sells, a 0 after the last */
     MmMonster monster;        /* in the Arena */
+    struct { int state, no /* the answer chosen */, ending, count, error /* a string of MMT_START */, members, member[3]; } clear; /* after the credits */
     int rate;                 /* its prices, in 256ths */
     int mode, level, again; /* the title: its entry chosen (the game's number); 1 files are saved, 2 a game was completed; open on its menu. Name entry: who, 7 the Epoch; the language, as the game stores it; 1 it has wings, | 2 the name is the default one */
 } MmData;
 
 /* Game thread. */
 extern struct MmFront { int number, mode, level, again; } mm_front; /* the menu open: into the snapshots */
+enum { MM_CLEAR_AT = 0x37c0 }; /* of the object of the scene after the credits (mm_front.level): the ending, 1 whether it is the first
+                                * time, 2 what it is at, 3 what comes next, 6 the answer, 8 1: to the Save menu, 9 1: saved, 0xa, 0xb the count */
 int mm_name_read(void);              /* name entry's letters and default names, from the ROM; 0: not as expected */
 const uint8_t *mm_name_default(int language, int c); /* 0 Japanese, 1 the others, 2 French; 16 bytes, Shift-JIS, as the next */
 int mm_monster_name(int kind);       /* a string of MMT_ARENA_MON */

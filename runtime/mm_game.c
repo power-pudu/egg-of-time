@@ -89,6 +89,15 @@ static int train(CPU *cpu, const MmData *d, int item, int era) {
 #define FILL_ENDED GAME_ADDR(0x0202da74u, 0x0202da80u)
 #define LOAD_FILE GAME_ADDR(0x0202d7a0u, 0x0202d79cu)
 #define LOAD_PLACE GAME_ADDR(0x0202db28u, 0x0202db34u)
+#define FRONT GAME_ADDR(0x02073088u, 0x020730a8u)
+#define CARD_CHECK GAME_ADDR(0x02044fbcu, 0x02044fecu) /* 3: no card */
+#define BAG_FROM GAME_ADDR(0x02040164u, 0x02040194u) /* the bag's places for a kind of item (0 weapons): the first, how many */
+#define BAG_ROOM GAME_ADDR(0x02040178u, 0x020401a8u)
+#define ITEM_STRING GAME_ADDR(0x02040204u, 0x02040234u)
+#define ITEM_FOUND GAME_ADDR(0x0202dec8u, 0x0202ded4u)
+#define ADD_FOUND GAME_ADDR(0x0202cf40u, 0x0202cf3cu) /* what the Extras show, to that of a file */
+#define CLEAR_ANSWER 0x021233f4u /* overlay 6's, the same in both games */
+#define CLEAR_SWORD 0x021247acu  /* the Dreamseeker is to be told of */
 #define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
 enum { FILE_SIZE = 0x2800, COMMON_SIZE = 0x7d8, CARD_SIZE = 0x18, COMMON = 4 };
 
@@ -278,6 +287,65 @@ static int give_name(const MmData *d, const MmReq *r) {
     return 1;
 }
 
+/* What is saved of a completed game in the file it was played from, as overlay 6's 0x02122eac: 0, or start.msg's string that
+ * tells the failure. */
+static int save_ending(CPU *cpu, int ending) {
+    enum { SWORD = 0x60, NO_FILE = 0x68, FAILED, NOT_WRITTEN = 0x6b };
+    int slot = (int)rt_r8(STATE + 0x4059), failed = NO_FILE;
+    uint32_t card = card_open(cpu), a = alloc(cpu, FILE_SIZE), b = alloc(cpu, COMMON_SIZE);
+    if (card && a && b && slot < 3 && (rt_call_game(cpu, CARD_READ, card, (uint32_t)slot + 1, a) & 0xff) == 0) {
+        rt_w8(FRONT + 0x191, 1);
+        if (ending == 13) { /* the Dreamseeker, unless they have it */
+            uint32_t from = rt_call_game(cpu, BAG_FROM, 0, 0, 0), to = from + rt_call_game(cpu, BAG_ROOM, 0, 0, 0);
+            int have = rt_r16(a + 0x48e) == SWORD;
+            for (uint32_t i = from; i < to && !have; i++) have = rt_r16(a + 0x6fc + 4 * i) == SWORD;
+            for (uint32_t i = from; i < to && !have; i++) {
+                if (rt_r8(a + 0x6fe + 4 * i)) continue;
+                rt_w16(a + 0x6fc + 4 * i, SWORD), rt_w8(a + 0x6fe + 4 * i, 1), have = 1;
+                rt_call_game(cpu, ITEM_FOUND, STATE, rt_call_game(cpu, ITEM_STRING, SWORD, 0, 0), 0);
+            }
+        }
+        rt_call_game(cpu, ADD_FOUND, a + 0x20ac, STATE + 0x2486, 0);
+        rt_w16(a + 0xd54, rt_r16(STATE + 0x1184)), rt_w8(a + 0x423, rt_r8(a + 0x423) | 0x45);
+        rt_call_game(cpu, COUNT_SAVE, STATE, 0, 0);
+        rt_w16(a + 0xd48, rt_r16(STATE + 0x1178));
+        failed = write_part(cpu, card, slot + 1, a) ? NOT_WRITTEN : 0;
+        if (!failed) {
+            rt_call_game(cpu, FILL_COMMON, STATE, b, 0);
+            if (write_part(cpu, card, COMMON, b)) failed = FAILED;
+        }
+    }
+    give_back(cpu, b), give_back(cpu, a), card_close(cpu, card);
+    return failed;
+}
+
+/* The page after the credits, on from where it is (overlay 6's 0x02122cd4 and 0x02122df0). 2: it is over. */
+static int clear(CPU *cpu, int no) {
+    uint32_t o = (uint32_t)mm_front.level, at = o + MM_CLEAR_AT;
+    int s = (int)rt_r8(at + 2), next = s;
+    switch (s) {
+    case MM_CLEAR_VORTEX: case MM_CLEAR_ENDING: case MM_CLEAR_EXTRAS: case MM_CLEAR_SWORD:
+        if (rt_call_game(cpu, CLEAR_SWORD, o, 0, 0) && s != MM_CLEAR_VORTEX && s != MM_CLEAR_EXTRAS) next = s == MM_CLEAR_ENDING ? MM_CLEAR_SWORD : MM_CLEAR_SAVE;
+        else next = rt_r8(at + 1) && s != MM_CLEAR_SWORD ? s + 1 : MM_CLEAR_SAVE;
+        break;
+    case MM_CLEAR_SAVE: case MM_CLEAR_OVERWRITE: case MM_CLEAR_TITLE:
+        rt_w8(at + 6, (uint8_t)no);
+        if (s == MM_CLEAR_SAVE && !no && rt_call_game(cpu, CARD_CHECK, o + 0x3844, 1, 0) == 3) next = MM_CLEAR_FAILED, mm_front.mode = 0x68;
+        else rt_call_game(cpu, CLEAR_ANSWER, o, 0, 0), next = (int)rt_r8(at + 3); /* no file: it makes the next game's here */
+        break;
+    case MM_CLEAR_SAVING:
+        next = MM_CLEAR_SAVED;
+        if (rt_r8(at + 9)) break;
+        mm_front.mode = save_ending(cpu, (int)rt_r8(at));
+        if (mm_front.mode) next = MM_CLEAR_FAILED;
+        else rt_w8(at + 9, 1);
+        break;
+    case MM_CLEAR_SAVED: next = MM_CLEAR_TITLE, rt_w8(at + 6, 1); break;
+    }
+    rt_w8(at + 2, (uint8_t)next), rt_w8(at + 3, (uint8_t)next);
+    return next == MM_CLEAR_OVER ? 2 : 1;
+}
+
 int mm_act(CPU *cpu, const MmReq *r) {
     const MmData *d = mm_snapshot(cpu);
     MmUse u;
@@ -294,6 +362,7 @@ int mm_act(CPU *cpu, const MmReq *r) {
     case MM_REQ_LOAD: return d->number == MM_LOAD && r->a >= 0 && r->a < 3 ? load(cpu, r->a) : -28;
     case MM_REQ_BUY: case MM_REQ_SELL: return trade(cpu, d, r->a, r->b, r->kind == MM_REQ_SELL);
     case MM_REQ_NAME: return give_name(d, r);
+    case MM_REQ_CLEAR: return d->number == MM_CLEAR ? clear(cpu, r->a) : 0;
     case MM_REQ_TRAIN: return train(cpu, d, r->a, r->b);
     case MM_REQ_RELEASE:
         if (d->number != MM_ARENA || d->monster.state == MM_AWAY || d->monster.fresh) return 0;

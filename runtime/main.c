@@ -33,6 +33,7 @@
 #include "mm_dialog.h"
 #include "mm_touch.h"
 #include "mm_draw.h"
+#include "mm_hint.h"
 #include "modern_menu.h"
 #include "movie.h"
 #include "local_achievements.h"
@@ -956,6 +957,11 @@ int main(int argc, char **argv) {
             touching = (on || auto_on) && mm_arena_battle_touch(px, py, &tx_, &ty_);
             tap_select = 0, tap_keys = 0;
         }
+        float hx, hy;
+        display_hint_point(mx, my, mm_hint_shown(MM_HINT_BACK), &hx, &hy);
+        if (auto_on) hx = ((float)ax + 0.5f) / SCREEN_W, hy = ((float)ay + 0.5f) / SCREEN_H; /* a test's */
+        uint32_t hint_key = mm_hint_finger((down || auto_on) && !menu_touch && !modern_touch, hx, hy);
+        if (hint_key) touching = 0, tap_select = 0, tap_keys = hint_key;
         uint32_t battle_keys = 0;
         if (ss_battle_touch() && mm_battle_shown() && !menu_touch && !modern_touch) {
             float px, py;

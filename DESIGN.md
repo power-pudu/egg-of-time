@@ -772,7 +772,7 @@ original bytes, and caches the result per region until the region is written.
     Afterwards the menu ignores input until every key is released.
   - Pause (field, ov000 func 0x0210155c, START): the game dims both screens (MASTER_BRIGHT darken 4) and loops
     waiting for START, with the byte at `*(0x0207b520) + 0x407` set to 0xff; single screen mode then writes
-    "Press SELECT to open System Settings" at the bottom of the main screen.
+    "Press SELECT to open System Settings" at the bottom of the main screen (the modern style's: `mm_hint.c`).
   - Window mode: windowed; borderless windowed (SDL fullscreen at the desktop mode, the default); fullscreen
     (exclusive, at the closest mode to the desktop's). Android: not listed, always borderless (system bars hidden).
     Second screen window: not listed on Android (a second display takes the bottom screen by itself), always off.
@@ -1417,7 +1417,7 @@ original bytes, and caches the result per region until the region is written.
 ### Modern menus
 
 With UI Style at Modern (`uistyle`, the default) the boot logos, the title with its pages, the field menu, the Bestiary,
-the save page, the shops, the age selector, the name entry and System Settings are the runtime's own.
+the save page, the shops, the age selector, the name entry, the page after the credits and System Settings are the runtime's own.
 
 - **The door.** The game goes into every menu through main `0x0202edf8` (Japan `0x0202ee04`), which loads overlays 12
   and 18 and runs the menu scene until it is left. `rt_ct_menu_door` (`modern_menu.c`) wraps it. The byte `0x0207321c`
@@ -1478,6 +1478,14 @@ the save page, the shops, the age selector, the name entry and System Settings a
   Crono's short name, Marle's at the castle, and the bit of those named. An empty name, or another's, is refused.
   The ABC and abc tabs open in QWERTY order; X (or its button) switches to the game's, until the game is closed. With both screens shown
   the character and the name so far are on the main one, centered by its real width.
+- **The page after the credits** (`mm_clear.c`). Overlay 6's scene, told by its table (0x0212792c, the same in both games): the DS one is
+  made and never set up, as the title's. What it is at stays the game's, in the scene's object at +0x37c0 (the ending, a first
+  clear, the state, the answer, whether it was saved), and so do the answers' routine and its way on to the Save menu when there is no file. Saving
+  is ours (`save_ending`) and writes what the game does, byte for byte. The party wins with animation 11 of `Chara_Trans`. Once over, the last
+  question stays up until the next scene.
+- **The whole era map and the pause** (`mm_hint.c`). Both pictures stay the game's; ours are the words on them: Back at the
+  bottom right by touch, and "SELECT System Settings" (a button by touch, above the pad's Select and Start). With both screens shown the touch
+  screen's page stays, dimmed, while paused, and has the year and Back on the era map (`mm_touch.c`), whose DS touch screen is not drawn.
 - **The Extras** (`mm_extras.c`). Main 0x0204baa8 (JP 0x0204bad8) is the whole of the Extras, loop and all, so its wrapper
   (`rt_ct_extras_door`) stays in its place until the player leaves, and none of overlay 9 runs: its tables are read from the ROM's file, the
   same addresses in both games. What is found is the game's own record (0x2486 of its state; movies, art, music, techs, items, endings, eras). The

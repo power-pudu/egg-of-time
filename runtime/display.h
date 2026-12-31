@@ -55,6 +55,8 @@ void display_top_part(SDL_Renderer *ren, const SDL_FRect *from, const SDL_FRect 
 int display_modern_finger(float wx, float wy, int down, float *x, float *y);
 /* The same on the other screen, where the menu's name is: how far across and down it, 0 to 1. */
 int display_cover_finger(float wx, float wy, int down, float *x, float *y);
+/* The same of the main screen's picture alone, or of the whole window (whole). */
+void display_hint_point(float wx, float wy, int whole, float *x, float *y);
 void display_picture_point(float wx, float wy, float *x, float *y); /* of the picture in the window, 0 to 1 */
 int display_screen_keyboard_shown(void); /* the system's on-screen keyboard (phones) */
 /* Shows text in the window's message box for ms milliseconds (replacing any current message). */

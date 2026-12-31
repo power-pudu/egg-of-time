@@ -248,7 +248,7 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
     rt_log("menu: closed, %d DS lines drawn meanwhile", video_lines_drawn() - lines);
-    if ((number >= MM_LOAD && number < MM_SHOP) || number == MM_EXTRAS) SDL_SetAtomicInt(&holding, HOLD_PAGE);
+    if ((number >= MM_LOAD && number < MM_SHOP) || number == MM_EXTRAS || number == MM_CLEAR) SDL_SetAtomicInt(&holding, HOLD_PAGE);
     SDL_SetAtomicInt(&is_open, 0);
     put_back(cpu, entry);
     return r;
@@ -328,8 +328,9 @@ void rt_ct_extras_door(CPU *cpu) {
 #define SAVED GAME_ADDR(0x02076088u, 0x020760a8u)
 #define LAST_FILE (rt_r32(GAME_ADDR(0x020708dcu, 0x020708fcu)) + 0x1f)
 
-/* Which of ours is for the scene; its table names it. */
+/* Which of ours is for the scene (overlay 6's is the same in both games); its table names it. */
 static int front_page(uint32_t table) {
+    if (table == 0x0212792cu && rt_overlay_resident(6)) return MM_CLEAR;
     if (!rt_overlay_resident(7)) return 0;
     return table == GAME_ADDR(0x0212ad68u, 0x0212abe8u) ? MM_LOGOS : table == GAME_ADDR(0x0212aed4u, 0x0212ad54u) ? MM_TITLE : table == GAME_ADDR(0x0212b300u, 0x0212b180u) ? MM_NEW : 0;
 }
@@ -368,6 +369,12 @@ void rt_ct_scene_run(CPU *cpu) {
     if (page == MM_TITLE && title_menu) mm_front.again = 1, mm_front.mode = mm_front.level != 0; /* on Load Game, if there is one */
     if (page == MM_TITLE) title_menu = 0;
     if (page == MM_NEW) mm_front.again = new_kept, new_kept = 0;
+    uint32_t clear = R[0] - 8 + MM_CLEAR_AT;
+    if (page == MM_CLEAR) { /* as its setup does (overlay 6's 0x02122284) */
+        uint32_t count = rt_r8(STATE + 0x1184);
+        rt_w8(clear + 1, count == 1), rt_w8(clear + 0xb, (uint8_t)count), rt_w8(clear + 0xa, rt_r8(clear + 2) == MM_CLEAR_TITLE);
+        mm_front = (struct MmFront){.number = MM_CLEAR, .level = (int)(R[0] - 8)};
+    }
     MmReq r = wait(cpu, &entry, SCENE_RUN, result);
     if (page == MM_TITLE) rt_call_game(cpu, MUSIC_STOP, 0, 0, 0);
     put_back(cpu, &entry);
@@ -379,6 +386,7 @@ void rt_ct_scene_run(CPU *cpu) {
         rt_ret_pop(cpu);
         return;
     }
+    if (page == MM_CLEAR) rt_w8(clear + 7, 0); /* its loop is over */
     if (page == MM_LOGOS) rt_w8(result, 2);
     if (page == MM_TITLE) rt_w8(result, (uint8_t)r.a), rt_w8(result + 1, (uint8_t)r.b);
     if (page == MM_NEW) {

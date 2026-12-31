@@ -226,6 +226,14 @@ static void read_monster(MmMonster *m) {
     }
 }
 
+static void read_clear(MmData *d) {
+    uint32_t o = (uint32_t)mm_front.level + MM_CLEAR_AT;
+    d->clear.state = rt_r8(o + 0x2), d->clear.no = rt_r8(o + 0x6), d->clear.ending = rt_r8(o);
+    d->clear.count = (int)rt_r16(STATE + 0x1184), d->clear.error = mm_front.mode;
+    d->clear.members = SDL_min((int)rt_r8(o - 4), 3);
+    for (uint32_t i = 0; i < 3; i++) d->clear.member[i] = SDL_min((int)rt_r8(o - 3 + i), MM_CHARACTERS - 1);
+}
+
 const MmData *mm_snapshot(CPU *cpu) {
     prepare();
     static MmData d;
@@ -261,6 +269,7 @@ const MmData *mm_snapshot(CPU *cpu) {
     if (d.number == MM_SHOP) read_shop(&d);
     if (d.number == MM_ARENA_SHOP) read_arena_shop(&d);
     if (d.number == MM_ARENA || d.number == MM_ARENA_SHOP) read_monster(&d.monster);
+    if (d.number == MM_CLEAR) read_clear(&d);
     read_config(&d);
     memcpy(d.file, files, sizeof files), d.last_file = (int)rt_r8(LAST_FILE);
     SDL_LockMutex(lock);

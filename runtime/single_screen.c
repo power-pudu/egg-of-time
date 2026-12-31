@@ -154,6 +154,7 @@
 #include "mm_arena_battle.h"
 #include "mm_battle.h"
 #include "mm_game.h"
+#include "mm_hint.h"
 #include "modern_menu.h"
 #include "movie.h"
 #include "system_menu.h"
@@ -2713,7 +2714,7 @@ static void compose_ages(uint32_t *main, const uint32_t *top, const uint32_t *sh
 enum { MAP_B_X = 224, MAP_B_Y = 168, MAP_B_W = 32, MAP_B_H = 24 };
 static void compose_map_view(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     blit(main, 0, 0, top, 0, 0, SCREEN_W, SCREEN_H);
-    if (!vpad_enabled()) return;
+    if (!vpad_enabled() || mm_modern()) return; /* modern: its Back button is mm_hint.c's */
     blit(main, MAP_B_X, MAP_B_Y, bottom, MAP_B_X, MAP_B_Y, MAP_B_W, MAP_B_H);
     add_tap(MAP_B_X, MAP_B_Y, MAP_B_X + MAP_B_W, MAP_B_Y + MAP_B_H, SS_TAP_TOUCH, MAP_B_X + MAP_B_W / 2, MAP_B_Y + MAP_B_H / 2);
 }
@@ -2797,6 +2798,8 @@ static int field_paused(void) {
     return base >> 24 == 0x02 && rt_r8(base + 0x407) == 0xff;
 }
 
+int ss_paused(void) { return current().kind == SCENE_FIELD && field_paused(); }
+int ss_in_map_view(void) { return current().kind == SCENE_MAP_VIEW; }
 int ss_in_field(void) { return current().kind == SCENE_FIELD; }
 int ss_in_extras(void) { int k = current().kind; return k >= SCENE_EXTRAS && k <= SCENE_ATLAS; }
 int ss_play_started(void) {
@@ -2867,6 +2870,7 @@ static int map_panel_shown(const uint32_t *map) {
 
 /* The field paused: how to open the System Settings menu, at the bottom of the main screen (w columns). */
 static void pause_hint(uint32_t *main, int w, int h) {
+    if (mm_modern()) return; /* mm_hint.c draws it */
     const char *hint = ui_text_in(ui_game_language(), "{SELECT} System Settings");
     ui_draw_text_in(main, w, hint, (w - ui_text_width(hint)) / 2, h - UI_FONT_H - 6, 0xFFFFFFFFu);
 }
@@ -2895,6 +2899,7 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     if (sc.kind != SCENE_EQUIP) equip_portrait = -1, equip_list_leave(); /* the page opens with its member's portrait */
     if (sc.kind != SCENE_ARENA_BATTLE) arena_item = -1, SDL_SetAtomicInt(&arena_choosing, 0);
     int paused = EGG_SINGLE_SCREEN && sc.kind == SCENE_FIELD && field_paused();
+    mm_hint_set(!mm_modern() ? MM_HINT_NONE : paused ? MM_HINT_PAUSE : sc.kind == SCENE_MAP_VIEW && vpad_touching() && ss_main_alone() ? MM_HINT_BACK : MM_HINT_NONE);
     int title_menu = sc.kind == SCENE_TITLE && rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU;
     /* SELECT relabelled "System settings" (off, it stays the game's "Defaults") */
     int settings = ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);

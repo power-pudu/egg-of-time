@@ -21,7 +21,7 @@ typedef struct Page {
     uint32_t (*above_key)(void);
 } Page;
 extern const Page equipment_page, inventory_page, techs_page, party_page, save_page, bestiary_page, settings_page, logos_page, title_page, new_page, shop_page, arena_page,
-                  extras_page, theater_page, art_page, music_page, dojo_page, items_page, endings_page, atlas_page, name_page;
+                  extras_page, theater_page, art_page, music_page, dojo_page, items_page, endings_page, atlas_page, name_page, clear_page;
 
 extern const MmData *D; /* the state drawn and acted on */
 enum { FACE_W = 48, FACE_H = 43 };
