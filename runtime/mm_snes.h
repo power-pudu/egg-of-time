@@ -18,6 +18,7 @@ void snes_number(int v, float x, float y, uint32_t color); /* ending at x */
 void snes_middle(const uint32_t *t, float cx, float y, float max_w, uint32_t color);
 float snes_typed(const uint32_t *t, float x, float y, float w, int centred); /* letter by letter; its width once all of it is there, else 0 */
 void snes_hand(float x, float y);
+void snes_hand_left(float x, float y); /* pointing there */
 void snes_up_down(float x, float y, int up, int down); /* there is more above, below */
 void snes_back(void); /* by touch: Back */
 /* A list's rows in a window w x h at (x, y): the first and the last to draw, the first's place in *top; then the end. */

@@ -480,13 +480,15 @@ static int step_at(const Steps *s, int t) {
 /* Who is named, where they stand at NAMED_X, NAMED_Y of the picture: standing, then the steps of what they do. Those are
  * told in Chara_Trans; its cells are the same as Chara's, but there their tiles are not where the cells say. */
 enum { NAMED_W = 96, NAMED_H = 80, NAMED_X = 48, NAMED_Y = 56, SHIP_W = 240, SHIP_H = 180 };
-enum { LUCCA = 2, LUCCA_WINS = 9 /* she has another one when named */ };
-static Steps named[LUCCA_WINS + 1];
+enum { LUCCA = 2, LUCCA_WINS = 9 /* she has another one when named */, DOING /* + 7 x what one does in the SNES style's menu (MM_WALKS...) + the character */ };
+enum { DOES_W = 56, DOES_H = 56, DOES_X = 28, DOES_Y = 48 };
+static Steps named[DOING + 7 * 4];
 static void named_read(int c) {
     char path[40];
     if (named[c].n) return;
-    int steps = c == LUCCA ? 10 : 11, of = c;
-    if (c == LUCCA_WINS) c = LUCCA;
+    static const uint8_t does[] = {1, 11, 16, 18};
+    int steps = c >= DOING ? does[(c - DOING) / 7] : c == LUCCA ? 10 : 11, of = c;
+    c = c >= DOING ? (c - DOING) % 7 : c == LUCCA_WINS ? LUCCA : c;
     SDL_snprintf(path, sizeof path, "Chara_Trans/Chara_%04d.NANR", c);
     if (c < 7) read_steps(&named[of], path, steps, 1);
 }
@@ -497,12 +499,13 @@ static int named_image(Image *m, int c, int frame) {
     const Steps *steps = &named[c];
     int x, y;
     named_read(c);
-    if (c == LUCCA_WINS) c = LUCCA;
-    int ship = c >= 7, w = ship ? SHIP_W : NAMED_W, h = ship ? SHIP_H : NAMED_H;
+    int doing = c >= DOING;
+    c = doing ? (c - DOING) % 7 : c == LUCCA_WINS ? LUCCA : c;
+    int ship = c >= 7, w = doing ? DOES_W : ship ? SHIP_W : NAMED_W, h = doing ? DOES_H : ship ? SHIP_H : NAMED_H;
     SDL_snprintf(path, sizeof path, ship ? "menu/obj/obj_slv_name_%02d" : "Chara/Chara_%04d", ship ? c - 7 : c);
     SDL_snprintf(palette, sizeof palette, ship ? "menu/obj/obj_slv_name.NCLR" : "Chara/ObjPlt_%04d.NCLR", c);
     if (!cell_image_at(&a, path, palette, ship ? 0 : frame ? steps->cell[frame - 1] : standing[c], 0, &x, &y)) return 0;
-    x += ship ? w / 2 : NAMED_X, y += ship ? h / 2 : NAMED_Y;
+    x += doing ? DOES_X : ship ? w / 2 : NAMED_X, y += doing ? DOES_Y : ship ? h / 2 : NAMED_Y;
     int ok = image(m, w, h);
     for (int i = 0; ok && i < a.w * a.h; i++) {
         int px = x + i % a.w, py = y + i / a.w;
@@ -918,7 +921,7 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_SMALL && art < MM_SMALL + 7) return cell_image(m, "menu/obj/chricon", "menu/obj/chara_00.NCLR", c, c);
     if (art >= MM_BODY && art < MM_BODY + 7) return body_image(m, c);
     if (art >= MM_WALK && art < MM_WALK + 7) return walk_image(m, c, frame);
-    if (art >= MM_NAMED && art <= MM_NAMED + LUCCA_WINS) return named_image(m, c, frame);
+    if (art >= MM_NAMED && art < MM_NAMED + DOING + 7 * 4) return named_image(m, art - MM_NAMED, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
     if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (c != 2 || no_shine(m)) && (frame ? stand_out(m) : c != 3 || no_rim(m));
     if (art >= MM_SNES && art < MM_SNES_GROUP + 3) return snes_file(m, art, art >= MM_SNES_GROUP ? !frame : frame, unit) || snes_picture(m, art, frame);
@@ -926,7 +929,14 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_MICON_CUT && art < MM_MICON_CUT + 8) return ds_menu_picture(m, art - MM_MICON_CUT, frame, 1);
     if (art == MM_STONE) return stone_image(m);
     if (art >= MM_PLATE && art < MM_PLATE + 4) return (frame && snes_file(m, art, 0, unit)) || plate_image(m, art - MM_PLATE);
-    if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
+    if (art == MM_HAND) {
+        int ok = cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
+        for (int i = 0; ok && frame && i < m->w * m->h; i++) { /* pointing to the left */
+            int j = i / m->w * m->w + m->w - 1 - i % m->w;
+            if (j > i) { uint32_t was = m->px[i]; m->px[i] = m->px[j], m->px[j] = was; }
+        }
+        return ok;
+    }
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
     if (art >= MM_STAT && art < MM_STAT + MM_STATS) return small_image(m, small_art[c], 9, 1);
@@ -1533,6 +1543,13 @@ int mmd_victory_frame(int c, uint32_t ms) {
 void mmd_victory(int c, uint32_t ms, float x, float y, float k) {
     mmd_art_scaled(MM_NAMED + (c == LUCCA ? LUCCA_WINS : c), mmd_victory_frame(c, ms), x - (float)NAMED_X * k, y - (float)NAMED_Y * k, k);
 }
+void mmd_does(int c, int what, uint32_t ms, float x, float y) {
+    int i = DOING + 7 * SDL_max(what, 0) + c, frame = 0;
+    uint64_t t = (uint64_t)ms * 60 / 1000;
+    named_read(i);
+    if (what >= 0 && named[i].total && (what != MM_CASTS || t < (uint64_t)named[i].total)) frame = 1 + step_at(&named[i], (int)(t % (uint64_t)named[i].total));
+    mmd_art(MM_NAMED + i, frame, x - DOES_X, y - DOES_Y);
+}
 void mmd_named(int c, int frame, float x, float y, float k) {
     mmd_art_scaled(MM_NAMED + c, frame, x - (float)(c < 7 ? NAMED_X : SHIP_W / 2) * k, y - (float)(c < 7 ? NAMED_Y : SHIP_H / 2) * k, k);
 }
@@ -1670,7 +1687,7 @@ int mmd_snes_plate(int e, float x, float y) {
     mmd_art(MM_PLATE + e, own, x, y);
     return own;
 }
-void mmd_snes_hand(float x, float y) { mmd_art(MM_HAND, 0, x, y - 4); }
+void mmd_snes_hand(float x, float y, int left) { mmd_art(MM_HAND, left, x, y - 4); }
 
 /* ---- what moves ---- */
 

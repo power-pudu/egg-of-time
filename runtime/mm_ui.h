@@ -137,6 +137,8 @@ void mm_settings_question(void);        /* draws it */
 
 /* A list with rows of ROW_H, `fit` of them seen. */
 int ui_list_move(UiList *l, uint32_t pressed); /* up and down; 1 if it moved */
+int ui_snes_move(UiList *l, int fit, uint32_t pressed); /* the SNES's way, L and R too; 1 if the key was the list's */
+int ui_sliding(void); /* a list of the SNES style's is on its way: held, the key goes on as it arrives */
 float ui_list_height(int n, int fit);
 int ui_list_rows(UiList *l, int fit, int *last, float *off); /* where it is scrolled to now: the first and the last row seen, and how far, in units */
 /* Its panel; rows from the return value to *last are to be drawn, at y + 1 + i * ROW_H - *off. Then ui_list_end. */

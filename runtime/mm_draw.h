@@ -105,6 +105,9 @@ int mmd_named_frame(int c, uint32_t ms);
 /* The pose a character wins with, over and over; which of its frames it is at. */
 void mmd_victory(int c, uint32_t ms, float x, float y, float k);
 int mmd_victory_frame(int c, uint32_t ms);
+/* A character of the field, its feet at (x, y): standing (-1), or so far into what it does, over and over, a tech only once. */
+enum { MM_WALKS, MM_CHEERS, MM_CASTS, MM_KNEELS };
+void mmd_does(int c, int what, uint32_t ms, float x, float y);
 /* One of the game's own pictures, too large for the texture the rest is in: its files (its tiles, the screen they make up,
  * or none: `row` tiles a row, one after the other; its colours) and which part of it. The last one of each slot is kept. */
 typedef struct MmPicture { char tiles[56], screen[56], colors[56]; int x, y, w, h, row, clear; /* its black is clear */ } MmPicture;
@@ -151,4 +154,4 @@ void mmd_snes_right(const char *s, float x, float y, uint32_t color);
 enum { SNES_STAR, SNES_WEAPON /* + the character */, SNES_HELM = 8, SNES_ARMOR, SNES_RING, SNES_SHIELD };
 void mmd_snes_small(int a, float x, float y, uint32_t color); /* 7 x 7 */
 int mmd_snes_plate(int e, float x, float y); /* an element's; 1: the player's own, its word on it */
-void mmd_snes_hand(float x, float y);
+void mmd_snes_hand(float x, float y, int left);

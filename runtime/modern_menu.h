@@ -57,7 +57,7 @@ int mm_request(MmReq r);           /* 0 while the one before is still to be done
 int mm_music(void);                /* the number of the music that plays, 0 none (in the Extras) */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
-enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0x55 };
+enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0x55, MM_SOUND_EQUIP = 0xb5 /* the SNES's */ };
 void mm_want_letters(void);       /* what is drawn needs the letters: they are read by the next game frame if no menu had them read */
 void mm_sound(int sound);          /* the game's menu sound */
 void mm_draw(SDL_Renderer *ren, const SDL_Rect *area);   /* the page, over the whole window */

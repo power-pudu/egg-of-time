@@ -393,6 +393,18 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     }
 }
 
+static uint32_t slid_ms; /* a list slid in this picture */
+int ui_sliding(void) { return slid_ms && (uint32_t)SDL_GetTicks() - slid_ms < 50; }
+/* The SNES's: one that is longer than what is seen ends at its ends, and R turns a page up, L down, the cursor in its row. */
+int ui_snes_move(UiList *l, int fit, uint32_t k) {
+    int most = SDL_max(l->n - fit, 0), cur = l->cur, top = SDL_clamp(l->top, 0, most);
+    if (!has(k, KEY_L | KEY_R)) return !most || !has(k, KEY_UP | KEY_DOWN) ? ui_list_move(l, k) : cur == (has(k, KEY_DOWN) ? l->n - 1 : 0) || ui_list_move(l, k);
+    int to = SDL_clamp(top + (has(k, KEY_L) ? fit : -fit), 0, most);
+    if (!most) return 1;
+    l->cur = to != top ? cur + to - top : has(k, KEY_L) ? l->n - 1 : 0, l->top = to, l->ms = 0;
+    if (l->cur != cur) mm_sound(MM_SOUND_CURSOR);
+    return 1;
+}
 int ui_list_move(UiList *l, uint32_t k) {
     if (l->n < 1 || !has(k, KEY_UP | KEY_DOWN)) return 0;
     l->cur = (l->cur + (has(k, KEY_DOWN) ? 1 : l->n - 1)) % l->n;
@@ -404,6 +416,11 @@ int ui_list_rows(UiList *l, int fit, int *last, float *off) {
     float row = row_h(l);
     l->top = SDL_max(SDL_min(SDL_clamp(l->top, l->cur - fit + 1, SDL_max(l->cur, 0)), l->n - fit), 0);
     float to = SDL_clamp((float)l->top * row + (l == pulled ? pull : 0), 0, (float)SDL_max(l->n - fit, 0) * row), k = 1 - expf(-(float)SDL_min(mmd.now - l->ms, 100u) * 0.03f);
+    if (mmd.snes && (l != pulled || pull == 0)) { /* a row at a time and evenly: a list's in 4 frames, a member's in 12 */
+        float left = to - l->at, by = (row > 40 ? row / 200 : row * 60 / 4000) * (float)SDL_min(mmd.now - l->ms, 100u);
+        if (left != 0) slid_ms = mmd.now | 1;
+        k = fabsf(left) <= by || fabsf(left) > row * 1.5f || held & KEY_START ? 1 : by / fabsf(left);
+    }
     if (!l->ms) l->at = to;
     l->at += (to - l->at) * k, l->ms = mmd.now | 1;
     if (fabsf(l->at - to) < 0.3f) l->at = to;

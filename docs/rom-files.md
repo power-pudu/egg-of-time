@@ -35,7 +35,7 @@ Already searched for; no need to repeat it.
 
 | What | Result |
 |---|---|
-| SNES menu program | Most likely `$C2:8000`-`$C2:FFFF`, the half of the bank that `bankc2_half.bin` leaves out; `bankc0.bin` still calls `$C2:8000`, `$C2:8002` and `$C2:8004`. That half is on the PS1 disc, in `/ROM.BIN` from `0x28000`. |
+| SNES menu program | It is `$C2:8000`-`$C2:FFFF` of the SNES ROM, the half of the bank that `bankc2_half.bin` leaves out; `bankc0.bin` still calls `$C2:8000`, `$C2:8002` and `$C2:8004`. Read and described in [snes-menu.md](snes-menu.md). The PS1 disc's `/ROM.BIN` has that half too, from `0x28000`, not byte for byte the same. |
 | SNES menu and Config icons | Not found by pixel pattern in any file, overlay, `arm9.bin` or SNES bank. The movies and the sound archive were not searched. The DS's own icons are `menu/obj/micon`. |
 | SNES music, driver and samples | Bank `$C7` is absent; the SNES code only calls it. |
 | Last 46 seconds of the SNES attract mode's music | In no DS sequence. `movie/op_ds.mods` follows the track, with sound effects mixed in. |

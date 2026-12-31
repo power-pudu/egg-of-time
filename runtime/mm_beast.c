@@ -30,7 +30,10 @@ static void beast_key(uint32_t k) {
         ui_leave();
         return;
     }
-    if (ui_list_move(&list, k)) since = mmd.now;
+    if (mm_snes() && !has(k, KEY_LEFT | KEY_RIGHT)) {
+        int was = list.cur;
+        if (ui_snes_move(&list, FIT, k) && list.cur != was) since = mmd.now;
+    } else if (ui_list_move(&list, k)) since = mmd.now;
     else if (has(k, KEY_LEFT | KEY_RIGHT | KEY_L | KEY_R)) {
         int by = has(k, KEY_RIGHT | KEY_R) ? FIT : -FIT, to = SDL_clamp(list.cur + by, 0, ALL - 1);
         if (to == list.cur) return;

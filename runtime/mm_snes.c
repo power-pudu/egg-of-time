@@ -17,7 +17,7 @@ enum { TOP_Y = 16, FOOT_Y = 208, PAGE_H = FOOT_Y - TOP_Y };
 /* ---- shared ---- */
 
 int snes_behind;
-static float glide_k; /* how much of its way a window goes in this picture */
+static float frames;  /* how many 60ths since the picture before */
 static int still;     /* pictures until they glide: a page just opened has them in place */
 
 const uint32_t *snes_word(const char *en, int s) { return display_ui_language() == LANGUAGE_ID_ENGLISH ? mm_words(en) : T(s); }
@@ -51,7 +51,8 @@ float snes_typed(const uint32_t *t, float x, float y, float w, int centred) {
     return there < n ? 0 : all;
 }
 static void line(const uint32_t *t, float x, float y, float w) { snes_typed(mm_letters(t), x, y, w, 0); }
-void snes_hand(float x, float y) { if (!snes_behind) mmd_snes_hand(x + ui_shaken(), y); }
+void snes_hand(float x, float y) { if (!snes_behind) mmd_snes_hand(x + ui_shaken(), y, 0); }
+void snes_hand_left(float x, float y) { if (!snes_behind) mmd_snes_hand(x + ui_shaken(), y, 1); }
 void snes_up_down(float x, float y, int up, int down) { /* 9 wide, 7 tall: the point first, or last */
     for (int i = 0; i < 7; i++) {
         float half = (float)((i * 2 + 1) / 3);
@@ -89,13 +90,12 @@ void snes_list_end(UiList *l, float x, float y, float w, float h) {
 void snes_more(const UiList *l, float x, float y, float h) {
     if (!mmd.touch) up_down(x, y, l->top > 0, l->top + snes_fit(h) < l->n);
 }
-static void to(float *v, float want) {
-    *v += (want - *v) * (snes_behind || still ? 1 : glide_k);
-    if (fabsf(*v - want) < 0.5f) *v = want;
+static void to(float *v, float want, float speed) { /* evenly: so many pixels in a 60th */
+    *v = snes_behind || still ? want : *v + SDL_clamp(want - *v, -speed * frames, speed * frames);
 }
 static void begin(void) { /* a page's picture */
     static uint32_t was;
-    glide_k = 1 - expf(-(float)SDL_min(mmd.now - was, 100u) * 0.022f), was = mmd.now;
+    frames = (float)SDL_min(mmd.now - was, 100u) * 0.06f, was = mmd.now;
 }
 
 /* Name and level, HP, MP: at the SNES's 8 a line. use: as it would leave them. */
@@ -143,6 +143,7 @@ static void targets(int y, const MmUse *use, int at, int payer, int cost) {
         if (c < 0) continue;
         mmd_snes_window(112, y, 128, 48, 0, 48, !on);
         vitals(c, 128, (float)y + 8, on ? MM_WHITE : DIM, on ? use : NULL, c == payer ? cost : 0);
+        mmd_does(c, D->ch[c].hp <= D->ch[c].hp_max / 10 ? MM_KNEELS : -1, mmd.now, 226, (float)y + 40);
         if (use->stat >= 0) {
             int v = D->ch[c].stat[use->stat], then = on ? SDL_min(v + 1, use->stat == MM_SPEED ? 16 : 99) : v;
             if (english()) put(names[use->stat], 128, (float)y + 32, on ? MM_WHITE : DIM);
@@ -163,21 +164,37 @@ static int cur;
 
 static int big(void) { return mmd.touch || display_both_shown(); }
 static void behind(void) { if (ui_page_of(entries[cur])->open) ui_page_of(entries[cur])->open(); }
-static void main_open(void) { cur = 0, behind(); }
+/* With the menu's cursor memory off (Config), it opens at its first entry, and choosing another one forgets the pages' places. */
+static void forget(void);
+static void main_open(void) {
+    if (ui_config(MM_CFG_MENU_MEMORY)) cur = 0, forget();
+    behind();
+}
+static void choose(int i) {
+    if (ui_config(MM_CFG_MENU_MEMORY)) forget();
+    cur = i, behind();
+}
+static int movable(void) {
+    int n = 0;
+    for (int i = 0; i < 9; i++) n += D->place[i] >= 0 && !D->fixed[i];
+    return n;
+}
 static void main_key(uint32_t k) {
-    int was = cur;
-    if (has(k, KEY_LEFT | KEY_L)) cur = (cur + ENTRIES - 1) % ENTRIES;
-    else if (has(k, KEY_RIGHT | KEY_R)) cur = (cur + 1) % ENTRIES;
+    if (has(k, KEY_LEFT | KEY_L)) choose((cur + ENTRIES - 1) % ENTRIES);
+    else if (has(k, KEY_RIGHT | KEY_R)) choose((cur + 1) % ENTRIES);
     else if (has(k, KEY_A)) {
-        if (entries[cur] == MM_SAVE && !D->can_save) mm_sound(MM_SOUND_REFUSED);
+        if ((entries[cur] == MM_SAVE && !D->can_save) || (entries[cur] == MM_PARTY && movable() < 2)) mm_sound(MM_SOUND_REFUSED);
         else mm_sound(MM_SOUND_CURSOR), ui_go(entries[cur]);
         return;
-    } else if (has(k, KEY_B | KEY_X)) ui_leave();
-    if (cur != was) mm_sound(MM_SOUND_CURSOR), behind();
+    } else {
+        if (has(k, KEY_B | KEY_X)) ui_leave();
+        return;
+    }
+    mm_sound(MM_SOUND_CURSOR);
 }
 static uint32_t main_touch(int id, float across) {
     (void)across;
-    if (id != cur) cur = id, behind();
+    if (id != cur) choose(id);
     return KEY_A;
 }
 /* An entry's icon, or the page's own: the SNES's and the DS's four cut to be like them, or the DS's as they are. */
@@ -224,9 +241,10 @@ static float list_y, who_y, foot_y;
 enum { MEMBER = 0x10, SLOT = 0x20, PIECE = 0x100 };
 
 static void look(void) { wear = (UiList){.n = mmr_wearable(D, WHO, slot_kind[SDL_max(slot, 0)], pieces, MM_BAG)}; }
-static void crew_to(int i) { crew = (UiList){.h = 48, .cur = i, .n = D->members}; }
 static void status_open(void) {
-    crew_to(D->number == MM_EQUIPMENT ? SDL_clamp(D->mode, 0, SDL_max(D->members - 1, 0)) : 0);
+    crew.n = D->members;
+    if (D->number == MM_EQUIPMENT) crew.cur = D->mode;
+    crew.cur = SDL_clamp(crew.cur, 0, SDL_max(crew.n - 1, 0));
     slot = -1, picking = 0, still = 1;
 }
 static void status_key(uint32_t k) {
@@ -234,11 +252,11 @@ static void status_key(uint32_t k) {
     if (slot < 0) {
         if (has(k, KEY_B | KEY_X)) ui_leave();
         else if (has(k, KEY_A | KEY_RIGHT)) slot = 0, look(), mm_sound(MM_SOUND_CURSOR);
-        else ui_list_move(&crew, k);
+        else ui_snes_move(&crew, 3, k & (KEY_UP | KEY_DOWN));
     } else if (picking) {
         if (has(k, KEY_A)) ui_ask((MmReq){MM_REQ_EQUIP, WHO, slot_kind[slot], pieces[wear.cur]});
         else if (has(k, KEY_B)) picking = 0, mm_sound(MM_SOUND_CURSOR);
-        else ui_list_move(&wear, k);
+        else ui_snes_move(&wear, snes_fit(112), k);
     } else {
         if (has(k, KEY_UP | KEY_DOWN)) slot = (slot + (has(k, KEY_DOWN) ? 1 : 3)) % 4, look();
         else if (has(k, KEY_L | KEY_R)) crew.cur = (crew.cur + (has(k, KEY_R) ? 1 : crew.n - 1)) % crew.n, look();
@@ -248,7 +266,7 @@ static void status_key(uint32_t k) {
                 return;
             }
             picking = 1;
-        } else if (has(k, KEY_B)) slot = -1;
+        } else if (has(k, KEY_B | KEY_LEFT)) slot = -1;
         else return;
         mm_sound(MM_SOUND_CURSOR);
     }
@@ -270,7 +288,7 @@ static void status_drag(int rows) {
     else ui_list_drag(&crew, 3, rows);
 }
 static void status_done(int ok) {
-    if (ok) picking = 0, look(), mm_sound(MM_SOUND_CURSOR);
+    if (ok) picking = 0, look(), mm_sound(MM_SOUND_EQUIP);
     else ui_shake();
 }
 
@@ -323,7 +341,7 @@ static void status_draw(void) {
     if (still || snes_behind) crew.ms = 0;
     int first = ui_list_rows(&crew, 3, &last, &off);
     float place = TOP_Y + 48 * (float)crew.cur - off;
-    to(&list_y, slot < 0 ? FOOT_Y + 32 : picking ? 64 : 96), to(&who_y, slot < 0 ? place : TOP_Y), to(&foot_y, compare ? 176 : FOOT_Y);
+    to(&list_y, slot < 0 ? FOOT_Y + 32 : picking ? 64 : 96, slot < 0 || list_y > 96 ? 6 : 4), to(&who_y, slot < 0 ? place : TOP_Y, 6), to(&foot_y, compare ? 176 : FOOT_Y, 4);
     if (slot < 0 && list_y >= FOOT_Y) who_y = place;
     if (compare) mmr_preview(D, c, pieces[wear.cur], then);
 
@@ -386,7 +404,7 @@ const Page snes_status_page = {status_open, status_key, status_draw, status_done
 
 /* ---- the items ---- */
 
-enum { ON_BAR, IN_LIST, USING };
+enum { ON_BAR, IN_LIST, USING, SHOWING /* who can wear it */ };
 static int depth, on_sort, held = -1, target; /* held: the item taken up, to be used (it again) or moved (another) */
 static UiList goods;
 static struct { uint16_t item, place; uint8_t count; } own[MM_BAG];
@@ -402,12 +420,15 @@ static void gather(void) {
         }
     goods.cur = SDL_clamp(goods.cur, 0, SDL_max(goods.n - 1, 0));
 }
-static void items_open(void) { goods = (UiList){0}, gather(), depth = ON_BAR, on_sort = 0, held = -1, still = 1; }
+static void items_open(void) { gather(), depth = ON_BAR, on_sort = 0, held = -1, still = 1; }
 static int usable(MmUse *u) { return goods.n && mmr_item_use(D, own[goods.cur].item, u); }
 static void items_key(uint32_t k) {
     MmUse u = {0};
     int can = usable(&u);
-    if (depth == USING) {
+    if (depth == SHOWING) {
+        if (!has(k, KEY_A | KEY_B)) return;
+        depth = IN_LIST;
+    } else if (depth == USING) {
         if (has(k, KEY_A)) {
             ui_ask((MmReq){MM_REQ_ITEM, own[goods.cur].item, target, 0});
             return;
@@ -416,23 +437,19 @@ static void items_key(uint32_t k) {
         else if (has(k, KEY_UP | KEY_DOWN) && !u.all) target = next_place(target, has(k, KEY_DOWN) ? 1 : -1);
         else return;
     } else if (depth == IN_LIST) {
-        if (ui_list_move(&goods, k)) return;
-        if (has(k, KEY_LEFT | KEY_RIGHT | KEY_L | KEY_R)) {
-            int by = has(k, KEY_RIGHT | KEY_R) ? snes_fit(128) : -snes_fit(128), was = goods.cur;
-            goods.cur = SDL_clamp(was + by, 0, SDL_max(goods.n - 1, 0)), goods.top += by;
-            if (goods.cur == was) return;
-        } else if (has(k, KEY_A)) {
+        if (has(k, KEY_UP | KEY_DOWN | KEY_L | KEY_R)) {
+            ui_snes_move(&goods, snes_fit(128), k);
+            return;
+        }
+        if (has(k, KEY_A)) {
             if (held < 0) held = goods.cur;
             else if (held != goods.cur) {
                 ui_ask((MmReq){MM_REQ_MOVE, own[held].place, own[goods.cur].place, 0});
                 return;
             } else {
                 held = -1;
-                if (!can) {
-                    ui_shake();
-                    return;
-                }
-                depth = USING, target = next_place(-1, 1);
+                if (can) depth = USING, target = next_place(-1, 1);
+                else if (MM_KIND(own[goods.cur].item) <= MM_ACCESSORY) depth = SHOWING;
             }
         } else if (has(k, KEY_B)) {
             if (held >= 0) held = -1;
@@ -457,7 +474,7 @@ static uint32_t items_touch(int id, float across) {
         depth = IN_LIST, goods.cur = id - GOOD;
         if (in && held >= 0) return KEY_A;
         if (in && was == goods.cur) {
-            if (usable(&u)) held = was; /* at once: a second tap uses it */
+            held = was; /* at once: a second tap uses it */
             return KEY_A;
         }
     } else if (id >= BAR) {
@@ -471,16 +488,34 @@ static uint32_t items_touch(int id, float across) {
     mm_sound(MM_SOUND_CURSOR);
     return 0;
 }
-static void items_drag(int rows) { if (depth != USING) ui_list_drag(&goods, snes_fit(128), rows), depth = goods.n ? IN_LIST : ON_BAR; }
+static void items_drag(int rows) { if (depth < USING) ui_list_drag(&goods, snes_fit(128), rows), depth = goods.n ? IN_LIST : ON_BAR; }
 static void items_done(int ok) {
     int item = goods.n ? own[goods.cur].item : 0;
-    held = -1;
+    held = -1, on_sort = 0;
     if (!ok) {
         ui_shake();
         return;
     }
     gather();
     if (depth == USING && (!goods.n || own[goods.cur].item != item)) depth = goods.n ? IN_LIST : ON_BAR; /* the last one */
+}
+static void bearers(int item) {
+    int power = mmr_power(item);
+    mmd_snes_window(112, 80, 128, 128, 0, 128, 0), ui_touch(UI_KEYS | KEY_A, 112, 80, 128, 128);
+    snes_middle(english() ? mm_words("Can be used by:") : mm_item_name(item), 176, 92, 112, MM_WHITE);
+    for (int i = 0, k = 0; i < 9; i++) {
+        int c = D->place[i];
+        if (c < 0 || !mmr_can_wear(c, item)) continue;
+        mmd_snes_text(mm_char_name(c), k % 2 ? 184 : 128, 112 + 12 * (float)(k / 2), 48, MM_WHITE);
+        k++;
+    }
+    if (power >= 0) piece_icon(item, -1, 128, 168, MM_WHITE), num(power, 168, 168, MM_WHITE);
+    const uint32_t *t = mm_item_effect(item);
+    for (int row = 0; row < 2 && *t != MMT_END; row++, t++) { /* its lines */
+        mmd_text(t, 128, 180 + 11 * (float)row, 104, MM_WHITE);
+        while (*t != MMT_END && *t != MMT_BREAK) t++;
+        if (*t == MMT_END) break;
+    }
 }
 static void items_draw(void) {
     static const char *const kinds[] = {"WEAPON", "ARMOR", "HELMET", "ACCESSORY", "ITEM", "KEY ITEM"};
@@ -514,9 +549,11 @@ static void items_draw(void) {
             usable(&u);
             if (own[goods.cur].item == 0x400d) u = (MmUse){0, 0, -1, 0}; /* what an Ambrosia does is not known before */
             targets(64, &u, target, -1, 0);
-        } else {
-            if (held >= first && held < last && held != goods.cur) snes_hand(27, top + (float)(RH * held) + 1);
-            snes_hand(held >= 0 && held != goods.cur ? 23 : held >= 0 && mmd.now / 90 % 2 ? 29 : 27, y);
+        } else if (depth == SHOWING) bearers(own[goods.cur].item);
+        else {
+            if (held >= first && held < last && held != goods.cur) snes_hand(29, top + (float)(RH * held) + 1);
+            if (held == goods.cur) snes_hand(29, y);
+            snes_hand(27, y);
         }
     } else snes_hand(on_sort ? 134 : 38, 29);
     snes_back();
@@ -526,6 +563,7 @@ const Page snes_items_page = {items_open, items_key, items_draw, items_done, ite
 /* ---- the techs ---- */
 
 static int group, deep; /* deep: 0 a member, 1 the list, 2 used on */
+static uint32_t cast_ms; /* when it was used */
 static UiList team, list;
 static uint8_t ids[80];
 #define WHOSE member_at(team.cur)
@@ -536,7 +574,11 @@ static int any(int g) {
     uint8_t one;
     return !g || mmr_techs(D, WHOSE, g, &one, 1);
 }
-static void techs_open(void) { team = (UiList){.h = 48, .n = D->members}, group = deep = 0, study(), still = 1; }
+static void techs_open(void) {
+    team.h = 48, team.n = D->members, team.cur = SDL_clamp(team.cur, 0, SDL_max(team.n - 1, 0)), deep = 0, cast_ms = 0, still = 1;
+    if (!any(group)) group = 0;
+    study();
+}
 static void techs_key(uint32_t k) {
     MmUse u = {0};
     int can = list.n && mmr_tech_use(D, WHOSE, ids[list.cur], &u);
@@ -549,14 +591,17 @@ static void techs_key(uint32_t k) {
         if (has(k, KEY_B)) deep = 1;
         else if (has(k, KEY_UP | KEY_DOWN) && !u.all) target = next_place(target, has(k, KEY_DOWN) ? 1 : -1);
         else return;
-    } else if (has(k, KEY_LEFT | KEY_RIGHT | KEY_L | KEY_R)) {
+    } else if (!deep && has(k, KEY_LEFT | KEY_RIGHT)) {
         int was = group;
-        do group = (group + (has(k, KEY_RIGHT | KEY_R) ? 1 : 2)) % 3;
+        do group = (group + (has(k, KEY_RIGHT) ? 1 : 2)) % 3;
         while (!any(group));
         if (group == was) return;
         study();
     } else if (deep == 1) {
-        if (ui_list_move(&list, k)) return;
+        if (has(k, KEY_UP | KEY_DOWN | KEY_L | KEY_R)) {
+            ui_snes_move(&list, snes_fit(112), k);
+            return;
+        }
         if (has(k, KEY_B)) deep = 0;
         else if (has(k, KEY_A)) {
             if (!can) {
@@ -568,11 +613,16 @@ static void techs_key(uint32_t k) {
     } else if (has(k, KEY_B | KEY_X)) {
         ui_leave();
         return;
-    } else if (ui_list_move(&team, k)) {
+    } else if (has(k, KEY_UP | KEY_DOWN)) {
+        int was = team.cur;
+        if (!ui_snes_move(&team, 3, k & (KEY_UP | KEY_DOWN)) || team.cur == was) return;
         if (!any(group)) group = 0;
         study();
         return;
-    } else if (has(k, KEY_A) && list.n) deep = 1;
+    } else if (has(k, KEY_A) && !list.n) {
+        ui_shake();
+        return;
+    } else if (has(k, KEY_A)) deep = 1;
     else return;
     mm_sound(MM_SOUND_CURSOR);
 }
@@ -614,8 +664,12 @@ static void techs_drag(int rows) {
 }
 static void techs_done(int ok) {
     MmUse u;
-    if (!ok) ui_shake();
-    else if (!mmr_tech_use(D, WHOSE, ids[list.cur], &u)) deep = 1; /* no MP for another */
+    if (!ok) {
+        ui_shake();
+        return;
+    }
+    cast_ms = mmd.now | 1;
+    if (!mmr_tech_use(D, WHOSE, ids[list.cur], &u)) deep = 1; /* no MP for another */
 }
 static void techs_draw(void) {
     static const char *const names[] = {"Single Tech", "Dual Tech", "Triple Tech"};
@@ -637,7 +691,7 @@ static void techs_draw(void) {
         int c = in ? t.users[i] : member_at(i);
         float y = 24 + 48 * (float)i - off;
         if (c < 0) continue;
-        mmd_art(MM_WALK + c, 0, 12, roundf(y) - 5);
+        mmd_does(c, cast_ms && c == WHOSE ? MM_CASTS : -1, mmd.now - cast_ms, 28, roundf(y) + 32);
         vitals(c, 40, roundf(y), MM_WHITE, NULL, 0);
         mmd_snes_text(snes_word("MP Used", T_MP_COST), 40, roundf(y) + 24, 56, MM_WHITE);
         if (in) num(t.cost[i], 120, y + 24, D->ch[c].mp < t.cost[i] ? DIM : MM_WHITE);
@@ -682,7 +736,7 @@ enum { C_SPEED = 5, C_COLOR, C_CONTROLS, C_SYSTEM };
 static const uint8_t switches[] = {MM_CFG_BATTLE, MM_CFG_MENU_MEMORY, MM_CFG_MEMORY, MM_CFG_MOVEMENT, MM_CFG_MOVIES};
 static int row, inside, sub; /* row: an icon; sub: which of the two speeds, or the button */
 
-static void config_open(void) { row = inside = sub = 0, ui_config_row(); }
+static void config_open(void) { inside = sub = 0, ui_config_row(); }
 static void config_flip(int i) { /* on: Wait, the cursors kept, running, the movies */
     int v = ui_config(switches[i]);
     mm_config(switches[i], switches[i] == MM_CFG_MEMORY ? (v + 1) % 4 : !v);
@@ -690,7 +744,7 @@ static void config_flip(int i) { /* on: Wait, the cursors kept, running, the mov
 static void config_value(int by) {
     int id = row == C_COLOR ? MM_CFG_DESIGN : sub ? MM_CFG_MESSAGES : MM_CFG_SPEED, v = ui_config(id);
     if (row == C_CONTROLS) ui_config_give(sub, (ui_config_button(sub) + by + 4) % 4);
-    else if (v + by >= 0 && v + by < 8) mm_config(id, v + by);
+    else mm_config(id, (v + by) & 7);
 }
 static void config_key(uint32_t k) {
     if (inside) {
@@ -798,8 +852,9 @@ static void config_draw(void) {
 }
 const Page snes_config_page = {config_open, config_key, config_draw, NULL, config_touch, NULL, NULL, NULL};
 
-/* ---- the party: at the left with their sprites; at the right those who wait ---- */
+/* ---- the party: at the left; at the right those who wait. The one under the hand walks, the one taken up cheers ---- */
 
+enum { WAITING = 4 }; /* seen of them */
 static int here, taken = -1, others_top; /* seats */
 static int seat[9], seats, front;
 
@@ -807,14 +862,30 @@ static void sit(void) {
     seats = front = 0;
     for (int i = 0; i < 9; i++) if (D->place[i] >= 0) seat[seats++] = i, front += i < 3;
 }
-static void party_open(void) { sit(), here = others_top = 0, taken = -1; }
+static int stays(int i) { return D->fixed[seat[i]]; }
+/* From i on, by so many, the next who can be moved, i too: the hand passes over the others. */
+static int next_free(int i, int by, int first, int n) {
+    for (int k = 0; k < n; k++, i += by) {
+        i = first + (i - first + n) % n;
+        if (!stays(i)) return i;
+    }
+    return -1;
+}
+static void party_open(void) {
+    sit(), others_top = 0, taken = -1, here = SDL_max(next_free(0, 1, 0, seats), 0);
+}
 static void party_key(uint32_t k) {
     sit();
-    int first = here < front ? 0 : front, n = first ? seats - front : front;
-    if (has(k, KEY_UP | KEY_DOWN) && n) here = first + (here - first + (has(k, KEY_DOWN) ? 1 : n - 1)) % n;
-    else if (has(k, KEY_LEFT | KEY_RIGHT) && seats > front) here = first ? SDL_min(here - front - others_top, front - 1) : SDL_min(front + others_top + here, seats - 1);
-    else if (has(k, KEY_A)) {
-        if (D->fixed[seat[here]]) {
+    int first = here < front ? 0 : front, n = first ? seats - front : front, was = here;
+    if (has(k, KEY_UP | KEY_DOWN) && n) {
+        int by = has(k, KEY_DOWN) ? 1 : -1;
+        if (n > WAITING && here == first + (by > 0 ? n - 1 : 0)) return; /* a list that scrolls ends there */
+        here = next_free(here + by, by, first, n);
+    } else if (has(k, KEY_LEFT | KEY_RIGHT)) {
+        int row = here - first - (first ? others_top : 0), of = first ? front : seats - front, at = first ? 0 : front;
+        if (of > 0) here = next_free(at + SDL_min(row + (first ? 0 : others_top), of - 1), 1, at, of);
+    } else if (has(k, KEY_A)) {
+        if (stays(here)) {
             ui_shake();
             return;
         }
@@ -824,14 +895,16 @@ static void party_key(uint32_t k) {
             ui_ask((MmReq){MM_REQ_SWAP, seat[taken], seat[here], 0});
             return;
         }
+        was = -1;
     } else if (has(k, KEY_B | KEY_X)) {
         if (taken < 0) {
             ui_leave();
             return;
         }
-        taken = -1;
+        taken = was = -1;
     } else return;
-    mm_sound(MM_SOUND_CURSOR);
+    if (here < 0) here = was;
+    if (here != was) mm_sound(MM_SOUND_CURSOR);
 }
 static uint32_t party_touch(int id, float across) { return (void)across, here = id, KEY_A; }
 static void party_done(int ok) {
@@ -839,31 +912,41 @@ static void party_done(int ok) {
     else ui_shake();
 }
 static void party_draw(void) {
+    static int was_here, was_taken;
+    static uint32_t here_ms, taken_ms;
     begin(), sit();
-    int two = seats > front, px = two ? 16 : 64;
-    if (here >= front) others_top = SDL_clamp(others_top, here - front - 2, here - front);
-    others_top = SDL_clamp(others_top, 0, SDL_max(seats - front - 3, 0));
-    float hx = 0, hy = 0;
+    if (here != was_here) was_here = here, here_ms = mmd.now;
+    if (taken != was_taken) was_taken = taken, taken_ms = here_ms = mmd.now;
+    int two = seats > front, px = two ? 16 : 64, w = two ? 112 : 128;
+    if (here >= front) others_top = SDL_clamp(others_top, here - front - WAITING + 1, here - front);
+    others_top = SDL_clamp(others_top, 0, SDL_max(seats - front - WAITING, 0));
+    for (int i = front + others_top; i < front + others_top + WAITING && two; i++) mmd_snes_window(128, 16 + 48 * (i - front - others_top), 112, 48, 0, 48, i < seats && stays(i));
     for (int i = 0; i < seats; i++) {
-        int c = D->place[seat[i]], in = i < front, k = in ? i : i - front - others_top, x = in ? px : 144, w = in ? 128 : 96, y = 16 + 48 * k;
-        if (k < 0 || k > 2) continue;
-        int off = D->fixed[seat[i]];
-        uint32_t color = off ? DIM : i == taken && !in ? YELLOW : MM_WHITE;
-        mmd_snes_window(x, y, w, 48, 0, 48, off);
-        vitals(c, (float)x + 8, (float)y + 8, color, NULL, 0), powers(c, (float)x + 8, (float)y + 32, color, NULL);
-        /* the one taken up hops */
-        if (in) mmd_art(MM_WALK + c, i == taken ? 1 : 0, (float)x + 88, (float)y + 5 - (i == taken ? 9 * fabsf(sinf((float)(mmd.now % 1000) * 6.2832f / 1000)) : 0));
-        if (i == here) hx = (float)x - 6, hy = (float)y + 22;
+        int c = D->place[seat[i]], in = i < front, k = in ? i : i - front - others_top, x = in ? px : 128, y = 16 + 48 * k;
+        if (k < 0 || k >= (in ? 3 : WAITING)) continue;
+        int off = stays(i), tx = in ? x + 8 : 152;
+        uint32_t color = off ? DIM : MM_WHITE;
+        if (in) mmd_snes_window(x, y, w, 48, 0, 48, off);
+        vitals(c, (float)tx, (float)y + 8, color, NULL, 0), powers(c, (float)tx, (float)y + 32, color, NULL);
+        if (i != taken && i != here) mmd_tint(MM_WHITE, off ? 0.5f : 1);
+        mmd_does(c, snes_behind ? -1 : i == taken ? MM_CHEERS : i == here && !off ? MM_WALKS : -1, mmd.now - (i == taken ? taken_ms : here_ms), in ? (float)(x + w - 12) : 140, (float)y + 40);
+        mmd_tint(MM_WHITE, 1);
+        for (int h = 0; h < 2; h++) { /* the one taken up keeps a hand, blinking */
+            if (i != (h ? here : taken) || (!h && mmd.now / 67 % 2)) continue;
+            if (in) snes_hand((float)x - 6, (float)y + 22);
+            else snes_hand_left(230, (float)y + 22);
+        }
         ui_touch(i, (float)x, (float)y, (float)w, 48);
     }
-    if (two) up_down(236, 27, others_top > 0, others_top + 3 < seats - front);
-    mmd_snes_window(px, 160, two ? 224 : 128, 48, 0, 48, 0);
+    if (two) up_down(236, 27, others_top > 0, others_top + WAITING < seats - front);
+    mmd_snes_window(px, 160, w, 48, 0, 48, 0);
     const uint32_t *t = snes_word("Exchange", 36);
-    float w = english() ? 64 : SDL_min(mmd_text_width(t), 90), x = (float)px + ((two ? 224 : 128) - w - 24) / 2;
+    float tw = english() ? 64 : SDL_min(mmd_text_width(t), 74), x = (float)px + ((float)w - tw - 24) / 2;
     icon(4, 0, x + 10, 184, 1);
     if (english()) mmd_snes_text(t, x + 24, 181, 0, MM_WHITE);
-    else mmd_text(t, x + 24, 179, 90, MM_WHITE);
-    snes_hand(hx, hy);
+    else mmd_text(t, x + 24, 179, 74, MM_WHITE);
     snes_back();
 }
 const Page snes_party_page = {party_open, party_key, party_draw, party_done, party_touch, NULL, NULL, NULL};
+
+static void forget(void) { crew.cur = crew.top = goods.cur = goods.top = team.cur = team.top = group = row = 0; }

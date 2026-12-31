@@ -40,6 +40,11 @@ static void save_key(uint32_t k) {
             mm_sound(MM_SOUND_REFUSED);
             return;
         }
+        if (mm_snes() && !loading() && f->state == MM_FILE_EMPTY) { /* as that version: nothing is lost, nothing is asked */
+            state = SAVING, mm_sound(MM_SOUND_CURSOR);
+            ui_ask((MmReq){MM_REQ_SAVE, at, 0, 0});
+            return;
+        }
         state = ASK, yes = loading() || f->state == MM_FILE_EMPTY;
     } else if (has(k, KEY_B | KEY_X)) {
         ui_leave();

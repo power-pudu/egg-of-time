@@ -457,12 +457,14 @@ uint32_t mm_input(uint32_t keys) {
     uint32_t pressed = keys & ~prev_keys, now = (uint32_t)SDL_GetTicks();
     prev_keys = keys;
     if (!open) return keys;
-    /* a direction held: again after a third of a second, then every 70 ms */
-    const uint32_t ways = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT;
-    if (pressed & ways) repeat_key = pressed & ways, repeat_at = now + 330;
+    /* a direction held: again after a third of a second, then every 70 ms; the SNES's, and L and R, after 32 frames, then
+     * every 5, or 4 while a list slides */
+    int snes = mm_snes();
+    const uint32_t ways = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | (snes ? KEY_L | KEY_R : 0);
+    if (pressed & ways) repeat_key = pressed & ways, repeat_at = now + (snes ? 533 : 330);
     uint32_t again = keys & repeat_key;
     if (!again) repeat_key = 0;
-    else if ((int32_t)(now - repeat_at) >= 0) pressed |= again, repeat_at = now + 70;
+    else if ((int32_t)(now - repeat_at) >= 0) pressed |= again, repeat_at = (snes && now - repeat_at < 50 ? repeat_at : now) + (!snes ? 70 : ui_sliding() ? 67 : 83);
     mm_pages_frame(pressed, keys);
     return 0;
 }
