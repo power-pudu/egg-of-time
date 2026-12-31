@@ -9,6 +9,8 @@
 void se_init(const char *dir);
 /* Any thread: a Steam copy was found. */
 int se_available(void);
+/* Main thread: preload extended map inputs once, when enabled and a Steam copy is available. */
+void se_cache_maps(void);
 /* Main thread, with the game running: the Steam copy in dir (its folder or its resources.bin, on Android the picked folder's URI), when none was found
  * yet. 1 once there is one (an earlier one kept: another applies at the next start). */
 int se_connect(const char *dir);

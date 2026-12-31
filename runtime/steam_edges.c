@@ -66,28 +66,35 @@ static void unmask(uint8_t *p, size_t n, uint32_t seed) {
 static SDL_IOStream *kept;
 static SDL_Mutex *kept_lock;
 
+static uint8_t *read_block(SDL_IOStream *io, uint32_t off, uint32_t size) {
+    uint8_t *p = malloc(size ? size : 1);
+    if (p && (SDL_SeekIO(io, off, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(io, p, size) != size)) free(p), p = NULL;
+    return p;
+}
+
 static uint8_t *read_at(const char *path, uint32_t off, uint32_t size) {
     if (kept) {
-        uint8_t *p = malloc(size ? size : 1);
         SDL_LockMutex(kept_lock);
-        if (p && (SDL_SeekIO(kept, off, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(kept, p, size) != size)) free(p), p = NULL;
+        uint8_t *p = read_block(kept, off, size);
         SDL_UnlockMutex(kept_lock);
         return p;
     }
     SDL_IOStream *io = SDL_IOFromFile(path, "rb");
     if (!io) return NULL;
-    uint8_t *p = malloc(size ? size : 1);
-    if (p && (SDL_SeekIO(io, off, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(io, p, size) != size)) free(p), p = NULL;
+    uint8_t *p = read_block(io, off, size);
     SDL_CloseIO(io);
     return p;
 }
 
-/* A block of the archive, unpacked; NULL when it is damaged. */
-static uint8_t *unpack(const char *path, uint32_t off, uint32_t size, size_t *len) {
-    uint8_t *raw = size >= 4 ? read_at(path, off, size) : NULL;
+/* Takes ownership of raw. Check the unpacked size before allocating for the cache. */
+static uint8_t *unpack_block(uint8_t *raw, uint32_t off, uint32_t size, size_t *len, size_t limit) {
     if (!raw) return NULL;
     unmask(raw, size, off);
     uint32_t n = (uint32_t)raw[0] << 24 | (uint32_t)raw[1] << 16 | (uint32_t)raw[2] << 8 | raw[3];
+    if (n > limit) {
+        free(raw);
+        return NULL;
+    }
     uint8_t *out = malloc(n ? n : 1);
     long got = out ? rt_gunzip(raw + 4, size - 4, out, n, NULL) : -1;
     free(raw);
@@ -99,13 +106,68 @@ static uint8_t *unpack(const char *path, uint32_t off, uint32_t size, size_t *le
     return out;
 }
 
+static uint8_t *unpack(const char *path, uint32_t off, uint32_t size, size_t *len) {
+    return size < 4 ? NULL : unpack_block(read_at(path, off, size), off, size, len, SIZE_MAX);
+}
+
+/* Reading and inflating a room's files on the game thread can starve the audio stream. Cache only the
+ * immutable inputs, so sheet overrides, animated tiles and the second pass with the room's tiles still work.
+ * The sorted index and its cache live as long as the archive. Readers can run while the menu enables maps. */
+typedef struct MapBlock { uint8_t *data; size_t size; } MapBlock;
+static void *map_cache;
+
+static int map_asset(const char *name) {
+    static const char *const prefixes[] = {
+        "Game/field/Mapinfo/mapinfo_", "Game/field/mapext_bin/mapext_", "Game/field/ChipTable/ChipTable_",
+        "Game/field/BGSetTable/bgsettable_", "Game/field/map_bin/cg"
+    };
+    for (size_t i = 0; i < SDL_arraysize(prefixes); i++)
+        if (!strncmp(name, prefixes[i], strlen(prefixes[i]))) return 1;
+    return 0;
+}
+
+void se_cache_maps(void) {
+    if (!se_available() || SDL_GetAtomicPointer(&map_cache)) return;
+    const size_t budget = 64 * 1024 * 1024, max_block = 2 * 1024 * 1024;
+    if ((size_t)entry_count > budget / sizeof(MapBlock)) return;
+    MapBlock *blocks = calloc((size_t)entry_count, sizeof *blocks);
+    if (!blocks) return;
+    /* One private handle for local files. For a picked Android URI use the existing locked stream. */
+    SDL_IOStream *io = kept ? NULL : SDL_IOFromFile(archive, "rb");
+    if (!io && !kept) {
+        free(blocks);
+        return;
+    }
+    size_t used = (size_t)entry_count * sizeof *blocks;
+    for (int i = 0; i < entry_count && used < budget; i++) {
+        const Entry *e = &entries[i];
+        if (e->size < 4 || e->size > max_block || !map_asset(e->name)) continue;
+        uint8_t *raw = io ? read_block(io, e->off, e->size) : read_at(archive, e->off, e->size);
+        size_t n = 0;
+        uint8_t *data = unpack_block(raw, e->off, e->size, &n, SDL_min(budget - used, max_block));
+        if (!data) continue;
+        blocks[i] = (MapBlock){data, n};
+        used += n ? n : 1;
+    }
+    if (io) SDL_CloseIO(io);
+    SDL_SetAtomicPointer(&map_cache, blocks);
+}
+
 static int by_name(const void *a, const void *b) { return strcmp(((const Entry *)a)->name, ((const Entry *)b)->name); }
 
 /* A file of the archive, unpacked (NULL: none); *len its size. */
 static uint8_t *steam_file(const char *name, size_t *len) {
     Entry key = {name, 0, 0};
     const Entry *e = entries ? bsearch(&key, entries, (size_t)entry_count, sizeof *entries, by_name) : NULL;
-    return e ? unpack(archive, e->off, e->size, len) : NULL;
+    if (!e) return NULL;
+    const MapBlock *blocks = SDL_GetAtomicPointer(&map_cache);
+    const MapBlock *b = blocks ? &blocks[e - entries] : NULL;
+    if (!b || !b->data) return unpack(archive, e->off, e->size, len);
+    uint8_t *copy = malloc(b->size ? b->size : 1);
+    if (!copy) return NULL;
+    memcpy(copy, b->data, b->size);
+    *len = b->size;
+    return copy;
 }
 
 uint8_t *se_read(const char *name, size_t *len) { return se_available() ? steam_file(name, len) : NULL; }
