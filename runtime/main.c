@@ -276,10 +276,25 @@ static void keep_on_fast_cores(void) {
 #endif
 }
 
+/* The game thread ahead of the other programs' (Windows), and the process never slowed to save power. Put aside for a
+ * few ms, it finished a frame late and now and then missed the game's VBlank, a step of the walk lost: a stutter on
+ * the world map, on battery (11 steps in 180 there; 1 with both, and up to 11 still with the priority alone). */
+static void keep_ahead(void) {
+#ifdef _WIN32
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    typedef BOOL(WINAPI * SetInfo)(HANDLE, int, void *, DWORD);
+    HMODULE k = GetModuleHandleW(L"kernel32.dll");
+    SetInfo set = k ? (SetInfo)(void (*)(void))GetProcAddress(k, "SetProcessInformation") : NULL; /* Windows 8 */
+    struct { ULONG version, control, state; } never = {1, 1 | 4, 0}; /* execution speed, ignored timer resolution: off */
+    if (set) set(GetCurrentProcess(), 4 /* ProcessPowerThrottling, Windows 10 */, &never, sizeof never);
+#endif
+}
+
 static int SDLCALL game_thread(void *arg) {
     crash_game_thread();
     (void)arg;
     keep_on_fast_cores();
+    keep_ahead();
     rt_threads_run(rt_boot);
     SDL_SetAtomicInt(&game_finished, 1);
     return 0;

@@ -146,6 +146,9 @@ static int helper_main(void *arg) {
 }
 
 static int side_main(void *arg) {
+#ifdef _WIN32
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH); /* as the game thread's (main.c), which waits for it */
+#endif
     Waiter *w = arg;
     my_worker = w->worker;
     for (int seen = 0;;) {
