@@ -718,7 +718,8 @@ static SDL_FPoint toggle; /* from here to the corner it is touched, wider than t
 void mm_pages_toggle(void) {
     const uint32_t *t = mm_words(ui_text("Toggle"));
     float tw = mmd_text_width(t), w = tw + 14, h = 15, x = mmd.w - margin() - w, y = mmd.h - (float)(FOOT_H + 14) / 2;
-    mmd_box(x, y, w, h, mml.lit, mml.edge);
+    if (mmd.snes) w = SDL_ceilf(w / 8) * 8, h = 16, x = SDL_floorf(mmd.w - margin() - w), y = SDL_floorf(y), mmd_snes_window((int)x, (int)y, (int)w, (int)h, 0, (int)h, 0);
+    else mmd_box(x, y, w, h, mml.lit, mml.edge);
     mmd_text(t, x + (w - tw) / 2, y + 3, 0, MM_WHITE);
     toggle = (SDL_FPoint){(x - 20) / mmd.w, (y - 24) / mmd.h};
 }

@@ -618,8 +618,8 @@ static void snes_draw(void) {
     snes_back();
     if (display_both_shown()) { /* to the other screen */
         const uint32_t *t = mm_words(ui_text("Toggle"));
-        float tw = SDL_max(mmd_text_width(t) + 16, 56), y = mmd.oy > 24 ? 212 : 209;
-        mmd_box(16, y, tw, 14, mml.lit, mml.edge), snes_middle(t, 16 + tw / 2, y + 2, tw - 6, MM_WHITE);
+        float tw = SDL_ceilf(SDL_max(mmd_text_width(t) + 16, 56) / 8) * 8, y = mmd.oy > 24 ? 212 : 208;
+        mmd_snes_window(16, (int)y, (int)tw, 16, 0, 16, 0), snes_middle(t, 16 + tw / 2, y + 3, tw - 6, MM_WHITE);
         ui_touch(UI_KEYS | KEY_Y, 8, y - 2, tw + 16, 24);
     }
 }
