@@ -747,12 +747,6 @@ static const char *cheevos_footer(void) {
     }
 }
 
-void sysmenu_draw_select_button(uint32_t *s, int x1, int y1) {
-    UiRect r = {x1 - SELECT_BUTTON_W, y1 - SELECT_BUTTON_H, SELECT_BUTTON_W, SELECT_BUTTON_H};
-    ui_panel(s, r, &UI_BUTTON);
-    ui_draw_text(s, "SELECT", r.x + (r.w - ui_text_width("SELECT")) / 2, r.y + 3, UI_WHITE);
-}
-
 /* ---- the rows, for a second screen (touch_menu.c): the same pages, values and actions as the keys' ---- */
 
 int sysmenu_page(void) {

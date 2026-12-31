@@ -109,7 +109,7 @@ static void title_key(uint32_t k) {
         to(MENU), mm_sound(MM_SOUND_CURSOR);
         return;
     }
-    int two = mmd.std || display_both_shown(), row = two ? 2 : 1, was = cur;
+    int two = mm_snes() ? !display_both_shown() : mmd.std || display_both_shown(), row = two ? 2 : 1, was = cur;
     if (has(k, KEY_A)) enter_ms = mmd.now | 1, mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_B)) to(FORMED), mm_sound(MM_SOUND_CURSOR);
     else if (has(k, KEY_Y)) mm_sound(MM_SOUND_CURSOR), attract_ask(), leave(TO_MOVIE, 0);
@@ -173,6 +173,22 @@ static void title_menu(void) {
     entry_line(entry[cur], ui_foot_key("Y", mm_words(ui_text("Play Demo")), ui_foot_key("A", T(T_ACCEPT), ui_foot(), 0), 0));
 }
 
+/* The SNES style's: a stone window under the logo, two a row; alone on the touch screen, the whole page, one a row. */
+static void snes_title(int alone) {
+    int wide = !alone && mmd.touch, y0 = alone ? 16 : wide ? 112 : 120;
+    int step = alone ? 32 : wide ? 24 : 16, h = alone ? entries * step : 8 + (entries + 1) / 2 * step;
+    float first = (float)(y0 + (alone ? 12 : 8)), w = alone ? 224 : 96;
+    if (alone) mmd_snes_stage();
+    else mmd_snes_units();
+    mmd_snes_window(alone ? 16 : 8, y0, alone ? 224 : 192, h, 0, h, 0);
+    for (int i = 0; i < entries; i++) {
+        float x = alone ? 56 : i % 2 ? 124 : 28, y = first + (float)((alone ? i : i / 2) * step);
+        ui_touch(i, alone ? 16 : x - 18, y - (float)(step - 8) / 2, w, (float)step);
+        mmd_snes_text(ui_entry_name(entry[i]), x, y, alone ? 176 : i % 2 ? 72 : 80, MM_WHITE);
+        if (i == cur) mmd_snes_hand(x - 17, y - 4, 0);
+    }
+}
+
 /* Alone on the touch screen: two a row, as large as three rows leave them. */
 static void title_buttons(void) {
     int flash = enter_ms && mmd.now - enter_ms < ENTER_MS / 2;
@@ -217,10 +233,10 @@ static void title_above(void) {
 static uint32_t title_above_key(void) { return phase == FORMING && !gone ? moves() : 0; }
 
 static void title_draw(void) {
-    int std = mmd.std, both = display_both_shown();
+    int std = mmd.std, both = display_both_shown(), snes = mm_snes();
     int touch = mmd.touch;
     if (!both) mmd_stage(0);
-    float W = width(), x0 = (W - 236 * 1.6f) / 2, x1 = std ? x0 : 186;
+    float W = width(), x0 = (W - 236 * 1.6f) / 2, x1 = std || snes ? x0 : 186, copy_x = roundf((W - mmd_art_width(MM_COPYRIGHT)) / 2) - (std || snes ? 30 : 0);
     if (phase != MENU) ui_touch(UI_KEYS | KEY_A, 0, 0, mmd.w, mmd.h);
     if (mmd.now - frame_ms > 1000) idle_from = mmd.now; /* it was not shown */
     if (!gone && phase != FORMING) tick();
@@ -229,12 +245,14 @@ static void title_draw(void) {
     const uint32_t *t = start_text();
     int lit = fmodf(shown_ms, 1400) < 700;
     if (!both && (phase != FORMING || in_time >= 0)) logo(f, x0 + (phase == MENU ? (x1 - x0) * ease(shown_ms / 220) : 0) - 7 * 1.6f, 13, mmd.w - mmd.ox);
-    float cw = mmd_art_width(MM_COPYRIGHT);
-    if (both && phase == MENU) title_buttons();
+    if (both && phase == MENU && snes) snes_title(1);
+    else if (both && phase == MENU) title_buttons();
     else if (both && phase == FORMED && lit) mmd_text_big(t, (W - 2 * mmd_text_width(t)) / 2, mmd.ph / 2 - 2 * mmd_text_middle(), MM_WHITE);
     else if (!both && phase == FORMED) {
-        mmd_art(MM_COPYRIGHT, 0, roundf((W - cw) / 2) - (std ? 30 : 0), 316);
+        mmd_art(MM_COPYRIGHT, 0, copy_x, 316);
         if (lit) mmd_text(t, (W - mmd_text_width(t)) / 2, 290, 0, MM_WHITE);
+    } else if (!both && phase == MENU && snes) {
+        mmd_art(MM_COPYRIGHT, 0, copy_x, 316), mmd_stage(mmd.touch), snes_title(0);
     } else if (!both && phase == MENU) {
         if (!std) mmd_art(MM_COPYRIGHT, 0, 186, touch ? 286 : 298);
         mmd_stage(touch), title_menu();

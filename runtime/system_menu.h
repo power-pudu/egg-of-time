@@ -15,11 +15,6 @@ void sysmenu_f1(void);
 /* Keyboard text, keys and gamepad buttons while a text field of the menu is being typed in (RetroAchievements
  * login); returns 1 if the event was used. */
 int sysmenu_text_event(const SDL_Event *e);
-/* A small button reading SELECT, in the menu's look, ending left of column x1 and above row y1: the hint that
- * SELECT opens the menu. */
-#define SELECT_BUTTON_W 36
-#define SELECT_BUTTON_H 13
-void sysmenu_draw_select_button(uint32_t *screen, int x1, int y1);
 
 /* The menu's rows for a second screen drawn for touch (touch_menu.c): the same pages, values and actions as the keys'.
  * Pages: the settings, the Connect Steam version page, Cheats, Controls, Achievements, Audio settings (by touch, its

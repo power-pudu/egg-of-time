@@ -161,3 +161,4 @@ same numbers in `Chara_Trans/Chara_%04d.NANR` (group "facing down"); its cells a
 - The icons are 16 x 16 as there, one more (the Bestiary) in the strip; the DS's own in their squares, a choice of "Menu
   icons", are 22 x 22.
 - Beside the face goes the word's plate, or with "Element symbols" on Kanjis the kanji of the Japanese version.
+- The title has a menu, which that version did not (it went on to its files): a stone window under the logo.

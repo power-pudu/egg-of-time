@@ -1655,12 +1655,15 @@ float mmd_number_right(int v, float x, float y, uint32_t color) {
 
 /* ---- the SNES style ---- */
 
-void mmd_snes_stage(void) {
+void mmd_snes_units(void) {
     mmd.pw = 256, mmd.ph = 224, mmd.std = 0, mmd.snes = 1;
     mmd.scale = SDL_min(stage_w / mmd.pw, stage_h / mmd.ph);
     mmd.w = stage_w / mmd.scale, mmd.h = stage_h / mmd.scale;
     mmd.ox = roundf((mmd.w - mmd.pw) / 2), mmd.oy = (mmd.h - mmd.ph) / 2;
-    mmd_page(0);
+    mmd_page(1);
+}
+void mmd_snes_stage(void) {
+    mmd_snes_units(), mmd_page(0);
     for (float y = 0; y < mmd.h; y += 64) for (float x = mmd.ox - 64 * ceilf(mmd.ox / 64); x < mmd.w; x += 64) mmd_art(MM_STONE, 0, x, y);
     mmd_page(1);
 }

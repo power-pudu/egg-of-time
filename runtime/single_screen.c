@@ -275,6 +275,52 @@ static int title_waiting(Scene sc) {
            rt_r16(sc.obj + TITLE_PHASE) < TITLE_MENU;
 }
 
+/* The title's menu, two a row on the main screen (title_buttons), System Settings after the game's entries: the D-pad
+ * is ours, and moves the game's cursor, whose sprite is hidden: title_buttons draws it. */
+#define TITLE_ENTRIES 5
+#define TITLE_COUNT 0x3968  /* how many entries (byte) */
+#define TITLE_CURSOR 0x3a38 /* the entry the cursor is on (byte) */
+#define TITLE_IDLE 0x3a44   /* frames without a key: the intro plays again (halfword) */
+#define TITLE_FRAME 0x2cc2  /* the cursor's sprite: bit 0 shown (halfword) */
+static int on_settings;
+static SDL_AtomicInt a_opens_menu;
+
+static uint32_t title_menu_keys(Scene sc, uint32_t keys) {
+    static uint32_t held;
+    uint32_t dirs = KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT, pressed = keys & ~held;
+    int n = rt_r8(sc.obj + TITLE_COUNT), at = rt_r8(sc.obj + TITLE_CURSOR);
+    static int game_at;
+    held = keys;
+    int menu = rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU, ours = ss_main_alone() && menu && n >= 1 && n <= TITLE_ENTRIES;
+    if (!ours || at != game_at) on_settings = 0; /* a touch moved the game's */
+    if (ours) {
+        int was = on_settings ? n : at, to = was, all = n + 1;
+        if (pressed & KEY_DOWN) to = (was + 2) % all;
+        else if (pressed & KEY_UP) to = (was + all - 2) % all;
+        else if (pressed & (KEY_LEFT | KEY_RIGHT)) to = SDL_min(was ^ 1, n);
+        if (to != was) {
+            on_settings = to == n;
+            if (to < n) rt_w8(sc.obj + TITLE_CURSOR, (uint8_t)(at = to));
+            rt_w16(sc.obj + TITLE_IDLE, 0), rt_menu_cursor_sound();
+        }
+        keys &= ~dirs;
+        if (on_settings) keys &= ~KEY_A;
+    }
+    uint16_t shown = rt_r16(sc.obj + TITLE_FRAME);
+    if (menu && (shown & 1) == ours) rt_w16(sc.obj + TITLE_FRAME, (uint16_t)(shown ^ 1));
+    game_at = at;
+    SDL_SetAtomicInt(&a_opens_menu, on_settings);
+    return keys;
+}
+
+uint32_t ss_title_a(uint32_t keys, int menu_open) {
+    static uint32_t held;
+    static int opens;
+    if (keys & ~held & KEY_A) opens = SDL_GetAtomicInt(&a_opens_menu) && !menu_open;
+    held = keys;
+    return opens && keys & KEY_A ? (keys & ~KEY_A) | KEY_SELECT : keys;
+}
+
 /* Up/Down in Game Settings: the direction the game gets for the press being held (0: not held). */
 static uint32_t settings_up, settings_down;
 
@@ -510,6 +556,8 @@ uint32_t ss_game_keys(uint32_t keys) {
     if (sc.kind == SCENE_PARTY) return party_keys(keys);
     if (sc.kind == SCENE_ARENA) return arena_keys(keys);
     if (sc.kind == SCENE_ARENA_BATTLE) return arena_battle_keys(keys);
+    if (sc.kind == SCENE_TITLE) keys = title_menu_keys(sc, keys);
+    else SDL_SetAtomicInt(&a_opens_menu, 0);
     if (!title_waiting(sc)) return keys;
     title_held &= keys;
     return keys & ~title_held ? keys | KEY_START : keys;
@@ -633,13 +681,72 @@ static void overlay(uint32_t *dst, const uint32_t *src, int y0, int y1, int dx, 
 /* Title layout on the main screen: the free area left of the resting pendulum. */
 #define FREE_CX 95       /* centre column */
 #define FREE_CY 130      /* centre row */
-#define MENU_DX (-32)    /* bottom-screen buttons (centred at column 127) moved into it... */
-#define MENU_Y1 165      /* ...ending right above the copyright (main rows 166-188), over the logo's lower part */
 #define COPYRIGHT_Y0 156 /* bottom-screen rows holding the copyright (BG2)... */
 #define COPYRIGHT_Y1 186
-#define COPYRIGHT_DY 6   /* ...moved down to the main screen's last rows (its text from row 166, x up to 245) */
-#define SELECT_HINT_X1 250 /* the SELECT button ends left of this column... */
-#define SELECT_HINT_Y1 164 /* ...and above this row */
+#define COPYRIGHT_DY 9   /* ...moved down to the main screen's last rows, under the menu's buttons */
+
+/* The bottom screen's fade to black (master brightness): 16 with none, 0 all black. */
+static uint32_t bottom_light(void) {
+    int f = io_get16(bottom_io() + 0x6C);
+    return f >> 14 == 2 ? 16 - (uint32_t)SDL_min(f & 31, 16) : 16;
+}
+static uint32_t lit_by(uint32_t p, uint32_t light) {
+    return BLACK | ((p >> 16 & 255) * light / 16) << 16 | ((p >> 8 & 255) * light / 16) << 8 | (p & 255) * light / 16;
+}
+
+/* The menu's buttons (TB_SW x TB_SH each, one above the other on the bottom screen) two a row under the logo, left of the
+ * pendulum, and ours, System Settings, after them. Each keeps its frame and its middle, where its label is. */
+#define TB_SX 48
+#define TB_SW 160
+#define TB_SH 24
+#define TB_X 2
+#define TB_Y 103
+#define TB_W 94
+#define TB_H 21
+#define TB_EDGE 6
+static int tb_row(int y) { return y < 5 ? y : y < 16 ? y + 2 : y + 3; }
+static int tb_col(int x) { return x < TB_EDGE ? x : x < TB_W - TB_EDGE ? x + (TB_SW - TB_W) / 2 : x + TB_SW - TB_W; }
+
+static void title_buttons(Scene sc, uint32_t *main, const uint32_t *bottom) {
+    int at[TITLE_ENTRIES], n = 0;
+    for (int y = 0; y + TB_SH <= COPYRIGHT_Y0 && n < TITLE_ENTRIES; y++) {
+        const uint32_t *row = &bottom[y * SCREEN_W + TB_SX + TB_SW / 4];
+        if (*row == BLACK || row[(TB_SH - 1) * SCREEN_W] == BLACK) continue;
+        at[n++] = y, y += TB_SH;
+    }
+    if (!n) return;
+    int phase = rt_r16(sc.obj + TITLE_PHASE), lit = phase < TITLE_MENU ? -1 : on_settings ? n : rt_r8(sc.obj + TITLE_CURSOR);
+    uint32_t light = bottom_light();
+    for (int i = 0; i <= n; i++) {
+        int x0 = TB_X + i % 2 * (TB_W + 2), y0 = TB_Y + i / 2 * (TB_H + 1), own = i == n;
+        const uint32_t *src = &bottom[at[own ? n - 1 : i] * SCREEN_W + TB_SX];
+        for (int y = 0; y < TB_H; y++)
+            for (int x = 0; x < TB_W; x++) {
+                int sx = tb_col(x); /* ours: the last one's plain sides, in place of its label */
+                if (own && x >= TB_EDGE && x < TB_W - TB_EDGE) sx = x < TB_W / 2 ? x : x + TB_SW - TB_W;
+                put(&main[(y0 + y) * SCREEN_W + x0 + x], &src[tb_row(y) * SCREEN_W + sx]);
+            }
+        if (own) {
+            const char *name = ui_text_in(ui_game_language(), "Settings");
+            ui_draw_text(main, name, x0 + (TB_W - ui_text_width(name)) / 2, y0 + 6, lit_by(0xFFFFFFFFu, light));
+            painted(x0, y0, x0 + TB_W, y0 + TB_H);
+        }
+        if (i == lit) {
+            ui_cursor_in(main, SCREEN_W, (UiRect){x0, y0, TB_W, TB_H});
+            for (int y = 0; light < 16 && y < TB_H; y++) /* it fades as the rest does */
+                for (int x = 0; x < TB_W; x++) {
+                    uint32_t *p = &main[(y0 + y) * SCREEN_W + x0 + x];
+                    if (SDL_min(SDL_min(x, y), SDL_min(TB_W - 1 - x, TB_H - 1 - y)) < 4) *p = lit_by(*p, light);
+                }
+        }
+        for (int y = 0; !own && y < TB_H; y++) /* a label wider than the middle: its letters over the frame */
+            for (int x = 0; x < TB_W; x++) {
+                const uint32_t *p = &src[tb_row(y) * SCREEN_W + x + (TB_SW - TB_W) / 2];
+                if ((x < TB_EDGE || x >= TB_W - TB_EDGE) && (*p == BLACK || *p == 0xFFFFFFFFu)) put(&main[(y0 + y) * SCREEN_W + x0 + x], p);
+            }
+        if (phase == TITLE_MENU) add_tap(x0, y0, x0 + TB_W, y0 + TB_H, own ? SS_TAP_MENU : SS_TAP_TOUCH, TB_SX + TB_SW / 2, own ? 0 : at[i] + TB_SH / 2);
+    }
+}
 
 static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
     cp(main, top, SCREEN_W * SCREEN_H * 4);
@@ -662,36 +769,7 @@ static void compose_title(uint32_t *main, const uint32_t *top, const uint32_t *b
         ui_draw_text(main, prompt, FREE_CX - ui_text_width(prompt) / 2, FREE_CY - 4, BLACK | v << 16 | v << 8 | v);
         return;
     }
-    /* Menu: the buttons, wherever the game puts them above the copyright, in the free area. They don't fit
-     * between the logo and the copyright, so they end above the copyright and cover part of the logo. */
-    int first = -1, last = -1;
-    for (int y = 0; y < COPYRIGHT_Y0; y++) {
-        for (int x = 0; x < SCREEN_W; x++) {
-            if (bottom[y * SCREEN_W + x] != BLACK) {
-                if (first < 0) first = y;
-                last = y;
-                break;
-            }
-        }
-    }
-    /* Each row from its first to its last lit pixel, black included: the black outlines of the labels must
-     * hide the logo under them. */
-    for (int y = first; first >= 0 && y <= last; y++) {
-        const uint32_t *src = &bottom[y * SCREEN_W];
-        int x0 = 0, x1 = SCREEN_W - 1;
-        while (x0 <= x1 && src[x0] == BLACK) x0++;
-        while (x1 >= x0 && src[x1] == BLACK) x1--;
-        int ty = y + MENU_Y1 - (last + 1);
-        if (ty < 0) continue;
-        for (int x = x0; x <= x1; x++) {
-            if (x + MENU_DX >= 0 && x + MENU_DX < SCREEN_W) put(&main[ty * SCREEN_W + x + MENU_DX], &src[x]);
-        }
-    }
-    /* SELECT opens System Settings from the menu: its button, bottom right, right above the copyright. */
-    if (rt_r16(sc.obj + TITLE_PHASE) == TITLE_MENU) {
-        sysmenu_draw_select_button(main, SELECT_HINT_X1, SELECT_HINT_Y1);
-        add_tap(SELECT_HINT_X1 - SELECT_BUTTON_W, SELECT_HINT_Y1 - SELECT_BUTTON_H, SELECT_HINT_X1, SELECT_HINT_Y1, SS_TAP_MENU, 0, 0);
-    }
+    title_buttons(sc, main, bottom);
 }
 
 /* Game Settings: top screen, the highlighted option's title and description box; bottom screen, the options
@@ -714,15 +792,6 @@ static const Band SET_STYLE = {1, 0, 18}, SET_GAP = {1, 127, 8}, SET_BUTTONS_CLO
 static int put_band(uint32_t *main, int y, Band b, const uint32_t *top, const uint32_t *bottom) {
     cp(&main[y * SCREEN_W], &(b.screen ? bottom : top)[b.y0 * SCREEN_W], (size_t)b.h * SCREEN_W * 4);
     return y + b.h;
-}
-
-/* The bottom screen's fade to black (master brightness): 16 with none, 0 all black. */
-static uint32_t bottom_light(void) {
-    int f = io_get16(bottom_io() + 0x6C);
-    return f >> 14 == 2 ? 16 - (uint32_t)SDL_min(f & 31, 16) : 16;
-}
-static uint32_t lit_by(uint32_t p, uint32_t light) {
-    return BLACK | ((p >> 16 & 255) * light / 16) << 16 | ((p >> 8 & 255) * light / 16) << 8 | (p & 255) * light / 16;
 }
 
 /* The SELECT button's "Defaults" relabelled "System settings" (the runtime's menu), the button's top at row y of the

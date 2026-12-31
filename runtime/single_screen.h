@@ -21,6 +21,8 @@ void ss_set_enabled(int on);
 /* Any thread: the one-screen layouts apply: single screen mode on, with the main screen shown alone
  * (display_main_only). */
 int ss_main_alone(void);
+/* Main thread: A on the title's System Settings (the DS style's) is SELECT, which opens them. */
+uint32_t ss_title_a(uint32_t keys, int menu_open);
 /* Any thread: Game Mode is held at Classic (its one-screen battle interface) and its row left out: the main screen
  * shown alone, except on Android, where the row is shown and Game Mode is the player's (the one-screen DS-mode
  * battle interface). With both screens shown, the game's Game Mode is the player's. */

@@ -987,6 +987,7 @@ int main(int argc, char **argv) {
         if ((down || auto_on) && ss_battle_results() && !sysmenu_is_open()) bui_keys |= KEY_A; /* a won battle's results:
                                                                                                  * a tap hurries them */
         uint32_t in_keys = controls_read(pad) | (autok & ~AUTO_HOST) | (tap_select ? KEY_SELECT : 0) | tap_keys | vpad_keys() | bui_keys | battle_keys;
+        in_keys = ss_title_a(in_keys, sysmenu_is_open());
         /* EGG_RECORD=<file>: log the keys by game frame (each change); EGG_REPLAY=<file>: play such a log back, by frame,
          * in place of the keys, and with EGG_SHOTS save the screens at each press of A (a place to compare). */
         {

@@ -148,6 +148,7 @@ int mmd_quads(void); /* drawn in the last frame */
 
 /* The SNES style: a page of 256 x 224 in the middle of a stone wall, windows on a grid of 8. */
 void mmd_snes_stage(void);
+void mmd_snes_units(void); /* its 256 x 224, without its stone */
 void mmd_snes_window(int x, int y, int w, int h, int at, int of, int dim); /* its colours fall over `of`, this one from `at` on */
 void mmd_snes_popup(float x, float y, float w, float h); /* a dark blue one with a white line, as its icons are on */
 float mmd_snes_text(const uint32_t *t, float x, float y, float max_w, uint32_t color);
