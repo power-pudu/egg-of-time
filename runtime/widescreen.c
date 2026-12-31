@@ -22,7 +22,8 @@
  * Battles (ov003 in the slot of the field's ov004) keep the room on screen but reuse its map for their own data,
  * and the field puts it back a moment after the battle ends, so the margins are filled from a copy of the room
  * map taken while the field ran: during the battle and after it, until the map matches the copy again (or the
- * room changes, or 10 s pass). Save states keep the copy.
+ * game draws a change to it or moves the camera, the room changes, or 10 s pass: rt_ws_room_loaded). Save states
+ * keep the copy.
  *
  * The world map (ov002) streams its own way (ov002 0x0211ac64 and the per-direction writers it calls, e.g.
  * 0x0211af10): layers 1-3 go to BG1-3, 512x256 rings of 32 x 16 metatiles (16 px), and the game keeps the 17
@@ -102,8 +103,12 @@ static struct {
     uint8_t rows[0x100 * 0x100];
     uint32_t of;       /* the room map they were copied from (0: none) */
     uint8_t masks[6];  /* and its map masks (the room) */
-    int32_t after;     /* frames since a battle ended while the map still differs (0: no battle) */
+    int32_t after;     /* frames since a battle whose room map was not seen put back (0: it was, or no battle) */
 } room_copy;
+
+static int map_loaded;     /* the game loaded the room's map since the last battle (rt_ws_room_loaded) */
+static uint32_t loaded_at; /* with the camera there */
+static uint32_t room_camera(uint32_t scroll) { return rt_r16(scroll + 4) | (uint32_t)rt_r16(scroll + 8) << 16; }
 
 static void copy_room_rows(uint32_t scroll, uint32_t room) {
     uint8_t masks[6];
@@ -113,9 +118,10 @@ static void copy_room_rows(uint32_t scroll, uint32_t room) {
     uint32_t n = (uint32_t)rows * 0x100;
     if (room_copy.of == room && !memcmp(room_copy.masks, masks, 6)) {
         if (rt_overlay_resident(3)) { /* a battle: keep the field's */
-            room_copy.after = 1;
+            room_copy.after = 1, map_loaded = 0;
             return;
         }
+        if (map_loaded && room_camera(scroll) != loaded_at) room_copy.after = 0;
         if (room_copy.after) {
             uint32_t i = 0;
             while (i < n && room_copy.rows[i] == rt_r8(room + 0x1000 + i)) i++;
@@ -129,12 +135,29 @@ static void copy_room_rows(uint32_t scroll, uint32_t room) {
     room_copy.after = 0;
 }
 
+/* The room's data loaded (ov004 0x0212fcac), entering it or after a battle: its map is the room's again. A scene may
+ * change it at once, so that it never matches the copy: the bridge as the Sun Temple's boss dies (location 0xfb) stood
+ * cut at the DS screen's edge for the 10 s above (#132). The screen shows the change only once the game draws it, 0.6 s
+ * later there, so the copy goes on until then, or until the camera moves (the game draws what enters from the map). */
+void rt_ws_room_loaded(CPU *cpu) {
+    rt_call_wrapped(cpu, "ov004", 0x0212fcacu); /* the original */
+    uint32_t scroll = rt_r32(SCROLL);
+    map_loaded = ram_ptr(scroll), loaded_at = map_loaded ? room_camera(scroll) : 0;
+}
+
+/* A script's change to the room map (ov004 0x02131834): the field's loop (ov000 0x021012be) also draws it. */
+void rt_ws_room_change(CPU *cpu) {
+    int drawn = cpu->r[14] == GAME_ADDR(0x021012c3u, 0x021012e3u);
+    rt_call_wrapped(cpu, "ov004", 0x02131834u); /* the original */
+    if (drawn && map_loaded) room_copy.after = 0;
+}
+
 static void tent_reset(void);
 void ws_reset(void) { room_copy.of = 0, tent_reset(); }
 
 void ws_state(RtStateIO *s) {
     if (!rt_state_optional(s, "ws_room_copy", &room_copy, sizeof room_copy) && rt_state_loading(s)) room_copy.of = 0;
-    if (rt_state_loading(s)) view_loaded = room_loaded = 1, omen_epoch_gone = -1, world_drift = sea_known = 0;
+    if (rt_state_loading(s)) view_loaded = room_loaded = 1, map_loaded = 0, omen_epoch_gone = -1, world_drift = sea_known = 0;
 }
 
 /* Layer L's camera: its top-left tile column and row in the room map, layer 0's (+4, +8). Layer 1 has its own

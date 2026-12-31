@@ -67,6 +67,11 @@ ov007 02127618 rt_ct_title_idle wrap jp=021274f0
 # widescreen, widened by the margins for the call (runtime/widescreen.c).
 ov004 02130dbc rt_ws_object_visible wrap
 
+# The field's room data loaded, also after a battle, which reuses the room map's memory, and a script's change to that
+# map: in widescreen, the margins go back to the live map from there (runtime/widescreen.c).
+ov004 0212fcac rt_ws_room_loaded wrap
+ov004 02131834 rt_ws_room_change wrap
+
 # Zoom out: a sprite's Y needs more than its 8 bits, and the UI's sprites stay at the original scale: what the
 # sprite renderer knows of each is kept in its attributes when it is entered (runtime/widescreen.c).
 main 02019fd4 rt_ws_draw_cell wrap
