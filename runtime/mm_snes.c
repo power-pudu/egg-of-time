@@ -205,12 +205,12 @@ static void icon(int i, int dull, float cx, float cy, float k) {
     mmd_art_scaled(art, dull, roundf(cx - w / 2), roundf(cy - h / 2), k);
 }
 static void popup(void) {
-    int two = big(), cell = two ? 34 : display_setting_get(SET_UI_ICONS) ? 24 : 22; /* for a finger */
-    float w = (float)(cell * ENTRIES + 12), h = two ? 64 : 47, x = 128 - w / 2, y = two ? 80 : 96, cy = y + h / 2, up = two ? 27 : 21;
+    int two = big(), cell = two ? 34 : display_setting_get(SET_UI_ICONS) ? 24 : 17; /* for a finger */
+    float w = (float)(cell * ENTRIES + 28), h = two ? 64 : 47, x = 128 - w / 2, y = two ? 80 : 96, cy = y + h / 2, up = two ? 27 : 21;
     mmd_snes_popup(x, y, w, h);
     for (int i = 0; i < ENTRIES; i++) {
         int off = entries[i] == MM_SAVE && !D->can_save;
-        float cx = x + 6 + (float)cell * ((float)i + 0.5f), a = mmd_alpha(off ? 0.5f : 1);
+        float cx = x + 14 + (float)cell * ((float)i + 0.5f), a = mmd_alpha(off ? 0.5f : 1);
         icon(i, i != cur, cx, cy, two ? 1.5f : 1);
         mmd_alpha(a);
         if (i == cur) up_down(roundf(cx) - 5, cy - up, 0, 1), up_down(roundf(cx) - 5, cy + up, 1, 0);
@@ -308,7 +308,8 @@ static void right_side(int c, const int *then) { /* a member's; then: its stats 
     mmd_snes_window(112, TOP_Y, 128, PAGE_H, 0, PAGE_H, 0);
     mmd_art(MM_FACE + c, 0, 120, 26);
     int e = element[c];
-    if (e >= 0) {
+    if (e >= 0 && display_setting_get(SET_UI_ELEMENTS)) mmd_art(MM_KANJI + e, 0, 176, 24); /* as the Japanese version */
+    else if (e >= 0) {
         int own = english() && mmd_snes_plate(e, 176, 24); /* the player's has the word on it */
         if (!english()) mmd_art(MM_PLATE + e, 0, 176, 24), mmd_art(MM_ELEMENT + e, 0, 192, 24);
         else if (!own) snes_middle(mm_words(names[e]), 200, 27, 46, e == 3 ? 0x4a1808 : e == 0 ? 0xffb552 : MM_WHITE);
@@ -361,9 +362,9 @@ static void status_draw(void) {
         SDL_snprintf(s, sizeof s, "%d:%02d", D->seconds / 3600, D->seconds / 60 % 60);
         mmd_snes_text(snes_word("TIME", T_TIME), 25, 176, 34, MM_WHITE), mmd_snes_right(s, 104, 176, MM_WHITE);
         SDL_snprintf(s, sizeof s, "%dG", D->gold), mmd_snes_right(s, 104, 192, MM_WHITE);
-        up_down(108, 27, crew.top > 0, crew.top + 3 < crew.n);
     }
     right_side(c, compare ? then : NULL);
+    if (slot < 0) up_down(108, 27, crew.top > 0, crew.top + 3 < crew.n); /* over the edge of both windows */
     if (slot >= 0 || list_y < FOOT_Y + 32) { /* what there is for the slot rises over them */
         float seen = SDL_min(foot_y, FOOT_Y), h = 112, name_y = list_y - 32;
         int k = SDL_max(slot, 0);

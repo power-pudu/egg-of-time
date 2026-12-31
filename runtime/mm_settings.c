@@ -181,9 +181,15 @@ static void category(int by) {
 }
 
 static void settings_open(void) {
+    int styled = sysmenu_is_open() && sysmenu_page() == SM_PAGE_SETTINGS && sysmenu_row(SET_UI_STYLE, 8).lit; /* changed in the DS's */
     if (!sysmenu_is_open()) sysmenu_open();
     inside = 0, cat = SM_SEC_GAME;
     gather(); /* which there are */
+    if (styled) {
+        show(sysmenu_section_of(SET_UI_STYLE)), inside = 1;
+        for (int i = 0; i < n; i++) if (ids[i] == SET_UI_STYLE) to_row(i);
+        return;
+    }
     show(game_there() && !mm_snes() ? CAT_GAME : SM_SEC_GAME); /* the SNES style's menu has the game's on a page before this one */
 }
 
@@ -205,9 +211,12 @@ int mm_settings_asks(uint32_t k) {
 }
 int mm_settings_grabs(void) { return sysmenu_typing() || controls_capturing(); }
 
+/* UI Style goes around, as it does in the DS's. */
+static int around(int i) { return cat != CAT_GAME && ids[i] == SET_UI_STYLE; }
 static void change(int to) {
     int id = ids[at];
     Line l = line_of(at);
+    if (around(at)) to = (to + l.count) % l.count;
     if (to < 0 || to >= l.count || to == l.current) return;
     if (cat != CAT_GAME) {
         sysmenu_pick(id, to);
@@ -405,8 +414,8 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
             float w = SDL_min(mmd_text_width(t), m), x = r - 7 - gap - m, dots = l->count < 13 ? 6 * (float)l->count - 2 : 0;
             for (int k = 0; k < 2; k++) ui_touch(PART(ON_HALF, k, i), x - gap - 12 + (float)k * (m / 2 + gap + 12), y, m / 2 + gap + 12, ROW_H);
             if (on || mmd.touch) {
-                float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
-                mmd_arrow(r - 5, my + 3, 1, MM_WHITE), mmd_alpha(l->current ? 1 : 0.25f);
+                float a = mmd_alpha(l->current == l->count - 1 && !around(i) ? 0.25f : 1);
+                mmd_arrow(r - 5, my + 3, 1, MM_WHITE), mmd_alpha(l->current || around(i) ? 1 : 0.25f);
                 mmd_arrow(x - gap - 6, my + 3, 0, MM_WHITE), mmd_alpha(a);
             }
             mmd_text(t, x + (m - w) / 2, my + (dots > 0 ? 0 : 2), m, MM_WHITE);

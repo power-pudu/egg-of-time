@@ -51,7 +51,8 @@ enum {
 /* The SNES style's: + a menu's (the face, ITEM, TEC, screen, arrows, pencil, Lavos; frame 1: dull), a setting's, a group of techs' (frame 1: chosen). */
 enum { MM_SNES = 0x400, MM_SNES_SET = 0x410, MM_SNES_GROUP = 0x420, MM_STONE = 0x424, MM_PLATE = 0x428 /* + an element */,
        MM_MICON = 0x430 /* the DS menu's: menu, gear, items, techs, bestiary, settings, party, save (frame 1: dull) */,
-       MM_MICON_CUT = 0x438 /* the last four of those, cut out of their squares */ };
+       MM_MICON_CUT = 0x438 /* the last four of those, cut out of their squares, no larger than the SNES's */,
+       MM_KANJI = 0x440 /* + an element: its kanji on its paper */ };
 enum { MM_MARK_WAY, MM_MARK_TREASURE /* and three more, one after the other */, MM_MARK_PLACE = 5, MM_MARK_CHOSEN };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };

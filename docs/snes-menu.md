@@ -158,3 +158,6 @@ same numbers in `Chara_Trans/Chara_%04d.NANR` (group "facing down"); its cells a
 - "Can be used by:" is in English only; the other languages show the item's name there, as the DS has no such text.
 - Bestiary and System Settings are ours, and the texts are the DS's.
 - With touch the rows are taller, so fewer fit.
+- The icons are 16 x 16 as there, one more (the Bestiary) in the strip; the DS's own in their squares, a choice of "Menu
+  icons", are 22 x 22.
+- Beside the face goes the word's plate, or with "Element symbols" on Kanjis the kanji of the Japanese version.

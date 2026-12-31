@@ -2233,8 +2233,8 @@ int display_setting_shown(int id) {
 #endif
     case SET_STEAM_TEXT: return se_available();
     case SET_STEAM_LANG: return se_available() && SETTING(SET_STEAM_TEXT);
+    case SET_UI_CLOCK: return SETTING(SET_UI_STYLE) == UI_MODERN;
     case SET_UI_OPACITY:
-    case SET_UI_CLOCK:
     case SET_UI_ELEMENTS: return SETTING(SET_UI_STYLE) != UI_DS;
     case SET_UI_ICONS: return SETTING(SET_UI_STYLE) == UI_SNES;
     case SET_MINIMAP: return minimap_allowed(&primary);

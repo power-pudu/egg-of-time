@@ -655,8 +655,9 @@ static int snes_file(Image *m, int a, int dull, float *unit) {
     SDL_DestroySurface(p), SDL_DestroySurface(png);
     return ok;
 }
-/* The book, the monitor and the arrows without the square each is on, the page written on without its margin. The arrows'
- * colours are not the square's; of the first two what is kept of each line: from, to. */
+/* The book, the monitor and the arrows without the square each is on, the page written on without its margin, and the lines
+ * left out that make them 16 x 16, the SNES's size. The arrows' colours are not the square's; of the first two what is kept
+ * of each line: from, to. */
 static int cut_out(Image *m, int cell) {
     static const uint8_t book[22][2] = {{1, 0}, {1, 5}, {1, 6}, {1, 7}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {5, 18}, {6, 19}, {6, 20}, {6, 21}, {7, 21}, {19, 21}},
         monitor[22][2] = {{1, 0}, {1, 0}, {1, 0}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {6, 15}, {5, 16}, {5, 16}, {5, 16}, {1, 0}, {1, 0}, {1, 0}, {1, 0}};
@@ -667,7 +668,19 @@ static int cut_out(Image *m, int cell) {
         int gray = SDL_max(SDL_max(r, g), b) - SDL_min(SDL_min(r, g), b) < 20 && r > 0x30;
         if (keep ? x < keep[y][0] || x > keep[y][1] : cell == 7 ? x % 21 == 0 || y % 21 == 0 : gray) m->px[i] = 0;
     }
-    return trim(m);
+    trim(m);
+    #define B(n) (1u << (n))
+    static const uint32_t columns[4] = {B(1) | B(5) | B(9) | B(13) | B(15), 0, B(2) | B(15), B(4) | B(9) | B(13) | B(17)},
+        lines[4] = {B(1) | B(6) | B(8) | B(12) | B(17), 0, B(5) | B(6) | B(13) | B(14), B(3) | B(6) | B(10) | B(16)};
+    #undef B
+    int n = 0, w = 0;
+    for (int i = 0; i < m->w * m->h; i++) {
+        int x = i % m->w, y = i / m->w, out = (columns[cell - 4] >> x | lines[cell - 4] >> y) & 1;
+        if (!out) m->px[n++] = m->px[i];
+        w += !y && !(columns[cell - 4] >> x & 1);
+    }
+    m->w = w, m->h = n / w;
+    return 1;
 }
 /* One of the DS menu's own (menu/obj/micon: 22 x 22, dulled here as the SNES's are, not as its dark ones). */
 static int ds_menu_picture(Image *m, int cell, int dull, int cut) {
@@ -927,6 +940,7 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_SNES && art < MM_SNES_GROUP + 3) return snes_file(m, art, art >= MM_SNES_GROUP ? !frame : frame, unit) || snes_picture(m, art, frame);
     if (art >= MM_MICON && art < MM_MICON + 8) return ds_menu_picture(m, art - MM_MICON, frame, 0);
     if (art >= MM_MICON_CUT && art < MM_MICON_CUT + 8) return ds_menu_picture(m, art - MM_MICON_CUT, frame, 1);
+    if (art >= MM_KANJI && art < MM_KANJI + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", c, 0);
     if (art == MM_STONE) return stone_image(m);
     if (art >= MM_PLATE && art < MM_PLATE + 4) return (frame && snes_file(m, art, 0, unit)) || plate_image(m, art - MM_PLATE);
     if (art == MM_HAND) {

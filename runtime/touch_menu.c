@@ -21,6 +21,7 @@
 
 #include "battle_ui.h"
 #include "controls.h"
+#include "display.h"
 #include "modern_menu.h"
 #include "rt.h"
 #include "second_display.h"
@@ -370,6 +371,7 @@ int tmenu_compose(uint32_t *layer, int w, int h) {
         T.was_open = 0;
         return 0;
     }
+    if (!T.was_open && sysmenu_row(SET_UI_STYLE, 8).lit) T.on_sections = 0; /* changed in the modern menus' */
     T.was_open = 1;
     if (w > SCRATCH_W) return 0;
     tmenu_layout(w, h, &T.lay);
@@ -525,7 +527,7 @@ uint32_t tmenu_keys(uint32_t keys) {
     static uint32_t prev;
     uint32_t pressed = keys & ~prev;
     prev = keys;
-    if (!here()) return T.held = 0, keys;
+    if (!here()) return T.held = keys, keys; /* those down as it opens are not presses in it */
     T.held &= keys;
     if (busy()) return keys & ~T.held;
     if (T.on_sections) {

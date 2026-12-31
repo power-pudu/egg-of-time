@@ -245,7 +245,17 @@ static MmReq wait(CPU *cpu, const Entry *entry, uint32_t at, uint32_t result) {
             done(ok);
         }
         }
-        if (open && result && !mm_modern() && !sysmenu_is_open()) open = 0;
+        if (open && !mm_modern() && !sysmenu_is_open()) { /* UI Style set to DS: the DS's own instead */
+            open = 0;
+            if (!result) {
+                SDL_SetAtomicInt(&is_open, 0);
+                if (number == MM_EQUIPMENT) rt_w8(rt_r32(MENU_KEEPS) + 0x15, (uint8_t)mm_front.mode);
+                put_back(cpu, entry);
+                rt_ret_push(cpu, entry->lr);
+                rt_call_wrapped(cpu, "main", at);
+                rt_ret_pop(cpu);
+            }
+        }
         if (number == MM_EXTRAS) SDL_SetAtomicInt(&music, (int)rt_call_game(cpu, MUSIC_NOW, 0, 0, 0));
         if (open) rt_call_game(cpu, WAIT_VBLANK, 0, 0, 0);
     }
@@ -413,9 +423,11 @@ void mm_vblank(void) {
 
 /* ---- host thread ---- */
 
-int mm_covers(void) { return sysmenu_is_open() && (mm_is_open() || mm_modern()); }
+/* A page of ours is open and seen: not while UI Style is DS, chosen in its System Settings. */
+static int page_here(void) { return mm_modern() ? mm_is_open() : 0; }
+int mm_covers(void) { return sysmenu_is_open() && mm_modern(); }
 static int held_black(void) { return !mm_is_open() && SDL_GetAtomicInt(&holding) == HOLD_BLACK; }
-int mm_shown(void) { return mm_start_shown() || attract_shown() || mm_is_open() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
+int mm_shown(void) { return mm_start_shown() || attract_shown() || page_here() || (SDL_GetAtomicInt(&holding) && !movie_running()) || (mm_covers() && !sysmenu_asking_load() && mm_ready()); }
 int mm_config(int setting, int value) { return SDL_CompareAndSwapAtomicInt(&config_asked, 0, 1 + (setting << 8 | value)); }
 
 int mm_request(MmReq r) {
@@ -440,7 +452,7 @@ int mm_result(int *value) {
 void mm_want_letters(void) { if (!mm_ready()) SDL_SetAtomicInt(&state_asked, 1); }
 void mm_sound(int sound) { SDL_SetAtomicInt(&sound_asked, 1 + sound); }
 
-static int has_input(void) { return mm_is_open() ? 2 + mm_is_open() : mm_covers() ? 2 : 0; }
+static int has_input(void) { return page_here() ? 2 + page_here() : mm_covers() ? 2 : 0; }
 void mm_finger(int down, float x, float y) { mm_pages_finger(down, x, y, has_input() != seen_open || !seen_open); }
 int mm_back(void) { return has_input() ? mm_pages_back(), 1 : 0; }
 uint32_t mm_input(uint32_t keys) {
