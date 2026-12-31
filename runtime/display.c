@@ -2205,6 +2205,7 @@ float display_effects_volume(void) { return volume(SET_VOL_EFFECTS); }
 int display_setting_shown(int id) {
     switch (id) {
     case SET_LAYOUT: return !screen_elsewhere(); /* one screen per window */
+    case SET_MENU_SCREEN: return 0; /* its Toggle button changes it */
 #ifdef __ANDROID__
     case SET_DISCORD: return 0; /* no Discord app pipe to reach */
     case SET_WINDOW: return 0; /* always full screen (apply_window_mode) */
