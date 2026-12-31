@@ -1573,7 +1573,11 @@ static void stretch_objs(const Engine *e, ObjLine *ol) {
  * that does not slide. A sprite counts as following when, against its match in the previous frame, it moved on
  * screen less than the camera did (a sprite fixed in the world moves by the camera's step, reversed). Matches:
  * the previous frame's sprite with the same tile, palette, shape and size, the nearest; OAM slots follow depth
- * order and change between frames, while a character's parts keep their tiles. */
+ * order and change between frames, while a character's parts keep their tiles. On the world map a step of the walk is
+ * another tile: with no match, the nearest one within STEP_MAX pixels of that palette, shape and size is the sprite a
+ * step before, and it goes on as that one did (its place in the picture moves with the step too, so its move does not
+ * tell); as the camera sets off, with nothing before, it is the party there. Left out, the party went with the scenery
+ * for that frame, back and forth every 8. */
 
 static int wrap_delta(int p, int c, int bits) {
     int span = 1 << bits, d = (c - p) & (span - 1);
@@ -1615,7 +1619,9 @@ static void whole_characters(Engine *e, const uint8_t *c, const int8_t *vote, co
 /* gliding: the camera did not move into this frame, but the display still glides toward its last step; a sprite
  * then follows if its match followed in the previous frame. */
 static void find_party(Engine *e, int dx, int dy, int gliding) {
+    enum { STEP_MAX = 8 };
     static uint8_t prev_follows[128];
+    static int prev_known; /* prev_follows is of a frame the camera moved or glided in */
     static int prev_ox, prev_oy; /* the previous frame's Engine.obj_dx, obj_dy: part of a sprite's move on screen */
     int ox = e->obj_dx - prev_ox, oy = e->obj_dy - prev_oy;
     prev_ox = e->obj_dx, prev_oy = e->obj_dy;
@@ -1629,22 +1635,29 @@ static void find_party(Engine *e, int dx, int dy, int gliding) {
         memcpy(&c0, c + i * 8, 2), memcpy(&c1, c + i * 8 + 2, 2), memcpy(&c2, c + i * 8 + 4, 2);
         if (sprite_hidden(c0)) continue;
         vote[i] = -1;
-        int best = -1, bx = 0, by = 0;
+        int best = -1, bx = 0, by = 0, step = -1, sx = 0, sy = 0;
         for (int j = 0; j < 128; j++) {
             uint16_t p0, p1, p2;
             memcpy(&p0, prev_oam + j * 8, 2), memcpy(&p1, prev_oam + j * 8 + 2, 2), memcpy(&p2, prev_oam + j * 8 + 4, 2);
-            if (p2 != c2 || (p0 & 0xC300) != (c0 & 0xC300) || (p1 & 0xC000) != (c1 & 0xC000) || sprite_hidden(p0)) continue;
+            if ((p2 ^ c2) >> 12 || (p0 & 0xC300) != (c0 & 0xC300) || (p1 & 0xC000) != (c1 & 0xC000) || sprite_hidden(p0)) continue;
             int mx = wrap_delta(p1 & 0x1FF, c1 & 0x1FF, 9), my = wrap_delta(p0 & 0xFF, c0 & 0xFF, 8);
-            if (best < 0 || SDL_abs(mx) + SDL_abs(my) < SDL_abs(bx) + SDL_abs(by)) best = j, bx = mx, by = my;
+            int d = SDL_abs(mx) + SDL_abs(my);
+            if (p2 == c2) {
+                if (best < 0 || d < SDL_abs(bx) + SDL_abs(by)) best = j, bx = mx, by = my;
+            } else if (d <= STEP_MAX && (step < 0 || d < SDL_abs(sx) + SDL_abs(sy))) step = j, sx = mx, sy = my;
         }
+        int stepped = best < 0 && !attract_running(); /* its characters are told whole, below */
+        if (stepped) best = step;
         if (best < 0) continue;
         bx += ox, by += oy;
-        vote[i] = (dx || dy) ? SDL_abs(bx) + SDL_abs(by) < SDL_abs(bx + dx) + SDL_abs(by + dy) : prev_follows[best] != 0;
+        if (stepped && !prev_known) vote[i] = ss_in_overworld() != 0;
+        else vote[i] = (dx || dy) && !stepped ? SDL_abs(bx) + SDL_abs(by) < SDL_abs(bx + dx) + SDL_abs(by + dy) : prev_follows[best] != 0;
         if (vote[i]) e->follows[i] = 1, e->party = 1;
     }
     if ((dx || dy || gliding) && attract_running()) e->party = 0, whole_characters(e, c, vote, prev_follows);
     memcpy(prev_oam, c, sizeof prev_oam);
     memcpy(prev_follows, e->follows, sizeof prev_follows);
+    prev_known = dx || dy || gliding;
 }
 
 void video_set_camera_smoothing(int on) { SDL_SetAtomicInt(&party_wanted, on); }
