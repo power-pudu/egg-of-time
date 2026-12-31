@@ -138,7 +138,7 @@ static const char *const ui_icon_labels[] = {"SNES like", "DS"};
 static const char *const ui_opacity_names[] = {"50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"};
 static const char *const ui_opacity_labels[] = {"50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
 static const char *const ui_element_names[] = {"icons", "kanji"};
-static const char *const ui_element_labels[] = {"Icons", "Kanjis"};
+static const char *const ui_element_labels[] = {"Icons", "Kanji"};
 #ifdef __ANDROID__
 static const char *const second_names[] = {"auto", "bottom", "game", "top"};
 static const char *const second_labels[] = {"Auto", "Bottom screen", "Game (TV)", "Top screen"};

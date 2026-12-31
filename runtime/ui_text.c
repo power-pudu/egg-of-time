@@ -97,7 +97,7 @@ static const Text texts[] = {
     {"Icons", "Icônes", "アイコン",
      "Symbole", "Icone", "Iconos",
      "아이콘", "图标", "圖示"},
-    {"Kanjis", "Kanjis", "漢字",
+    {"Kanji", "Kanjis", "漢字",
      "Kanji", "Kanji", "Kanjis",
      "한자", "汉字", "漢字"},
     {"How lightning, water, fire and shadow are shown.", "L'affichage de la foudre, l'eau, le feu et l'ombre.", "天、水、火、冥の 属性の 表し方。",

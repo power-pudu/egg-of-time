@@ -160,7 +160,7 @@ same numbers in `Chara_Trans/Chara_%04d.NANR` (group "facing down"); its cells a
 - With touch the rows are taller, so fewer fit.
 - The icons are 16 x 16 as there, one more (the Bestiary) in the strip; the DS's own in their squares, a choice of "Menu
   icons", are 22 x 22.
-- Beside the face goes the word's plate, or with "Element symbols" on Kanjis the kanji of the Japanese version.
+- Beside the face goes the word's plate, or with "Element symbols" on Kanji the kanji of the Japanese version.
 - The title has a menu, which that version did not (it went on to its files): a stone window under the logo.
 - What has no page of this style is the DS's, not the Modern one's: text boxes, battles, shops, the Epoch's eras, the
   Arena, the Extras, New Game's settings, name entry and the page after the credits (`mm_modern`, `mm_snes`).
