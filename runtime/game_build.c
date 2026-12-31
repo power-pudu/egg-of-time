@@ -309,7 +309,10 @@ int game_build_choose(const char *const *text, int count, const char *const *cho
         held = keys;
         int tx = 0, ty = 0, touching = test_touch && test_touch(SDL_GetTicks(), &tx, &ty);
         if (modern && touching) touch_x = (float)tx / SCREEN_W * mmd.w * mmd.scale, touch_y = (float)ty / SCREEN_H * mmd.h * mmd.scale;
-        else if (modern) touching = display_modern_finger(0, 0, 0, &touch_x, &touch_y); /* a second display's, which gives no events */
+        else if (modern) { /* a second display's, which gives no events */
+            float x, y;
+            if ((touching = display_modern_finger(0, 0, 0, &x, &y)) != 0) touch_x = x, touch_y = y;
+        }
         if (touching && !touch_held && SDL_GetTicksNS() >= tap_since) tapped = 1, tap_x = tx, tap_y = ty;
         touch_held = touching;
         if (tapped) {
