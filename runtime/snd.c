@@ -629,6 +629,7 @@ static void track_update_channels(int ti, const Player *p) {
 static double music_time; /* seconds of it mixed */
 static SDL_AtomicInt music_heard;
 int snd_music_ms(void) { return SDL_GetAtomicInt(&music_heard); }
+static void music_clock_reset(void) { music_time = 0, SDL_SetAtomicInt(&music_heard, 0); }
 static void music_clock(double seconds) {
     if (players[0].started && !players[0].paused && !music_waits(0)) music_time += seconds;
     SDL_SetAtomicInt(&music_heard, music_time > 0 ? SDL_max((int)((music_time - spu_queued()) * 1000), 0) : 0);
@@ -672,7 +673,7 @@ static int song_step(Player *p) {
 static void player_stop(int pno) {
     Player *p = &players[pno];
     if (!p->active) return;
-    if (pno == 0) music_time = 0, SDL_SetAtomicInt(&music_heard, 0);
+    if (pno == 0) music_clock_reset();
     if (pno == song_player) song_tick = -1;
     for (int i = 0; i < 16; i++) {
         if (p->tracks[i] >= 0) close_track(p, i);
@@ -1144,6 +1145,7 @@ void snd_reset(void) {
     for (int c = 0; c < SPU_CHANNELS; c++) ex[c].track = ex[c].next = -1;
     memset(tracks, 0, sizeof tracks);
     memset(players, 0, sizeof players);
+    music_clock_reset(), song_tick = -1; /* player_stop does nothing for the players just cleared */
     music_reset();
     memset(alarms, 0, sizeof alarms);
     shared_work = locked = 0;
