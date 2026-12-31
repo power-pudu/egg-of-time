@@ -130,6 +130,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_RESUME] = "Saves where you were to resume at the next start. Off: always the title screen.",
     [SET_DISCORD] = "Shows the area, era and party on your Discord profile while Discord runs.",
     [SET_UI_STYLE] = "The look of the game's menus and of this one.",
+    [SET_UI_ICONS] = "The icons of the SNES menu.",
     [SET_UI_OPACITY] = "How solid the panels of the menus and texts are.",
     [SET_UI_CLOCK] = "The clock behind the menus moves.",
     [SET_UI_ELEMENTS] = "How lightning, water, fire and shadow are shown.",

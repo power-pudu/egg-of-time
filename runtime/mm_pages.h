@@ -12,6 +12,8 @@ void mm_pages_back(void); /* as B */
 void mm_pages_frame(uint32_t pressed, uint32_t held); /* each frame: the keys pressed in it, and those down (rt.h's KEY_*) */
 void mm_pages_draw(const MmData *d);
 const uint32_t *mm_pages_name(void); /* the menu's; NULL: the logos */
+int mm_pages_snes(void); /* the page open is the SNES style's */
+void mm_pages_snes_name(const uint32_t *t); /* its name alone, on the other screen */
 int mm_pages_above(uint32_t *key);     /* the page has something for the other screen (Page.above) */
 void mm_pages_above_draw(const MmData *d);
 int mm_new_picked(void); /* New Game's choices: bit 0 Wait, bit 1 movies off */

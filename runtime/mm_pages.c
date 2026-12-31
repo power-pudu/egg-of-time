@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "display.h"
-#include "mm_ui.h"
+#include "mm_snes.h"
 #include "system_menu.h"
 #include "ui_text.h"
 
@@ -29,8 +29,10 @@ static float tapped_at;
 static struct { int down; float x, y; } finger; /* in the menu's pixels */
 static uint32_t held;
 
+static int deaf;
+void ui_deaf(int on) { deaf = on; }
 void ui_touch(int id, float x, float y, float w, float h) {
-    if (hits < HITS) hit[hits].id = id, hit[hits++].r = mmd_pixels(x, y, w, h);
+    if (hits < HITS && !deaf) hit[hits].id = id, hit[hits++].r = mmd_pixels(x, y, w, h);
 }
 static int hit_at(float x, float y, int list) { /* the topmost there; or the list */
     for (int i = hits - 1; i >= 0; i--)
@@ -56,10 +58,13 @@ static UiList *pulled;
 static const UiList *bar; /* the list whose bar can be dragged */
 static int pulled_fit, bar_fit;
 static float pull, fling; /* units; units a ms */
+static float row_h(const UiList *l) { return l->h > 0 ? l->h : (float)ROW_H; }
 static void scroll(float by) {
     pull += by;
-    int rows = (int)(pull / (float)ROW_H);
-    pull -= (float)(rows * ROW_H);
+    drag(0); /* which list it is */
+    float h = pulled ? row_h(pulled) : (float)ROW_H;
+    int rows = (int)(pull / h);
+    pull -= (float)rows * h;
     drag(rows);
     if (pulled && (pulled->top <= 0 ? pull < 0 : pulled->top >= pulled->n - pulled_fit && pull > 0)) pull = fling = 0;
 }
@@ -371,7 +376,8 @@ void ui_question(const uint32_t *const *text, int n, int yes, int lead) {
     w = SDL_min(w + 32, mmd.w);
     float bw = mmd.touch ? 76 : 50, bh = mmd.touch ? 30 : 18;
     float h = 20 + (float)lines * 14 - 4 + (yes >= 0 ? bh + 10 : 0), x = (mmd.w - w) / 2, y = (mmd.h - h) / 2;
-    mmd_box(x, y, w, h, mml.panel, mml.edge);
+    if (mmd.snes) mmd_snes_popup(x, y, w, h);
+    else mmd_box(x, y, w, h, mml.panel, mml.edge);
     for (int i = 0; i < lines; i++) {
         float tw = SDL_min(mmd_text_width(line[i]), w - 8);
         mmd_text(line[i], x + (w - tw) / 2, y + 10 + (float)i * 14, tw, n > 1 && (i == 0) != lead ? mml.dim : MM_WHITE);
@@ -394,18 +400,23 @@ int ui_list_move(UiList *l, uint32_t k) {
     return 1;
 }
 float ui_list_height(int n, int fit) { return 2 + (float)ROW_H * (float)SDL_clamp(n, 1, fit); }
-int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, float *off) {
+int ui_list_rows(UiList *l, int fit, int *last, float *off) {
+    float row = row_h(l);
     l->top = SDL_max(SDL_min(SDL_clamp(l->top, l->cur - fit + 1, SDL_max(l->cur, 0)), l->n - fit), 0);
-    float to = SDL_clamp((float)(l->top * ROW_H) + (l == pulled ? pull : 0), 0, (float)(SDL_max(l->n - fit, 0) * ROW_H)), k = 1 - expf(-(float)SDL_min(mmd.now - l->ms, 100u) * 0.03f);
+    float to = SDL_clamp((float)l->top * row + (l == pulled ? pull : 0), 0, (float)SDL_max(l->n - fit, 0) * row), k = 1 - expf(-(float)SDL_min(mmd.now - l->ms, 100u) * 0.03f);
     if (!l->ms) l->at = to;
     l->at += (to - l->at) * k, l->ms = mmd.now | 1;
     if (fabsf(l->at - to) < 0.3f) l->at = to;
+    *off = l->at, *last = SDL_min((int)ceilf(l->at / row) + fit, l->n);
+    return SDL_max((int)(l->at / row), 0);
+}
+int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, float *off) {
     float h = ui_list_height(l->n, fit);
     mmd_panel(x, y, w, h);
     mmd_clip(x + 1, y + 1, w - 2, h - 2);
     ui_touch(UI_LIST, x, y, w, h);
-    *off = l->at, *last = SDL_min((int)ceilf(l->at / ROW_H) + fit, l->n);
-    return SDL_max((int)(l->at / ROW_H), 0);
+    l->h = 0;
+    return ui_list_rows(l, fit, last, off);
 }
 void ui_list_end(const UiList *l, float x, float y, float w, int fit) {
     mmd_clip(0, 0, 0, 0);
@@ -609,6 +620,18 @@ static const Page *const pages[MM_PAGES] = {
     [MM_ENDING_LOG] = &endings_page, [MM_ATLAS] = &atlas_page, [MM_NAME] = &name_page, [MM_CLEAR] = &clear_page,
 };
 
+/* The SNES style's; the pages that version did not have, or not yet, are Modern's. */
+static const Page *const snes_pages[MM_PAGES] = {
+    [MM_MAIN] = &snes_main_page, [MM_EQUIPMENT] = &snes_status_page, [MM_INVENTORY] = &snes_items_page, [MM_TECHS] = &snes_techs_page, [MM_CONFIG] = &snes_config_page,
+    [MM_PARTY] = &snes_party_page, [MM_BESTIARY] = &snes_bestiary_page, [MM_SAVE] = &snes_save_page, [MM_LOAD] = &snes_save_page, [MM_SETTINGS] = &snes_settings_page,
+};
+static const Page *snes_page(int p) { return mm_snes() ? snes_pages[p] : NULL; }
+const Page *ui_page_of(int p) {
+    const Page *s = snes_page(p);
+    return s ? s : pages[p] ? pages[p] : &main_page; /* MM_CONFIG, with the style changed since */
+}
+int mm_pages_snes(void) { return snes_page(page) != NULL; }
+
 void ui_close(int a, int b) { leaving = 1, leave_a = a, leave_b = b; }
 /* To page p, or out (-1): back to the main menu, the title or the shop from a page it opened, else to the game. */
 void ui_go(int p) {
@@ -618,13 +641,15 @@ void ui_go(int p) {
         ui_close(0, 0);
         return;
     }
-    page = back ? D->number : p, hits = 0, pull = fling = 0;
+    static int above_settings; /* the SNES's Config, if they were opened from it */
+    if (p == MM_SETTINGS) above_settings = page == MM_CONFIG;
+    page = !back ? p : page == MM_SETTINGS && above_settings && mm_snes() ? MM_CONFIG : D->number, hits = 0, pull = fling = 0;
     mmd_cursor_jump();
     if (back) return; /* as it was left */
-    if (pages[p]->open) pages[p]->open();
+    if (ui_page_of(p)->open) ui_page_of(p)->open();
 }
 
-static void drag(int rows) { if (pages[page]->drag && !waiting && !leaving && !hit_ms && !mm_settings_grabs()) pages[page]->drag(rows); }
+static void drag(int rows) { if (ui_page_of(page)->drag && !waiting && !leaving && !hit_ms && !mm_settings_grabs()) ui_page_of(page)->drag(rows); }
 
 void mm_pages_new(void) { came_from = 0; }
 void mm_pages_open(void) {
@@ -634,6 +659,7 @@ void mm_pages_open(void) {
     mmd_cursor_jump();
     if (came_from) ui_go(came_from), came_from = 0;
     else if (D->number != MM_MAIN) ui_go(D->number);
+    else if (ui_page_of(MM_MAIN)->open) ui_page_of(MM_MAIN)->open();
 }
 
 void mm_pages_settings(void) {
@@ -661,7 +687,7 @@ void mm_pages_frame(uint32_t pressed, uint32_t keys) {
         int ok;
         if (!mm_result(&ok)) return;
         waiting = 0, D = mm_data();
-        if (pages[page]->done) pages[page]->done(ok);
+        if (ui_page_of(page)->done) ui_page_of(page)->done(ok);
     }
     if (leaving) {
         if (mm_request((MmReq){MM_REQ_CLOSE, leave_a, leave_b, 0})) leaving = 0;
@@ -677,14 +703,14 @@ void mm_pages_frame(uint32_t pressed, uint32_t keys) {
         ui_go(next_page);
         return;
     }
-    if (tap >= 0 && pages[page]->touch) pressed |= pages[page]->touch(tap, tapped_at);
-    if (pressed) pull = fling = 0, pages[page]->key(pressed);
+    if (tap >= 0 && ui_page_of(page)->touch) pressed |= ui_page_of(page)->touch(tap, tapped_at);
+    if (pressed) pull = fling = 0, ui_page_of(page)->key(pressed);
 }
 
 int mm_pages_above(uint32_t *key) {
     D = mm_data();
-    if (!display_both_shown() || !pages[page]->above) return 0;
-    uint32_t of_page = pages[page]->above_key();
+    if (!display_both_shown() || !ui_page_of(page)->above) return 0;
+    uint32_t of_page = ui_page_of(page)->above_key();
     *key = SDL_crc32((uint32_t)page, &of_page, sizeof of_page);
     return 1;
 }
@@ -712,7 +738,8 @@ void mm_pages_above_finger(int down, int fresh) {
     if (was && !down && (page == MM_LOGOS || (page == MM_TITLE && title_waits()))) tapped = UI_KEYS | KEY_A;
     was = down;
 }
-void mm_pages_above_draw(const MmData *d) { D = d, pages[page]->above(); }
+void mm_pages_above_draw(const MmData *d) { D = d, ui_page_of(page)->above(); }
+void mm_pages_snes_name(const uint32_t *t) { mmd_snes_window(48, 96, 160, 32, 0, 32, 0), mmd_text(t, 128 - SDL_min(mmd_text_width(t), 144) / 2, 107, 144, MM_WHITE); }
 
 const uint32_t *mm_pages_name(void) {
     switch (page) {
@@ -720,6 +747,7 @@ const uint32_t *mm_pages_name(void) {
     case MM_TITLE: case MM_NEW: return mm_words("Chrono Trigger");
     case MM_LOAD: return ui_entry_name(mm_data()->mode);
     case MM_SETTINGS: return mm_words(ui_text("System Settings"));
+    case MM_CONFIG: return title_text(MM_SETTINGS);
     case MM_SHOP: case MM_ARENA_SHOP: return mm_words(ui_text("Shop"));
     case MM_EXTRAS: case MM_THEATER: case MM_ART_GALLERY: case MM_MUSIC_BOX: case MM_DOJO: case MM_ITEMS: case MM_ENDING_LOG: case MM_ATLAS: return mm_extras_name(page);
     case MM_ARENA: return mm_text(MMT_ARENA, 0x15);
@@ -731,8 +759,9 @@ const uint32_t *mm_pages_name(void) {
 
 void mm_pages_draw(const MmData *d) {
     D = d;
-    if (mm_pages_black()) hits = 0, mmd_fill(0, 0, mmd.w, mmd.h, 0);
+    if (mm_pages_snes()) hits = 0, mmd_snes_stage();
+    else if (mm_pages_black()) hits = 0, mmd_fill(0, 0, mmd.w, mmd.h, 0);
     else ui_page(page == MM_CLEAR ? UI_BARE : UI_PAGE);
-    pages[page]->draw();
+    ui_page_of(page)->draw();
     mm_settings_question();
 }

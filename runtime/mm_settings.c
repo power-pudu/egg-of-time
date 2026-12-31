@@ -2,7 +2,7 @@
  * at the right, and before them the game's own settings. Inside the game's menu it is a page like the others; opened
  * from the title, the pause or with F1 it is drawn alone, over the whole window. */
 #include "display.h"
-#include "mm_ui.h"
+#include "mm_snes.h"
 
 #include <string.h>
 
@@ -14,7 +14,8 @@
 
 enum { CAT_GAME = -1 };                       /* the others: SM_SEC_* */
 enum { G_BUTTON = MM_CFG_COUNT, G_SHORTCUTS = G_BUTTON + 4, G_HEAD }; /* the Game rows after the settings: ids */
-#define LIST_H (FULL_H - 2)
+#define LIST_H (mmd.snes ? SNES_LIST_H : FULL_H - 2)
+enum { SNES_LIST_H = 120 };
 enum { ROWS = 512, HEAD_H = 18, TALL_H = 30, BADGE_H = 34, PAGE = 6 };
 
 typedef struct Line { /* a row as drawn */
@@ -94,7 +95,7 @@ static int game_rows(int *out) {
     }
     return k;
 }
-static int groups(void) { return cat == CAT_GAME && !mmd.std && !mmd.touch && ss_main_alone(); } /* three panels, not a list */
+static int groups(void) { return cat == CAT_GAME && !mmd.snes && !mmd.std && !mmd.touch && ss_main_alone(); } /* three panels, not a list */
 
 /* A button given to another action: the two change places, counted from how they were when the cursor came to the row. */
 static int keys_with(int action, int key) {
@@ -102,6 +103,16 @@ static int keys_with(int action, int key) {
     for (int a = 0; a < 4; a++) if ((v >> 2 * a & 3) == key) v = (v & ~(3 << 2 * a)) | had << 2 * a;
     return (v & ~(3 << 2 * action)) | key << 2 * action;
 }
+
+int ui_config(int id) { return game_value(id); }
+const char *ui_config_label(int id, int v) { return game_label(id, v); }
+const uint32_t *ui_config_title(int id) { return T(GAME[id].title); }
+int ui_config_button(int action) { return keys_now() >> 2 * action & 3; }
+void ui_config_give(int action, int button) {
+    if (keys_were < 0) keys_were = keys_now();
+    mm_config(MM_CFG_BUTTONS, keys_with(action, button));
+}
+void ui_config_row(void) { keys_were = -1; }
 
 /* ---- the rows ---- */
 
@@ -173,7 +184,7 @@ static void settings_open(void) {
     if (!sysmenu_is_open()) sysmenu_open();
     inside = 0, cat = SM_SEC_GAME;
     gather(); /* which there are */
-    show(game_there() ? CAT_GAME : SM_SEC_GAME);
+    show(game_there() && !mm_snes() ? CAT_GAME : SM_SEC_GAME); /* the SNES style's menu has the game's on a page before this one */
 }
 
 static void leave(void) {
@@ -217,8 +228,8 @@ static void settings_key(uint32_t k) {
     }
     else if (!inside) {
         if (has(k, KEY_B | KEY_X)) leave();
-        else if (has(k, KEY_UP | KEY_DOWN)) category(has(k, KEY_DOWN) ? 1 : -1);
-        else if (has(k, KEY_A | KEY_RIGHT) && n) inside = 1, rt_menu_cursor_sound();
+        else if (has(k, mm_snes() ? KEY_LEFT | KEY_RIGHT : KEY_UP | KEY_DOWN)) category(has(k, KEY_DOWN | KEY_RIGHT) ? 1 : -1);
+        else if (has(k, KEY_A | KEY_RIGHT | KEY_DOWN) && n) inside = 1, rt_menu_cursor_sound();
     } else if (has(k, KEY_B)) inside = 0, keys_were = -1, rt_menu_cursor_sound();
     else if (!n) return;
     else if (has(k, KEY_UP | KEY_DOWN)) to_row(step(at, has(k, KEY_DOWN) ? 1 : -1)), rt_menu_cursor_sound();
@@ -308,7 +319,7 @@ static float say(const char *s, float x, float y, float w) {
 
 /* The bar below's line, in two when it is too long for one. */
 static void foot_line(const char *s, float right) {
-    float x = mmd.ox + (mmd.std ? 16 : mmd.touch ? 14 : 20), w = right - x, y = mmd.h - FOOT_H + (mmd.touch ? 11 : 7);
+    float x = mmd.snes ? 24 : mmd.ox + (mmd.std ? 16 : mmd.touch ? 14 : 20), w = right - x, y = mmd.snes ? 187 : mmd.h - FOOT_H + (mmd.touch ? 11 : 7);
     char a[256];
     SDL_strlcpy(a, s, sizeof a);
     if (mmd_text_width(mm_words(a)) <= w || a[0] == '{') {
@@ -365,7 +376,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
         }
         return r;
     case K_DESIGN: {
-        float w = mmd.std ? 26 : 45;
+        float w = mmd.snes ? 13 : mmd.std ? 26 : 45;
         for (int k = 7; k >= 0; k--) {
             uint32_t edge, lit, fill = mmd_design(k, &edge, &lit);
             char s[2] = {(char)('1' + k), 0};
@@ -406,7 +417,7 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
         char s[8];
         SDL_snprintf(s, sizeof s, "%d%%", l->current * 100 / SDL_max(l->count - 1, 1));
         mmd_text_right(mm_words(s), r, my + 2, 0, MM_WHITE);
-        float w = mmd.std ? 85 : 99, x = r - 26 - gap - 7 - gap - w;
+        float w = mmd.snes ? 60 : mmd.std ? 85 : 99, x = r - 26 - gap - 7 - gap - w;
         ui_touch(UI_LIVE | PART(ON_SLIDER, 0, i), x, y, w, ROW_H);
         if (on || mmd.touch) {
             float a = mmd_alpha(l->current == l->count - 1 ? 0.25f : 1);
@@ -420,19 +431,19 @@ static float value(int i, const Line *l, float r, float y, float m, int on) {
         const char *v = game ? "" : sysmenu_row(id, 512).value;
         mmd_arrow(r - 5, my + 3, 1, on ? MM_WHITE : mml.dim);
         r -= 7 + gap;
-        return *v && *v != '{' ? r - mmd_text_right(mm_words(v), r, my + 2, 140, mml.dim) : r; /* "{A} change" and the like: the arrow says it */
+        return *v && *v != '{' ? r - mmd_text_right(mm_words(v), r, my + 2, mmd.snes ? 90 : 140, mml.dim) : r; /* "{A} change" and the like: the arrow says it */
     }
     case SM_ROW_FIELD: {
         const char *v = sysmenu_row(id, 512).value;
-        float x = r - 140;
-        mmd_box(x, my - 0.5f, 140, 15, mml.side, on && l->current ? MM_WHITE : mml.edge);
+        float fw = mmd.snes ? 100 : 140, x = r - fw;
+        mmd_box(x, my - 0.5f, fw, 15, mml.side, on && l->current ? MM_WHITE : mml.edge);
         if (*v == '{') return x;
-        while (*v && mmd_text_width(mm_words(v)) > 132) do v++; while ((*v & 0xC0) == 0x80); /* its end, being typed */
+        while (*v && mmd_text_width(mm_words(v)) > fw - 8) do v++; while ((*v & 0xC0) == 0x80); /* its end, being typed */
         mmd_text(mm_words(v), x + 4, my + 2, 0, MM_WHITE);
         return x;
     }
     case SM_ROW_BINDING: {
-        float w = 71;
+        float w = mmd.snes ? 52 : 71;
         for (int k = 1; k >= 0; k--) {
             SmRow row = sysmenu_row(id, 512); /* its texts last until the next one */
             const char *s = k ? row.value2 : row.value;
@@ -570,6 +581,49 @@ static void settings_draw(void) {
     else ui_foot_line(!inside || !n || d ? ui_line(MM_SETTINGS) : T(GAME[ids[at]].line), r);
 }
 
+/* The SNES style's: the category above, between arrows, its rows, and what the chosen one is. */
+static void snes_draw(void) {
+    gather();
+    at = SDL_clamp(at, 0, SDL_max(n - 1, 0));
+    if (cat == SM_SEC_ACHIEVEMENTS)
+        for (int i = 0; i < SDL_min(n, 6); i++) if (sysmenu_row(ids[i], 8).lit && !heading(i)) at = i;
+    float w = 224, hand = 0, h = 0;
+    mmd_snes_window(16, 16, 224, 32, 0, 32, 0), mmd_snes_window(16, 48, 224, 128, 0, 128, 0), mmd_snes_window(16, 176, 224, 32, 0, 32, 0);
+    snes_middle(cat == CAT_GAME ? mm_words(ui_text("Game")) : mm_words(sysmenu_section_title(cat)), 128, 27, 160, MM_WHITE);
+    mmd_arrow(34, 28, 0, MM_WHITE), mmd_arrow(217, 28, 1, MM_WHITE);
+    ui_touch(UI_KEYS | KEY_L, 16, 16, 56, 32), ui_touch(UI_KEYS | KEY_R, 184, 16, 56, 32);
+    int end = 0;
+    if (n) {
+        if (inside) scroll();
+        else top = 0;
+        for (end = top; end < n; end++) {
+            float r = height(line_of(end).kind, end == top);
+            if (h + r > SNES_LIST_H) break;
+            h += r;
+        }
+        int more = top > 0 || end < n;
+        float y = 52;
+        if (more) ui_touch(UI_LIST, 16, 48, w, 128);
+        for (int i = top; i < end; i++) y += row(i, 20, y, w - 8 - (more ? 5 : 0), 72, i == top, &hand);
+        if (more) {
+            float bar = SDL_max(120 * (float)(end - top) / (float)n, 12);
+            mmd_fill(232, 52 + (120 - bar) * (float)top / (float)SDL_max(n - (end - top), 1), 3, bar, mml.dim);
+        }
+    }
+    const char *d = inside && n ? description() : NULL;
+    if (d && !(mmd.touch && SDL_strchr(d, '{'))) foot_line(d, 232);
+    else if (inside && n && !d) mmd_text(T(GAME[ids[at]].line), 24, 187, 208, MM_WHITE);
+    else mmd_text(mm_words(ui_text("System Settings")), 24, 187, 208, MM_WHITE);
+    if (!mm_settings_grabs()) snes_hand(inside ? 8 : 14, inside ? hand + 2 : 29);
+    snes_back();
+    if (display_both_shown()) { /* to the other screen */
+        const uint32_t *t = mm_words(ui_text("Toggle"));
+        float tw = SDL_max(mmd_text_width(t) + 16, 56), y = mmd.oy > 24 ? 212 : 209;
+        mmd_box(16, y, tw, 14, mml.lit, mml.edge), snes_middle(t, 16 + tw / 2, y + 2, tw - 6, MM_WHITE);
+        ui_touch(UI_KEYS | KEY_Y, 8, y - 2, tw + 16, 24);
+    }
+}
+
 void mm_settings_question(void) {
     const char *q[3];
     const uint32_t *t[3];
@@ -579,3 +633,4 @@ void mm_settings_question(void) {
 }
 
 const Page settings_page = {settings_open, settings_key, settings_draw, NULL, settings_touch, settings_drag, NULL, NULL};
+const Page snes_settings_page = {settings_open, settings_key, snes_draw, NULL, settings_touch, settings_drag, NULL, NULL};

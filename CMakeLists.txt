@@ -181,6 +181,7 @@ set(RUNTIME_SOURCES
     runtime/mm_clear.c
     runtime/mm_hint.c
     runtime/mm_start.c
+    runtime/mm_snes.c
     runtime/mm_beast.c
     runtime/mm_extras.c
     runtime/mm_settings.c

@@ -5,7 +5,7 @@
 
 #include "display.h"
 #include "gfx_rom.h"
-#include "mm_ui.h"
+#include "mm_snes.h"
 
 /* zukan.msg's strings */
 enum { Z_HP = 1, Z_EXP = 4, Z_TP, Z_G, Z_TREASURE, Z_CHARM, Z_WEAK = 10, Z_ABSORBS, Z_IMMUNE, Z_LOCALES, Z_TECHS, Z_DISCOVERED = 16 };
@@ -158,6 +158,18 @@ static void elements(int label, int mask, int show, float x, float y, float w) {
     for (int e = 0; e < 4; e++) if (mask >> e & 1) r -= 16 * k + 2, mmd_art_scaled(MM_ELEMENT + e, 0, r, y + 5 - 8 * k, k);
 }
 
+/* The elements it is weak to, absorbs and is immune to, a bit each. */
+static void hurts(uint32_t st, int mask[3]) {
+    mask[0] = mask[1] = mask[2] = 0;
+    for (uint32_t i = 0; i < 4; i++) { /* light, dark, water, fire: how much of it hurts */
+        int v = rt_r8(st + 16 + i), bit = 1 << (3 - i);
+        if (!v) mask[2] |= bit;
+        else if (v < 4) mask[0] |= bit;
+        else if (v > 127) mask[1] |= bit;
+    }
+    if (mask[2] == 15) mask[2] = 0; /* as the game shows No. 199 */
+}
+
 /* All about the one chosen, in w from bx on, down to `foot`: its picture (named: with its name below) and beside it, or on
  * a narrow page under both, the rest. */
 static void details(float bx, float y, float w, float foot, int std, int named) {
@@ -177,14 +189,8 @@ static void details(float bx, float y, float w, float foot, int std, int named) 
     }
 
     uint32_t e = (uint32_t)SDL_max(monster(k), 0), st = STATS + 24 * e, re = REWARDS + 10 * e;
-    int weak = 0, absorbs = 0, immune = 0;
-    for (uint32_t i = 0; i < 4; i++) { /* light, dark, water, fire: how much of it hurts */
-        int v = rt_r8(st + 16 + i), bit = 1 << (3 - i);
-        if (!v) immune |= bit;
-        else if (v < 4) weak |= bit;
-        else if (v > 127) absorbs |= bit;
-    }
-    if (immune == 15) immune = 0; /* as the game shows No. 199 */
+    int mask[3];
+    hurts(st, mask);
 
     /* its places: known before the panel's height is */
     static uint32_t where_kept[MMT_CAP + 1], techs_kept[MMT_CAP + 1];
@@ -220,7 +226,7 @@ static void details(float bx, float y, float w, float foot, int std, int named) 
     prize(Z_TREASURE, (int)rt_r16(re + 4), show, cx, cy, pw), prize(Z_CHARM, (int)rt_r16(re + 6), show, cx, cy + line_h, pw);
     if (std) ey += h2a, mmd_fill(ix + 1, ey - up - mid, iw - 2, 1, mml.edge), ey++;
     else ex = cx + pw + 2 * pad + 1, ew = cx + cw - ex, mmd_fill(ex - pad - 1, cy - up - mid, 1, h2, mml.edge);
-    elements(Z_WEAK, weak, show, ex, ey, ew), elements(Z_ABSORBS, absorbs, show, ex, ey + line_h, ew), elements(Z_IMMUNE, immune, show, ex, ey + 2 * line_h, ew);
+    elements(Z_WEAK, mask[0], show, ex, ey, ew), elements(Z_ABSORBS, mask[1], show, ex, ey + line_h, ew), elements(Z_IMMUNE, mask[2], show, ex, ey + 2 * line_h, ew);
     cy = ey + h2;
     mmd_fill(ix + 1, cy - up - mid, iw - 2, 1, mml.edge), cy++;
     for (int i = 0; i < places; i++) {
@@ -299,3 +305,98 @@ static void beast_above(void) {
 }
 static uint32_t beast_above_key(void) { return (uint32_t)list.cur << 8 | SDL_min(((uint32_t)SDL_GetTicks() - since) / 16, 20u); } /* its picture comes in */
 const Page bestiary_page = {beast_open, beast_key, beast_draw, NULL, beast_touch, beast_drag, beast_above, beast_above_key};
+
+/* ---- the SNES style's: the list with the picture beside it, then all about the one chosen ---- */
+
+static int reading;
+
+static void snes_open(void) { beast_open(), reading = 0; }
+static void snes_key(uint32_t k) {
+    if (reading && has(k, KEY_B | KEY_A)) reading = 0, mm_sound(MM_SOUND_CURSOR);
+    else if (!reading && has(k, KEY_A) && !display_both_shown()) reading = 1, mm_sound(MM_SOUND_CURSOR);
+    else if (reading && has(k, KEY_LEFT | KEY_RIGHT | KEY_L | KEY_R)) return;
+    else beast_key(k);
+}
+static uint32_t snes_touch(int id, float across) {
+    if (id == ALL || id == list.cur) return KEY_A;
+    return beast_touch(id, across);
+}
+static void snes_drag(int rows) {
+    int was = list.cur;
+    if (reading) return;
+    ui_list_drag(&list, snes_fit(192), rows);
+    if (list.cur != was) since = mmd.now;
+}
+
+static void about(void) {
+    int k = list.cur, show = known(k), e = SDL_max(monster(k), 0), mask[3];
+    uint32_t st = STATS + 24 * (uint32_t)e, re = REWARDS + 10 * (uint32_t)e;
+    static uint32_t where_kept[MMT_CAP + 1], techs_kept[MMT_CAP + 1];
+    const uint32_t *where = ui_kept(where_kept, show ? mm_text(MMT_MON_SPOT, string_of(k)) : mm_words("???"));
+    int places = 1;
+    for (const uint32_t *t = where; *t != MMT_END; t++) places += *t == MMT_BREAK;
+    hurts(st, mask);
+    float line_h = 11, y = 40, x = 24, half = 60;
+    int wh = (int)ceilf((float)(8 + 2 + 11 * SDL_min(places, 5)) / 8) * 8, ty = 128 + wh;
+    char s[8];
+    SDL_snprintf(s, sizeof s, "%03d", k + 1);
+    mmd_snes_window(16, 16, 224, 24, 0, 24, 0), mmd_snes_window(16, 40, 144, 48, 0, 48, 0), mmd_snes_window(160, 40, 80, 48, 0, 48, 0);
+    mmd_snes_window(16, 88, 224, 40, 0, 40, 0), mmd_snes_window(16, 128, 224, wh, 0, wh, 0), mmd_snes_window(16, ty, 224, 208 - ty, 0, 208 - ty, 0);
+    mmd_text(mm_words(s), x, 23, 0, mml.dim), mmd_text(show ? mm_text(MMT_MON, string_of(k)) : mm_words("???"), x + 24, 23, 170, MM_WHITE);
+    y += 7;
+    label_value(Z_HP, (int)rt_r16(st), show, x, y, half), label_value(Z_EXP, (int)rt_r16(re), show, x + 68, y, half);
+    stat_value(MM_DEFENSE, rt_r8(st + 15), show, x, y + 12, half), label_value(Z_TP, (int)rt_r16(re + 8), show, x + 68, y + 12, half);
+    stat_value(MM_MDEFENSE, rt_r8(st + 13), show, x, y + 24, half), label_value(Z_G, (int)rt_r16(re + 2), show, x + 68, y + 24, half);
+    elements(Z_WEAK, mask[0], show, 166, y, 68), elements(Z_ABSORBS, mask[1], show, 166, y + 12, 68), elements(Z_IMMUNE, mask[2], show, 166, y + 24, 68);
+    prize(Z_TREASURE, (int)rt_r16(re + 4), show, x, 97, 208), prize(Z_CHARM, (int)rt_r16(re + 6), show, x, 110, 208);
+    float step = SDL_min(line_h, (float)(wh - 10) / (float)places);
+    for (int i = 0; i < places; i++) {
+        locale(where, !i, x, 134 + (float)i * step, 208);
+        while (!ends(*where)) where++;
+        where++;
+    }
+    float top = (float)ty + 6, th = (float)(208 - ty) - 11, col = 101;
+    if (!show) mmd_text(Z(Z_TECHS), x, top, 0, mml.dim), mmd_text(mm_words("???"), x + 7, top + line_h, 0, MM_WHITE);
+    else {
+        Row rows[ROWS];
+        int n = tech_rows(rows, ui_kept(techs_kept, mm_text(MMT_MON_TECH, string_of(k))), col), room = SDL_max((int)(th / line_h), 1), cut = n <= room ? n : (n + 1) / 2;
+        while (cut < n && rows[cut].sub) cut++;
+        step = SDL_min(line_h, th / (float)SDL_max(cut, n - cut));
+        for (int i = 0; i < n; i++) {
+            float rx = x + (i < cut ? 0 : col + 6), in = rows[i].head ? 0 : rows[i].sub ? 14 : 7;
+            ui_marked(rows[i].t, rows[i].end, rx + in, top + (float)(i < cut ? i : i - cut) * step, col - in, rows[i].head || rows[i].dim ? mml.dim : MM_WHITE);
+        }
+    }
+}
+
+static void snes_draw(void) {
+    if (reading && !snes_behind) {
+        about();
+        ui_touch(ALL, 16, 16, 224, 192), snes_back();
+        return;
+    }
+    int k = list.cur, found = 0, last;
+    char s[24];
+    float top;
+    for (int i = 0; i < ALL; i++) found += known(i);
+    mmd_snes_window(16, 16, 96, 192, 0, 192, 0), mmd_snes_window(112, 16, 128, 192, 0, 192, 0);
+    int first = snes_list(&list, 16, 16, 96, 192, &last, &top);
+    for (int i = first; i < last; i++) {
+        float y = top + (float)(SNES_ROW * i), room = mmd.touch ? 48 : i >= OTHERS ? 50 : 62;
+        int seen = known(i);
+        SDL_snprintf(s, sizeof s, "%03d", i + 1);
+        mmd_text(mm_words(s), 21, y - 1, 0, mml.dim);
+        mmd_text(seen ? mm_text(MMT_MON, string_of(i)) : mm_words("???"), 40, y - 1, room, seen ? MM_WHITE : SNES_DIM);
+        if (seen && i >= OTHERS && !mmd.touch) mmd_art_scaled(MM_BOSS, 0, 91, y - 2, 0.75f);
+        ui_touch(i, 16, y - (float)(SNES_ROW - 8) / 2, 96, SNES_ROW);
+    }
+    snes_list_end(&list, 16, 16, 96, 192), snes_more(&list, 106, 27, 192);
+    if (known(k) && (snes_behind || mmd.now - since >= 80)) mmd_beast(k, 116, 20);
+    snes_middle(known(k) ? mm_text(MMT_MON, string_of(k)) : mm_words("???"), 176, 191, 72, MM_WHITE);
+    SDL_snprintf(s, sizeof s, "%d%%", (found * 100 + ALL - 1) / ALL), mmd_text(mm_words(s), 118, 191, 0, mml.dim);
+    ui_touch(ALL, 112, 16, 128, 192);
+    snes_hand(6, top + (float)(SNES_ROW * k) + 1);
+    snes_back();
+}
+static uint32_t snes_above_key(void) { return (uint32_t)list.cur; }
+const Page snes_bestiary_page = {snes_open, snes_key, snes_draw, NULL, snes_touch, snes_drag, about, snes_above_key};

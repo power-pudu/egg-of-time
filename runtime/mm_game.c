@@ -351,7 +351,15 @@ int mm_act(CPU *cpu, const MmReq *r) {
     MmUse u;
     switch ((int)r->kind) {
     case MM_REQ_EQUIP: return equip(cpu, r->a, r->b, r->c);
-    case MM_REQ_SORT: rt_call_game(cpu, SORT_ITEMS, STATE, (uint32_t)r->a, 0); return 1;
+    case MM_REQ_SORT:
+        for (int k = SDL_max(r->a, 0); k <= (r->a < 0 ? MM_KINDS - 1 : r->a); k++) rt_call_game(cpu, SORT_ITEMS, STATE, (uint32_t)k, 0);
+        return 1;
+    case MM_REQ_MOVE: { /* each kind has its places in the bag */
+        uint32_t a = STATE + 0xb2c + 4 * (uint32_t)r->a, b = STATE + 0xb2c + 4 * (uint32_t)r->b, was;
+        if (r->a < 0 || r->b < 0 || r->a >= MM_BAG || r->b >= MM_BAG || !d->bag[r->a].count || !d->bag[r->b].count || MM_KIND(d->bag[r->a].item) != MM_KIND(d->bag[r->b].item)) return 0;
+        was = rt_r32(a), rt_w32(a, rt_r32(b)), rt_w32(b, was);
+        return 1;
+    }
     case MM_REQ_ITEM:
         if (!count_of(r->a) || !mmr_item_use(d, r->a, &u)) return 0;
         if (r->a == 0x400d) ambrosia(cpu, &u);

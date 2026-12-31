@@ -75,8 +75,9 @@ void mm_reset(void) {
 int mm_modern(void) {
     static int forced = -1;
     if (forced < 0) forced = SDL_getenv("EGG_MODERN_UI") ? SDL_atoi(SDL_getenv("EGG_MODERN_UI")) + 1 : 0;
-    return forced ? forced - 1 : display_setting_get(SET_UI_STYLE) == UI_MODERN;
+    return forced ? forced - 1 : display_setting_get(SET_UI_STYLE) != UI_DS;
 }
+int mm_snes(void) { return mm_modern() && display_setting_get(SET_UI_STYLE) == UI_SNES; }
 
 /* The registers a function may change: put back, the game is as it was when it called the menu. */
 typedef struct Entry { uint32_t r[4], r12, lr; } Entry;
@@ -475,14 +476,15 @@ static const uint32_t *cover_name(void) {
 }
 /* The open page's own for that screen; else its name. */
 static int cover_page(uint32_t *key) { return mm_ready() && !attract_running() && (mm_is_open() || mm_covers() || SDL_GetAtomicInt(&holding) == HOLD_PAGE) && mm_pages_above(key); }
+static int mm_snes_now(void) { return mm_ready() && !attract_running() && (mm_is_open() || mm_covers()) && mm_pages_snes(); } /* the page open is that style's */
 uint32_t mm_cover_key(void) {
     const MmData *d = mm_data();
     uint32_t page;
-    if (cover_page(&page)) return SDL_crc32((uint32_t)d->design + 9, &page, sizeof page);
+    if (cover_page(&page)) return SDL_crc32((uint32_t)d->design + (mm_snes() ? 25 : 9), &page, sizeof page);
     const uint32_t *t = cover_name();
     size_t n = 0;
     while (t && t[n] != MMT_END) n++;
-    return SDL_crc32(mm_ready() || t ? (uint32_t)d->design + 1 : 0, t, n * 4);
+    return SDL_crc32(mm_ready() || t ? (uint32_t)d->design + (mm_snes_now() ? 17 : 1) : 0, t, n * 4);
 }
 void mm_cover_finger(int down, float x, float y) { mm_pages_toggle_finger(down && mm_covers(), x, y), mm_pages_above_finger(down && mm_is_open(), has_input() != seen_open); }
 void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
@@ -491,6 +493,14 @@ void mm_cover_draw(SDL_Renderer *ren, const SDL_Rect *area) {
     uint32_t key;
     int own = cover_page(&key);
     if ((t || own) && mmd_begin(ren, area, d->design, 0)) {
+        if (mm_snes_now()) {
+            mmd_snes_stage();
+            if (own) mm_pages_above_draw(d);
+            else mm_pages_snes_name(t);
+            if (!own && mm_covers()) mmd_page(0), mm_pages_toggle();
+            mmd_end();
+            return;
+        }
         if (own && mm_pages_black()) mmd_fill(0, 0, mmd.w, mmd.h, 0);
         else mmd_backdrop(), mmd_clock((uint32_t)d->seconds, 0, 0);
         if (own) mm_pages_above_draw(d);

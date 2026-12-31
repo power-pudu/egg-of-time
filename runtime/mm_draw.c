@@ -20,6 +20,7 @@
 #include "vpad.h"
 
 #include "mm_art.inc"
+#include "mm_snes_art.inc"
 #include "rt.h"
 #include "steam_edges.h"
 
@@ -31,7 +32,7 @@
 MmStage mmd;
 MmLook mml;
 
-typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; uint8_t fine; /* the texture's pixels to one */ } Sprite;
+typedef struct Sprite { uint32_t key; int16_t x, y, w, h; float unit; /* units to a pixel */ int16_t adv; uint8_t fine; /* the texture's pixels to one */ int8_t at; /* an own SNES letter's place in its 8, -1 the middle */ uint8_t own; /* the player's file */ } Sprite;
 /* The texture and what it holds: one for the menu, one for the other screen's page (mmd_other), which has its own scale. */
 static struct Atlas {
     Sprite slots[SLOTS];
@@ -613,6 +614,174 @@ static int small_image(Image *m, const char *s, int n, int line) { /* n x n, and
     return 1;
 }
 
+/* ---- the SNES style's ---- */
+
+static uint32_t dulled(uint32_t v) {
+    uint32_t l = ((v >> 16) * 30 + (v >> 8 & 255) * 59 + (v & 255) * 11) / 100 * 3 / 4;
+    return (l + 10) << 16 | (l + 8) << 8 | (l + 20);
+}
+static uint32_t snes_ink(char c, int dull) {
+    static const uint32_t inks[128] = {
+        ['k'] = 0x101018, ['K'] = 0x292931, ['d'] = 0x4a4a5a, ['g'] = 0x737384, ['G'] = 0x9c9cad, ['e'] = 0xc6c6ce,
+        ['w'] = 0xf7f7f7, ['c'] = 0xfff7ce, ['C'] = 0xefdead, ['z'] = 0xbdb58c, ['Z'] = 0x847b5a, ['y'] = 0xffd663,
+        ['o'] = 0xe7a531, ['O'] = 0xad7318, ['b'] = 0x5a3108, ['n'] = 0x211884, ['s'] = 0xffc694, ['S'] = 0xd6844a,
+        ['r'] = 0xb53918, ['R'] = 0x6b1808, ['v'] = 0x427b18, ['V'] = 0x7bde08, ['t'] = 0x10c65a, ['p'] = 0x844af7,
+        ['q'] = 0xf71839, ['a'] = 0xff7b00, ['m'] = 0xa5948c,
+    };
+    uint32_t v = inks[(uint8_t)c & 127];
+    return dull ? dulled(v) : v;
+}
+/* The player's own picture for one of these, mods/graphics/snes/<name>.png: 16 high (a plate 48 x 16) or any times that. */
+static int from_file; /* the last picture made was the player's */
+static int snes_file(Image *m, int a, int dull, float *unit) {
+    static const char *const menu[] = {"status", "item", "tech", "config", "exchange", "save", "bestiary"},
+        *const set[] = {"battle-mode", "menu-cursor", "battle-cursor", "running", "movies", "battle-speed", "window-color", "controls", "system"},
+        *const group[] = {"single", "dual", "triple"}, *const plate[] = {"fire", "water", "shadow", "lightning"};
+    const char *name = a >= MM_PLATE ? plate[a - MM_PLATE] : a >= MM_SNES_GROUP ? group[a - MM_SNES_GROUP] : a >= MM_SNES_SET ? set[a - MM_SNES_SET] : menu[a - MM_SNES];
+    char path[1024];
+    if (!display_setting_get(SET_MODS)) return 0;
+    SDL_snprintf(path, sizeof path, "%smods/graphics/snes/%s.png", rt_data_dir(), name);
+    SDL_Surface *png = SDL_LoadPNG(path), *p = png ? SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32) : NULL;
+    int wide = a >= MM_PLATE ? 3 : 1, ok = p && p->h >= 16 && p->h <= 256 && p->w == p->h * wide && image(m, p->w, p->h);
+    for (int i = 0; ok && i < m->w * m->h; i++) {
+        const uint8_t *c = (const uint8_t *)p->pixels + i / m->w * p->pitch + i % m->w * 4;
+        uint32_t v = (uint32_t)(c[0] << 16 | c[1] << 8 | c[2]);
+        m->px[i] = pack(dull ? dulled(v) : v, (float)c[3] / 255);
+    }
+    if (ok) *unit = 16.0f / (float)m->h, from_file = 1;
+    SDL_DestroySurface(p), SDL_DestroySurface(png);
+    return ok;
+}
+/* The book, the monitor and the arrows without the square each is on, the page written on without its margin. The arrows'
+ * colours are not the square's; of the first two what is kept of each line: from, to. */
+static int cut_out(Image *m, int cell) {
+    static const uint8_t book[22][2] = {{1, 0}, {1, 5}, {1, 6}, {1, 7}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {1, 18}, {5, 18}, {6, 19}, {6, 20}, {6, 21}, {7, 21}, {19, 21}},
+        monitor[22][2] = {{1, 0}, {1, 0}, {1, 0}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {4, 17}, {6, 15}, {5, 16}, {5, 16}, {5, 16}, {1, 0}, {1, 0}, {1, 0}, {1, 0}};
+    const uint8_t (*keep)[2] = cell == 4 ? book : cell == 5 ? monitor : NULL;
+    if (m->w != 22 || m->h != 22) return 1; /* a mod's own */
+    for (int i = 0; i < 22 * 22; i++) {
+        int x = i % 22, y = i / 22, r = m->px[i] & 255, g = m->px[i] >> 8 & 255, b = m->px[i] >> 16 & 255;
+        int gray = SDL_max(SDL_max(r, g), b) - SDL_min(SDL_min(r, g), b) < 20 && r > 0x30;
+        if (keep ? x < keep[y][0] || x > keep[y][1] : cell == 7 ? x % 21 == 0 || y % 21 == 0 : gray) m->px[i] = 0;
+    }
+    return trim(m);
+}
+/* One of the DS menu's own (menu/obj/micon: 22 x 22, dulled here as the SNES's are, not as its dark ones). */
+static int ds_menu_picture(Image *m, int cell, int dull, int cut) {
+    if (!cell_image(m, "menu/obj/micon", "menu/obj/micon.NCLR", cell, 0) || !trim(m)) return 0;
+    if (cut && !cut_out(m, cell)) return 0;
+    for (int i = 0; dull && i < m->w * m->h; i++) {
+        uint32_t c = m->px[i];
+        if (c >> 24) m->px[i] = pack(dulled((c & 255) << 16 | (c & 0xff00) | (c >> 16 & 255)), 1);
+    }
+    return 1;
+}
+/* One of mm_snes_art.inc's, in colour or not. */
+static int snes_picture(Image *m, int a, int frame) {
+    if (a == MM_SNES) { /* Crono's small face from the game, framed */
+        Image f;
+        if (!cell_image(&f, "menu/obj/chricon", "menu/obj/chara_00.NCLR", 0, 0)) return 0;
+        int ok = image(m, 16, 16);
+        for (int i = 0; ok && i < 256; i++) {
+            int x = i % 16, y = i / 16, in = x && y && x < 15 && y < 15;
+            uint32_t c = x < f.w && y < f.h ? f.px[y * f.w + x] : 0, v = !in ? 0xe79431 : c >> 24 ? (c & 255) << 16 | (c & 0xff00) | (c >> 16 & 255) : 0xf7ce94;
+            m->px[i] = pack(frame ? dulled(v) : v, 1);
+        }
+        free(f.px);
+        return ok;
+    }
+    int group = a >= MM_SNES_GROUP;
+    const char *s = group ? snes_group_art[a - MM_SNES_GROUP] : a >= MM_SNES_SET ? snes_set_art[a - MM_SNES_SET] : snes_menu_art[a - MM_SNES];
+    if (!image(m, 16, 16)) return 0;
+    for (int i = 0; i < 256; i++) {
+        char c = s[i / 16 * 17 + i % 16];
+        if (c != '.') m->px[i] = pack(snes_ink(c, group ? !frame : frame), 1);
+    }
+    return 1;
+}
+
+/* The stone behind the windows: 64 x 64, its own neighbour on every side; rough, its bumps lit from above at the left. */
+static float bump(int x, int y, int cell) {
+    int n = 64 / cell;
+    uint32_t v = (uint32_t)(x & (n - 1)) * 0x9e3779b1u ^ (uint32_t)(y & (n - 1)) * 0x85ebca77u ^ (uint32_t)cell * 0xc2b2ae3du;
+    v ^= v >> 15, v *= 0x2c1b3c6du, v ^= v >> 12, v *= 0x297a2d39u, v ^= v >> 15;
+    return (float)(v & 1023) / 1023;
+}
+static float height_at(int x, int y) {
+    float sum = 0;
+    for (int cell = 2; cell <= 8; cell *= 2) {
+        int px = x & 63, py = y & 63, i = px / cell, k = py / cell;
+        float fx = ((float)(px % cell) + 0.5f) / (float)cell, fy = ((float)(py % cell) + 0.5f) / (float)cell;
+        float a = bump(i, k, cell) * (1 - fx) + bump(i + 1, k, cell) * fx, b = bump(i, k + 1, cell) * (1 - fx) + bump(i + 1, k + 1, cell) * fx;
+        sum += (a * (1 - fy) + b * fy) * (cell == 2 ? 0.5f : cell == 4 ? 1.2f : 0.8f);
+    }
+    return sum;
+}
+static int stone_image(Image *m) {
+    static const uint32_t tones[] = {0x8c847b, 0x9c948c, 0xada594, 0xb5ada0, 0xc6bdad, 0xd6cebd};
+    if (!image(m, 66, 66)) return 0; /* two of the next one's, under it: no line between them */
+    for (int i = 0; i < 66 * 66; i++) {
+        int x = i % 66, y = i / 66;
+        m->px[i] = pack(tones[SDL_clamp((int)(1.4f + (height_at(x, y) - 1.25f) * 2.6f + (height_at(x, y) - height_at(x, y - 2)) * 1.3f + bump(x, y, 1) * 1.7f), 0, 5)], 1);
+    }
+    return 1;
+}
+
+/* An element's plate: its colours in waves, 48 x 16; the name goes over it. */
+static int plate_image(Image *m, int e) {
+    static const uint32_t tones[4][4] = {{0x39100a, 0x6b1808, 0xa53110, 0x5a2110}, {0x0852c6, 0x187be7, 0x42adff, 0x9cdeff}, {0x18104a, 0x312984, 0x4a42ad, 0x211863}, {0x944a00, 0xde9418, 0xffce39, 0xfff7b5}};
+    if (!image(m, 48, 16)) return 0;
+    for (int i = 0; i < 48 * 16; i++) {
+        float x = (float)(i % 48), y = (float)(i / 48);
+        float t = sinf(x * 0.33f + 2.1f * sinf(y * 0.55f + (float)e)) + sinf(y * 0.8f + x * 0.21f * (e & 1 ? 1.0f : -1.0f) + (float)e * 2);
+        m->px[i] = pack(tones[e][SDL_clamp((int)((t + 2) * 1.05f), 0, 3)], 1);
+    }
+    return 1;
+}
+
+/* A window of `w` x `h` tiles in the Window Design, from the game's own (menu/bg/bg_win_men_*: an 80 x 64 one at 8, 24 in
+ * its 32 tiles across). Its colours fall from light to dark over a height of `of` tiles, this one `at` tiles down it, as
+ * the SNES did by the line. */
+static int window_image(Image *m, int w, int h, int at, int of) {
+    enum { TW = 80, TH = 64 };
+    char path[48], colors[32];
+    SDL_snprintf(path, sizeof path, "menu/bg/bg_win_men_%d_ncg.bin", mmd.design + 1), SDL_snprintf(colors, sizeof colors, "menu/plt/win_%d.NCLR", mmd.design + 1);
+    const GfxFile *gf = gfx_find(path), *pf = gfx_find(colors);
+    GfxPalette pal;
+    GfxTiles t;
+    if (!gf || !pf || !gfx_read_palette(pf, &pal)) return 0;
+    GfxBlob b = gfx_open(gf);
+    int ok = b.data && gfx_read_tiles(&b, &t) && image(m, w * 8, h * 8);
+    int c[TH][TW][3], fall[TH][3] = {{0}}, mean[3] = {0};
+    for (int y = 0; ok && y < TH; y++)
+        for (int x = 0; x < TW; x++) {
+            int tile = ((y + 24) / 8) * 32 + (x + 8) / 8;
+            SDL_Color k = pal.c[gfx_tile_px(&t, (uint32_t)tile * 32, 0, x & 7, y & 7) & 15];
+            c[y][x][0] = k.r, c[y][x][1] = k.g, c[y][x][2] = k.b;
+        }
+    gfx_close(&b);
+    if (!ok) return 0;
+    for (int y = 8; y < TH - 8; y++) /* the DS's has some of the fall in it: out, colour by colour */
+        for (int k = 0; k < 3; k++) {
+            int from = SDL_max(y - 4, 8), to = SDL_min(y + 5, TH - 8);
+            for (int yy = from; yy < to; yy++) for (int x = 8; x < TW - 8; x++) fall[y][k] += c[yy][x][k];
+            fall[y][k] /= (to - from) * (TW - 16), mean[k] += fall[y][k];
+        }
+    for (int k = 0; k < 3; k++) mean[k] /= TH - 16;
+    for (int y = 0; y < m->h; y++) {
+        int sy = y < 8 ? y : y >= m->h - 8 ? y - m->h + TH : 8 + (y - 8) % (TH - 16);
+        int fy = SDL_clamp(sy, 8, TH - 9);
+        float p = ((float)y + (float)at * 8) / (float)(of * 8);
+        int add = (int)(34 - 122 * p);
+        for (int x = 0; x < m->w; x++) {
+            int sx = x < 8 ? x : x >= m->w - 8 ? x - m->w + TW : 8 + (x - 8) % (TW - 16), rgb[3];
+            for (int k = 0; k < 3; k++) rgb[k] = SDL_clamp(c[sy][sx][k] + mean[k] - fall[fy][k] + add, 0, 255);
+            m->px[y * m->w + x] = pack((uint32_t)(rgb[0] << 16 | rgb[1] << 8 | rgb[2]), 1);
+        }
+    }
+    return 1;
+}
+
 /* The clockwork, after the clock in the title's C: its dial, the wheel that turns in its middle, the two cogs it
  * drives behind the dial, the hands.
  * Its units: 100 to the dial's outer ring, CLOCK_K of the page's to one. */
@@ -752,6 +921,11 @@ static int art_image(Image *m, int art, int frame, float *unit) {
     if (art >= MM_NAMED && art <= MM_NAMED + LUCCA_WINS) return named_image(m, c, frame);
     if (art >= MM_ICON && art < MM_ELEMENT) return cell_image(m, icons, "menu/obj/icon.NCLR", art - MM_ICON, 0);
     if (art >= MM_ELEMENT && art < MM_ELEMENT + 4) return cell_image(m, elements, "menu/obj/atricon.NCLR", frame ? c : 4 + c, 0) && no_paper(m) && (c != 2 || no_shine(m)) && (frame ? stand_out(m) : c != 3 || no_rim(m));
+    if (art >= MM_SNES && art < MM_SNES_GROUP + 3) return snes_file(m, art, art >= MM_SNES_GROUP ? !frame : frame, unit) || snes_picture(m, art, frame);
+    if (art >= MM_MICON && art < MM_MICON + 8) return ds_menu_picture(m, art - MM_MICON, frame, 0);
+    if (art >= MM_MICON_CUT && art < MM_MICON_CUT + 8) return ds_menu_picture(m, art - MM_MICON_CUT, frame, 1);
+    if (art == MM_STONE) return stone_image(m);
+    if (art >= MM_PLATE && art < MM_PLATE + 4) return (frame && snes_file(m, art, 0, unit)) || plate_image(m, art - MM_PLATE);
     if (art == MM_HAND) return cell_image(m, "Common/Common", "Common/Common.NCLR", 3, 0);
     if (art == MM_BOSS) return cell_image(m, "menu/obj/ex_boss", "menu/obj/ex_boss.NCLR", 0, 0);
     if (art == MM_STAT + MM_ATTACK || art == MM_STAT + MM_DEFENSE) return cell_image(m, icons, "menu/obj/icon.NCLR", MM_ICON_ATTACK + c, 0) && trim(m);
@@ -824,7 +998,7 @@ static Sprite *place(uint32_t key, const Image *m, int fine) {
         A->full = 1;
         return NULL;
     }
-    A->slots[i] = (Sprite){key, (int16_t)(A->pen_x + 1), (int16_t)(A->pen_y + 1), (int16_t)(w / f), (int16_t)(h / f), 1, 0, (uint8_t)f}; /* m NULL: known to be nothing */
+    A->slots[i] = (Sprite){key, (int16_t)(A->pen_x + 1), (int16_t)(A->pen_y + 1), (int16_t)(w / f), (int16_t)(h / f), 1, 0, (uint8_t)f, 0, 0}; /* m NULL: known to be nothing */
     A->used++;
     if (!w) return &A->slots[i];
     fill_place(&A->slots[i], m);
@@ -837,7 +1011,8 @@ static Sprite *find(uint32_t key) {
     return NULL;
 }
 
-enum { KEY_ART = 0x40000000, KEY_BADGE = 0x10000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_BEAST, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000 };
+enum { KEY_ART = 0x40000000, KEY_BADGE = 0x10000000, KEY_CLOCK = 0x20000000, KEY_WHITE = 0x20000100, KEY_STRIPES, KEY_BEAST, KEY_LETTER = (int)0x80000000u, KEY_FLAT = 0x40000000, KEY_BIG = 0x20000000,
+       KEY_WIDE = 0x10000000 /* a letter, the SNES style's */, KEY_WINDOW = 0x28000000 /* | w, h, at, of: five bits each */ };
 
 static Sprite *sprite(uint32_t key, int art, int frame) {
     Sprite *s = find(key);
@@ -845,14 +1020,16 @@ static Sprite *sprite(uint32_t key, int art, int frame) {
     Image m = {0};
     float unit = 1;
     int ok;
+    from_file = 0;
     if (key == KEY_WHITE) {
         if ((ok = image(&m, 4, 4))) memset(m.px, 255, 64);
     } else if (key == KEY_STRIPES) ok = stripes_image(&m);
+    else if ((key & 0xf8000000u) == KEY_WINDOW) ok = window_image(&m, key >> 15 & 31, key >> 10 & 31, key >> 5 & 31, key & 31);
     else if (key & KEY_ART) ok = art_image(&m, art, frame, &unit);
     else ok = clock_image(&m, art), unit = 1 / part_scale(art);
     int drawn = art >= MM_LOGO && art < MM_LOGO + 9 && unit != 1; /* Steam's: at the window's pixels already */
-    s = place(key, ok ? &m : NULL, (key & KEY_ART) && !drawn);
-    if (s) s->unit = unit;
+    s = place(key, ok ? &m : NULL, ((key & KEY_ART) || (key & 0xf8000000u) == KEY_WINDOW) && !drawn);
+    if (s) s->unit = unit, s->own = (uint8_t)from_file;
     free(m.px);
     return s;
 }
@@ -902,6 +1079,46 @@ static Sprite *letter(uint32_t c, int flat, int big) {
         }
     s = place(key, m.px ? &m : NULL, k == 1);
     if (s) s->unit = 1.0f / (float)k, s->adv = (int16_t)adv;
+    free(m.px), free(px);
+    return s;
+}
+
+enum { SMALL_ART = MMT_CODE }; /* + one of snes_small_art: no letter has these numbers */
+/* An own letter, or the game's twice as wide of stroke, and its shadow below it at the right: near the SNES's letters. In the middle of its 8. */
+static Sprite *wide_letter(uint32_t c) {
+    uint32_t key = (uint32_t)KEY_LETTER | KEY_WIDE | c;
+    Sprite *s = find(key);
+    if (s || A->full) return s;
+    int h = mm_font()->height, x0 = 16, x1 = 0;
+    uint8_t *px = calloc((size_t)(16 * h), 1);
+    if (!px) return NULL;
+    const char *own = NULL;
+    static uint32_t codes[SDL_arraysize(snes_letters)];
+    static const void *of; /* the letters' numbers are the font's */
+    if (of != mm_font()->data) { of = mm_font()->data; for (size_t i = 0; i < SDL_arraysize(codes); i++) codes[i] = mm_letter((uint8_t)snes_letters[i][0]); }
+    if (c >= SMALL_ART) own = snes_small_art[c - SMALL_ART];
+    else for (size_t i = 0; i < SDL_arraysize(codes) && !own; i++) if (codes[i] == c) own = snes_letters[i] + 1;
+    int adv, more = 0;
+    if (own) {
+        adv = 8;
+        for (int i = 0; i < 56 && h >= 8; i++) if (own[i / 7 * 8 + i % 7] == '#') px[i / 7 * 16 + i % 7] = 1;
+    } else adv = letter_pixels(c, 1, px), more = adv < 9;
+    for (int i = 0; i < 16 * h; i++) if (px[i] == 1 || px[i] == 2) x0 = SDL_min(x0, i % 16), x1 = SDL_max(x1, i % 16 + 1);
+    Image m = {0};
+    int w = x1 > x0 ? x1 - x0 + more : 0;
+    if (w && image(&m, w + 1, h + 1)) {
+        #define ON(X, Y) ((X) >= x0 && (X) < x1 && (Y) >= 0 && (Y) < h && (px[(Y) * 16 + (X)] == 1 || px[(Y) * 16 + (X)] == 2))
+        #define THICK(X, Y) (ON(X, Y) || (more && ON((X) - 1, Y)))
+        for (int y = 0; y <= h; y++)
+            for (int x = 0; x <= w; x++) {
+                int X = x + x0;
+                m.px[y * (w + 1) + x] = THICK(X, y) ? 0xffffffffu : THICK(X - 1, y) || THICK(X, y - 1) || THICK(X - 1, y - 1) ? 0xff000000u : 0;
+            }
+        #undef THICK
+        #undef ON
+    }
+    s = place(key, m.px ? &m : NULL, 1);
+    if (s) s->unit = 1, s->adv = (int16_t)(w ? w + 1 : adv), s->at = (int8_t)(own ? x0 : -1);
     free(m.px), free(px);
     return s;
 }
@@ -1031,7 +1248,7 @@ void mmd_other(int on) { A = &atlases[on]; }
 static float stage_w, stage_h; /* the window */
 void mmd_stage(int touch) {
     float w = stage_w, h = stage_h;
-    mmd.touch = touch, mmd.std = w / h < 1.49f; /* 3:2 is wide, a pixel less too (display.c draw_modern) */
+    mmd.touch = touch, mmd.snes = 0, mmd.std = w / h < 1.49f; /* 3:2 is wide, a pixel less too (display.c draw_modern) */
     mmd.pw = mmd.std ? 480 : touch ? 618 : 640;
     mmd.scale = SDL_min(w / mmd.pw, h / (touch ? 288 : 360));
     mmd.w = w / mmd.scale, mmd.h = h / mmd.scale, mmd.ph = touch ? SDL_min(mmd.h, 360) : 360;
@@ -1167,6 +1384,10 @@ float mmd_art(int a, int frame, float x, float y) { return mmd_art_scaled(a, fra
 float mmd_art_width(int a) {
     const Sprite *s = art(a, 0);
     return s ? (float)s->w * s->unit : 0;
+}
+float mmd_art_height(int a) {
+    const Sprite *s = art(a, 0);
+    return s ? (float)s->h * s->unit : 0;
 }
 float mmd_art_at(int a, int frame, float cx, float cy) {
     const Sprite *s = art(a, frame);
@@ -1400,6 +1621,56 @@ float mmd_number_right(int v, float x, float y, uint32_t color) {
     SDL_snprintf(s, sizeof s, "%d", v);
     return mmd_text_right(mm_words(s), x, y, 0, color);
 }
+
+/* ---- the SNES style ---- */
+
+void mmd_snes_stage(void) {
+    mmd.pw = 256, mmd.ph = 224, mmd.std = 0, mmd.snes = 1;
+    mmd.scale = SDL_min(stage_w / mmd.pw, stage_h / mmd.ph);
+    mmd.w = stage_w / mmd.scale, mmd.h = stage_h / mmd.scale;
+    mmd.ox = roundf((mmd.w - mmd.pw) / 2), mmd.oy = (mmd.h - mmd.ph) / 2;
+    mmd_page(0);
+    for (float y = 0; y < mmd.h; y += 64) for (float x = mmd.ox - 64 * ceilf(mmd.ox / 64); x < mmd.w; x += 64) mmd_art(MM_STONE, 0, x, y);
+    mmd_page(1);
+}
+void mmd_snes_window(int x, int y, int w, int h, int at, int of, int dim) {
+    const Sprite *s = sprite(KEY_WINDOW | (uint32_t)(w / 8 << 15 | h / 8 << 10 | at / 8 << 5 | of / 8), 0, 0);
+    if (s) draw(s, (float)x, (float)y, 0, 0, s->w, s->h, 1, 1, color_of(MM_WHITE, dim ? 0.5f : 1, alpha));
+}
+void mmd_snes_popup(float x, float y, float w, float h) {
+    mmd_fill(x, y, w, h, 0x7384ad), mmd_fill(x + 1, y + 1, w - 2, h - 2, MM_WHITE);
+    mmd_fill(x + 2, y + 2, w - 4, h - 4, 0x101018), mmd_fill(x + 2, y + 3, w - 4, h - 5, 0x18104a);
+}
+/* A letter each 8, or, too long for that, each its own width. */
+float mmd_snes_text(const uint32_t *t, float x, float y, float max_w, uint32_t color) {
+    float natural = 0, x0 = x, gap = 4;
+    int n = 0, wide = 0;
+    for (const uint32_t *p = t; *p != MMT_END && *p != MMT_BREAK; p++, n++) {
+        const Sprite *s = wide_letter(*p);
+        if (s) natural += s->w ? s->adv : gap, wide += s->w > 9;
+    }
+    int fixed = !wide && (max_w <= 0 || (float)n * 8 <= max_w);
+    float squeeze = !fixed && max_w > 0 && natural > max_w ? max_w / natural : 1;
+    for (; *t != MMT_END && *t != MMT_BREAK; t++) {
+        const Sprite *s = wide_letter(*t);
+        if (!s) continue;
+        draw(s, fixed && s->w ? x + (float)(s->at >= 0 ? s->at : SDL_max(8 - (s->w - 1), 0) / 2) : x, y, 0, 0, s->w, s->h, squeeze, 1, color_of(color, 1, alpha));
+        x += fixed ? 8 : (s->w ? s->adv : gap) * squeeze;
+    }
+    return x - x0;
+}
+void mmd_snes_right(const char *s, float x, float y, uint32_t color) { mmd_snes_text(mm_words(s), x - 8 * (float)strlen(s), y, 0, color); }
+void mmd_snes_small(int a, float x, float y, uint32_t color) {
+    const Sprite *s = wide_letter((uint32_t)(SMALL_ART + a));
+    if (s) draw(s, x + (float)s->at, y, 0, 0, s->w, s->h, 1, 1, color_of(color, 1, alpha));
+}
+int mmd_snes_plate(int e, float x, float y) {
+    const Sprite *s = sprite((uint32_t)(KEY_ART | (MM_PLATE + e) << 4 | 1), MM_PLATE + e, 1);
+    int own = s && s->own;
+    mmd_art(MM_PLATE + e, own, x, y);
+    return own;
+}
+void mmd_snes_hand(float x, float y) { mmd_art(MM_HAND, 0, x, y - 4); }
 
 /* ---- what moves ---- */
 

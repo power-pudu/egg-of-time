@@ -14,6 +14,7 @@
 typedef struct MmStage {
     int std;           /* the narrow page */
     int touch;         /* sizes for fingers */
+    int snes;          /* the SNES style's page (mmd_snes_stage) */
     float w, h;        /* the whole window, in units; the page is centred in it */
     float pw, ph;      /* the page */
     float ox, oy;      /* its corner */
@@ -47,6 +48,10 @@ enum {
     MM_MARK = 0x3c0 /* + one of the Treasure Atlas' marks */,
     MM_MONSTER = 0x380 /* + a monster of the Arena's kind; frame: of its step (mmd_monster) */,
 };
+/* The SNES style's: + a menu's (the face, ITEM, TEC, screen, arrows, pencil, Lavos; frame 1: dull), a setting's, a group of techs' (frame 1: chosen). */
+enum { MM_SNES = 0x400, MM_SNES_SET = 0x410, MM_SNES_GROUP = 0x420, MM_STONE = 0x424, MM_PLATE = 0x428 /* + an element */,
+       MM_MICON = 0x430 /* the DS menu's: menu, gear, items, techs, bestiary, settings, party, save (frame 1: dull) */,
+       MM_MICON_CUT = 0x438 /* the last four of those, cut out of their squares */ };
 enum { MM_MARK_WAY, MM_MARK_TREASURE /* and three more, one after the other */, MM_MARK_PLACE = 5, MM_MARK_CHOSEN };
 enum { MM_ICON_WEAPON = 16 /* + 2 x the character */, MM_ICON_HELM = 30, MM_ICON_ARMOR = 32, MM_ICON_BAG = 34, MM_ICON_RING = 36,
        MM_ICON_KEY = 38, MM_ICON_ATTACK = 44, MM_ICON_DEFENSE = 45 };
@@ -79,6 +84,7 @@ float mmd_art(int art, int frame, float x, float y);
 float mmd_art_scaled(int art, int frame, float x, float y, float k); /* k times its size */
 float mmd_art_at(int art, int frame, float cx, float cy);
 float mmd_art_width(int art);
+float mmd_art_height(int art);
 /* Its point (px, py) at (x, y), turned about it by `turn` (radians), k times its size. */
 void mmd_art_turned(int art, float x, float y, float px, float py, float k, float turn);
 /* Only what is left (or right) of a line through (px, py), which is straight down turned by `turn`. */
@@ -135,3 +141,14 @@ void mmd_cursor_jump(void);        /* the next place at once (another page) */
 void mmd_clock(uint32_t seconds, int running, int foot); /* the clockwork at the window's bottom right (foot: over the page's bar below), and the great one at its left edge */
 
 int mmd_quads(void); /* drawn in the last frame */
+
+/* The SNES style: a page of 256 x 224 in the middle of a stone wall, windows on a grid of 8. */
+void mmd_snes_stage(void);
+void mmd_snes_window(int x, int y, int w, int h, int at, int of, int dim); /* its colours fall over `of`, this one from `at` on */
+void mmd_snes_popup(float x, float y, float w, float h); /* a dark blue one with a white line, as its icons are on */
+float mmd_snes_text(const uint32_t *t, float x, float y, float max_w, uint32_t color);
+void mmd_snes_right(const char *s, float x, float y, uint32_t color);
+enum { SNES_STAR, SNES_WEAPON /* + the character */, SNES_HELM = 8, SNES_ARMOR, SNES_RING, SNES_SHIELD };
+void mmd_snes_small(int a, float x, float y, uint32_t color); /* 7 x 7 */
+int mmd_snes_plate(int e, float x, float y); /* an element's; 1: the player's own, its word on it */
+void mmd_snes_hand(float x, float y);

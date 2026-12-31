@@ -125,9 +125,11 @@ static const char *const minimap_bg_labels[] = {"Off", "Parchment", "Shadow"};
 static const char *const onoff_labels[] = {"Off", "On"};
 static const char *const title_demo_names[] = {"both", "movie", "snes"};
 static const char *const title_demo_labels[] = {"Both", "Movie", "SNES"};
-static const char *const ui_style_names[] = {"modern", "ds"};
+static const char *const ui_style_names[] = {"modern", "snes", "ds"};
 static const char *const pad_layout_names[] = {"modern", "classic"}, *const pad_layout_labels[] = {"Modern", "Classic"};
-static const char *const ui_style_labels[] = {"Modern", "DS"};
+static const char *const ui_style_labels[] = {"Modern", "SNES", "DS"};
+static const char *const ui_icon_names[] = {"snes", "ds"};
+static const char *const ui_icon_labels[] = {"SNES like", "DS"};
 static const char *const ui_opacity_names[] = {"50", "55", "60", "65", "70", "75", "80", "85", "90", "95", "100"};
 static const char *const ui_opacity_labels[] = {"50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%"};
 static const char *const ui_element_names[] = {"icons", "kanji"};
@@ -232,9 +234,10 @@ static Setting settings[SET_COUNT] = {
     [SET_RESUME] = {"resume", "Resume point", 2, 1, onoff_names, onoff_labels},
     /* The game shown in Discord with the area, era and party (discord_presence.c). */
     [SET_DISCORD] = {"discord", "Discord status", 2, 1, onoff_names, onoff_labels},
-    /* The game's menus and System Settings in the runtime's own design (modern_menu.c); DS: the game's, the steel one. A
-     * SNES style is to come: listed here once it exists. */
-    [SET_UI_STYLE] = {"uistyle", "UI Style", 2, UI_MODERN, ui_style_names, ui_style_labels},
+    /* The game's menus and System Settings in the runtime's own design (modern_menu.c); SNES: the Main Menu as that version
+     * had it, the rest as Modern; DS: the game's, the steel one. */
+    [SET_UI_STYLE] = {"uistyle", "UI Style", 3, UI_MODERN, ui_style_names, ui_style_labels},
+    [SET_UI_ICONS] = {"uiicons", "Menu icons", 2, 0, ui_icon_names, ui_icon_labels}, /* the SNES menu's */
     [SET_UI_OPACITY] = {"uiopacity", "Panel opacity", 11, 5, ui_opacity_names, ui_opacity_labels}, /* 75% */
     /* The modern menus' clock turning, and their elements as the game's pictures or its Japanese signs (mm_draw.c). */
     [SET_UI_CLOCK] = {"uiclock", "Clock animation", 2, 1, onoff_names, onoff_labels},
@@ -2232,7 +2235,8 @@ int display_setting_shown(int id) {
     case SET_STEAM_LANG: return se_available() && SETTING(SET_STEAM_TEXT);
     case SET_UI_OPACITY:
     case SET_UI_CLOCK:
-    case SET_UI_ELEMENTS: return SETTING(SET_UI_STYLE) == UI_MODERN;
+    case SET_UI_ELEMENTS: return SETTING(SET_UI_STYLE) != UI_DS;
+    case SET_UI_ICONS: return SETTING(SET_UI_STYLE) == UI_SNES;
     case SET_MINIMAP: return minimap_allowed(&primary);
     case SET_MINIMAP_SIZE:
     case SET_MINIMAP_BG: return SETTING(SET_MINIMAP) && minimap_allowed(&primary);

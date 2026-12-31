@@ -7,7 +7,7 @@
 #include "modern_menu.h"
 #include "rt.h"
 
-typedef struct UiList { int cur, top, n; float at; uint32_t ms; int wide; /* its bar is, to be dragged */ } UiList;
+typedef struct UiList { int cur, top, n; float at; uint32_t ms; int wide; /* its bar is, to be dragged */ float h; /* a row's height, 0: ROW_H */ } UiList;
 typedef struct Page {
     void (*open)(void);
     void (*key)(uint32_t pressed);
@@ -32,8 +32,8 @@ enum { FACE_W = 48, FACE_H = 43 };
 #define TOP (mmd.touch ? 37 : 36)
 #define FULL_H (mmd.touch ? (int)mmd.ph - 74 : 254)
 #define ABOVE_FOOT 351 /* where a page on the other screen ends: it has no bar below */
-#define ROW_H (mmd.touch ? 26 : 21)
-#define ROW_Y (mmd.touch ? 7 : 5) /* a row's text's */
+#define ROW_H (mmd.snes ? mmd.touch ? 20 : 16 : mmd.touch ? 26 : 21)
+#define ROW_Y (mmd.snes ? mmd.touch ? 5 : 3 : mmd.touch ? 7 : 5) /* a row's text's */
 #define FIT ((FULL_H - 2) / ROW_H)
 #define TARGET_H SDL_min((FULL_H - 8) / 3, 82)
 /* menu.msg's strings */
@@ -105,6 +105,7 @@ float ui_monster(float x, float y, float w, float stage, int item, int hp);
 enum { UI_KEYS = 1 << 24 /* | keys: as those pressed */, UI_FACE = 1 << 25 /* | a member */, UI_LIST = 1 << 26, UI_YES = 1 << 27, UI_NO = UI_YES | 1, UI_LIVE = 1 << 28, UI_BAR = 1 << 29 /* a list's */ };
 enum { UI_PAGE, UI_BARE /* without the bar below */, UI_OVER /* what is there already, dimmed */ };
 void ui_page(int kind); /* a page's backdrop, with nothing to touch yet */
+void ui_deaf(int on); /* what is drawn meanwhile cannot be touched */
 int ui_touched(float x, float y); /* the id there (the menu's pixels), or -1 */
 void ui_touch(int id, float x, float y, float w, float h);
 void ui_list_drag(UiList *l, int fit, int rows);
@@ -118,6 +119,17 @@ void ui_name(const uint32_t *t, float x, float y, float h, float w, int big, uin
 int title_waits(void); /* the title without its menu yet: any key brings it */
 const uint32_t *mm_extras_name(int page); /* the Extras' (mm_extras.c) */
 
+const Page *ui_page_of(int page); /* in the UI Style there is */
+
+/* The game's own settings (MM_CFG_*): the value there is, a value's name, the setting's; the buttons, 0 to 3 A, B, X, Y,
+ * of Accept, Cancel, Main Menu, Warp: given to another action the two change places, counted from how they were at ui_config_row. */
+int ui_config(int id);
+const char *ui_config_label(int id, int v);
+const uint32_t *ui_config_title(int id);
+int ui_config_button(int action);
+void ui_config_give(int action, int button);
+void ui_config_row(void);
+
 /* Settings (mm_settings.c). */
 int mm_settings_asks(uint32_t pressed); /* a question is open: it has the keys */
 int mm_settings_grabs(void);            /* a text is typed, or a key given to a control: no key is the menu's */
@@ -126,6 +138,7 @@ void mm_settings_question(void);        /* draws it */
 /* A list with rows of ROW_H, `fit` of them seen. */
 int ui_list_move(UiList *l, uint32_t pressed); /* up and down; 1 if it moved */
 float ui_list_height(int n, int fit);
+int ui_list_rows(UiList *l, int fit, int *last, float *off); /* where it is scrolled to now: the first and the last row seen, and how far, in units */
 /* Its panel; rows from the return value to *last are to be drawn, at y + 1 + i * ROW_H - *off. Then ui_list_end. */
 int ui_list_begin(UiList *l, float x, float y, float w, int fit, int *last, float *off);
 void ui_list_end(const UiList *l, float x, float y, float w, int fit);

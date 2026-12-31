@@ -13,7 +13,7 @@ enum { MM_MAIN, MM_EQUIPMENT, MM_INVENTORY, MM_TECHS, MM_BESTIARY, MM_SETTINGS, 
        /* the front end's scenes: the numbers are ours */ MM_LOGOS = MM_DOORS, MM_TITLE, MM_NEW,
        MM_SHOP /* the game's number again */, /* the Arena of the Ages: ours */ MM_ARENA, MM_ARENA_SHOP,
        /* the title's Extras, with the Bestiary: ours */ MM_EXTRAS, MM_THEATER, MM_ART_GALLERY, MM_MUSIC_BOX, MM_DOJO, MM_ITEMS, MM_ENDING_LOG, MM_ATLAS,
-       MM_NAME /* name entry, the game's 0xb */, MM_CLEAR /* after the credits: ours */, MM_PAGES };
+       MM_NAME /* name entry, the game's 0xb */, MM_CLEAR /* after the credits: ours */, MM_CONFIG /* the SNES menu's settings: ours */, MM_PAGES };
 
 typedef enum {
     MM_REQ_NONE,
@@ -24,7 +24,8 @@ typedef enum {
     /* mm_game.c's */
     MM_REQ_EQUIP,    /* a: character, b: kind, c: item */
     MM_REQ_ITEM,     /* a: item, b: place */
-    MM_REQ_SORT,     /* a: kind */
+    MM_REQ_SORT,     /* a: kind, -1 all */
+    MM_REQ_MOVE,     /* a, b: places in the bag, of one kind: changed */
     MM_REQ_TECH,     /* a: character, b: tech, c: place */
     MM_REQ_SWAP,     /* a, b: places */
     MM_REQ_FILES,    /* read the card's files */
@@ -44,7 +45,8 @@ enum { MM_CFG_MODE, MM_CFG_BATTLE, MM_CFG_SPEED, MM_CFG_MESSAGES, MM_CFG_MEMORY,
        MM_CFG_MOVIES, MM_CFG_DESIGN, MM_CFG_COUNT, MM_CFG_BUTTONS = MM_CFG_COUNT /* Accept, Cancel, Main Menu, Warp: 2 bits each, 0 to 3 A, B, X, Y */ };
 
 int mm_is_open(void); /* any thread: a modern page has the window, the DS screens are not drawn */
-int mm_modern(void);  /* any thread: UI Style is Modern */
+int mm_modern(void);  /* any thread: UI Style is Modern or SNES, not the DS's */
+int mm_snes(void);    /* any thread: it is SNES */
 int mm_covers(void);  /* host: System Settings is open, and drawn by the modern menus */
 int mm_shown(void);   /* host: a modern page has the whole window */
 /* Host thread. */
