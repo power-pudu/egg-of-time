@@ -349,6 +349,10 @@ static int front_page(uint32_t table) {
     return table == GAME_ADDR(0x0212ad68u, 0x0212abe8u) ? MM_LOGOS : table == GAME_ADDR(0x0212aed4u, 0x0212ad54u) ? MM_TITLE : table == GAME_ADDR(0x0212b300u, 0x0212b180u) ? MM_NEW : 0;
 }
 
+/* The keys the game last read as pressed, and as repeated. On New Game's settings the B that left the DS's (ss_game_keys)
+ * is still there when its scene is back, and would leave it at once, for the title. */
+#define KEYS_NEW GAME_ADDR(0x02070890u, 0x020708b0u)
+
 static int title_menu; /* the next title comes up with its menu */
 static int new_kept;   /* 4 and New Game's choices (bit 0 Wait, bit 1 movies off), as UI Style changes on it */
 
@@ -360,6 +364,7 @@ void mm_new_put(void) {
     if (!new_kept) return;
     mm_config_write(MM_CFG_BATTLE, new_kept & 1), mm_config_write(MM_CFG_MOVIES, new_kept >> 1 & 1);
     new_kept = 0;
+    ss_style_open(); /* where it was changed */
 }
 
 RT_API void rt_ct_scene_run(CPU *cpu);
@@ -394,7 +399,7 @@ void rt_ct_scene_run(CPU *cpu) {
     put_back(cpu, &entry);
     if (r.kind != MM_REQ_CLOSE) { /* UI Style was set to DS: the game's own scene, the title with its menu */
         SDL_SetAtomicInt(&holding, HOLD_NO);
-        if (page == MM_NEW) mm_new_keep(0);
+        if (page == MM_NEW) mm_new_keep(0), rt_w32(KEYS_NEW, 0);
         rt_ret_push(cpu, entry.lr);
         rt_call_wrapped(cpu, "main", SCENE_RUN);
         rt_ret_pop(cpu);

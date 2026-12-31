@@ -321,32 +321,48 @@ uint32_t ss_title_a(uint32_t keys, int menu_open) {
     return opens && keys & KEY_A ? (keys & ~KEY_A) | KEY_SELECT : keys;
 }
 
-/* Up/Down in Game Settings: the direction the game gets for the press being held (0: not held). */
-static uint32_t settings_up, settings_down;
-
-static uint32_t settings_dir(uint32_t keys, uint32_t key, uint32_t *held_as, int wraps, uint32_t other) {
-    if (!(keys & key)) {
-        *held_as = 0;
-        return keys;
-    }
-    if (!*held_as) *held_as = wraps ? other : key; /* decided when the press starts, kept while it is held */
-    return (keys & ~key) | *held_as;
+/* Game Settings: the cursor stops at UI Style (draw_style_row) before the game's own rows, 0 Game Mode, 1 Battle Mode and
+ * 2 Movies, and goes around through it. There the game's row stays where it was but is drawn unlit (patches.c), and Left
+ * and Right are the style's (main.c). The press that leaves it becomes the one Up or Down that brings the game to the row
+ * that is next. */
+static SDL_AtomicInt style_on, style_row, style_shown; /* shown: in the frame on the screens, as SETTINGS_ROW_SHOWN is */
+static int style_drawn;                                /* in the one the game is drawing */
+int ss_style_cursor(void) { return SDL_GetAtomicInt(&style_on); }
+int ss_style_draws(int new_frame) {
+    if (new_frame) SDL_SetAtomicInt(&style_shown, style_drawn), style_drawn = ss_style_cursor();
+    return style_drawn;
 }
+static void style_set(int on) { SDL_SetAtomicInt(&style_on, on), SDL_SetAtomicInt(&style_shown, on), style_drawn = on; }
+void ss_style_open(void) { style_set(1); }
+void ss_style_enter(void) { SDL_SetAtomicInt(&style_on, 1); }
+int ss_style_row(void) { return SDL_GetAtomicInt(&style_row); }
+static uint32_t settings_held, settings_move; /* the keys before; the direction the game gets for the press being held... */
+static int settings_to;                       /* ...until it is on this row */
 
-/* Game Settings without its Game Mode row (rows 0 Game Mode, 1 Battle Mode, 2 Movies): the cursor leaves
- * row 0 (a pulsed Down, so the scene sees a fresh press once it takes input), and Up/Down wrap between the
- * two other rows. SELECT, the game's "Defaults", is kept for "System settings". With both screens shown
- * (ss_classic_only off) the row is the game's own. */
+/* Without the Game Mode row (ss_classic_only), the game's cursor leaves row 0 (a pulsed Down, so the scene sees a fresh
+ * press once it takes input). SELECT, the game's "Defaults", is kept for "System settings", but with both screens shown. */
 static uint32_t settings_keys(Scene sc, uint32_t keys) {
-    keys &= ~KEY_SELECT;
-    if (!ss_classic_only()) return keys;
-    int row = rt_r8(sc.obj + SETTINGS_ROW);
-    if (row == 0) {
-        keys &= ~(KEY_UP | KEY_DOWN);
+    const uint32_t ways = KEY_UP | KEY_DOWN;
+    int first = ss_classic_only() ? 1 : 0, row = rt_r8(sc.obj + SETTINGS_ROW);
+    uint32_t press = keys & ~settings_held & ways;
+    settings_held = keys;
+    if (ss_enabled()) keys &= ~KEY_SELECT;
+    if (rt_touch_down) SDL_SetAtomicInt(&style_on, 0); /* the game's own rows and buttons */
+    if (row < first) {
+        keys &= ~(ways | (ss_style_cursor() ? KEY_LEFT | KEY_RIGHT : 0));
         return rt_frame_count & 2 ? keys | KEY_DOWN : keys;
     }
-    keys = settings_dir(keys, KEY_UP, &settings_up, row == 1, KEY_DOWN);
-    return settings_dir(keys, KEY_DOWN, &settings_down, row == 2, KEY_UP);
+    if (!(keys & ways)) settings_move = 0;
+    if (press) {
+        int down = (press & KEY_DOWN) != 0, on = ss_style_cursor();
+        settings_to = down != on ? 2 : first; /* the last row this way, or the one next to UI Style */
+        settings_move = !on ? (down ? KEY_DOWN : KEY_UP) : (settings_to - row + 3) % 3 == 1 ? KEY_DOWN : KEY_UP;
+        if (on || row == settings_to) SDL_SetAtomicInt(&style_on, !on);
+        if (row == settings_to) rt_menu_cursor_sound(); /* the game's cursor does not move */
+    }
+    keys &= ~ways;
+    if (ss_style_cursor()) return keys & ~(KEY_LEFT | KEY_RIGHT);
+    return row == settings_to ? keys : keys | settings_move;
 }
 
 /* Equipment page, browsing: the slots form a 2x2 grid on the main screen (Weapon, Helm / Armor, Accessory), so the
@@ -526,6 +542,8 @@ uint32_t ss_game_keys(uint32_t keys) {
         restyling = 1;
         return rt_frame_count & 2 ? KEY_B : 0;
     }
+    if (sc.kind != SCENE_SETTINGS && sc.kind != SCENE_OTHER) style_set(0), settings_held = keys;
+    if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
     if (!ss_enabled()) sc.kind = SCENE_OTHER;
     static uint32_t movie_held; /* B that stopped a movie: the game's again once let go (not to play it anew) */
     movie_held &= keys;
@@ -540,7 +558,6 @@ uint32_t ss_game_keys(uint32_t keys) {
     if (sc.kind != seen) { /* a scene started */
         seen = sc.kind;
         title_held = keys;
-        settings_up = settings_down = 0;
         equip_to = -1;
         options_wrap = 0;
         party_techs = 0;
@@ -551,7 +568,6 @@ uint32_t ss_game_keys(uint32_t keys) {
         (sc.kind == SCENE_ATLAS && !atlas_map_shown(sc)))
         return extras_full_keys(keys);
     if (sc.kind == SCENE_EQUIP) return equip_keys(sc, keys);
-    if (sc.kind == SCENE_SETTINGS) return settings_keys(sc, keys);
     if (sc.kind == SCENE_OPTIONS) return options_keys(sc, keys);
     if (sc.kind == SCENE_PARTY) return party_keys(keys);
     if (sc.kind == SCENE_ARENA) return arena_keys(keys);
@@ -867,23 +883,40 @@ static void draw_wrapped(uint32_t *screen, const char *s, int cx, int y, int w) 
 /* UI Style over the options, which the DS leaves free: rows 2-16, as its SELECT and START buttons below them. Drawn on the
  * bottom screen, so every layout has it; with the scene's fade. */
 enum { STYLE_Y = 2, STYLE_H = 15, STYLE_ROWS = 18, STYLE_X = 136, STYLE_X1 = 247 };
-static SDL_AtomicInt style_row;
-int ss_style_row(void) { return SDL_GetAtomicInt(&style_row); }
 uint32_t ss_style_touch(int x, int y) { return !ss_style_row() || y >= STYLE_ROWS ? 0 : x < STYLE_X ? 0 : x < (STYLE_X + STYLE_X1) / 2 ? KEY_L : KEY_R; }
 static void draw_style_row(uint32_t *bottom) {
     int lang = ui_game_language(), y = STYLE_Y + 4;
     uint32_t light = bottom_light();
     const char *value = ui_text_in(lang, display_setting_label(SET_UI_STYLE, display_setting_get(SET_UI_STYLE)));
-    ui_panel(bottom, (UiRect){8, STYLE_Y, 119, STYLE_H}, &UI_BUTTON_LIT);
-    ui_panel(bottom, (UiRect){STYLE_X, STYLE_Y, STYLE_X1 - STYLE_X, STYLE_H}, &UI_BUTTON_LIT);
-    ui_draw_text(bottom, ui_text_in(lang, "UI Style"), 16, y, UI_WHITE);
-    ui_draw_text(bottom, "{L}", STYLE_X + 5, y, UI_WHITE);
+    int on = SDL_GetAtomicInt(&style_shown);
+    uint32_t color = on ? UI_WHITE : UI_GREY;
+    UiRect box = {STYLE_X, STYLE_Y, STYLE_X1 - STYLE_X, STYLE_H};
+    ui_panel(bottom, (UiRect){8, STYLE_Y, 119, STYLE_H}, on ? &UI_BUTTON_LIT : &UI_BUTTON);
+    ui_panel(bottom, box, on ? &UI_BUTTON_LIT : &UI_BUTTON);
+    if (on) ui_cursor_in(bottom, SCREEN_W, box);
+    ui_draw_text(bottom, ui_text_in(lang, "UI Style"), 16, y, color);
+    ui_draw_text(bottom, "<", STYLE_X + 7, y, color);
     ui_draw_text(bottom, value, (STYLE_X + STYLE_X1 - ui_text_width(value)) / 2, y, UI_YELLOW);
-    ui_draw_text(bottom, "{R}", STYLE_X1 - 5 - ui_text_width("{R}"), y, UI_WHITE);
+    ui_draw_text(bottom, ">", STYLE_X1 - 7 - ui_text_width(">"), y, color);
     for (int i = STYLE_Y * SCREEN_W; light < 16 && i < (STYLE_Y + STYLE_H) * SCREEN_W; i++) {
         int x = i % SCREEN_W;
         if ((x >= 8 && x < 127) || (x >= STYLE_X && x < STYLE_X1)) bottom[i] = lit_by(bottom[i], light);
     }
+}
+
+/* What UI Style is, with the cursor there: in place of the top screen's page of the game's row, over the plain backdrop
+ * the bottom screen has between its rows (SET_GAP); one screen takes the description box alone (SET_DESC). */
+static void draw_style_page(uint32_t *top, const uint32_t *bottom) {
+    int lang = ui_game_language();
+    UiRect r = {16, SET_DESC.y0 + 2, 224, SET_DESC.h - 4};
+    const char *name = ui_text_in(lang, "UI Style");
+    uint32_t light = bottom_light();
+    for (int y = 24; y < SCREEN_H; y++) SDL_memcpy(&top[y * SCREEN_W], &bottom[(SET_GAP.y0 + y % SET_GAP.h) * SCREEN_W], SCREEN_W * 4);
+    ui_draw_text(top, name, (SCREEN_W - ui_text_width(name)) / 2, 72, lit_by(UI_WHITE, light));
+    ui_panel(top, r, &UI_BAR);
+    draw_wrapped(top, ui_text_in(lang, "The look of the game's menus and of this one."), SCREEN_W / 2, r.y + 22, r.w - 16);
+    for (int y = r.y; light < 16 && y < r.y + r.h; y++)
+        for (int x = r.x; x < r.x + r.w; x++) top[y * SCREEN_W + x] = lit_by(top[y * SCREEN_W + x], light);
 }
 
 /* A Game Mode button's label (rows TOUCH_BTN_Y0-Y1, button x x0 to x1) redrawn: painted over from the plain texture at
@@ -938,12 +971,13 @@ static void relabel_touch(uint32_t *top, uint32_t *bottom, int mode_shown) {
  * text 94-177 in English) beside a picture of a DS-mode battle: shown from row 93 to 177 between closer rows
  * (18 + 24 + 85 + 24 + 24 + 17). */
 static void compose_settings(Scene sc, uint32_t *main, const uint32_t *top, const uint32_t *bottom) {
-    int shown = rt_r8(sc.obj + SETTINGS_ROW_SHOWN), mode_row = !ss_classic_only();
+    int shown = SDL_GetAtomicInt(&style_shown) ? -1 : rt_r8(sc.obj + SETTINGS_ROW_SHOWN), mode_row = !ss_classic_only();
     Band desc = !mode_row ? SET_DESC : shown == 0 ? SET_DESC_MODE : SET_DESC_SHORT;
     int close = mode_row && shown == 0;
     Band rows[] = {SET_MODE, SET_BATTLE, SET_MOVIES}, buttons = close ? SET_BUTTONS_CLOSE : SET_BUTTONS;
     for (int i = 0; close && i < 3; i++) rows[i].y0 += 2, rows[i].h = 24;
     int y = put_band(main, 0, SET_STYLE, top, bottom);
+    if (shown < 0) y = put_band(main, y, desc, top, bottom), painted(0, y - desc.h, SCREEN_W, y);
     if (mode_row) y = put_band(main, y, rows[0], top, bottom);
     if (mode_row && shown == 0) y = put_band(main, y, desc, top, bottom);
     y = put_band(main, y, rows[1], top, bottom);
@@ -2908,7 +2942,7 @@ void ss_set_select_drawn(int drawn) { SDL_SetAtomicInt(&select_drawn, drawn ? (i
  * from before the flag was kept: on Settings, the game drew it, unless it never does (the Japanese game). */
 void ss_state(RtStateIO *s) {
     int v = SDL_GetAtomicInt(&select_drawn);
-    if (rt_state_loading(s)) restyling = 0;
+    if (rt_state_loading(s)) restyling = 0, style_set(0);
     if (rt_state_optional(s, "ss_select_drawn", &v, sizeof v)) {
         if (rt_state_loading(s)) SDL_SetAtomicInt(&select_drawn, v);
     } else if (rt_state_loading(s)) {
@@ -2973,10 +3007,11 @@ int ss_compose(uint32_t *main, uint32_t *top, uint32_t *bottom, const uint32_t *
     /* SELECT relabelled "System settings" (off, it stays the game's "Defaults") */
     int settings = ss_enabled() && (sc.kind == SCENE_SETTINGS || sc.kind == SCENE_OPTIONS);
     if (settings && (uint32_t)SDL_GetAtomicInt(&select_drawn) != sc.obj) relabel_select(bottom, sc.kind == SCENE_OPTIONS ? OPTIONS_SELECT_Y : SET_BUTTONS.y0);
-    SDL_SetAtomicInt(&style_row, sc.kind == SCENE_SETTINGS);
+    SDL_SetAtomicInt(&style_row, sc.kind == SCENE_SETTINGS && !restyling);
     if (sc.kind == SCENE_SETTINGS) draw_style_row(bottom);
     if (settings && sc.kind == SCENE_SETTINGS && vpad_enabled() && !ss_classic_only())
-        relabel_touch(top, bottom, rt_r8(sc.obj + SETTINGS_ROW_SHOWN) == 0);
+        relabel_touch(top, bottom, rt_r8(sc.obj + SETTINGS_ROW_SHOWN) == 0 && !SDL_GetAtomicInt(&style_shown));
+    if (sc.kind == SCENE_SETTINGS && SDL_GetAtomicInt(&style_shown)) draw_style_page(top, bottom);
     SDL_SetAtomicInt(&menu_place, settings     ? SS_MENU_GAME_SETTINGS
                                   : paused     ? SS_MENU_PAUSE
                                   : title_menu ? SS_MENU_TITLE

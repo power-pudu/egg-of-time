@@ -17,6 +17,10 @@ main 02023cb0 rt_bad_alloc
 # New Game settings defaults: in single screen mode, Game Mode starts as Classic instead of DS
 # (runtime/patches.c).
 ov007 0212a3f0 rt_ct_settings_defaults wrap jp=0212a2c8
+# The same screen's rows and cursor, each frame: unlit with the cursor on UI Style (runtime/patches.c).
+ov007 021299ac rt_ct_settings_buttons wrap jp=02129884
+ov007 02129fd8 rt_ct_settings_texts wrap jp=02129eb0
+ov007 02128ad4 rt_ct_settings_cursor wrap jp=021289ac
 
 # A defeated enemy's EXP and TP added to the battle's rewards: multiplied by the EXP and TP multiplier cheats
 # (runtime/cheats.c).

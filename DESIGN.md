@@ -977,8 +977,8 @@ original bytes, and caches the result per region until the region is written.
     description box on the top screen. The main screen stacks full-width bands: UI Style (below), Battle Mode and
     Movies with the description box (top rows 119-184) under the highlighted one, the SELECT/START buttons and
     the footer. Game Mode is left out, since single screen mode plays Classic: while the cursor is on row 0
-    the game gets a pulsed Down, and Up/Down wrap between rows 1 and 2 (the direction is decided when a press
-    starts). SELECT, the game's "Defaults", is withheld from the game and its button reads "System settings"
+    the game gets a pulsed Down, and Up/Down go around through rows 1, 2 and UI Style (the direction is decided when a
+    press starts). SELECT, the game's "Defaults", is withheld from the game and its button reads "System settings"
     (painted over with the button's own texture, built-in font, on the bottom screen, so in every layout): it opens
     the System Settings menu. On Android Game Mode is the player's (the one-screen DS-mode battle interface comes
     with the touch work): its row is shown and the footer left out; Game Mode's own description, a taller box beside a
@@ -1441,8 +1441,11 @@ the save page, the shops, the age selector, the name entry, the page after the c
 - **UI Style on New Game's settings**, for those who do not like the one they got: both screens have it and it changes at
   once, by the setting's own list (a third style needs nothing more here). The modern page has it as its first row. On
   the DS's it is drawn in the rows that screen leaves free over its options (`draw_style_row`, bottom rows 2-16, so in
-  every layout; one screen shows them in the header's place), changed with L and R or a touch (`main.c`). From modern to
-  DS `wait` ends and the scene runs as the game's. From DS to modern, however it was set (System Settings, a state loaded
+  every layout; one screen shows them in the header's place), a stop of the cursor before the game's rows (`settings_keys`).
+  There Left and Right change it (`main.c`), as a touch does and as on the modern page, and it goes around; the game draws
+  its own rows unlit and its cursor off the screen (`draw_unlit`, three functions of ov007 wrapped), and the description is
+  the style's (`draw_style_page`). The cursor is on it again in the next style's screen. From modern to DS `wait` ends and
+  the scene runs as the game's, its last keys forgotten (`KEYS_NEW`: the B below would leave it). From DS to modern, however it was set (System Settings, a state loaded
   there), B leaves the scene and `rt_ct_scene_result` reads 5 as the next state, that same page's, made again as ours
   (`restyling`, `ss_restyled`). Battle Mode and Movies go along (`mm_new_keep`, `mm_new_put`).
 - **The title** (`mm_title.c`) is a function of the time since it began, in thirtieths of a second as the classic one was

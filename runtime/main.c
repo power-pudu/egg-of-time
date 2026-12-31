@@ -1049,10 +1049,14 @@ int main(int argc, char **argv) {
             in_keys = 0;
         }
         static uint32_t style_prev; /* the DS's Game Settings: UI Style */
-        uint32_t style_keys = in_keys & (KEY_L | KEY_R);
+        uint32_t style_keys = (tap_keys & (KEY_L | KEY_R)) | (in_keys & (KEY_LEFT | KEY_RIGHT)), style_new = style_keys & ~style_prev;
         if (ss_style_row() && !menu_touch && !modern_touch) {
             int n = display_setting_count(SET_UI_STYLE), v = display_setting_get(SET_UI_STYLE);
-            if (style_keys & ~style_prev) display_setting_set(SET_UI_STYLE, (v + (style_keys & KEY_L ? n - 1 : 1)) % n), rt_menu_cursor_sound();
+            if (!ss_style_cursor()) style_new &= KEY_L | KEY_R; /* the game's rows have the arrows */
+            if (style_new) {
+                ss_style_enter();
+                display_setting_set(SET_UI_STYLE, (v + (style_new & (KEY_L | KEY_LEFT) ? n - 1 : 1)) % n), rt_menu_cursor_sound();
+            }
         }
         style_prev = style_keys;
         static uint32_t menu_keys_prev;

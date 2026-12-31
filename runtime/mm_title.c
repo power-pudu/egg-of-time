@@ -283,7 +283,8 @@ static void new_key(uint32_t k) {
     if (gone) return;
     if (has(k, KEY_UP | KEY_DOWN)) row = (row + (has(k, KEY_DOWN) ? 1 : ROWS - 1)) % ROWS;
     else if (has(k, KEY_LEFT | KEY_RIGHT) && row == STYLE) {
-        new_style(SDL_clamp(display_setting_get(SET_UI_STYLE) + (has(k, KEY_RIGHT) ? 1 : -1), 0, display_setting_count(SET_UI_STYLE) - 1));
+        int n = display_setting_count(SET_UI_STYLE);
+        new_style((display_setting_get(SET_UI_STYLE) + (has(k, KEY_RIGHT) ? 1 : n - 1)) % n);
         return;
     } else if (has(k, KEY_LEFT | KEY_RIGHT) && row != BEGIN) {
         int v = has(k, KEY_RIGHT) != 0;

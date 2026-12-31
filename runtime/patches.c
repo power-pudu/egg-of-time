@@ -34,6 +34,23 @@ void rt_ct_settings_defaults(CPU *cpu) {
     rt_w8(R[0] + 0x3f06, 1); /* redraw the description panel, which the scene first draws for DS */
 }
 
+/* That scene's drawing, each frame, with the cursor on UI Style (single_screen.c): its rows' buttons and their texts, lit
+ * by the cursor row, as if it was on none of them (0-2), and its cursor (the sprite's x at +0x2c38) off the screen. */
+static void draw_unlit(CPU *cpu, uint32_t fn, int new_frame) {
+    uint32_t at = R[0] + 0x3f00;
+    uint8_t row = rt_r8(at);
+    if (ss_style_draws(new_frame)) rt_w8(at, 3);
+    rt_call_wrapped(cpu, "ov007", fn);
+    rt_w8(at, row);
+}
+void rt_ct_settings_buttons(CPU *cpu) { draw_unlit(cpu, GAME_ADDR(0x021299acu, 0x02129884u), 1); } /* the first of a frame */
+void rt_ct_settings_texts(CPU *cpu) { draw_unlit(cpu, GAME_ADDR(0x02129fd8u, 0x02129eb0u), 0); }
+void rt_ct_settings_cursor(CPU *cpu) {
+    uint32_t x = R[0] + 0x2c38;
+    rt_call_wrapped(cpu, "ov007", GAME_ADDR(0x02128ad4u, 0x021289acu));
+    if (ss_style_draws(0)) rt_w32(x, 300 << 12);
+}
+
 /* Title scene (ov007), each frame on the formed logo and in the menu: counts idle frames at scene + 0x3a44
  * (Up/Down reset it) and after 0x708 (30 s) leaves for the intro movie. The System Settings menu keeps every key
  * from the game, so while it is open the count stays at 0: the title waits for it. r0 is the scene object. */

@@ -52,10 +52,14 @@ int ss_in_play(void); /* the field or a map, not in a battle */
 /* SELECT opens the runtime's System Settings now (a settings scene, main screen alone). Game thread. */
 enum { SS_SELECT_NEW_GAME = 1, SS_SELECT_MENU }; /* New Game's Game Settings, the menu's Settings page */
 int ss_select_opens_menu(void); /* which page, or 0 */
-/* UI Style on the DS's Game Settings, in the free rows over the bottom screen's options: L and R change it, as a touch on
- * either half of its value does. */
-int ss_style_row(void);                /* any thread: it is shown */
-uint32_t ss_style_touch(int x, int y); /* the key a touch of the bottom screen there is; 0: the game's */
+/* UI Style on the DS's Game Settings, in the free rows over the bottom screen's options: with the cursor there Left and
+ * Right change it, as a touch on either half of its value does. Any thread. */
+int ss_style_row(void);                /* it is shown */
+int ss_style_cursor(void);             /* the cursor is there, not on the game's rows */
+void ss_style_enter(void);             /* puts it there */
+void ss_style_open(void);              /* game thread: the scene opens with it there */
+int ss_style_draws(int new_frame);     /* game thread: whether it is there in the frame the game draws, which starts */
+uint32_t ss_style_touch(int x, int y); /* a touch of the bottom screen there: KEY_L or KEY_R, as its taps are (main.c); 0: the game's */
 int ss_restyled(void);                 /* game thread, once: that scene was left for the modern page to take its place */
 /* The game drew the SELECT button's label as "System settings" (patches.c): no label painted over it. */
 void ss_set_select_drawn(int drawn);
