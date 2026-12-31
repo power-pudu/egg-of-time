@@ -56,6 +56,7 @@ int mm_back(void); /* the phone's Back, as B; 0 when it is not for the menu */
 uint32_t mm_input(uint32_t keys);  /* takes the frame's keys while open; returns what the game gets */
 int mm_request(MmReq r);           /* 0 while the one before is still to be done */
 int mm_music(void);                /* the number of the music that plays, 0 none (in the Extras) */
+int mm_busy(void);                 /* a request is still to be done (a save being written) */
 int mm_result(int *value);         /* 1 once, when the last request is done */
 int mm_config(int setting, int value); /* a setting of the game's changed, menu or not; 0 while the one before is still to be done */
 enum { MM_SOUND_CURSOR, MM_SOUND_REFUSED, MM_SOUND_SAVED = 4, MM_SOUND_TRADE = 0x55, MM_SOUND_EQUIP = 0xb5 /* the SNES's */ };

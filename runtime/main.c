@@ -1061,6 +1061,17 @@ int main(int argc, char **argv) {
         if (menu_touch && !capturing && !was_capturing && (in_keys & ~menu_keys_prev & (KEY_L | KEY_R)))
             tmenu_section_step(in_keys & KEY_L ? -1 : 1);
         menu_keys_prev = in_keys, was_capturing = capturing;
+        /* L+R+START+SELECT restarts the game: its own (pxi.c), which our menus keep the keys from. */
+        const uint32_t restart = KEY_L | KEY_R | KEY_START | KEY_SELECT;
+        static int restarted; /* once a press */
+        if ((in_keys & restart) != restart) restarted = 0;
+        else if (!restarted && !mm_busy()) {
+            restarted = 1;
+            if (mm_is_open() || sysmenu_is_open()) {
+                if (sysmenu_is_open()) sysmenu_f1();
+                rt_state_request = RT_STATE_REBOOT;
+            }
+        }
         rt_keys = sysmenu_input(mm_input(tmenu_keys(in_keys)));
         /* Fast forward (2x) while its key or button is held (default: Left Shift, the right trigger), and through a
          * battle with Auto Battle on (auto_battle.c). */

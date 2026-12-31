@@ -441,6 +441,14 @@ int mm_request(MmReq r) {
     return free;
 }
 
+int mm_busy(void) {
+    if (!lock) return 0;
+    SDL_LockMutex(lock);
+    int busy = asked.kind != MM_REQ_NONE;
+    SDL_UnlockMutex(lock);
+    return busy;
+}
+
 int mm_result(int *value) {
     if (!lock) return 0;
     SDL_LockMutex(lock);

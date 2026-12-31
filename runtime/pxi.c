@@ -86,7 +86,8 @@ uint32_t pxi_recv(void) {
 
 /* ---- ARM7 side ---- */
 
-enum { TAG_RTC = 5, TAG_TOUCHPANEL = 6, TAG_SOUND = 7, TAG_CARD = 11 };
+enum { TAG_RTC = 5, TAG_TOUCHPANEL = 6, TAG_SOUND = 7, TAG_CARD = 11, TAG_OS = 12 };
+#define OS_RESET 0x1000u /* OS_ResetSystem (L+R+START+SELECT): the ARM9 then waits for the ARM7 to restart the console */
 
 /* RTC: requests carry the command in bits 8-14; the ARM7 stores BCD date/time in shared memory and
  * replies (command << 8) | result. */
@@ -164,6 +165,9 @@ static void arm7_receive(uint32_t v) {
         break;
     case TAG_SOUND:
         if (data) snd_command_list(data);
+        break;
+    case TAG_OS:
+        if (data == OS_RESET) rt_state_request = RT_STATE_REBOOT; /* taken at the wait's next poll */
         break;
     default:
         break;
