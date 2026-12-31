@@ -1,0 +1,34 @@
+# Publishes the draft release of v2.0.0 at 2027-01-01 00:00 in Chile (03:00 UTC). GitHub starts timers late, so
+# the runs begin before the hour and wait for it; the later ones are in case none of those started. A manual run only
+# checks that the draft is there. To cancel: disable this workflow. Delete this file once the release is out.
+name: publish
+
+on:
+  schedule:
+    - cron: "7,22,37,52 1,2 1 1 *"
+    - cron: "4,19,34,49 3-5 1 1 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v2.0.0
+      AT: "2027-01-01T03:00:00Z"
+    steps:
+      - name: Check the draft
+        run: gh release view "$TAG" --json name,isDraft,assets --jq '.name, .isDraft, .assets[].name'
+
+      - name: Publish at the hour
+        if: github.event_name == 'schedule'
+        run: |
+          wait=$(( $(date -d "$AT" +%s) - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --draft=false --latest
+          fi
