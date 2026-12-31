@@ -152,3 +152,13 @@ void rt_ct_text_step(CPU *cpu) {
     ss_set_select_drawn(drawn);
     R[0] = 0;
 }
+
+/* ov003 0x02180560, a step of an attack's animation (critical hits): fills the two palette fades that whiten the whole
+ * background and bring it back, and asks for them (+0xace5 bit 0 of the room's memory; ov003 0x021764e4 starts them).
+ * Battle flashes Off: not asked for. The animation waits for nothing of it. */
+void rt_ct_battle_flash(CPU *cpu) {
+    uint32_t request = rt_r32(GAME_ADDR(0x0207b518u, 0x0207b538u)) + 0xace5u;
+    uint8_t was = rt_r8(request);
+    rt_call_wrapped(cpu, "ov003", 0x02180560u);
+    if (!display_setting_get(SET_BATTLE_FLASH)) rt_w8(request, was);
+}

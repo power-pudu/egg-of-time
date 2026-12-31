@@ -25,7 +25,7 @@ enum { SM_PAGE_SETTINGS, SM_PAGE_STEAM, SM_PAGE_CHEATS, SM_PAGE_CONTROLS, SM_PAG
  * (a volume: current of count - 1). */
 enum { SM_ROW_CHOICE, SM_ROW_SWITCH, SM_ROW_ACTION, SM_ROW_FIELD, SM_ROW_HEADING, SM_ROW_ACHIEVEMENT, SM_ROW_BINDING, SM_ROW_SLIDER };
 /* The touch screen's sections: the settings page's rows split by what they change (sysmenu_section_of). */
-enum { SM_SEC_GAME, SM_SEC_SCREENS, SM_SEC_PICTURE, SM_SEC_SOUND, SM_SEC_PAD, SM_SEC_STEAM, SM_SEC_CHEATS, SM_SEC_CONTROLS,
+enum { SM_SEC_GAME, SM_SEC_SCREENS, SM_SEC_PICTURE, SM_SEC_SOUND, SM_SEC_ACCESS, SM_SEC_PAD, SM_SEC_STEAM, SM_SEC_CHEATS, SM_SEC_CONTROLS,
        SM_SEC_ACHIEVEMENTS, SM_SEC_TOOLS, SM_SEC_COUNT };
 typedef struct SmRow {
     int kind;                                /* SM_ROW_* */

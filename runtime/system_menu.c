@@ -124,6 +124,7 @@ static const char *const descriptions[ROW_COUNT] = {
     [SET_FONT_SMALL] = "Letter height of the small font's font file.",
     [SET_FF_MUSIC] = "Normal speed may delay music cues.",
     [SET_FF_SOUND] = "Music only mutes sound effects.",
+    [SET_BATTLE_FLASH] = "The screen flashes on critical hits.",
     [SET_SKIP_LOGOS] = "Starts at the intro movie, without the logos.",
     [SET_SKIP_MOVIE] = "Starts at the title screen, without the movie.",
     [SET_TITLE_DEMO] = "What plays when the title screen is left alone.",
@@ -950,6 +951,7 @@ int sysmenu_section_of(int row) {
     case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;
     case SET_VOL_MASTER: case SET_VOL_MUSIC: case SET_VOL_EFFECTS: case ROW_AUDIO:
     case SET_MODS: case SET_FF_MUSIC: case SET_FF_SOUND: return SM_SEC_SOUND;
+    case SET_BATTLE_FLASH: return SM_SEC_ACCESS;
     case SET_PAD_LAYOUT: case ROW_PAD_EDIT:
     case SET_PAD_SIZE: case SET_PAD_OPACITY: case SET_PAD_SAVE: case SET_PAD_LOAD: case SET_PAD_MENU: case SET_PAD_FF: return SM_SEC_PAD;
     case ROW_STEAM: return SM_SEC_STEAM;
@@ -962,7 +964,7 @@ int sysmenu_section_of(int row) {
 }
 
 const char *sysmenu_section_title(int sec) {
-    static const char *const titles[SM_SEC_COUNT] = {"General", "Screens", "Picture", "Sound", "Touch pad", "Steam version",
+    static const char *const titles[SM_SEC_COUNT] = {"General", "Screens", "Picture", "Sound", "Accessibility", "Touch pad", "Steam version",
                                                      "Cheats", "Controls", "Achievements", "Tools"};
     return sec >= 0 && sec < SM_SEC_COUNT ? ui_text(titles[sec]) : "";
 }

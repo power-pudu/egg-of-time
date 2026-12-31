@@ -744,7 +744,7 @@ original bytes, and caches the result per region until the region is written.
   - It is drawn only as the steel screen (`runtime/touch_menu.c`, on every platform; the old 256x192 key screen was removed; keys and mouse steer it too; keys and gamepads start on the sections: Up/Down choose one, A or Right enter its rows, where Up/Down wrap within the section and B returns to the sections; B there, SELECT anywhere and the header's "Back to game" close it,
     on the battle UI's layer over the screen's rows the whole window wide, phones being wider than the picture,
     `display_menu_point` mapping touches): a header with Back, the sections
-    on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Touch pad, Tools;
+    on the left (the settings page split by what its rows change: Game, Screens, Picture, Sound, Accessibility, Touch pad, Tools;
     and the pages Steam version, Cheats, Controls, Achievements), the section's rows on the right, dragged and flung
     like the battle lists, a footer with the chosen row's description. Settings of up to 5 values step with the arrows
     at their value (or a tap on the row), more open a list of their values, Off/On ones are switches; the questions
@@ -858,6 +858,10 @@ original bytes, and caches the result per region until the region is written.
     Settings menu stays English. `ui_font.c` reads UTF-8 and has è and é for them. (Since then: the menu and those
     texts are in every language of the Steam release too, `ui_text.c`; see Use Steam translation.)
   - Mods: replacement cutscenes on (the default) or off (movie mods, below).
+  - Battle flashes (On by default; `battleflash`; `rt_ct_battle_flash` in `patches.c`): a critical hit's animation has a
+    step (ov003 0x02180560, the same in Japan) that fills two palette fades (room memory +0xacc1 and +0xaccd) and asks
+    for them with bit 0 of +0xace5; ov003 0x021764e4 starts them in slots 8 and 9 of the fades' table (0x02075ce8), over
+    the background's palettes. Off takes the request back. Bit 7 of +0xace5 (slot 10) is another effect, left alone.
   - Skip intro logos / Skip intro movie (both Off by default; `patches.c`): the front end (main 0x0204bfcc, JP
     0x0204bffc) runs its scenes by a state in r0: 0 the save check (ov007, nothing shown unless the save needs a
     question; it reads the save, so without it the title offers New Game only), 1 the logos, 2 the intro movie

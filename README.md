@@ -298,6 +298,9 @@ next start.
 Effects volume. Left/Right move them 5% at a time, faster while held; by touch, drag them. In `eggoftime.ini`
 they are `volumemaster`, `volumemusic` and `volumeeffects`, in multiples of 5.
 
+**Accessibility** has Battle flashes (On by default): Off keeps the background from flashing white on critical hits. Other
+flashes, such as an enemy blinking white as it is hit, stay.
+
 **Controls** remaps the buttons: each DS button, fast forward, Save state, Load state and Exit game has a keyboard key and
 a gamepad button. Left/Right pick the column, A waits for the new key or button (Escape cancels). Choosing one that
 another button already uses swaps the two. Save state and Load state start empty and only ever get what you give
