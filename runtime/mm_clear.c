@@ -53,6 +53,7 @@ static void line(const uint32_t *t, int n, const uint32_t *end, float cx, float 
 /* The title, the party and the count: their middles, and where the feet are. */
 static void head(float title, float feet, float gap, float k, float count, float count_k) {
     float cx = mmd.w / 2;
+    title = SDL_min(title, feet - 45 * k); /* clear of a raised arm */
     line(mm_text(MMT_START, S_COMPLETED), -1, NULL, cx, title, 2, mmd.w - 24);
     for (int i = 0; i < D->clear.members; i++) mmd_victory(D->clear.member[i], mmd.now, cx + ((float)i - (float)(D->clear.members - 1) / 2) * gap, feet, k);
     line(mm_text(MMT_START, S_COUNT), D->clear.count, mm_text(MMT_START, S_COUNT_END), cx, count, count_k, mmd.w - 24);
