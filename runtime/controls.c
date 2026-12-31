@@ -89,6 +89,7 @@ static void save(void) {
         fprintf(f, "key.%s = %s\n", actions[i].ini, *k ? k : "none");
     }
     for (int i = 0; i < CTL_COUNT; i++) fprintf(f, "pad.%s = %s\n", actions[i].ini, pad_ini_name(binds[i].pad));
+    fprintf(f, "icons = %s\n", icons_ini[icons]);
     fclose(f);
 }
 
