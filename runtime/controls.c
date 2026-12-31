@@ -14,6 +14,12 @@
 #define PAD_NONE (-1)
 #define AXIS_PRESSED 16000 /* stick and trigger travel that counts as a press */
 #define CAPTURE_MS 5000
+#define BACK_MS 100 /* a press of Android's Back lasts at least this */
+#ifdef __ANDROID__
+#define SETTINGS_KEY SDL_SCANCODE_AC_BACK
+#else
+#define SETTINGS_KEY SDL_SCANCODE_UNKNOWN /* F1 always opens it */
+#endif
 
 typedef struct Binding { SDL_Scancode key; int pad; } Binding;
 
@@ -33,6 +39,7 @@ static const struct { const char *name, *ini; uint32_t ds; } actions[CTL_COUNT] 
     [CTL_FAST_FORWARD] = {"Fast forward", "fastforward", 0},
     [CTL_SAVE_STATE] = {"Save state", "savestate", 0},
     [CTL_LOAD_STATE] = {"Load state", "loadstate", 0},
+    [CTL_SETTINGS] = {"System Settings", "settings", 0},
     [CTL_EXIT_GAME] = {"Exit game", "exitgame", 0},
 };
 
@@ -52,6 +59,7 @@ static const Binding defaults[CTL_COUNT] = {
     [CTL_FAST_FORWARD] = {SDL_SCANCODE_LSHIFT, PAD_RT},
     [CTL_SAVE_STATE] = {SDL_SCANCODE_UNKNOWN, PAD_NONE},
     [CTL_LOAD_STATE] = {SDL_SCANCODE_UNKNOWN, PAD_NONE},
+    [CTL_SETTINGS] = {SETTINGS_KEY, PAD_NONE},
     [CTL_EXIT_GAME] = {SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_BACK}, /* the gamepad's SELECT, held */
 };
 
@@ -60,7 +68,7 @@ static int icons, pad_family = CTL_ICONS_NINTENDO; /* icons chosen; the family o
 static SDL_Gamepad *family_of; /* the gamepad pad_family was found for */
 static const char *const icons_ini[CTL_ICONS_COUNT] = {"auto", "nintendo", "xbox", "playstation", "steam"};
 static int capture_action = -1, capture_pad, capture_conflict = -1;
-static Uint64 capture_until;
+static Uint64 capture_until, back_until;
 static char ini_path[1024];
 
 /* ---- controls.ini ---- */
@@ -119,6 +127,9 @@ void controls_init(void) {
     snprintf(ini_path, sizeof ini_path, "%scontrols.ini", rt_data_dir());
     memcpy(binds, defaults, sizeof binds);
     load();
+    /* A controls.ini from before System Settings was an action may have its default key on another one. */
+    for (int i = 0; i < CTL_SETTINGS; i++)
+        if (binds[i].key == binds[CTL_SETTINGS].key) binds[CTL_SETTINGS].key = SDL_SCANCODE_UNKNOWN;
 }
 
 void controls_reset(void) {
@@ -137,7 +148,16 @@ static int pad_held(SDL_Gamepad *pad, int b) {
 
 int controls_held(SDL_Gamepad *pad, int action) {
     SDL_Scancode k = binds[action].key;
+    if (k == SDL_SCANCODE_AC_BACK && SDL_GetTicks() < back_until) return 1;
     return (k != SDL_SCANCODE_UNKNOWN && SDL_GetKeyboardState(NULL)[k]) || pad_held(pad, binds[action].pad);
+}
+
+void controls_back_pressed(void) { back_until = SDL_GetTicks() + BACK_MS; }
+
+int controls_back_action(void) {
+    for (int i = 0; i < CTL_COUNT; i++)
+        if (binds[i].key == SDL_SCANCODE_AC_BACK) return i;
+    return -1;
 }
 
 /* A gamepad's family, for its button icons: by SDL's type, Valve's (the Steam Deck, the Steam Controller) by
@@ -181,6 +201,7 @@ uint32_t controls_read(SDL_Gamepad *pad) {
 const char *controls_name(int action) { return actions[action].name; }
 
 const char *controls_key_label(int action) {
+    if (binds[action].key == SDL_SCANCODE_AC_BACK) return "Back"; /* SDL: "AC Back" */
     const char *s = binds[action].key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(binds[action].key) : "";
     return *s ? s : "-";
 }
@@ -228,17 +249,17 @@ int controls_capturing(void) {
 
 const char *controls_capture_conflict(void) { return capture_conflict >= 0 ? actions[capture_conflict].name : NULL; }
 
-static int is_state_slot(int a) { return a == CTL_SAVE_STATE || a == CTL_LOAD_STATE; }
+static int is_slot(int a) { return a == CTL_SAVE_STATE || a == CTL_LOAD_STATE || a == CTL_SETTINGS; } /* may be empty */
 
 /* Gives action a the input, swapping as controls.h says; 0 if it is refused (capture_conflict: whose it is). */
 static int bind_key(int a, SDL_Scancode k) {
     for (int i = 0; i < CTL_COUNT; i++) {
         if (i == a || i == CTL_EXIT_GAME || a == CTL_EXIT_GAME || binds[i].key != k) continue;
-        if (!is_state_slot(i) && is_state_slot(a) && binds[a].key == SDL_SCANCODE_UNKNOWN) {
+        if (!is_slot(i) && is_slot(a) && binds[a].key == SDL_SCANCODE_UNKNOWN) {
             capture_conflict = i;
             return 0;
         }
-        binds[i].key = is_state_slot(i) ? SDL_SCANCODE_UNKNOWN : binds[a].key;
+        binds[i].key = is_slot(i) ? SDL_SCANCODE_UNKNOWN : binds[a].key;
     }
     binds[a].key = k;
     return 1;
@@ -247,11 +268,11 @@ static int bind_key(int a, SDL_Scancode k) {
 static int bind_pad(int a, int b) {
     for (int i = 0; i < CTL_COUNT; i++) {
         if (i == a || i == CTL_EXIT_GAME || a == CTL_EXIT_GAME || binds[i].pad != b) continue;
-        if (!is_state_slot(i) && is_state_slot(a) && binds[a].pad == PAD_NONE) {
+        if (!is_slot(i) && is_slot(a) && binds[a].pad == PAD_NONE) {
             capture_conflict = i;
             return 0;
         }
-        binds[i].pad = is_state_slot(i) ? PAD_NONE : binds[a].pad;
+        binds[i].pad = is_slot(i) ? PAD_NONE : binds[a].pad;
     }
     binds[a].pad = b;
     return 1;
@@ -263,7 +284,7 @@ int controls_capture(const SDL_Event *e) {
     if (e->type == SDL_EVENT_KEY_DOWN) {
         SDL_Scancode k = e->key.scancode;
         if (k == SDL_SCANCODE_ESCAPE) capture_action = -1;
-        else if (!capture_pad && !e->key.repeat && k != SDL_SCANCODE_UNKNOWN && !(k >= SDL_SCANCODE_F1 && k <= SDL_SCANCODE_F12)) {
+        else if ((!capture_pad || k == SDL_SCANCODE_AC_BACK) && !e->key.repeat && k != SDL_SCANCODE_UNKNOWN && !(k >= SDL_SCANCODE_F1 && k <= SDL_SCANCODE_F12)) {
             if (bind_key(capture_action, k)) {
                 capture_action = -1;
                 save();

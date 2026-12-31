@@ -304,11 +304,13 @@ they are `volumemaster`, `volumemusic` and `volumeeffects`, in multiples of 5.
 **Accessibility** has Battle flashes (On by default): Off keeps the background from flashing white on critical hits. Other
 flashes, such as an enemy blinking white as it is hit, stay.
 
-**Controls** remaps the buttons: each DS button, fast forward, Save state, Load state and Exit game has a keyboard key and
+**Controls** remaps the buttons: each DS button, fast forward, Save state, Load state, System Settings and Exit game has a keyboard key and
 a gamepad button. Left/Right pick the column, A waits for the new key or button (Escape cancels). Choosing one that
 another button already uses swaps the two. Save state and Load state start empty and only ever get what you give
 them: an empty slot refuses a key or button that a DS button or fast forward uses, and one taken from a slot leaves
-it empty. Exit game quits when held for 3 seconds, so it can share a key or button with anything. The last row,
+it empty; System Settings works the same way. On Android the Back button (or gesture) opens System Settings by default:
+to map it to something else, pick that row, tap or press A, then press Back. In the menus it goes back, unless it is mapped to a DS
+button. Exit game quits when held for 3 seconds, so it can share a key or button with anything. The last row,
 Reset to defaults, restores the table below and empties the slots. The mapping is saved in
 `controls.ini`.
 
@@ -380,6 +382,7 @@ The defaults below can be changed in System Settings > Controls.
 | START / SELECT | Enter / Backspace | Start / Back |
 | Touch screen | Mouse or finger, when the bottom screen is shown | — |
 | Fast forward (hold) | Left Shift | Right trigger |
+| System Settings | Android's Back (computers: F1, always) | — |
 | Exit game (hold 3 seconds) | Esc | Back |
 
 | Key (computers) | Action |

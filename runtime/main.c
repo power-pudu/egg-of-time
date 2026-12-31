@@ -591,7 +591,7 @@ int main(int argc, char **argv) {
     /* The mouse cursor hides after CURSOR_HIDE_MS without mouse use, and shows again when the mouse moves. */
     enum { CURSOR_HIDE_MS = 2000 };
     Uint64 mouse_used = SDL_GetTicks();
-    int save_held = 0, load_held = 0; /* the Save state and Load state inputs (System Settings > Controls) */
+    int save_held = 0, load_held = 0, settings_held = 0; /* those actions' inputs (System Settings > Controls) */
     /* A press of the left button (a tap: Android makes taps clicks) holds the touch at least TAP_MS, where it was
      * pressed: a tap shorter than a game frame still reaches the game. */
     enum { TAP_MS = 60 };
@@ -639,13 +639,23 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (e.type == SDL_EVENT_QUIT) running = 0;
-            else if (controls_capture(&e)) continue; /* System Settings > Controls: rebinding */
-            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && vpad_editing()) {
-                vpad_edit_end();
+            else if (controls_capture(&e)) { /* System Settings > Controls: rebinding */
+                settings_held = 1; /* the press that maps it does not close the menu */
                 continue;
             }
-            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && (sysmenu_is_open() || mm_is_open())) {
-                if (!mm_back()) tmenu_back(); /* the phone's Back, as B */
+            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && vpad_editing()) {
+                vpad_edit_end();
+                save_held = load_held = settings_held = 1;
+                continue;
+            }
+            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK) {
+                /* Android's Back: B in the menus, unless mapped to a DS button (then that one); else its action's. */
+                int action = controls_back_action(), ds = action >= 0 && action <= CTL_RIGHT && !sysmenu_typing();
+                if (e.key.repeat) continue;
+                if ((sysmenu_is_open() || mm_is_open()) && !ds) {
+                    if (!mm_back()) tmenu_back();
+                    save_held = load_held = settings_held = 1; /* this press is used */
+                } else controls_back_pressed();
                 continue;
             }
             else if (sysmenu_text_event(&e)) continue; /* System Settings > RetroAchievements: typing */
@@ -732,6 +742,9 @@ int main(int argc, char **argv) {
         }
         save_held = save_now;
         load_held = load_now;
+        int settings_now = controls_held(pad, CTL_SETTINGS);
+        if (settings_now && !settings_held && !sysmenu_typing() && !vpad_editing()) settings_key();
+        settings_held = settings_now;
         /* Touch: left mouse button (or a tap) on the bottom screen, when it is shown; on the main screen shown alone
          * in single screen mode, traced back to the bottom screen where the main screen took it from (video.c), or a
          * button of the runtime's own (System Settings: SELECT for the menu). Test taps (EGG_AUTOKEYS TOUCH, at
@@ -775,8 +788,8 @@ int main(int argc, char **argv) {
         if (menu_touch && auto_on && alayer) tmenu_finger(1, ax, (float)ay, now_ms);
         else tmenu_finger(down && (!menu_touch || display_menu_point(mx, my, &mlx, &mly)), mlx, mly, now_ms);
 #ifdef __ANDROID__
-        static int back_trapped = -1; /* the phone's Back reaches the menu (tmenu_back) while it is open */
-        int trap = menu_touch || modern_touch;
+        static int back_trapped = -1; /* the phone's Back reaches the menus while open, and its action (Controls) */
+        int trap = menu_touch || modern_touch || controls_back_action() >= 0;
         if (back_trapped != trap) SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, trap ? "1" : "0"), back_trapped = trap;
         static int keyboard_was; /* the phone's Back hides the keyboard itself, unseen here: the typing ends with it */
         int keyboard = display_screen_keyboard_shown();

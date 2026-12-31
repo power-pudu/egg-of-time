@@ -16,6 +16,8 @@ import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -25,6 +27,7 @@ import android.view.WindowManager;
 
 import org.libsdl.app.SDL;
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLControllerManager;
 
 /* SDL's activity: loads libSDL3.so and libmain.so (the runtime), whose main() runs the game. The runtime loads
  * libeggoftime_game.so (the game library) itself. The static methods are the runtime's (runtime/android_files.c,
@@ -126,6 +129,24 @@ public class EggActivity extends SDLActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) keepBarsHidden();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !mBrokenLibraries && backBesideSelect(event)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+            else if (event.getAction() == KeyEvent.ACTION_UP) onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    /* A gamepad's Back (a handheld's own) is SELECT to SDL. With a SELECT of its own too, Back goes in as the key, as
+     * the navigation bar's does (runtime/controls.c maps it); on a pad without one, Back is its SELECT. */
+    private static boolean backBesideSelect(KeyEvent event) {
+        InputDevice device = event.getDevice();
+        return device != null && SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId())
+                && device.hasKeys(KeyEvent.KEYCODE_BUTTON_SELECT)[0];
     }
 
     /* A display plugged in (HDMI, USB-C) or cast to (Wi-Fi): Display.getType, hidden from apps (TYPE_EXTERNAL 2,
