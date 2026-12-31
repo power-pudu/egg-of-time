@@ -255,6 +255,9 @@ The DS shows the game on two screens. Egg of Time makes it work on one, and stil
 - **Zoom out** (System Settings; Off by default, 85% or 77%, which is 80% above 60 fps): shows more of the world while exploring, in battle and
   on the world map, in single screen mode. Text boxes and battle menus keep their size and place. Very wide aspect
   ratios zoom out less. Pixel art looks best with a high internal resolution or the Sharp filter.
+- **Pixel shape** (System Settings; Square by default): SNES (8:7) makes the picture's pixels a little wider than tall, as the
+  SNES showed these sprites on a TV. Widescreen keeps its shape and shows a little less at the sides. With the Pixel
+  filter some columns come out wider than others: Sharp looks more even.
 - **Resolution**: 1x (256×192) up to 11x (2816×2112), or Auto.
 - **Framerate**: 30 to 144 fps or unlimited. Above 60 fps, scrolling is smoothed: the camera glides between the
   game's frames. The game itself still runs at 60, so timing, animation, sound and input are unchanged.

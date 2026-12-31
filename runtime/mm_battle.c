@@ -763,12 +763,12 @@ int mm_battle_names(const MmLetter *l, int n) {
 static void field_gauges(SDL_Renderer *ren, const SDL_Rect *area, const Windows *w) {
     enum { WIDE = 28, TALL = 8 };
     if (!w->gauge || !mmd_begin(ren, area, w->design, 0)) return;
-    float k = mmd.h / display_main_rows();
+    float k = mmd.h / display_main_rows(), kx = mmd.w / display_main_columns(); /* Pixel shape: not the same */
     for (int i = 0; i < PLACES; i++) {
         if (!(w->gauge >> i & 1)) continue;
         const Member *m = &w->m[i];
-        float x = mmd.w / 2 + (float)(w->gx[i] - SCREEN_W / 2 - WIDE / 2) * k, y = mmd.h / 2 + (float)(w->gy[i] - SCREEN_H / 2) * k, in = WIDE * k - 4;
-        mmd_box(x, y, WIDE * k, TALL * k, 0x141414, m->wait ? mml.edge : MM_WHITE);
+        float x = mmd.w / 2 + (float)(w->gx[i] - SCREEN_W / 2 - WIDE / 2) * kx, y = mmd.h / 2 + (float)(w->gy[i] - SCREEN_H / 2) * k, in = WIDE * kx - 4;
+        mmd_box(x, y, WIDE * kx, TALL * k, 0x141414, m->wait ? mml.edge : MM_WHITE);
         mmd_fill(x + 2, y + 2, in * (float)m->hp / (float)SDL_max(m->hp_max, 1), (TALL * k - 6) / 2, HP_COLOR);
         mmd_fill(x + 2, y + 4 + (TALL * k - 6) / 2, in * (float)(256 - m->wait) / 256, (TALL * k - 6) / 2, m->wait ? WAIT_COLOR : READY_COLOR);
     }

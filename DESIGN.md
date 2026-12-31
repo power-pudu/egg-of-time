@@ -105,12 +105,17 @@ original bytes, and caches the result per region until the region is written.
 - **Video, enhanced:** both 2D engines render per scanline in software at native 256×192; `runtime/display.c`
   enhances and presents them: each window frame draws the shown screens into an internal target of N times
   the layout's native size (Auto: the next integer multiple of the size on screen; up to 11x = 2112 rows, the
-  largest within 4K), then fits that target into the window, pixels kept square. Filters (F4): Pixel (nearest
+  largest within 4K), then fits that target into the window, pixels kept square (but for Pixel shape). Filters (F4): Pixel (nearest
   throughout, integer scaling), Sharp (nearest to the internal size, then a smooth fit), Smooth (Scale2x applied
   twice for 4× edge-smoothed art, then smooth scaling), LCD (DS) (Sharp, with the DS screen's pixel grid
   multiplied in: Gigaherz's lcd3x shader, public domain, whose factors depend only on the place within a screen
   pixel, so one pixel's worth at the internal scale is a small texture tiled over each screen with
   SDL_BLENDMODE_MOD; no shader pipeline needed, and the GPU does it on any renderer).
+- **Pixel shape** (Square (DS), the default, or SNES (8:7), `pixel_width`): the sprites were drawn for the SNES, whose
+  pixels a TV showed 8:7. Only the last fit into the window stretches (`dest_rect`), so text boxes, HUD and minimap
+  in the picture widen too; the modern menus and replacement movies do not. The wide views ask for fewer columns (16:9:
+  298), never under 256 (Original comes out 1.52:1). The bottom screen alone in a window or on a second display keeps
+  square pixels; sharing the window with the top one, it widens with it, the modern touch page as a 4:3 picture.
 - **Widescreen** (Aspect ratio: Original (4:3), 5:3, 16:9 (the default), Ultrawide (21:9), Fit screen = the window's shape): shows
   more of the world instead of stretching. The display asks the renderer for margins (`video_set_wide_margin`,
   up to 96 columns a side: 5:3 = 320 columns, 16:9 = 340, 21:9 = 448); the top screen's engine draws text and affine BGs,

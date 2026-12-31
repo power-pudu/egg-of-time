@@ -98,6 +98,7 @@ static const char *const descriptions[ROW_COUNT] = {
 #endif
     [SET_RESOLUTION] = "Size the screens are drawn at.",
     [SET_ASPECT] = "Wider shows more of the world.",
+    [SET_PIXEL] = "SNES: sprites as wide as on a TV.",
     [SET_ZOOM] = "More of the world, at a smaller scale.",
     [SET_ZOOM_UI] = "Text boxes zoom out too, or keep their size.",
     [SET_FILL] = "Repeat small rooms' tiles beside them.",
@@ -945,7 +946,7 @@ int sysmenu_section_of(int row) {
     case SM_PAGE_ACHIEVEMENTS: return SM_SEC_ACHIEVEMENTS;
     }
     switch (row) {
-    case SET_WINDOW: case SET_LAYOUT: case SET_SECOND: case SET_ASPECT: case SET_ZOOM: case SET_ZOOM_UI: case SET_FILL:
+    case SET_WINDOW: case SET_LAYOUT: case SET_SECOND: case SET_ASPECT: case SET_PIXEL: case SET_ZOOM: case SET_ZOOM_UI: case SET_FILL:
     case SET_MINIMAP: case SET_MINIMAP_SIZE: case SET_MINIMAP_BG: return SM_SEC_SCREENS;
     case SET_RESOLUTION: case SET_FRAMERATE: case SET_VSYNC: case SET_FRAMESKIP: case SET_FILTER: case SET_SHADER:
     case SET_COLOR: case SET_FONT_BIG: case SET_FONT_SMALL: return SM_SEC_PICTURE;

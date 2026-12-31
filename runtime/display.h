@@ -79,7 +79,7 @@ void display_capture(const char *path);
  * Audio settings page, the Steam version's (steam_edges.c), from SET_STEAMS on,
  * are listed on the menu's Connect Steam version page, and the cheats (cheats.c), from SET_CHEATS on, on its Cheats
  * page. */
-enum { SET_LANGUAGE, SET_LANGUAGE_JP, SET_UI_STYLE, SET_UI_ICONS, SET_UI_OPACITY, SET_UI_CLOCK, SET_UI_ELEMENTS, SET_WINDOW, SET_LAYOUT, SET_SECOND, SET_RESOLUTION, SET_ASPECT, SET_ZOOM, SET_ZOOM_UI, SET_FILL, SET_MINIMAP, SET_MINIMAP_SIZE, SET_MINIMAP_BG, SET_FRAMERATE, SET_VSYNC, SET_FRAMESKIP, SET_FILTER, SET_SHADER, SET_COLOR, SET_MODS, SET_FONT_BIG, SET_FONT_SMALL, SET_FF_MUSIC, SET_FF_SOUND, SET_BATTLE_FLASH, SET_SKIP_LOGOS, SET_SKIP_MOVIE, SET_TITLE_DEMO, SET_RESUME, SET_DISCORD,
+enum { SET_LANGUAGE, SET_LANGUAGE_JP, SET_UI_STYLE, SET_UI_ICONS, SET_UI_OPACITY, SET_UI_CLOCK, SET_UI_ELEMENTS, SET_WINDOW, SET_LAYOUT, SET_SECOND, SET_RESOLUTION, SET_ASPECT, SET_PIXEL, SET_ZOOM, SET_ZOOM_UI, SET_FILL, SET_MINIMAP, SET_MINIMAP_SIZE, SET_MINIMAP_BG, SET_FRAMERATE, SET_VSYNC, SET_FRAMESKIP, SET_FILTER, SET_SHADER, SET_COLOR, SET_MODS, SET_FONT_BIG, SET_FONT_SMALL, SET_FF_MUSIC, SET_FF_SOUND, SET_BATTLE_FLASH, SET_SKIP_LOGOS, SET_SKIP_MOVIE, SET_TITLE_DEMO, SET_RESUME, SET_DISCORD,
        SET_MENU_SCREEN /* System Settings on the touch screen, or on the other (its Toggle; no row of its own) */,
        SET_PAD_LAYOUT, SET_PAD_SIZE, SET_PAD_OPACITY, SET_PAD_SAVE, SET_PAD_LOAD, SET_PAD_MENU, SET_PAD_FF,
        SET_VOL_MASTER, SET_VOL_MUSIC, SET_VOL_EFFECTS,
@@ -122,6 +122,7 @@ int display_main_only(void);
 /* Any thread: the main window shows Portrait (Android: both screens upright, the pad below). */
 int display_portrait(void);
 /* Any thread: both screens are shown, each in a place of its own: Portrait, a second display or window. */
+int display_main_columns(void); /* and its columns */
 int display_main_rows(void); /* the main screen's shown rows: SCREEN_H, more zoomed out */
 int display_touch_page(void); /* the modern bottom screen is shown (mm_touch.h), its touches to be told to the game as the DS one's. Host thread. */
 int display_both_shown(void);

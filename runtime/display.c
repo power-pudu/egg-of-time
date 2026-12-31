@@ -9,7 +9,10 @@
  * Aspect ratio is widescreen, not stretching: 5:3, 16:9, 21:9 or the window's own shape ("Fit screen") ask the
  * renderer (video_set_wide_margin) to draw the top screen wider, showing more of the world where single
  * screen mode allows it (the field), also in the main window beside the second screen window; the main screen
- * then arrives wider than 256 columns. Other scenes, and Original, stay 4:3. Pixels keep their shape everywhere.
+ * then arrives wider than 256 columns. Other scenes, and Original, stay 4:3.
+ *
+ * Pixel shape: square as on the DS, or 8:7 as the SNES showed the same sprites on a TV. The stretch is the last fit
+ * into the window alone (pixel_width); the wide views show fewer columns for it, in the same shape.
  *
  * Each window frame draws the shown screens into an internal target of N times the layout's native size
  * (Auto: the next integer multiple of the size on screen, up to 11x = 2112 rows, the largest within 4K),
@@ -109,6 +112,8 @@ static const char *const res_names[RES_MAX + 1] = {"auto", "1", "2", "3", "4", "
 static const char *const aspect_names[] = {"original", "5x3", "16x9", "ultrawide", "fit"};
 static const char *const aspect_labels[] = {"Original (4:3)", "5:3", "16:9", "Ultrawide (21:9)", "Fit screen"};
 static const float aspect_ratios[] = {4.0f / 3, 5.0f / 3, 16.0f / 9, 21.0f / 9, 0}; /* 0: the window's */
+static const char *const pixel_names[] = {"square", "snes"};
+static const char *const pixel_labels[] = {"Square (DS)", "SNES (8:7)"};
 static const char *const zoom_names[] = {"off", "90", "85", "77"};
 static const char *const zoom_labels[] = {"Off", "90%", "85%", "77%"};
 static const char *const zoom_ui_names[] = {"smaller", "original"};
@@ -194,6 +199,7 @@ static Setting settings[SET_COUNT] = {
 #endif
     [SET_RESOLUTION] = {"resolution", "Internal resolution", RES_MAX + 1, 0, res_names, NULL},
     [SET_ASPECT] = {"aspect", "Aspect ratio", 5, ASPECT_16_9, aspect_names, aspect_labels},
+    [SET_PIXEL] = {"pixelshape", "Pixel shape", 2, 0, pixel_names, pixel_labels},
     /* Zoom out: more rows in the same place, in the field and the world map (video.c). */
     [SET_ZOOM] = {"zoomout", "Zoom out", 4, 0, zoom_names, zoom_labels},
     /* Zoomed out, the text boxes and the battle HUD: zoomed out too, or at their original size (draw_ui). */
@@ -629,6 +635,11 @@ static int main_shown(const View *v) { return view_layout(v) == LAYOUT_TOP && !v
 /* Stacked, or Portrait (stacked upright): the top screen over the bottom one. */
 static int stacked(int l) { return l == LAYOUT_STACKED || l == LAYOUT_PORTRAIT; }
 
+/* A pixel's width to its height in the view (Pixel shape). The bottom screen alone keeps the DS's: the SNES had none. */
+static float pixel_width(const View *v) {
+    return SETTING(SET_PIXEL) && !(view_layout(v) == LAYOUT_TOP && view_swapped(v)) ? 8.0f / 7 : 1;
+}
+
 static void content_size(const View *v, int *w, int *h) {
     int l = view_layout(v);
     *w = l == LAYOUT_SIDE ? SCREEN_W * 2 : main_shown(v) ? main_w - 2 * main_guard : SCREEN_W;
@@ -669,7 +680,7 @@ static SDL_Rect output_area(SDL_Renderer *ren) {
     return r;
 }
 
-/* The chosen aspect ratio. */
+/* The chosen aspect ratio, in columns to rows; wider pixels take fewer columns, down to the screen's own. */
 static float view_ratio(void) {
     float ratio = aspect_ratios[SETTING(SET_ASPECT)];
     if (ratio == 0) {
@@ -677,7 +688,7 @@ static float view_ratio(void) {
         int ww = a.w, wh = a.h;
         ratio = wh > 0 ? (float)ww / wh : 4.0f / 3;
     }
-    return ratio;
+    return SDL_max(ratio / pixel_width(&primary), SDL_min(ratio, 4.0f / 3));
 }
 
 /* Columns beyond each side of the top screen for the chosen aspect ratio (only the main screen shows them). */
@@ -749,15 +760,16 @@ static SDL_FRect dest_rect(const View *v) {
     SDL_Rect a = output_area(v->ren);
     ww = a.w, wh = a.h;
     int integer = SETTING(SET_FILTER) == FILTER_PIXEL && !view_shader(v);
+    float pixel = pixel_width(v);
     if (view_layout(v) == LAYOUT_PORTRAIT) { /* at the top: the pad below */
-        SDL_FRect r = fit_portrait((float)ww, (float)wh, integer);
-        return (SDL_FRect){r.x + a.x, r.y + a.y, r.w, r.h};
+        SDL_FRect r = fit_portrait((float)ww / pixel, (float)wh, integer);
+        return (SDL_FRect){SDL_floorf(r.x * pixel) + a.x, r.y + a.y, r.w * pixel, r.h};
     }
-    float h = SDL_min((float)wh, (float)ww * ch / cw);
+    float h = SDL_min((float)wh, (float)ww * ch / (cw * pixel));
     if (integer && h >= ch) {
         h = SDL_floorf(h / ch) * ch; /* integer scaling */
     }
-    float w = h * cw / ch;
+    float w = h * cw / ch * pixel;
     return (SDL_FRect){a.x + SDL_floorf((ww - w) / 2), a.y + SDL_floorf((wh - h) / 2), w, h};
 }
 
@@ -778,8 +790,8 @@ static SDL_Rect screen_area(int screen) {
     if (!screen_slot(&primary, screen, &x, &y)) return (SDL_Rect){0, 0, 0, 0};
     content_size(&primary, &cw, &ch);
     SDL_FRect d = dest_rect(&primary);
-    float k = d.w / (float)cw;
-    return (SDL_Rect){(int)SDL_roundf(d.x + (float)x * k), (int)SDL_roundf(d.y + (float)y * k), (int)SDL_roundf(SCREEN_W * k), (int)SDL_roundf(SCREEN_H * k)};
+    float kx = d.w / (float)cw, ky = d.h / (float)ch;
+    return (SDL_Rect){(int)SDL_roundf(d.x + (float)x * kx), (int)SDL_roundf(d.y + (float)y * ky), (int)SDL_roundf(SCREEN_W * kx), (int)SDL_roundf(SCREEN_H * ky)};
 }
 
 /* Internal resolution: N times the layout's native size. */
@@ -787,7 +799,7 @@ static int internal_scale(const View *v, const SDL_FRect *dest) {
     if (SETTING(SET_RESOLUTION)) return SETTING(SET_RESOLUTION);
     int cw, ch;
     content_size(v, &cw, &ch);
-    return SDL_clamp((int)SDL_ceilf(dest->h / ch), 1, RES_MAX);
+    return SDL_clamp((int)SDL_ceilf(dest->h / ch * pixel_width(v)), 1, RES_MAX);
 }
 
 static void resize_window(void) {
@@ -795,7 +807,7 @@ static void resize_window(void) {
     content_size(&primary, &cw, &ch);
     if (!(SDL_GetWindowFlags(primary.win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
         if (main_shown(&primary)) cw = cw * SCREEN_H / ch, ch = SCREEN_H; /* the same window zoomed out */
-        SDL_SetWindowSize(primary.win, cw * WINDOW_SCALE, ch * WINDOW_SCALE);
+        SDL_SetWindowSize(primary.win, (int)SDL_lroundf((float)(cw * WINDOW_SCALE) * pixel_width(&primary)), ch * WINDOW_SCALE);
     }
 }
 
@@ -921,11 +933,11 @@ static SDL_FPoint minimap_at(const View *v) {
     SDL_FPoint at = {MINIMAP_MARGIN, MINIMAP_MARGIN};
     if (!vpad_over_picture()) return at;
     SDL_FRect d = dest_rect(v);
-    float k = d.h / SCREEN_H;
+    float k = d.h / SCREEN_H, kx = k * pixel_width(v);
     if (k <= 0) return at;
-    SDL_FRect box = {d.x + at.x * k, d.y + at.y * k, SS_MAP_W * minimap_scale() * k, SS_MAP_H * minimap_scale() * k};
+    SDL_FRect box = {d.x + at.x * kx, d.y + at.y * k, SS_MAP_W * minimap_scale() * kx, SS_MAP_H * minimap_scale() * k};
     vpad_clear(&box, MINIMAP_MARGIN * k, d.x + d.w / 2, d.y + d.h);
-    return (SDL_FPoint){(box.x - d.x) / k, (box.y - d.y) / k};
+    return (SDL_FPoint){(box.x - d.x) / kx, (box.y - d.y) / k};
 }
 
 /* A text box stays uncovered: the map's last row must be above its first. */
@@ -1583,8 +1595,10 @@ static uint32_t looks_key(uint32_t of, SDL_Rect at) {
 
 /* A picture kept in t and drawn again only when it changed, at its place in the window or (there) sent to the other one. */
 static void draw_kept(SDL_Renderer *ren, SDL_Texture **t, SDL_Rect at, int there, int changed, ModernDraw *draw) {
-    int made = changed || !*t || (*t)->w != at.w || (*t)->h != at.h || (there && (sent_is != there || reupload_second));
-    if (!sized_target(ren, t, at.w, at.h)) return;
+    int w = !there && draw == mm_touch_draw ? (int)SDL_lroundf((float)at.w / pixel_width(&primary)) : at.w; /* that page is 4:3 (Pixel shape) */
+    int made = changed || !*t || (*t)->w != w || (*t)->h != at.h || (there && (sent_is != there || reupload_second));
+    if (!sized_target(ren, t, w, at.h)) return;
+    if (w != at.w) SDL_SetTextureScaleMode(*t, SDL_SCALEMODE_LINEAR);
     if (made) {
         SDL_SetRenderTarget(ren, *t);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
@@ -1592,7 +1606,7 @@ static void draw_kept(SDL_Renderer *ren, SDL_Texture **t, SDL_Rect at, int there
         MmStage menus = mmd; /* the finger is still on the menu's */
         float k = modern_k;
         mmd_other(1); /* its scale is another: the menu's pictures are not to be made again for it */
-        draw_modern(ren, &(SDL_Rect){0, 0, at.w, at.h}, draw);
+        draw_modern(ren, &(SDL_Rect){0, 0, w, at.h}, draw);
         mmd_other(0);
         mmd = menus, modern_k = k;
         SDL_SetRenderTarget(ren, NULL);
@@ -2185,6 +2199,7 @@ int display_setting_get(int id) {
 int display_main_only(void) { return main_shown(&primary); }
 
 int display_portrait(void) { return SDL_GetAtomicInt(&portrait_on); }
+int display_main_columns(void) { return main_w - 2 * main_guard; }
 int display_main_rows(void) { return main_h - 2 * main_guard_rows; }
 int display_touch_page(void) { return video_touch_page() && mm_ready() && !attract_shown(); }
 int display_both_shown(void) { return SDL_GetAtomicInt(&both_shown); }
