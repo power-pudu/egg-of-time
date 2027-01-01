@@ -443,7 +443,7 @@ For development. The steps are for a computer; for the APK see [Android](#androi
     X11/Wayland and ALSA/PulseAudio development packages first.
 - FFmpeg (libavformat, libavcodec, libavutil, libswscale, libswresample), for movie and music mods:
   - Windows: a shared build such as `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip` from
-    [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases). The build copies its DLLs next to the
+    [BtbN/FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases). The build copies its DLLs next to the
     executable.
   - macOS: `brew install ffmpeg`.
   - Linux (Debian/Ubuntu): `libavformat-dev libavcodec-dev libswscale-dev libswresample-dev`.
